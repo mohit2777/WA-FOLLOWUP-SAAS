@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { WhatsAppClient, WhatsAppWebhookPayload } from "@/lib/whatsapp";
-import { inngest } from "@/lib/inngest/client";
+import { handleIncomingMessage, cancelSequencesOnReply } from "@/lib/services/pipeline";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
 
 // Webhook verification (GET)
@@ -129,28 +129,17 @@ export async function POST(req: NextRequest) {
       await waClient.markAsRead(parsed.message.id);
 
       // Cancel any active follow-up sequence if lead replied
-      const activeEnrollments = await prisma.sequenceEnrollment.findMany({
-        where: { leadId: lead.id, status: "ACTIVE" },
-      });
-      
-      for (const enrollment of activeEnrollments) {
-        // Check if the current node is a "waiting for reply" condition
-        // If so, we continue the sequence on the "replied" path
-        // Otherwise just let it continue normally
-      }
+      await cancelSequencesOnReply(workspaceId, lead.id);
 
-      // Trigger AI qualification via Inngest
-      await inngest.send({
-        name: "lead/message.received",
-        data: {
-          workspaceId,
-          leadId: lead.id,
-          conversationId: conversation.id,
-          messageContent: messageText,
-          contactPhone,
-          contactName: parsed.contactName,
-        },
-      });
+      // Trigger AI qualification + response directly
+      handleIncomingMessage({
+        workspaceId,
+        leadId: lead.id,
+        conversationId: conversation.id,
+        messageContent: messageText,
+        contactPhone,
+        contactName: parsed.contactName,
+      }).catch((e) => console.error("Message handling error:", e));
     }
 
     return NextResponse.json({ status: "ok" });

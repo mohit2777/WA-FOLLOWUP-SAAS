@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
-import { inngest } from "@/lib/inngest/client";
+import { processKnowledgeDocument } from "@/lib/services/pipeline";
 import { createClient } from "@supabase/supabase-js";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
 
@@ -101,14 +101,11 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  // Trigger async processing via Inngest
-  await inngest.send({
-    name: "knowledge-base/process",
-    data: {
-      documentId: doc.id,
-      workspaceId: membership.workspaceId,
-    },
-  });
+  // Trigger async processing directly
+  processKnowledgeDocument({
+    documentId: doc.id,
+    workspaceId: membership.workspaceId,
+  }).catch((e) => console.error("Document processing error:", e));
 
   return NextResponse.json(doc, { status: 201 });
 }

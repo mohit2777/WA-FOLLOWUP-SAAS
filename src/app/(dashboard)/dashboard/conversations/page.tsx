@@ -117,7 +117,7 @@ export default function ConversationsPage() {
             return (
               <Link
                 key={conv.id}
-                href={`/dashboard/leads/${conv.lead.id}`}
+                href={`/dashboard/conversations/${conv.id}`}
                 className="flex items-center justify-between bg-card border rounded-xl px-4 py-3 hover:bg-accent/50 transition-colors group"
               >
                 <div className="flex items-center gap-3 flex-1 min-w-0">

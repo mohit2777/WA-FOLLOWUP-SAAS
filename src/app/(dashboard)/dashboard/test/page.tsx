@@ -667,7 +667,6 @@ export default function TestSimulatorPage() {
                   <li>Database migrated (npx prisma db push)</li>
                   <li>At least one workspace created</li>
                   <li>AI config with API key (for full pipeline)</li>
-                  <li>Inngest dev server running (npx inngest-cli@latest dev)</li>
                 </ul>
               </div>
             </div>

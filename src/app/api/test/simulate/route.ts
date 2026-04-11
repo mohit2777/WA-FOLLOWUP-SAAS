@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { inngest } from "@/lib/inngest/client";
+import { handleIncomingMessage } from "@/lib/services/pipeline";
 
 /**
  * Test simulation API — bypasses WhatsApp/Retell external APIs and injects
@@ -138,25 +138,22 @@ async function handleWhatsAppSimulation(body: {
   });
 
   const hasAIConfig = !!aiConfig?.apiKey && !aiConfig.apiKey.includes("PLACEHOLDER");
-  let inngestEventSent = false;
+  let pipelineTriggered = false;
 
   if (hasAIConfig) {
-    // Trigger the real Inngest pipeline
+    // Trigger the AI pipeline directly
     try {
-      await inngest.send({
-        name: "lead/message.received",
-        data: {
-          workspaceId,
-          leadId: lead.id,
-          conversationId: conversation.id,
-          messageContent: message,
-          contactPhone: phone,
-          contactName: name || "Test User",
-        },
-      });
-      inngestEventSent = true;
+      handleIncomingMessage({
+        workspaceId,
+        leadId: lead.id,
+        conversationId: conversation.id,
+        messageContent: message,
+        contactPhone: phone,
+        contactName: name || "Test User",
+      }).catch((e) => console.warn("Pipeline error:", e.message));
+      pipelineTriggered = true;
     } catch (e: any) {
-      console.warn("Inngest send failed (dev server not running?):", e.message);
+      console.warn("Pipeline trigger failed:", e.message);
     }
   }
 
@@ -167,10 +164,10 @@ async function handleWhatsAppSimulation(body: {
       leadId: lead.id,
       conversationId: conversation.id,
       messageId: savedMessage.id,
-      inngestEventSent,
+      pipelineTriggered,
       hasAIConfig,
       note: hasAIConfig
-        ? "Message saved & Inngest event fired. The AI will qualify the lead and send a response. Check Inngest dashboard for progress."
+        ? "Message saved & AI pipeline triggered. The AI will qualify the lead and send a response."
         : "Message saved but NO AI config found. Configure an LLM provider in Settings → AI / LLM to enable auto-qualification.",
     },
   });
@@ -389,7 +386,7 @@ async function handleDemoConversation(body: {
     leadId: string;
     conversationId: string;
     messageId: string;
-    inngestEventSent: boolean;
+    pipelineTriggered: boolean;
   }> = [];
 
   // Upsert lead
@@ -441,24 +438,21 @@ async function handleDemoConversation(body: {
       },
     });
 
-    let inngestEventSent = false;
+    let pipelineTriggered = false;
 
     if (aiConfig?.apiKey && !aiConfig.apiKey.includes("PLACEHOLDER")) {
       try {
-        await inngest.send({
-          name: "lead/message.received",
-          data: {
-            workspaceId,
-            leadId: lead.id,
-            conversationId: conversation.id,
-            messageContent: messageText,
-            contactPhone: demo.phone,
-            contactName: demo.name,
-          },
-        });
-        inngestEventSent = true;
+        handleIncomingMessage({
+          workspaceId,
+          leadId: lead.id,
+          conversationId: conversation.id,
+          messageContent: messageText,
+          contactPhone: demo.phone,
+          contactName: demo.name,
+        }).catch((e) => console.warn("Pipeline error:", e.message));
+        pipelineTriggered = true;
       } catch (e: any) {
-        console.warn("Inngest send failed (dev server not running?):", e.message);
+        console.warn("Pipeline trigger failed:", e.message);
       }
     }
 
@@ -468,7 +462,7 @@ async function handleDemoConversation(body: {
       leadId: lead.id,
       conversationId: conversation.id,
       messageId: savedMessage.id,
-      inngestEventSent,
+      pipelineTriggered,
     });
   }
 
@@ -485,13 +479,13 @@ async function handleDemoConversation(body: {
       hasAIConfig: !!aiConfig?.apiKey,
       results,
       note: aiConfig?.apiKey
-        ? `All ${results.length} messages saved & Inngest events fired. The AI will process each message and respond. Check Inngest dashboard and the Conversations page for AI responses.`
+        ? `All ${results.length} messages saved & AI pipeline triggered. The AI will process each message and respond.`
         : `Messages saved but NO AI config found. Configure an LLM provider in Settings → AI / LLM to enable auto-qualification. Messages are visible in the Conversations page.`,
       nextSteps: [
         "Visit /dashboard/conversations to see the conversation",
         "Visit /dashboard/leads to see lead qualification updates",
         aiConfig?.apiKey
-          ? "Check Inngest dev dashboard (localhost:8288) for event processing"
+          ? "AI pipeline is processing messages in the background"
           : "Configure AI settings first, then re-run simulation",
       ],
     },

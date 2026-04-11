@@ -132,3 +132,43 @@ export function buildCallContext(leadInfo: {
     interests: (leadInfo.interests || []).join(", "),
   };
 }
+
+/**
+ * Builds an enriched context for Retell AI calls using the unified
+ * context — includes KB, full chat history summary, and call outcomes.
+ */
+export function buildEnrichedCallContext(unified: {
+  leadProfile: { name: string; company: string; score: number; tags: string[] };
+  chatHistory: Array<{ role: string; content: string }>;
+  callContext: string;
+  knowledgeContext: string;
+  conversationSummary?: string;
+}) {
+  const vars: Record<string, string> = {
+    lead_name: unified.leadProfile.name,
+    lead_company: unified.leadProfile.company,
+    qualification_score: String(unified.leadProfile.score),
+    lead_tags: unified.leadProfile.tags.join(", "),
+  };
+
+  // Use summary if available, otherwise last 10 messages
+  if (unified.conversationSummary) {
+    vars.conversation_summary = unified.conversationSummary;
+  } else {
+    vars.conversation_summary = unified.chatHistory
+      .slice(-10)
+      .map((m) => `${m.role.toUpperCase()}: ${m.content}`)
+      .join("\n");
+  }
+
+  if (unified.callContext) {
+    vars.previous_call_outcomes = unified.callContext;
+  }
+
+  if (unified.knowledgeContext) {
+    // Trim KB to fit Retell's variable limits (~4000 chars)
+    vars.knowledge_base = unified.knowledgeContext.slice(0, 4000);
+  }
+
+  return vars;
+}

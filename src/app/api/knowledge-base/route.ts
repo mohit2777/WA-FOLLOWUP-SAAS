@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
-import { inngest } from "@/lib/inngest/client";
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();

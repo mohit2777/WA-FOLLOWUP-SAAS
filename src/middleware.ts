@@ -12,7 +12,7 @@ const publicPaths = [
   "/forgot-password",
   "/reset-password",
   "/api/webhooks",
-  "/api/inngest",
+  "/api/cron",
   "/api/stripe/webhook",
   "/invite",
   "/onboarding",
