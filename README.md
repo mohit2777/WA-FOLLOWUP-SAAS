@@ -8,7 +8,7 @@ A multi-tenant SaaS for qualifying leads via WhatsApp and following up with AI p
 Next.js 14 App Router (Full-Stack)
 ├── Frontend: Dashboard, React Flow Sequence Builder, Lead Management
 ├── API Routes: Webhooks, CRUD, Auth
-├── Inngest: Workflow execution, delayed steps, background jobs
+├── Service Layer: Pipeline orchestration, sequence execution
 │
 ├── Supabase: PostgreSQL + pgvector + Storage
 ├── Prisma ORM: Schema & queries
@@ -60,7 +60,6 @@ No reply to follow-ups → Trigger Retell AI call
 - Meta Business account (WhatsApp Cloud API)
 - Retell AI account
 - At least one LLM API key (OpenAI required for embeddings)
-- Inngest account (for workflow execution)
 
 ### Installation
 
@@ -106,13 +105,6 @@ npm run dev
 3. Get your API key and Agent ID
 4. Configure webhook URL: `https://yourdomain.com/api/webhooks/retell`
 
-### Inngest Setup
-
-1. Sign up at [inngest.com](https://www.inngest.com)
-2. Get your signing key and event key
-3. Add the Inngest serve endpoint: already at `/api/inngest`
-4. Sync your functions via the Inngest dashboard
-
 ## Dashboard Pages
 
 | Page | Path | Description |
@@ -148,7 +140,7 @@ npm run dev
 - **Auth**: NextAuth.js v5
 - **UI**: Tailwind CSS, shadcn/ui patterns
 - **Flow Builder**: React Flow
-- **Workflows**: Inngest
+- **Workflows**: Service Layer (src/lib/services/pipeline.ts)
 - **State**: Zustand (client-side)
 - **Charts**: Recharts
 - **Toasts**: Sonner

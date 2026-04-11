@@ -140,7 +140,6 @@ async function runConversation(workspaceId: string, scenario: string): Promise<s
   console.log(`   Lead ID: ${res.data.leadId}`);
   console.log(`   Conversation ID: ${res.data.conversationId}`);
   console.log(`   AI Config: ${res.data.hasAIConfig ? "✅ Present" : "❌ Not configured"}`);
-  console.log(`   Inngest Events: ${res.data.results.filter((r: any) => r.inngestEventSent).length}/${res.data.messagesProcessed}`);
 
   if (!res.data.hasAIConfig) {
     console.log("\n⚠️  No AI config found. Messages are saved but won't be auto-qualified.");

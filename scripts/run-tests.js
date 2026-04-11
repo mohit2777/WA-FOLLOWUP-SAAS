@@ -35,7 +35,6 @@ async function main() {
   console.log("Lead ID:", t1.data?.leadId);
   console.log("Conversation ID:", t1.data?.conversationId);
   console.log("Message ID:", t1.data?.messageId);
-  console.log("Inngest Event Sent:", t1.data?.inngestEventSent);
   console.log("Has AI Config:", t1.data?.hasAIConfig);
   console.log("Note:", t1.data?.note?.slice(0, 100));
   const leadId1 = t1.data?.leadId;
@@ -55,7 +54,7 @@ async function main() {
   if (t2.data?.results) {
     console.log("Message details:");
     for (const r of t2.data.results) {
-      console.log(`  ${r.messageIndex + 1}. [Inngest: ${r.inngestEventSent ? "✅" : "❌"}] "${r.message.slice(0, 60)}..."`);
+      console.log(`  ${r.messageIndex + 1}. "${r.message.slice(0, 60)}..."`);
     }
   }
   const leadId2 = t2.data?.leadId;
