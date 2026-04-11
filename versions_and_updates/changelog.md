@@ -1,5 +1,42 @@
 # Changelog — Lead Qualification & Follow-Up System
 
+## v3.0.5 — Vercel Build Fixes
+
+### Build Pipeline
+- Updated `package.json` build script from `next build` to `prisma generate && next build` so Vercel always regenerates the Prisma client before compiling.
+- Added `postinstall: prisma generate` as a second safeguard for fresh installs and cached dependency environments.
+
+### Auth / Middleware Runtime Split
+- Added `src/lib/auth.config.ts` as an edge-safe shared NextAuth config.
+- Updated `src/lib/auth.ts` to extend the shared config with Prisma adapter and full providers for server-side auth flows.
+- Updated `src/middleware.ts` to use the edge-safe auth config instead of importing the full auth module, removing Node-only `bcryptjs` from the middleware import path.
+
+### Result
+- Local `npm run build` now completes successfully with Prisma generation included.
+- The original Vercel Prisma client initialization failure is addressed at the source.
+
+## v3.0.4 — Environment Model Updated for Supabase Edge Functions
+
+### Environment Template
+- Removed legacy `INNGEST_SIGNING_KEY` and `INNGEST_EVENT_KEY` entries from `.env.example`.
+- Replaced the old Inngest env section with a Supabase Edge Functions note clarifying that no extra app-level workflow env vars are currently required beyond the existing Supabase values.
+- Clarified that WhatsApp, Retell, AI provider, and calendar credential examples are optional global defaults; in the current product flow they are primarily configured per workspace inside the dashboard.
+
+### Deployment Guidance
+- Updated deployment guidance to treat Supabase Edge Functions as the workflow backend instead of asking for Inngest keys.
+- Kept the rest of the env template unchanged for auth, database, storage, email, billing, WhatsApp, Retell, and AI providers.
+
+## v3.0.3 — Environment Template Completion
+
+### Environment Configuration
+- Expanded `.env.example` to match the current codebase usage instead of the earlier partial template.
+- Added missing Stripe billing variables: secret key, webhook secret, and all monthly/yearly price IDs for Starter, Professional, and Enterprise plans.
+- Added optional `SUPABASE_EMAIL_QUEUE_URL` for deployments using the Supabase Edge Function email queue.
+
+### Deployment Readiness Notes
+- Verified that Google OAuth environment variables are currently required by `src/lib/auth.ts` because the Google provider is always registered.
+- Confirmed billing features are optional at runtime, but they remain disabled until the Stripe variables are populated.
+
 ## v3.0.2 — Repository Bootstrap and GitHub Push Preparation
 
 ### Repository Setup
