@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
     escapeCsv(lead.company || ""),
     lead.status,
     String(lead.score || 0),
-    escapeCsv(safeJsonParse(lead.tags, []).join("; ")),
+    escapeCsv((lead.tags || []).join("; ")),
     lead.createdAt.toISOString(),
     String(lead._count.conversations),
     String(lead._count.bookings),

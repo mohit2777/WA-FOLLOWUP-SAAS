@@ -65,12 +65,12 @@ export async function POST(req: NextRequest) {
     company: lead.company || undefined,
     score: lead.score,
     status: lead.status,
-    tags: safeJsonParse(lead.tags, []),
-    metadata: safeJsonParse(lead.metadata, {}) as Record<string, unknown>,
+    tags: lead.tags || [],
+    metadata: (lead.metadata || {}) as Record<string, unknown>,
     source: "LeadFlow AI",
   };
 
-  const fieldMapping = crmConfig.fieldMapping ? JSON.parse(crmConfig.fieldMapping) as Record<string, string> : null;
+  const fieldMapping = crmConfig.fieldMapping as Record<string, string> | null;
   let result;
   let action: "CREATE_LEAD" | "UPDATE_LEAD";
 

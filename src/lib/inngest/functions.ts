@@ -271,7 +271,7 @@ export const executeSequenceNode = inngest.createFunction(
       });
     });
 
-    const config = JSON.parse(node.config || '{}') as Record<string, any>;
+    const config = (node.config || {}) as Record<string, any>;
     const flowData = sequence!.flowData as any;
     const lead = enrollment.lead;
 
@@ -639,12 +639,12 @@ export const syncLeadToCrm = inngest.createFunction(
         company: lead.company || undefined,
         score: lead.score,
         status: lead.status,
-        tags: JSON.parse(lead.tags || '[]'),
-        metadata: JSON.parse(lead.metadata || '{}') as Record<string, unknown> || undefined,
+        tags: lead.tags || [],
+        metadata: (lead.metadata || {}) as Record<string, unknown>,
         source: "LeadFlow AI",
       };
 
-      const fieldMapping = crmConfig.fieldMapping ? JSON.parse(crmConfig.fieldMapping) as Record<string, string> : null;
+      const fieldMapping = crmConfig.fieldMapping as Record<string, string> | null;
       let result;
       let action: "CREATE_LEAD" | "UPDATE_LEAD";
 
