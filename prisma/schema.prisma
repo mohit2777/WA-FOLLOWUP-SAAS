@@ -1,10 +1,13 @@
 generator client {
   provider        = "prisma-client-js"
-  }
+  previewFeatures = ["postgresqlExtensions"]
+}
 
 datasource db {
-  provider = "sqlite"
+  provider   = "postgresql"
   url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [vector]
 }
 
 // ─── AUTH & MULTI-TENANCY ─────────────────────────────────────
@@ -33,12 +36,12 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-  refresh_token     String? 
-  access_token      String? 
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
   expires_at        Int?
   token_type        String?
   scope             String?
-  id_token          String? 
+  id_token          String? @db.Text
   session_state     String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -116,10 +119,10 @@ model Workspace {
 }
 
 model WorkspaceMember {
-  id          String   @id @default(cuid())
+  id          String     @id @default(cuid())
   workspaceId String
   userId      String
-  role        String @default("MEMBER")
+  role        MemberRole @default(MEMBER)
   createdAt   DateTime   @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -132,10 +135,10 @@ model WorkspaceInvitation {
   id          String       @id @default(cuid())
   workspaceId String
   email       String
-  role        String   @default("MEMBER")
+  role        MemberRole   @default(MEMBER)
   token       String       @unique
   invitedBy   String       // userId of inviter
-  status      String @default("PENDING")
+  status      InviteStatus @default(PENDING)
   expiresAt   DateTime
   createdAt   DateTime     @default(now())
 
@@ -143,6 +146,19 @@ model WorkspaceInvitation {
 
   @@unique([workspaceId, email])
   @@index([token])
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
 }
 
 // ─── INTEGRATION CONFIGS ──────────────────────────────────────
@@ -153,7 +169,7 @@ model WhatsAppConfig {
   phoneNumberId     String
   businessAccountId String
   wabaId            String? // WhatsApp Business Account ID from Embedded Signup
-  accessToken       String  
+  accessToken       String  @db.Text
   verifyToken       String
   webhookSecret     String?
   isActive          Boolean @default(false)
@@ -169,7 +185,7 @@ model WhatsAppConfig {
 model RetellConfig {
   id          String  @id @default(cuid())
   workspaceId String  @unique
-  apiKey      String  
+  apiKey      String  @db.Text
   agentId     String?
   fromNumber  String? // The number Retell uses for outbound calls
   isActive    Boolean @default(false)
@@ -178,11 +194,11 @@ model RetellConfig {
 }
 
 model CalendarConfig {
-  id           String       @id @default(cuid())
+  id           String           @id @default(cuid())
   workspaceId  String
-  provider     String
-  accessToken  String       
-  refreshToken String?      
+  provider     CalendarProvider
+  accessToken  String           @db.Text
+  refreshToken String?          @db.Text
   calendarId   String?
   isActive     Boolean      @default(false)
   expiresAt    DateTime?
@@ -194,18 +210,30 @@ model CalendarConfig {
   @@unique([workspaceId, provider])
 }
 
+enum CalendarProvider {
+  GOOGLE
+  OUTLOOK
+  CALENDLY
+}
+
 model AIConfig {
-  id          String     @id @default(cuid())
-  workspaceId String     @unique
-  provider    String @default("OPENAI")
-  apiKey      String     
-  model       String     @default("gpt-4o")
+  id          String      @id @default(cuid())
+  workspaceId String      @unique
+  provider    LLMProvider @default(OPENAI)
+  apiKey      String      @db.Text
+  model       String      @default("gpt-4o")
 
   // Qualification prompt
-  systemPrompt String?  
-  qualificationCriteria String? // { budget: true, timeline: true, ... }
+  systemPrompt          String? @db.Text
+  qualificationCriteria Json?   // { budget: true, timeline: true, ... }
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+enum LLMProvider {
+  OPENAI
+  ANTHROPIC
+  GEMINI
 }
 
 // ─── LEADS ────────────────────────────────────────────────────
@@ -218,10 +246,10 @@ model Lead {
   name          String?
   email         String?
   company       String?
-  status        String @default("NEW")
+  status        LeadStatus @default(NEW)
   score         Int        @default(0) // 0-100 qualification score
-  tags          String?   // JSON array as string
-  metadata      String?      // flexible extra data from qualification
+  tags          String[]
+  metadata      Json?      // flexible extra data from qualification
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 
@@ -237,14 +265,25 @@ model Lead {
   @@index([workspaceId, createdAt])
 }
 
+enum LeadStatus {
+  NEW
+  QUALIFYING
+  QUALIFIED
+  INTERESTED
+  NOT_INTERESTED
+  BOOKED
+  CONVERTED
+  LOST
+}
+
 // ─── CONVERSATIONS ────────────────────────────────────────────
 
 model Conversation {
   id          String   @id @default(cuid())
   workspaceId String
   leadId      String
-  channel     String @default("WHATSAPP")
-  isActive    Boolean  @default(true)
+  channel     ConversationChannel @default(WHATSAPP)
+  isActive    Boolean             @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -255,18 +294,29 @@ model Conversation {
   @@index([workspaceId, leadId])
 }
 
+enum ConversationChannel {
+  WHATSAPP
+  AI_CALL
+}
+
 model Message {
   id             String      @id @default(cuid())
   conversationId String
-  role           String
-  content        String      
+  role           MessageRole
+  content        String      @db.Text
   whatsappMsgId  String?     @unique
-  metadata       String?
+  metadata       Json?
   createdAt      DateTime    @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
 }
 
 // ─── SEQUENCES (FOLLOW-UP FLOWS) ──────────────────────────────
@@ -278,7 +328,7 @@ model Sequence {
   description String?
   isActive    Boolean  @default(false)
   isDefault   Boolean  @default(false)
-  flowData    String     // React Flow node/edge data
+  flowData    Json     // React Flow node/edge data
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -290,12 +340,12 @@ model Sequence {
 }
 
 model SequenceNode {
-  id         String       @id @default(cuid())
+  id         String   @id @default(cuid())
   sequenceId String
-  nodeId     String       // matches React Flow node id
-  type       String
-  config     String         // node-specific config
-  position   String         // { x, y } for React Flow
+  nodeId     String   // matches React Flow node id
+  type       NodeType
+  config     Json     // node-specific config
+  position   Json     // { x, y } for React Flow
   order      Int          @default(0)
 
   sequence Sequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
@@ -303,16 +353,28 @@ model SequenceNode {
   @@unique([sequenceId, nodeId])
 }
 
+enum NodeType {
+  TRIGGER
+  WAIT
+  SEND_MESSAGE
+  AI_CALL
+  CONDITION
+  QUALIFY_CHECK
+  UPDATE_STATUS
+  BOOK_MEETING
+  END
+}
+
 model SequenceEnrollment {
   id           String           @id @default(cuid())
   sequenceId   String
   leadId       String
   currentNodeId String?
-  status       String @default("ACTIVE")
+  status       EnrollmentStatus @default(ACTIVE)
   startedAt    DateTime         @default(now())
   completedAt  DateTime?
   pausedAt     DateTime?
-  metadata     String?            // track retries, attempts, etc.
+  metadata     Json?            // track retries, attempts, etc.
 
   sequence Sequence @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
   lead     Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
@@ -321,25 +383,49 @@ model SequenceEnrollment {
   @@index([leadId])
 }
 
+enum EnrollmentStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
 // ─── AI CALLS (RETELL) ────────────────────────────────────────
 
 model CallLog {
-  id            String    @id @default(cuid())
+  id            String      @id @default(cuid())
   leadId        String
-  retellCallId  String    @unique
-  status        String @default("INITIATED")
-  duration      Int?       // seconds
-  transcript    String?    
-  summary       String?    
-  outcome       String?
+  retellCallId  String      @unique
+  status        CallStatus  @default(INITIATED)
+  duration      Int?        // seconds
+  transcript    String?     @db.Text
+  summary       String?     @db.Text
+  outcome       CallOutcome?
   recordingUrl  String?
-  metadata      String?
+  metadata      Json?
   createdAt     DateTime   @default(now())
   endedAt       DateTime?
 
   lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@index([leadId])
+}
+
+enum CallStatus {
+  INITIATED
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  NO_ANSWER
+}
+
+enum CallOutcome {
+  BOOKED
+  INTERESTED
+  NOT_INTERESTED
+  CALLBACK_REQUESTED
+  VOICEMAIL
 }
 
 // ─── BOOKINGS ─────────────────────────────────────────────────
@@ -353,8 +439,8 @@ model Booking {
   startTime       DateTime
   endTime         DateTime
   meetingLink     String?
-  notes           String?  
-  status          String @default("CONFIRMED")
+  notes           String?       @db.Text
+  status          BookingStatus @default(CONFIRMED)
   createdAt       DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -362,6 +448,13 @@ model Booking {
 
   @@index([workspaceId, startTime])
   @@index([leadId])
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
 }
 
 // ─── KNOWLEDGE BASE (RAG) ────────────────────────────────────
@@ -383,12 +476,12 @@ model KnowledgeDocument {
   id              String       @id @default(cuid())
   knowledgeBaseId String
   title           String
-  sourceType      String
-  content         String?      
+  sourceType      DocumentSource
+  content         String?        @db.Text
   fileUrl         String?
   fileSize        Int?
-  chunkCount      Int          @default(0)
-  status          String @default("PROCESSING")
+  chunkCount      Int            @default(0)
+  status          DocumentStatus @default(PROCESSING)
   createdAt       DateTime     @default(now())
 
   knowledgeBase KnowledgeBase      @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
@@ -397,12 +490,24 @@ model KnowledgeDocument {
   @@index([knowledgeBaseId])
 }
 
+enum DocumentSource {
+  TEXT
+  PDF
+  URL
+}
+
+enum DocumentStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
 model DocumentChunk {
   id         String @id @default(cuid())
   documentId String
-  content    String 
-  embedding  String? // OpenAI ada-002 dimensions
-  metadata   String?
+  content    String @db.Text
+  embedding  Unsupported("vector(1536)")? // OpenAI ada-002 dimensions
+  metadata   Json?
   chunkIndex Int
 
   document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
@@ -415,15 +520,15 @@ model DocumentChunk {
 model CrmConfig {
   id            String      @id @default(cuid())
   workspaceId   String      @unique
-  provider      String
-  apiKey        String      
+  provider      CrmProvider
+  apiKey        String      @db.Text
   instanceUrl   String?     // Salesforce instance URL, LeadSquared host, etc.
-  refreshToken  String?     
-  accessToken   String?     
+  refreshToken  String?     @db.Text
+  accessToken   String?     @db.Text
   isActive      Boolean     @default(false)
   syncOnQualify Boolean     @default(true)  // Auto-sync when lead becomes QUALIFIED
   syncOnBooked  Boolean     @default(true)  // Auto-sync when booking is created
-  fieldMapping  String?       // Custom field mapping: { "leadflow_field": "crm_field" }
+  fieldMapping  Json?       // Custom field mapping: { "leadflow_field": "crm_field" }
   minScoreToSync Int        @default(70)    // Minimum score to auto-sync
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
@@ -435,13 +540,13 @@ model CrmSyncLog {
   id           String        @id @default(cuid())
   workspaceId  String
   leadId       String
-  provider     String
+  provider     CrmProvider
   crmRecordId  String?       // ID of the record in the CRM
-  action       String
-  status       String @default("PENDING")
-  payload      String?         // Data sent to CRM
-  response     String?         // Response from CRM
-  errorMessage String?       
+  action       CrmSyncAction
+  status       CrmSyncStatus @default(PENDING)
+  payload      Json?         // Data sent to CRM
+  response     Json?         // Response from CRM
+  errorMessage String?       @db.Text
   createdAt    DateTime      @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -449,6 +554,26 @@ model CrmSyncLog {
 
   @@index([workspaceId, createdAt])
   @@index([leadId])
+}
+
+enum CrmProvider {
+  SALESFORCE
+  HUBSPOT
+  LEADSQUARED
+}
+
+enum CrmSyncAction {
+  CREATE_LEAD
+  UPDATE_LEAD
+  CREATE_CONTACT
+  CREATE_DEAL
+}
+
+enum CrmSyncStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  RETRYING
 }
 
 // ─── BILLING & SUBSCRIPTIONS ──────────────────────────────────
