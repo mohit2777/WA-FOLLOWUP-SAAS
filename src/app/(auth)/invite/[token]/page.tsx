@@ -33,7 +33,12 @@ export default function InviteAcceptPage() {
         }
         return r.json();
       })
-      .then((data) => setInvite(data.invitation))
+      .then((data) => setInvite({
+        workspaceName: data.workspace?.name || data.workspaceName || "",
+        email: data.email,
+        role: data.role,
+        expiresAt: data.expiresAt,
+      }))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [token]);

@@ -5,15 +5,39 @@ import GoogleProvider from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { checkLoginLockout, recordFailedLogin, clearLoginAttempts } from "@/lib/rate-limit";
+import { generateSlug } from "@/lib/utils";
 import authConfig from "@/lib/auth.config";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   adapter: PrismaAdapter(prisma),
+  events: {
+    // When a brand-new user signs up via Google, auto-create a workspace
+    async createUser({ user }) {
+      if (!user.id || !user.name) return;
+      const existing = await prisma.workspaceMember.findFirst({
+        where: { userId: user.id },
+      });
+      if (!existing) {
+        const wsName = `${user.name}'s Workspace`;
+        await prisma.workspace.create({
+          data: {
+            name: wsName,
+            slug: generateSlug(wsName) + "-" + Date.now().toString(36),
+            ownerId: user.id,
+            members: {
+              create: { userId: user.id, role: "OWNER" },
+            },
+          },
+        });
+      }
+    },
+  },
   providers: [
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      allowDangerousEmailAccountLinking: true,
     }),
     CredentialsProvider({
       name: "credentials",

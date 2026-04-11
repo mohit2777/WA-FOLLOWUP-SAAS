@@ -1,5 +1,24 @@
 # Changelog — Lead Qualification & Follow-Up System
 
+## v3.0.6 — PostgreSQL Schema Migration (Fix Production 500)
+
+### Root Cause
+- `prisma/schema.prisma` was using `provider = "sqlite"` (leftover from local dev). Vercel was generating a SQLite Prisma client that could not connect to Supabase PostgreSQL at runtime, causing a 500 on every page.
+
+### Changes
+- Restored `provider = "postgresql"` with `directUrl = env("DIRECT_URL")` and `extensions = [vector]`.
+- Re-added `previewFeatures = ["postgresqlExtensions"]` in the generator block.
+- Restored all Prisma enums: `InviteStatus`, `MemberRole`, `CalendarProvider`, `LLMProvider`, `LeadStatus`, `ConversationChannel`, `MessageRole`, `NodeType`, `EnrollmentStatus`, `CallStatus`, `CallOutcome`, `BookingStatus`, `DocumentSource`, `DocumentStatus`, `CrmProvider`, `CrmSyncAction`, `CrmSyncStatus`.
+- Restored `@db.Text` on all long-text fields (tokens, transcripts, prompts, etc.).
+- Restored `Json` type on structured fields (metadata, flowData, config, qualificationCriteria, fieldMapping, etc.).
+- Restored `Unsupported("vector(1536)")` on `DocumentChunk.embedding` for pgvector.
+- Added `DIRECT_URL` placeholder to `.env` so local `prisma validate` passes.
+- All models from post-backup additions retained: `Subscription`, `UsageRecord`, `AuditLog`, `ApiKey`, `NotificationPreference`.
+
+### Next Steps Required
+- Set `DATABASE_URL` (with `?pgbouncer=true`) and `DIRECT_URL` (direct connection) in Vercel Environment Variables.
+- Run `npx prisma db push` with the real Supabase PostgreSQL URL to create all tables.
+
 ## v3.0.5 — Vercel Build Fixes
 
 ### Build Pipeline
