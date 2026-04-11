@@ -1,0 +1,66 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+
+export async function GET(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+
+  const sequences = await prisma.sequence.findMany({
+    where: { workspaceId: membership.workspaceId },
+    include: {
+      _count: { select: { enrollments: true, nodes: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  return NextResponse.json(sequences);
+}
+
+export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+
+  const { name, description, flowData, nodes } = await req.json();
+
+  if (!name) {
+    return NextResponse.json({ error: "Name is required" }, { status: 400 });
+  }
+
+  const sequence = await prisma.$transaction(async (tx) => {
+    const seq = await tx.sequence.create({
+      data: {
+        workspaceId: membership.workspaceId,
+        name,
+        description,
+        flowData: flowData || { nodes: [], edges: [] },
+      },
+    });
+
+    // Create nodes if provided
+    if (nodes && Array.isArray(nodes)) {
+      for (const node of nodes) {
+        await tx.sequenceNode.create({
+          data: {
+            sequenceId: seq.id,
+            nodeId: node.id,
+            type: node.type,
+            config: node.data || {},
+            position: node.position || { x: 0, y: 0 },
+            order: node.order || 0,
+          },
+        });
+      }
+    }
+
+    return seq;
+  });
+
+  return NextResponse.json(sequence, { status: 201 });
+}

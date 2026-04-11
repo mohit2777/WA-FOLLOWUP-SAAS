@@ -1,0 +1,109 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { createCrmClient } from "@/lib/crm";
+
+// GET /api/crm — get CRM config for current workspace
+export async function GET() {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+
+  const config = await prisma.crmConfig.findUnique({
+    where: { workspaceId: membership.workspaceId },
+    select: {
+      id: true,
+      provider: true,
+      instanceUrl: true,
+      isActive: true,
+      syncOnQualify: true,
+      syncOnBooked: true,
+      fieldMapping: true,
+      minScoreToSync: true,
+      createdAt: true,
+      updatedAt: true,
+      // Never expose raw keys
+    },
+  });
+
+  return NextResponse.json({ config });
+}
+
+// PUT /api/crm — create or update CRM config
+export async function PUT(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
+  }
+
+  const workspaceId = membership.workspaceId;
+  const body = await req.json();
+
+  const { provider, apiKey, instanceUrl, accessToken, isActive, syncOnQualify, syncOnBooked, fieldMapping, minScoreToSync } = body;
+
+  if (!provider) {
+    return NextResponse.json({ error: "Provider is required" }, { status: 400 });
+  }
+
+  const config = await prisma.crmConfig.upsert({
+    where: { workspaceId },
+    create: {
+      workspaceId,
+      provider,
+      apiKey: apiKey || "",
+      instanceUrl,
+      accessToken,
+      isActive: isActive ?? false,
+      syncOnQualify: syncOnQualify ?? true,
+      syncOnBooked: syncOnBooked ?? true,
+      fieldMapping: fieldMapping || undefined,
+      minScoreToSync: minScoreToSync ?? 70,
+    },
+    update: {
+      provider,
+      ...(apiKey !== undefined && { apiKey }),
+      ...(instanceUrl !== undefined && { instanceUrl }),
+      ...(accessToken !== undefined && { accessToken }),
+      ...(isActive !== undefined && { isActive }),
+      ...(syncOnQualify !== undefined && { syncOnQualify }),
+      ...(syncOnBooked !== undefined && { syncOnBooked }),
+      ...(fieldMapping !== undefined && { fieldMapping }),
+      ...(minScoreToSync !== undefined && { minScoreToSync }),
+    },
+  });
+
+  return NextResponse.json({ id: config.id, provider: config.provider, isActive: config.isActive });
+}
+
+// POST /api/crm — test CRM connection
+export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  if (!["OWNER", "ADMIN"].includes(membership.role)) {
+    return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
+  }
+
+  const body = await req.json();
+  const { provider, apiKey, instanceUrl, accessToken } = body;
+
+  if (!provider || !apiKey) {
+    return NextResponse.json({ error: "Provider and API key are required" }, { status: 400 });
+  }
+
+  try {
+    const client = createCrmClient({ provider, apiKey, instanceUrl, accessToken });
+    const result = await client.testConnection();
+    return NextResponse.json(result);
+  } catch (err) {
+    return NextResponse.json({ connected: false, error: String(err) });
+  }
+}

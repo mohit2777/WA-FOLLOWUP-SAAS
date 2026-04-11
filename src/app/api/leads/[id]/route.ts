@@ -1,0 +1,70 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+
+  const lead = await prisma.lead.findFirst({
+    where: { id: params.id, workspaceId: membership.workspaceId },
+    include: {
+      conversations: {
+        include: {
+          messages: { orderBy: { createdAt: "asc" } },
+        },
+        orderBy: { updatedAt: "desc" },
+      },
+      bookings: { orderBy: { startTime: "desc" } },
+      callLogs: { orderBy: { createdAt: "desc" } },
+      sequenceEnrollments: {
+        include: { sequence: { select: { id: true, name: true } } },
+        orderBy: { startedAt: "desc" },
+      },
+    },
+  });
+
+  if (!lead) {
+    return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+  }
+
+  return NextResponse.json(lead);
+}
+
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+
+  // Verify lead belongs to the user's workspace
+  const existing = await prisma.lead.findFirst({
+    where: { id: params.id, workspaceId: membership.workspaceId },
+  });
+  if (!existing) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+
+  const body = await req.json();
+  const allowedFields = ["name", "email", "company", "status", "tags", "score"];
+  const updateData: any = {};
+
+  for (const field of allowedFields) {
+    if (body[field] !== undefined) updateData[field] = body[field];
+  }
+
+  const lead = await prisma.lead.update({
+    where: { id: params.id },
+    data: updateData,
+  });
+
+  return NextResponse.json(lead);
+}
