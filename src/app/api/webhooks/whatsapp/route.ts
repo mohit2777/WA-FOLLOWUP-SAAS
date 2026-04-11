@@ -11,8 +11,14 @@ export async function GET(req: NextRequest) {
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
 
-  if (mode === "subscribe" && token) {
-    // Find workspace with matching verify token
+  if (mode === "subscribe" && token && challenge) {
+    // 1. Check app-level verify token (env var — for initial Meta app setup)
+    const appVerifyToken = process.env.WHATSAPP_VERIFY_TOKEN;
+    if (appVerifyToken && token === appVerifyToken) {
+      return new NextResponse(challenge, { status: 200 });
+    }
+
+    // 2. Check per-workspace verify tokens (DB — for Embedded Signup flows)
     const config = await prisma.whatsAppConfig.findFirst({
       where: { verifyToken: token },
     });
