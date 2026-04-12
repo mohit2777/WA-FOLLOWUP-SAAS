@@ -13,12 +13,17 @@ import type { LLMProvider } from "@/lib/ai/llm";
  * Call this on a schedule (e.g. every minute via Supabase pg_cron,
  * Vercel cron, or an external cron service).
  *
- * GET /api/cron/sequences?key=CRON_SECRET
+ * GET /api/cron/sequences
+ * Authorization: Bearer CRON_SECRET
  */
 export async function GET(req: NextRequest) {
-  // Verify cron secret to prevent unauthorized access
-  const key = req.nextUrl.searchParams.get("key");
-  if (key !== process.env.CRON_SECRET) {
+  // Verify cron secret via Authorization header (falls back to query param for backwards compat)
+  const authHeader = req.headers.get("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+  const queryKey = req.nextUrl.searchParams.get("key");
+  const secret = bearerToken || queryKey;
+
+  if (secret !== process.env.CRON_SECRET) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

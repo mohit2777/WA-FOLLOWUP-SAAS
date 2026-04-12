@@ -11,6 +11,60 @@ function extractErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+// ─── SSRF Protection ──────────────────────────────────────────
+
+const ALLOWED_CRM_DOMAINS: Record<CrmProvider, RegExp[]> = {
+  SALESFORCE: [/^https:\/\/[a-z0-9-]+\.(salesforce\.com|force\.com|my\.salesforce\.com)$/i],
+  HUBSPOT: [], // HubSpot uses API key, no instanceUrl
+  LEADSQUARED: [/^https:\/\/[a-z0-9-]+\.leadsquared\.com$/i],
+};
+
+function validateCrmUrl(url: string, provider: CrmProvider): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("Invalid CRM instance URL");
+  }
+
+  // Must be HTTPS
+  if (parsed.protocol !== "https:") {
+    throw new Error("CRM instance URL must use HTTPS");
+  }
+
+  // Block private/internal IP ranges
+  const hostname = parsed.hostname;
+  const privatePatterns = [
+    /^localhost$/i,
+    /^127\./,
+    /^10\./,
+    /^172\.(1[6-9]|2\d|3[01])\./,
+    /^192\.168\./,
+    /^169\.254\./,  // AWS metadata
+    /^0\./,
+    /^\[::1\]$/,
+    /^\[fd/i,       // IPv6 private
+    /^\[fe80:/i,    // IPv6 link-local
+    /^metadata\.google\.internal$/i,
+  ];
+
+  for (const pattern of privatePatterns) {
+    if (pattern.test(hostname)) {
+      throw new Error("CRM instance URL cannot point to internal/private addresses");
+    }
+  }
+
+  // Validate against allowed domain patterns for the provider
+  const allowedPatterns = ALLOWED_CRM_DOMAINS[provider];
+  if (allowedPatterns && allowedPatterns.length > 0) {
+    const origin = parsed.origin;
+    const isAllowed = allowedPatterns.some((p) => p.test(origin));
+    if (!isAllowed) {
+      throw new Error(`CRM instance URL must be a valid ${provider} domain`);
+    }
+  }
+}
+
 // ─── TYPES ────────────────────────────────────────────────────
 
 export interface CrmLeadData {
@@ -270,6 +324,7 @@ export function createCrmClient(config: CrmConfigData): CrmClient {
       if (!config.instanceUrl || !config.accessToken) {
         throw new Error("Salesforce requires instanceUrl and accessToken");
       }
+      validateCrmUrl(config.instanceUrl, "SALESFORCE");
       return createSalesforceClient(config.instanceUrl, config.accessToken);
 
     case "HUBSPOT":
@@ -279,6 +334,7 @@ export function createCrmClient(config: CrmConfigData): CrmClient {
       if (!config.instanceUrl) {
         throw new Error("LeadSquared requires instance host URL");
       }
+      validateCrmUrl(config.instanceUrl, "LEADSQUARED");
       // For LeadSquared, apiKey = accessKey, and we store secretKey in accessToken field
       const secretKey = config.accessToken || "";
       return createLeadSquaredClient(config.instanceUrl, config.apiKey, secretKey);

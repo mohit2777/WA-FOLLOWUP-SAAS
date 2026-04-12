@@ -29,20 +29,23 @@ export async function POST(req: NextRequest) {
 
     const workspaceId = callLog.lead.workspaceId;
 
-    // Verify webhook signature (mandatory when config exists)
+    // Verify webhook signature (mandatory)
     const retellConfig = await prisma.retellConfig.findUnique({
       where: { workspaceId },
     });
 
-    if (retellConfig) {
-      const signature = req.headers.get("x-retell-signature");
-      if (!signature) {
-        return NextResponse.json({ error: "Missing signature" }, { status: 401 });
-      }
-      const isValid = RetellClient.verifyWebhook(rawBody, retellConfig.apiKey, signature);
-      if (!isValid) {
-        return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
-      }
+    if (!retellConfig) {
+      console.error(`Retell webhook rejected: no retellConfig for workspace ${workspaceId}`);
+      return NextResponse.json({ error: "No Retell config" }, { status: 403 });
+    }
+
+    const signature = req.headers.get("x-retell-signature");
+    if (!signature) {
+      return NextResponse.json({ error: "Missing signature" }, { status: 401 });
+    }
+    const isValid = RetellClient.verifyWebhook(rawBody, retellConfig.apiKey, signature);
+    if (!isValid) {
+      return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
     }
 
     switch (event.event) {

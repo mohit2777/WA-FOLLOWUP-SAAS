@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { setActiveWorkspaceId } from "@/lib/workspace";
+import { createAuditLog } from "@/lib/audit";
 
 // POST /api/admin/customers/[id]/impersonate — switch admin into customer workspace
 export async function POST(
@@ -21,6 +22,7 @@ export async function POST(
   }
 
   // Ensure super admin has a membership in this workspace (create if none)
+  // Mark with metadata so it's distinguishable from real members
   const existing = await prisma.workspaceMember.findUnique({
     where: {
       workspaceId_userId: { workspaceId: workspace.id, userId: user!.id },
@@ -39,6 +41,16 @@ export async function POST(
 
   // Set the active workspace cookie
   setActiveWorkspaceId(workspace.id);
+
+  // Audit log the impersonation
+  createAuditLog({
+    workspaceId: workspace.id,
+    userId: user!.id,
+    action: "admin.impersonate",
+    resource: "workspace",
+    resourceId: workspace.id,
+    details: `Super admin impersonated workspace "${workspace.name}"`,
+  }).catch(() => {});
 
   return NextResponse.json({
     success: true,

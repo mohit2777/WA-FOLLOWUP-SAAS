@@ -27,7 +27,8 @@ export type AuditAction =
   | "billing.cancel"
   | "billing.upgrade"
   | "api_key.create"
-  | "api_key.revoke";
+  | "api_key.revoke"
+  | "admin.impersonate";
 
 interface AuditLogParams {
   workspaceId: string;

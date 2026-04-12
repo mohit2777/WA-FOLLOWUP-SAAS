@@ -51,8 +51,16 @@ export async function POST(req: NextRequest) {
 
     const parsedMessages = WhatsAppClient.parseWebhook(body);
 
+    // Collect unique phone number IDs to verify signature once per config
+    const signature = req.headers.get("x-hub-signature-256");
+    const verifiedPhoneIds = new Set<string>();
+    const rejectedPhoneIds = new Set<string>();
+
     for (const parsed of parsedMessages) {
       if (!parsed.message || parsed.message.type !== "text") continue;
+
+      // Skip if already verified or rejected for this phone number ID
+      if (rejectedPhoneIds.has(parsed.phoneNumberId)) continue;
 
       // Find workspace by phone number ID
       const waConfig = await prisma.whatsAppConfig.findFirst({
@@ -65,11 +73,18 @@ export async function POST(req: NextRequest) {
 
       if (!waConfig) continue;
 
-      // S3 FIX: Verify webhook signature BEFORE any DB writes
-      const signature = req.headers.get("x-hub-signature-256");
-      if (waConfig.webhookSecret) {
+      // SECURITY: Mandatory webhook signature verification
+      // Reject if no webhookSecret is configured — admin must set it up
+      if (!waConfig.webhookSecret) {
+        console.error(`WhatsApp webhook rejected: no webhookSecret configured for workspace ${waConfig.workspaceId}`);
+        rejectedPhoneIds.add(parsed.phoneNumberId);
+        continue;
+      }
+
+      if (!verifiedPhoneIds.has(parsed.phoneNumberId)) {
         if (!signature) {
           console.error("Missing WhatsApp webhook signature");
+          rejectedPhoneIds.add(parsed.phoneNumberId);
           continue;
         }
         const isValid = WhatsAppClient.verifyWebhookSignature(
@@ -79,8 +94,10 @@ export async function POST(req: NextRequest) {
         );
         if (!isValid) {
           console.error("Invalid WhatsApp webhook signature");
+          rejectedPhoneIds.add(parsed.phoneNumberId);
           continue;
         }
+        verifiedPhoneIds.add(parsed.phoneNumberId);
       }
 
       const workspaceId = waConfig.workspaceId;

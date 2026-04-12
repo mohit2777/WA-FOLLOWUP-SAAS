@@ -68,7 +68,12 @@ export async function POST(req: NextRequest) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    const fileName = `${membership.workspaceId}/${knowledgeBaseId}/${Date.now()}-${file.name}`;
+    // SECURITY: Sanitize filename to prevent path traversal
+    const safeName = file.name
+      .replace(/[/\\]/g, "_")     // strip path separators
+      .replace(/\.\./g, "_")      // strip parent directory references
+      .replace(/[^a-zA-Z0-9._-]/g, "_"); // whitelist safe chars
+    const fileName = `${membership.workspaceId}/${knowledgeBaseId}/${Date.now()}-${safeName}`;
 
     const sb = getSupabase();
     const { error } = await sb.storage

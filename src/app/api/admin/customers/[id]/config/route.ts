@@ -105,7 +105,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   return NextResponse.json({ status: "updated", section });
 }
 
-// GET /api/admin/customers/[id]/config — get full config (including secrets) for admin
+// GET /api/admin/customers/[id]/config — get config for admin (secrets redacted)
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const { error } = await requireSuperAdmin();
   if (error) return error;
@@ -123,9 +123,46 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
   }
 
-  return NextResponse.json({
-    whatsapp: workspace.whatsappConfig,
-    retell: workspace.retellConfig,
-    ai: workspace.aiConfig,
-  });
+  // Redact secrets — show only last 4 chars
+  function mask(value: string | null | undefined): string | null {
+    if (!value) return null;
+    if (value.length <= 4) return "****";
+    return "****" + value.slice(-4);
+  }
+
+  const whatsapp = workspace.whatsappConfig
+    ? {
+        id: workspace.whatsappConfig.id,
+        phoneNumberId: workspace.whatsappConfig.phoneNumberId,
+        businessAccountId: workspace.whatsappConfig.businessAccountId,
+        displayPhoneNumber: workspace.whatsappConfig.displayPhoneNumber,
+        accessToken: mask(workspace.whatsappConfig.accessToken),
+        verifyToken: mask(workspace.whatsappConfig.verifyToken),
+        webhookSecret: mask(workspace.whatsappConfig.webhookSecret),
+        isActive: workspace.whatsappConfig.isActive,
+      }
+    : null;
+
+  const retell = workspace.retellConfig
+    ? {
+        id: workspace.retellConfig.id,
+        agentId: workspace.retellConfig.agentId,
+        fromNumber: workspace.retellConfig.fromNumber,
+        apiKey: mask(workspace.retellConfig.apiKey),
+        isActive: workspace.retellConfig.isActive,
+      }
+    : null;
+
+  const ai = workspace.aiConfig
+    ? {
+        id: workspace.aiConfig.id,
+        provider: workspace.aiConfig.provider,
+        model: workspace.aiConfig.model,
+        apiKey: mask(workspace.aiConfig.apiKey),
+        systemPrompt: workspace.aiConfig.systemPrompt,
+        qualificationCriteria: workspace.aiConfig.qualificationCriteria,
+      }
+    : null;
+
+  return NextResponse.json({ whatsapp, retell, ai });
 }

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { sendInviteEmail } from "@/lib/email";
 import { createAuditLog } from "@/lib/audit";
+import { checkPlanLimit } from "@/lib/stripe";
 import crypto from "crypto";
 
 // GET /api/team — list workspace members + pending invitations
@@ -50,6 +51,28 @@ export async function POST(req: NextRequest) {
 
   if (!email || typeof email !== "string") {
     return NextResponse.json({ error: "Email is required" }, { status: 400 });
+  }
+
+  // SECURITY: Validate role is a valid enum value and prevent privilege escalation
+  const ALLOWED_ROLES = ["MEMBER", "ADMIN"] as const;
+  if (!ALLOWED_ROLES.includes(role)) {
+    return NextResponse.json({ error: "Invalid role. Allowed: MEMBER, ADMIN" }, { status: 400 });
+  }
+  // Only OWNER can invite as ADMIN
+  if (role === "ADMIN" && membership.role !== "OWNER") {
+    return NextResponse.json({ error: "Only workspace owners can invite admins" }, { status: 403 });
+  }
+
+  // SECURITY: Enforce plan seat limit server-side
+  const currentMemberCount = await prisma.workspaceMember.count({
+    where: { workspaceId: membership.workspaceId },
+  });
+  const seatCheck = await checkPlanLimit(membership.workspaceId, "teamMembers", currentMemberCount);
+  if (!seatCheck.allowed) {
+    return NextResponse.json(
+      { error: `Team member limit reached (${seatCheck.limit}). Upgrade your plan to add more members.` },
+      { status: 403 }
+    );
   }
 
   const normalizedEmail = email.toLowerCase().trim();
