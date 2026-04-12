@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { toast } from "sonner";
-import { Save, Loader2, Eye, EyeOff, ExternalLink, RefreshCw, CheckCircle2, XCircle, Phone, MessageSquare, Plus, AlertTriangle, Trash2 } from "lucide-react";
+import { Save, Loader2, Eye, EyeOff, ExternalLink, RefreshCw, CheckCircle2, XCircle, Phone, MessageSquare, Plus, AlertTriangle, Trash2, Search, Globe } from "lucide-react";
 
 interface ConfigState {
   workspace: { id: string; name: string };
@@ -52,6 +52,32 @@ interface RetellNumber {
   nickname?: string;
 }
 
+interface TwilioCountry {
+  code: string;
+  iso: string;
+  name: string;
+  prefix: string;
+}
+
+interface TwilioAvailableNumber {
+  phoneNumber: string;
+  friendlyName: string;
+  locality: string | null;
+  region: string | null;
+  isoCountry: string;
+  capabilities: { voice: boolean; sms: boolean };
+}
+
+interface TwilioOwnedNumber {
+  sid: string;
+  phoneNumber: string;
+  friendlyName: string;
+  country: string;
+  purchasedAt: string;
+  retellImported: boolean;
+  isActive: boolean;
+}
+
 export default function SettingsPage() {
   const [config, setConfig] = useState<ConfigState>(defaultConfig);
   const [loading, setLoading] = useState(true);
@@ -66,11 +92,21 @@ export default function SettingsPage() {
   // Embedded Signup state
   const [embeddedSignupLoading, setEmbeddedSignupLoading] = useState(false);
 
-  // Retell number provisioning state
+  // Retell number provisioning state (legacy)
   const [retellNumbers, setRetellNumbers] = useState<RetellNumber[]>([]);
   const [retellNumbersLoading, setRetellNumbersLoading] = useState(false);
+
+  // Twilio phone number provisioning state
+  const [twilioCountries, setTwilioCountries] = useState<TwilioCountry[]>([]);
+  const [selectedCountry, setSelectedCountry] = useState("US");
+  const [availableNumbers, setAvailableNumbers] = useState<TwilioAvailableNumber[]>([]);
+  const [ownedNumbers, setOwnedNumbers] = useState<TwilioOwnedNumber[]>([]);
+  const [searchingNumbers, setSearchingNumbers] = useState(false);
   const [purchasingNumber, setPurchasingNumber] = useState(false);
+  const [numberType, setNumberType] = useState<"local" | "mobile" | "tollFree">("local");
   const [areaCode, setAreaCode] = useState("");
+  const [showNumberBrowser, setShowNumberBrowser] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
 
   // Retell agents & voices state
   const [retellAgents, setRetellAgents] = useState<any[]>([]);
@@ -301,7 +337,7 @@ export default function SettingsPage() {
     }
   }, []);
 
-  // ── Retell Phone Numbers ──
+  // ── Retell Phone Numbers (legacy) ──
   async function loadRetellNumbers() {
     setRetellNumbersLoading(true);
     try {
@@ -315,30 +351,97 @@ export default function SettingsPage() {
     }
   }
 
-  async function purchaseRetellNumber() {
+  // ── Twilio Phone Numbers ──
+  async function loadTwilioCountries() {
+    try {
+      const resp = await fetch("/api/twilio/countries");
+      const data = await resp.json();
+      setTwilioCountries(data.countries || []);
+    } catch { /* ignore */ }
+  }
+
+  async function loadOwnedNumbers() {
+    try {
+      const resp = await fetch("/api/twilio/numbers");
+      const data = await resp.json();
+      setOwnedNumbers(data.numbers || []);
+    } catch { /* ignore */ }
+  }
+
+  async function searchNumbers() {
+    setSearchingNumbers(true);
+    setPlanError(null);
+    setAvailableNumbers([]);
+    try {
+      const params = new URLSearchParams({ country: selectedCountry, type: numberType });
+      if (areaCode) params.set("areaCode", areaCode);
+      const resp = await fetch(`/api/twilio/numbers/available?${params}`);
+      const data = await resp.json();
+      if (!resp.ok) {
+        if (resp.status === 403) {
+          setPlanError(data.error);
+        } else {
+          toast.error(data.error || "No numbers found");
+        }
+        return;
+      }
+      setAvailableNumbers(data.numbers || []);
+      if (data.numbers?.length === 0) {
+        toast.error("No numbers available for this country/area. Try a different country or number type.");
+      }
+    } catch {
+      toast.error("Failed to search numbers");
+    } finally {
+      setSearchingNumbers(false);
+    }
+  }
+
+  async function purchaseTwilioNumber(phoneNumber: string) {
     setPurchasingNumber(true);
     try {
-      const resp = await fetch("/api/retell/numbers", {
+      const resp = await fetch("/api/twilio/numbers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ areaCode: areaCode || undefined }),
+        body: JSON.stringify({ phoneNumber, country: selectedCountry }),
       });
-      if (!resp.ok) {
-        const err = await resp.json();
-        throw new Error(err.error || "Failed to purchase number");
-      }
       const data = await resp.json();
-      toast.success(`Number ${data.phoneNumber} purchased and assigned!`);
+      if (!resp.ok) {
+        if (resp.status === 403) setPlanError(data.error);
+        else toast.error(data.error || "Failed to purchase");
+        return;
+      }
+      toast.success(`Number ${data.number.phoneNumber} activated!`);
       setConfig((prev) => ({
         ...prev,
-        retell: { ...prev.retell, fromNumber: data.phoneNumber },
+        retell: { ...prev.retell, fromNumber: data.number.phoneNumber },
       }));
-      setAreaCode("");
-      loadRetellNumbers();
-    } catch (err: any) {
-      toast.error(err.message);
+      setAvailableNumbers([]);
+      setShowNumberBrowser(false);
+      loadOwnedNumbers();
+    } catch {
+      toast.error("Purchase failed");
     } finally {
       setPurchasingNumber(false);
+    }
+  }
+
+  async function releaseTwilioNumber(sid: string) {
+    if (!confirm("Are you sure you want to release this number? This cannot be undone.")) return;
+    try {
+      const resp = await fetch("/api/twilio/numbers", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sid }),
+      });
+      if (resp.ok) {
+        toast.success("Number released");
+        loadOwnedNumbers();
+      } else {
+        const data = await resp.json();
+        toast.error(data.error || "Failed to release");
+      }
+    } catch {
+      toast.error("Failed to release number");
     }
   }
 
@@ -671,15 +774,15 @@ export default function SettingsPage() {
               </div>
             ))}
 
-            {/* Phone Number Provisioning */}
+            {/* Phone Number Provisioning — Twilio */}
             <div className="border rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Phone className="h-5 w-5 text-blue-600" />
                   <div>
-                    <p className="text-sm font-medium">Phone Number for AI Calling</p>
+                    <p className="text-sm font-medium">Phone Numbers for AI Calling</p>
                     <p className="text-xs text-muted-foreground">
-                      Purchase a phone number via Retell (~$2/month)
+                      Get a local number in any country — auto-provisioned via Twilio
                     </p>
                   </div>
                 </div>
@@ -690,55 +793,167 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              <div className="flex gap-2 items-end">
-                <div className="flex-1">
-                  <label className="text-xs text-muted-foreground">
-                    Area code (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={areaCode}
-                    onChange={(e) => setAreaCode(e.target.value)}
-                    placeholder="e.g., 415"
-                    className="w-full px-3 py-2 border rounded-xl text-sm mt-1 bg-background"
-                    maxLength={3}
-                  />
-                </div>
-                <button
-                  onClick={purchaseRetellNumber}
-                  disabled={purchasingNumber || !config.retell.apiKey}
-                  className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {purchasingNumber ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
-                  Purchase Number
-                </button>
-              </div>
-
-              {retellNumbers.length > 0 && (
-                <div className="space-y-1 mt-2">
+              {/* Owned numbers */}
+              {ownedNumbers.length > 0 && (
+                <div className="space-y-1.5">
                   <p className="text-xs font-medium text-muted-foreground">Your numbers:</p>
-                  {retellNumbers.map((n) => (
-                    <div key={n.phone_number} className="flex items-center justify-between py-1 text-sm">
-                      <span>{n.phone_number_pretty || n.phone_number}</span>
-                      {n.phone_number === config.retell.fromNumber && (
-                        <span className="text-xs text-green-600 font-medium">Active</span>
-                      )}
+                  {ownedNumbers.map((n) => (
+                    <div key={n.sid} className="flex items-center justify-between py-2 px-3 bg-accent/30 rounded-lg">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium">{n.phoneNumber}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">{n.country}</span>
+                        {n.retellImported && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-green-100 text-green-700">Retell ✓</span>
+                        )}
+                        {n.isActive && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">Active</span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => releaseTwilioNumber(n.sid)}
+                        className="text-xs text-red-500 hover:text-red-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   ))}
                 </div>
               )}
 
-              {config.retell.apiKey && !retellNumbersLoading && retellNumbers.length === 0 && (
+              {/* Plan upgrade notice */}
+              {planError && (
+                <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 text-yellow-600 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-xs font-medium text-yellow-800">{planError}</p>
+                    <a href="/dashboard/billing" className="text-xs text-yellow-700 underline mt-0.5 inline-block">
+                      Upgrade your plan →
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {/* Get a number button */}
+              {!showNumberBrowser ? (
                 <button
-                  onClick={loadRetellNumbers}
-                  className="text-xs text-primary hover:underline"
+                  onClick={() => {
+                    setShowNumberBrowser(true);
+                    if (twilioCountries.length === 0) loadTwilioCountries();
+                    if (ownedNumbers.length === 0) loadOwnedNumbers();
+                  }}
+                  className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700 w-full justify-center"
                 >
-                  Load existing numbers
+                  <Plus className="h-4 w-4" />
+                  Get a Phone Number
                 </button>
+              ) : (
+                <div className="border rounded-lg p-3 space-y-3 bg-muted/20">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium">Browse Available Numbers</p>
+                    <button onClick={() => { setShowNumberBrowser(false); setAvailableNumbers([]); setPlanError(null); }} className="text-xs text-muted-foreground hover:text-foreground">
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="text-[10px] text-muted-foreground uppercase font-medium">Country</label>
+                      <select
+                        value={selectedCountry}
+                        onChange={(e) => { setSelectedCountry(e.target.value); setAvailableNumbers([]); }}
+                        className="w-full px-2 py-1.5 border rounded-lg text-sm bg-background mt-0.5"
+                      >
+                        {twilioCountries.length > 0 ? (
+                          twilioCountries.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.prefix} {c.name}
+                            </option>
+                          ))
+                        ) : (
+                          <>
+                            <option value="US">+1 United States</option>
+                            <option value="IN">+91 India</option>
+                            <option value="GB">+44 United Kingdom</option>
+                            <option value="CA">+1 Canada</option>
+                            <option value="AU">+61 Australia</option>
+                            <option value="SG">+65 Singapore</option>
+                            <option value="AE">+971 UAE</option>
+                            <option value="DE">+49 Germany</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-muted-foreground uppercase font-medium">Type</label>
+                      <select
+                        value={numberType}
+                        onChange={(e) => setNumberType(e.target.value as any)}
+                        className="w-full px-2 py-1.5 border rounded-lg text-sm bg-background mt-0.5"
+                      >
+                        <option value="local">Local</option>
+                        <option value="mobile">Mobile</option>
+                        <option value="tollFree">Toll-Free</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-muted-foreground uppercase font-medium">Area Code</label>
+                      <input
+                        type="text"
+                        value={areaCode}
+                        onChange={(e) => setAreaCode(e.target.value.replace(/\D/g, ""))}
+                        placeholder="Any"
+                        maxLength={5}
+                        className="w-full px-2 py-1.5 border rounded-lg text-sm bg-background mt-0.5"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={searchNumbers}
+                    disabled={searchingNumbers}
+                    className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90 disabled:opacity-50 w-full justify-center"
+                  >
+                    {searchingNumbers ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Search className="h-4 w-4" />
+                    )}
+                    Search Numbers
+                  </button>
+
+                  {/* Available numbers list */}
+                  {availableNumbers.length > 0 && (
+                    <div className="space-y-1 max-h-60 overflow-y-auto">
+                      {availableNumbers.map((n) => (
+                        <div key={n.phoneNumber} className="flex items-center justify-between py-2 px-3 bg-background border rounded-lg hover:bg-accent/30 transition-colors">
+                          <div>
+                            <p className="text-sm font-mono font-medium">{n.phoneNumber}</p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {[n.locality, n.region, n.isoCountry].filter(Boolean).join(", ")}
+                              {n.capabilities.sms && " · SMS"}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => purchaseTwilioNumber(n.phoneNumber)}
+                            disabled={purchasingNumber}
+                            className="flex items-center gap-1 bg-green-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 disabled:opacity-50"
+                          >
+                            {purchasingNumber ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3 w-3" />
+                            )}
+                            Activate
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="text-[10px] text-muted-foreground">
+                    Numbers cost ~$1–2/month via Twilio. They are auto-assigned to your Retell agent for AI calling.
+                  </p>
+                </div>
               )}
             </div>
 

@@ -92,6 +92,7 @@ model Workspace {
   name      String
   slug      String   @unique
   ownerId   String
+  metadata  Json?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

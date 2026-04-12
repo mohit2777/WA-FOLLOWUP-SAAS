@@ -84,6 +84,27 @@ export class RetellClient {
     });
   }
 
+  /**
+   * Import a Twilio phone number into Retell.
+   * Uses Retell's BYOC (Bring Your Own Carrier) via Twilio credentials.
+   */
+  async importTwilioNumber(params: {
+    phoneNumber: string;
+    twilioAccountSid: string;
+    twilioAuthToken: string;
+    nickname?: string;
+  }) {
+    return this.client.phoneNumber.import({
+      phone_number: params.phoneNumber,
+      telephony_provider: "twilio",
+      telephony_credentials: {
+        twilio_account_sid: params.twilioAccountSid,
+        twilio_auth_token: params.twilioAuthToken,
+      },
+      nickname: params.nickname,
+    } as any);
+  }
+
   static verifyWebhook(payload: string, apiKey: string, signature: string): boolean {
     try {
       Retell.verify(payload, apiKey, signature);

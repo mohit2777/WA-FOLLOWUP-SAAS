@@ -27,6 +27,7 @@ export interface PlanConfig {
     aiCallsPerMonth: number;
     whatsappMessagesPerMonth: number;
     knowledgeBases: number;
+    phoneNumbers: number;
   };
   features: string[];
 }
@@ -43,6 +44,7 @@ export const PLANS: Record<string, PlanConfig> = {
       aiCallsPerMonth: 10,
       whatsappMessagesPerMonth: 100,
       knowledgeBases: 1,
+      phoneNumbers: 0,
     },
     features: [
       "50 leads",
@@ -63,6 +65,7 @@ export const PLANS: Record<string, PlanConfig> = {
       aiCallsPerMonth: 100,
       whatsappMessagesPerMonth: 1000,
       knowledgeBases: 3,
+      phoneNumbers: 1,
     },
     features: [
       "500 leads",
@@ -85,6 +88,7 @@ export const PLANS: Record<string, PlanConfig> = {
       aiCallsPerMonth: 500,
       whatsappMessagesPerMonth: 10000,
       knowledgeBases: 10,
+      phoneNumbers: 3,
     },
     features: [
       "5,000 leads",
@@ -109,6 +113,7 @@ export const PLANS: Record<string, PlanConfig> = {
       aiCallsPerMonth: -1,
       whatsappMessagesPerMonth: -1,
       knowledgeBases: -1,
+      phoneNumbers: 10,
     },
     features: [
       "Unlimited leads",
