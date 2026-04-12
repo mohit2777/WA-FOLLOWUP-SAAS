@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   User,
@@ -13,6 +14,12 @@ import {
   Building,
   Mail,
   Tag,
+  UserCheck,
+  Shield,
+  Send,
+  ChevronDown,
+  ChevronUp,
+  FileText,
 } from "lucide-react";
 
 interface Message {
@@ -40,6 +47,7 @@ interface CallLog {
   status: string;
   duration: number | null;
   summary: string | null;
+  transcript: string | null;
   outcome: string | null;
   createdAt: string;
   endedAt: string | null;
@@ -49,6 +57,7 @@ interface ConversationData {
   conversation: {
     id: string;
     channel: string;
+    isAiEnabled: boolean;
     createdAt: string;
     lead: Lead;
     messages: Message[];
@@ -62,6 +71,9 @@ export default function ConversationThreadPage() {
   const [data, setData] = useState<ConversationData | null>(null);
   const [loading, setLoading] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [messageInput, setMessageInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [expandedTranscript, setExpandedTranscript] = useState<string | null>(null);
 
   const fetchConversation = useCallback(async () => {
     const res = await fetch(`/api/conversations/${conversationId}`);
@@ -82,6 +94,73 @@ export default function ConversationThreadPage() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [data?.conversation.messages.length]);
+
+  async function toggleHandover() {
+    if (!data) return;
+    const newVal = !data.conversation.isAiEnabled;
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isAiEnabled: newVal }),
+      });
+      if (res.ok) {
+        setData((prev) => prev ? {
+          ...prev,
+          conversation: { ...prev.conversation, isAiEnabled: newVal },
+        } : prev);
+        toast.success(newVal ? "AI chatbot re-enabled" : "Switched to human agent");
+      }
+    } catch {
+      toast.error("Failed to toggle handover");
+    }
+  }
+
+  async function sendMessage() {
+    if (!messageInput.trim() || sending) return;
+    setSending(true);
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: messageInput.trim() }),
+      });
+      if (res.ok) {
+        setMessageInput("");
+        fetchConversation();
+      } else {
+        const err = await res.json();
+        toast.error(err.error || "Failed to send");
+      }
+    } catch {
+      toast.error("Failed to send message");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function updateLeadStatus(status: string) {
+    if (!data) return;
+    try {
+      const res = await fetch(`/api/leads/${data.conversation.lead.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        setData((prev) => prev ? {
+          ...prev,
+          conversation: {
+            ...prev.conversation,
+            lead: { ...prev.conversation.lead, status },
+          },
+        } : prev);
+        toast.success(`Lead marked as ${status}`);
+      }
+    } catch {
+      toast.error("Failed to update status");
+    }
+  }
 
   function timeAgo(date: string) {
     const diff = Date.now() - new Date(date).getTime();
@@ -172,9 +251,29 @@ export default function ConversationThreadPage() {
             </div>
             <p className="text-xs text-muted-foreground">{lead.whatsappPhone}</p>
           </div>
-          <div className="flex items-center gap-1 text-sm">
-            <Star className="h-4 w-4 text-yellow-500" />
-            <span className="font-medium">{lead.score}</span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={toggleHandover}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                conversation.isAiEnabled
+                  ? "bg-green-100 text-green-700 hover:bg-green-200"
+                  : "bg-orange-100 text-orange-700 hover:bg-orange-200"
+              }`}
+            >
+              {conversation.isAiEnabled ? (
+                <>
+                  <Bot className="h-3.5 w-3.5" /> AI Active
+                </>
+              ) : (
+                <>
+                  <UserCheck className="h-3.5 w-3.5" /> Human Mode
+                </>
+              )}
+            </button>
+            <div className="flex items-center gap-1 text-sm">
+              <Star className="h-4 w-4 text-yellow-500" />
+              <span className="font-medium">{lead.score}</span>
+            </div>
           </div>
         </div>
 
@@ -213,7 +312,7 @@ export default function ConversationThreadPage() {
                       <Bot className="h-3 w-3 opacity-60" />
                     )}
                     <span className="text-[10px] opacity-60">
-                      {isUser ? "Lead" : "AI"}
+                      {isUser ? "Lead" : msg.metadata?.source === "human_agent" ? "Agent" : "AI"}
                     </span>
                   </div>
                   <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
@@ -230,9 +329,36 @@ export default function ConversationThreadPage() {
           })}
           <div ref={messagesEndRef} />
         </div>
+
+        {/* Message input bar */}
+        <div className="border-t pt-3 pb-1">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={messageInput}
+              onChange={(e) => setMessageInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
+              placeholder={conversation.isAiEnabled ? "AI is handling this conversation..." : "Type a message..."}
+              disabled={conversation.isAiEnabled}
+              className="flex-1 px-3 py-2 border rounded-xl text-sm bg-background disabled:opacity-50 disabled:cursor-not-allowed"
+            />
+            <button
+              onClick={sendMessage}
+              disabled={sending || !messageInput.trim() || conversation.isAiEnabled}
+              className="flex items-center gap-1.5 bg-primary text-primary-foreground px-4 py-2 rounded-xl text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </div>
+          {conversation.isAiEnabled && (
+            <p className="text-[10px] text-muted-foreground mt-1">
+              Switch to Human Mode to send messages manually
+            </p>
+          )}
+        </div>
       </div>
 
-      {/* Right sidebar — Lead info & call history */}
+      {/* Right sidebar — Lead info, qualification & call history */}
       <div className="w-72 border-l pl-4 space-y-5 overflow-y-auto hidden lg:block">
         <div>
           <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
@@ -266,6 +392,32 @@ export default function ConversationThreadPage() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+
+        {/* Qualification Actions */}
+        <div>
+          <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+            Qualification
+          </h3>
+          <div className="grid grid-cols-2 gap-1.5">
+            {[
+              { status: "QUALIFIED", label: "Qualified", color: "bg-emerald-100 text-emerald-700 hover:bg-emerald-200" },
+              { status: "INTERESTED", label: "Interested", color: "bg-green-100 text-green-700 hover:bg-green-200" },
+              { status: "NOT_INTERESTED", label: "Not Interested", color: "bg-red-100 text-red-700 hover:bg-red-200" },
+              { status: "BOOKED", label: "Booked", color: "bg-purple-100 text-purple-700 hover:bg-purple-200" },
+            ].map(({ status, label, color }) => (
+              <button
+                key={status}
+                onClick={() => updateLeadStatus(status)}
+                disabled={lead.status === status}
+                className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                  lead.status === status ? color + " ring-1 ring-offset-1" : color
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -312,6 +464,27 @@ export default function ConversationThreadPage() {
                     <p className="text-xs text-muted-foreground line-clamp-3">
                       {call.summary}
                     </p>
+                  )}
+                  {call.transcript && (
+                    <div className="mt-1">
+                      <button
+                        onClick={() => setExpandedTranscript(expandedTranscript === call.id ? null : call.id)}
+                        className="flex items-center gap-1 text-[10px] text-primary hover:underline"
+                      >
+                        <FileText className="h-3 w-3" />
+                        {expandedTranscript === call.id ? "Hide" : "View"} Transcript
+                        {expandedTranscript === call.id ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" />
+                        )}
+                      </button>
+                      {expandedTranscript === call.id && (
+                        <div className="mt-1.5 bg-background rounded p-2 text-[11px] text-muted-foreground max-h-40 overflow-y-auto whitespace-pre-wrap border">
+                          {call.transcript}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               ))}

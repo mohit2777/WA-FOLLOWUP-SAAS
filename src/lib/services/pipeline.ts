@@ -262,11 +262,32 @@ export async function executeSequenceNode(data: {
   const flowData = sequence!.flowData as any;
   const lead = enrollment.lead;
 
+  // Skip follow-up nodes if lead is already qualified/booked/converted
+  const skipStatuses = ["QUALIFIED", "BOOKED", "CONVERTED"];
+  if (skipStatuses.includes(lead.status) && ["SEND_MESSAGE", "SCHEDULED_MESSAGE", "WAIT"].includes(node.type)) {
+    // Complete the enrollment — no need to follow up with qualified leads
+    await prisma.sequenceEnrollment.update({
+      where: { id: enrollmentId },
+      data: {
+        status: "COMPLETED",
+        completedAt: new Date(),
+        metadata: {
+          ...(enrollment.metadata as any || {}),
+          skipReason: `lead_already_${lead.status.toLowerCase()}`,
+        },
+      },
+    });
+    return;
+  }
+
   switch (node.type) {
     case "WAIT": {
       // Schedule the next node execution after the wait period
-      const waitHours = config.hours || 1;
-      const executeAt = new Date(Date.now() + waitHours * 3600000);
+      const waitDays = config.days || 0;
+      const waitHours = config.hours || 0;
+      const waitMinutes = config.minutes || 0;
+      const totalMs = (waitDays * 86400000) + (waitHours * 3600000) + (waitMinutes * 60000);
+      const executeAt = new Date(Date.now() + (totalMs || 3600000)); // default 1h if all zero
 
       // Store scheduled execution in enrollment metadata
       await prisma.sequenceEnrollment.update({
@@ -386,6 +407,41 @@ export async function executeSequenceNode(data: {
       break;
     }
 
+    case "SCHEDULED_MESSAGE": {
+      // Calculate exact target time: enrollment start + days offset, at specific time
+      const delayDays = config.days || 0;
+      const targetTime = config.time || "11:00";
+      const [targetHour, targetMinute] = targetTime.split(":").map(Number);
+
+      // Base date: enrollment started + delay days
+      const baseDate = new Date(enrollment.startedAt);
+      baseDate.setDate(baseDate.getDate() + delayDays);
+      baseDate.setHours(targetHour, targetMinute, 0, 0);
+
+      // If the target time already passed, schedule for the next day
+      const executeAt = baseDate.getTime() > Date.now()
+        ? baseDate
+        : new Date(baseDate.getTime() + 86400000);
+
+      // Store scheduled execution
+      const schedEdges = flowData.edges || [];
+      const schedNextEdge = schedEdges.find((e: any) => e.source === nodeId);
+
+      await prisma.sequenceEnrollment.update({
+        where: { id: enrollmentId },
+        data: {
+          metadata: {
+            scheduledNodeId: schedNextEdge?.target || null,
+            executeAt: executeAt.toISOString(),
+            waitNodeId: nodeId,
+            scheduledMessage: config.message || "",
+          },
+        },
+      });
+      // The cron processor will pick this up, check if lead is qualified, and send
+      return;
+    }
+
     case "END": {
       await prisma.sequenceEnrollment.update({
         where: { id: enrollmentId },
@@ -395,8 +451,8 @@ export async function executeSequenceNode(data: {
     }
   }
 
-  // Find next node (END and WAIT are terminal — other nodes follow the first edge)
-  const terminalTypes = ["END", "WAIT"];
+  // Find next node (END, WAIT, and SCHEDULED_MESSAGE are terminal — other nodes follow the first edge)
+  const terminalTypes = ["END", "WAIT", "SCHEDULED_MESSAGE"];
   if (!terminalTypes.includes(node.type)) {
     const edges = flowData.edges || [];
     const nextEdge = edges.find((e: any) => e.source === nodeId);

@@ -3,6 +3,14 @@
 import { Handle, Position, NodeProps } from "reactflow";
 import { Clock } from "lucide-react";
 
+function formatWaitLabel(data: any): string {
+  const parts: string[] = [];
+  if (data.days && data.days > 0) parts.push(`${data.days}d`);
+  if (data.hours && data.hours > 0) parts.push(`${data.hours}h`);
+  if (data.minutes && data.minutes > 0) parts.push(`${data.minutes}m`);
+  return parts.length > 0 ? `Wait ${parts.join(" ")}` : "Wait 1h";
+}
+
 export default function WaitNode({ data, selected }: NodeProps) {
   return (
     <div
@@ -24,7 +32,7 @@ export default function WaitNode({ data, selected }: NodeProps) {
             Wait
           </p>
           <p className="text-xs font-semibold text-gray-800">
-            {data.label || `Wait ${data.hours || 1}h`}
+            {data.label || formatWaitLabel(data)}
           </p>
         </div>
       </div>

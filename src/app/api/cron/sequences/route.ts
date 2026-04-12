@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { executeSequenceNode } from "@/lib/services/pipeline";
+import { createWhatsAppClient } from "@/lib/whatsapp";
+import { buildUnifiedContext } from "@/lib/ai/context";
+import { generateFollowUp } from "@/lib/ai/follow-up";
+import type { LLMProvider } from "@/lib/ai/llm";
 
 /**
  * Cron endpoint to process scheduled sequence nodes (WAIT delays).
@@ -28,7 +32,7 @@ export async function GET(req: NextRequest) {
         metadata: { not: Prisma.DbNull },
       },
       include: {
-        lead: { select: { workspaceId: true } },
+        lead: { select: { id: true, workspaceId: true, status: true, whatsappPhone: true, name: true, whatsappName: true, company: true } },
       },
     });
 
@@ -41,6 +45,84 @@ export async function GET(req: NextRequest) {
       const executeAt = new Date(meta.executeAt);
       if (executeAt > now) continue;
 
+      const lead = enrollment.lead;
+
+      // Skip if lead is already qualified/booked/converted
+      const skipStatuses = ["QUALIFIED", "BOOKED", "CONVERTED"];
+      if (skipStatuses.includes(lead.status)) {
+        await prisma.sequenceEnrollment.update({
+          where: { id: enrollment.id },
+          data: {
+            status: "COMPLETED",
+            completedAt: new Date(),
+            metadata: {
+              ...(meta || {}),
+              scheduledNodeId: null,
+              executeAt: null,
+              skipReason: `lead_already_${lead.status.toLowerCase()}`,
+            },
+          },
+        });
+        processed++;
+        continue;
+      }
+
+      // Handle scheduled message nodes — send the message before advancing
+      if (meta.scheduledMessage) {
+        try {
+          const waConfig = await prisma.whatsAppConfig.findUnique({
+            where: { workspaceId: lead.workspaceId },
+          });
+          if (waConfig) {
+            const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
+
+            // Try AI-generated follow-up, fall back to template
+            let message = meta.scheduledMessage;
+            const aiConfig = await prisma.aIConfig.findUnique({ where: { workspaceId: lead.workspaceId } });
+            if (aiConfig?.apiKey) {
+              try {
+                const ctx = await buildUnifiedContext(lead.workspaceId, lead.id, undefined, aiConfig.apiKey);
+                const followUp = await generateFollowUp(
+                  aiConfig.provider as LLMProvider,
+                  aiConfig.apiKey,
+                  aiConfig.model,
+                  ctx,
+                  { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 }
+                );
+                message = followUp.message;
+              } catch {
+                // fallback to template
+              }
+            }
+
+            // Template variable replacement
+            message = message
+              .replace("{{name}}", lead.name || lead.whatsappName || "there")
+              .replace("{{company}}", lead.company || "your company");
+
+            await client.sendTextMessage(lead.whatsappPhone, message);
+
+            // Save message to conversation
+            const conversation = await prisma.conversation.findFirst({
+              where: { leadId: lead.id, workspaceId: lead.workspaceId },
+              orderBy: { updatedAt: "desc" },
+            });
+            if (conversation) {
+              await prisma.message.create({
+                data: {
+                  conversationId: conversation.id,
+                  role: "ASSISTANT",
+                  content: message,
+                  metadata: { source: "scheduled_message", nodeId: meta.waitNodeId },
+                },
+              });
+            }
+          }
+        } catch (e) {
+          console.error(`Scheduled message error for enrollment ${enrollment.id}:`, e);
+        }
+      }
+
       // Clear the scheduled metadata before executing
       await prisma.sequenceEnrollment.update({
         where: { id: enrollment.id },
@@ -49,6 +131,7 @@ export async function GET(req: NextRequest) {
             ...(meta || {}),
             scheduledNodeId: null,
             executeAt: null,
+            scheduledMessage: null,
           },
         },
       });

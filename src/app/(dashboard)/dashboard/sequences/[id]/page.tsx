@@ -28,6 +28,7 @@ import {
   PhoneCall,
   StopCircle,
   Zap,
+  CalendarClock,
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -35,6 +36,7 @@ import { toast } from "sonner";
 import TriggerNode from "@/components/sequences/nodes/TriggerNode";
 import WaitNode from "@/components/sequences/nodes/WaitNode";
 import SendMessageNode from "@/components/sequences/nodes/SendMessageNode";
+import ScheduledMessageNode from "@/components/sequences/nodes/ScheduledMessageNode";
 import AICallNode from "@/components/sequences/nodes/AICallNode";
 import EndNode from "@/components/sequences/nodes/EndNode";
 
@@ -42,6 +44,7 @@ const nodeTypes = {
   trigger: TriggerNode,
   wait: WaitNode,
   sendMessage: SendMessageNode,
+  scheduledMessage: ScheduledMessageNode,
   aiCall: AICallNode,
   end: EndNode,
 };
@@ -50,6 +53,7 @@ const nodeTypeMap: Record<string, string> = {
   trigger: "TRIGGER",
   wait: "WAIT",
   sendMessage: "SEND_MESSAGE",
+  scheduledMessage: "SCHEDULED_MESSAGE",
   aiCall: "AI_CALL",
   end: "END",
 };
@@ -68,6 +72,12 @@ const toolboxItems = [
     color: "bg-blue-100 text-blue-700",
   },
   {
+    type: "scheduledMessage",
+    label: "Scheduled Message",
+    icon: CalendarClock,
+    color: "bg-teal-100 text-teal-700",
+  },
+  {
     type: "aiCall",
     label: "AI Phone Call",
     icon: PhoneCall,
@@ -82,8 +92,9 @@ const toolboxItems = [
 ];
 
 const defaultNodeData: Record<string, any> = {
-  wait: { hours: 1, label: "Wait 1 hour" },
+  wait: { days: 0, hours: 1, minutes: 0, label: "Wait 1h" },
   sendMessage: { message: "Hey {{name}}, just following up!", label: "Send Message" },
+  scheduledMessage: { days: 2, time: "11:00", message: "Hey {{name}}, following up!", label: "Scheduled Message" },
   aiCall: { label: "AI Phone Call" },
   end: { label: "End Sequence" },
 };
@@ -368,22 +379,81 @@ function SequenceBuilderInner() {
 
               {/* Wait node config */}
               {selectedNode.type === "wait" && (
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground">
-                    Wait (hours)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={selectedNode.data.hours || 1}
-                    onChange={(e) =>
-                      updateNodeData(selectedNode.id, {
-                        hours: parseInt(e.target.value) || 1,
-                        label: `Wait ${e.target.value}h`,
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
-                  />
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Days
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={selectedNode.data.days || 0}
+                      onChange={(e) => {
+                        const days = parseInt(e.target.value) || 0;
+                        const h = selectedNode.data.hours || 0;
+                        const m = selectedNode.data.minutes || 0;
+                        const parts = [];
+                        if (days > 0) parts.push(`${days}d`);
+                        if (h > 0) parts.push(`${h}h`);
+                        if (m > 0) parts.push(`${m}m`);
+                        updateNodeData(selectedNode.id, {
+                          days,
+                          label: parts.length ? `Wait ${parts.join(" ")}` : "Wait",
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Hours
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={23}
+                      value={selectedNode.data.hours || 0}
+                      onChange={(e) => {
+                        const hours = parseInt(e.target.value) || 0;
+                        const d = selectedNode.data.days || 0;
+                        const m = selectedNode.data.minutes || 0;
+                        const parts = [];
+                        if (d > 0) parts.push(`${d}d`);
+                        if (hours > 0) parts.push(`${hours}h`);
+                        if (m > 0) parts.push(`${m}m`);
+                        updateNodeData(selectedNode.id, {
+                          hours,
+                          label: parts.length ? `Wait ${parts.join(" ")}` : "Wait",
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Minutes
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={59}
+                      value={selectedNode.data.minutes || 0}
+                      onChange={(e) => {
+                        const minutes = parseInt(e.target.value) || 0;
+                        const d = selectedNode.data.days || 0;
+                        const h = selectedNode.data.hours || 0;
+                        const parts = [];
+                        if (d > 0) parts.push(`${d}d`);
+                        if (h > 0) parts.push(`${h}h`);
+                        if (minutes > 0) parts.push(`${minutes}m`);
+                        updateNodeData(selectedNode.id, {
+                          minutes,
+                          label: parts.length ? `Wait ${parts.join(" ")}` : "Wait",
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -405,6 +475,69 @@ function SequenceBuilderInner() {
                   <p className="text-[10px] text-muted-foreground mt-1">
                     Variables: {"{{name}}"}, {"{{company}}"}
                   </p>
+                </div>
+              )}
+
+              {/* Scheduled message config */}
+              {selectedNode.type === "scheduledMessage" && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Send after (days)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={selectedNode.data.days || 0}
+                      onChange={(e) => {
+                        const days = parseInt(e.target.value) || 0;
+                        const time = selectedNode.data.time || "11:00";
+                        updateNodeData(selectedNode.id, {
+                          days,
+                          label: days > 0 ? `After ${days}d at ${time}` : `At ${time}`,
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
+                    />
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      Days after the first message was sent
+                    </p>
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      At time
+                    </label>
+                    <input
+                      type="time"
+                      value={selectedNode.data.time || "11:00"}
+                      onChange={(e) => {
+                        const time = e.target.value;
+                        const days = selectedNode.data.days || 0;
+                        updateNodeData(selectedNode.id, {
+                          time,
+                          label: days > 0 ? `After ${days}d at ${time}` : `At ${time}`,
+                        });
+                      }}
+                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      Message
+                    </label>
+                    <textarea
+                      value={selectedNode.data.message || ""}
+                      onChange={(e) =>
+                        updateNodeData(selectedNode.id, { message: e.target.value })
+                      }
+                      rows={4}
+                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background resize-none"
+                      placeholder="Use {{name}} and {{company}} for personalization"
+                    />
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      Variables: {"{{name}}"}, {"{{company}}"}
+                    </p>
+                  </div>
                 </div>
               )}
 

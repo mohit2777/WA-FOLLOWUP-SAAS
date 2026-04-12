@@ -284,6 +284,7 @@ model Conversation {
   leadId      String
   channel     ConversationChannel @default(WHATSAPP)
   isActive    Boolean             @default(true)
+  isAiEnabled Boolean             @default(true)  // false = human handover mode
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -357,6 +358,7 @@ enum NodeType {
   TRIGGER
   WAIT
   SEND_MESSAGE
+  SCHEDULED_MESSAGE
   AI_CALL
   END
 }

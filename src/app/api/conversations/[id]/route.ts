@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { createWhatsAppClient } from "@/lib/whatsapp";
 
 /**
  * GET /api/conversations/[id] — Get full conversation thread with messages
@@ -44,7 +45,7 @@ export async function GET(
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
   }
 
-  // Also fetch call logs for this lead
+  // Also fetch call logs for this lead (include transcript)
   const callLogs = await prisma.callLog.findMany({
     where: { leadId: conversation.leadId },
     orderBy: { createdAt: "desc" },
@@ -54,11 +55,117 @@ export async function GET(
       status: true,
       duration: true,
       summary: true,
+      transcript: true,
       outcome: true,
       createdAt: true,
       endedAt: true,
     },
   });
 
-  return NextResponse.json({ conversation, callLogs });
+  return NextResponse.json({
+    conversation: { ...conversation, isAiEnabled: conversation.isAiEnabled },
+    callLogs,
+  });
+}
+
+/**
+ * PATCH /api/conversations/[id] — Toggle AI / human handover
+ */
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: params.id, workspaceId: membership.workspaceId },
+  });
+  if (!conversation) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+
+  const { isAiEnabled } = await req.json();
+
+  const updated = await prisma.conversation.update({
+    where: { id: params.id },
+    data: { isAiEnabled: Boolean(isAiEnabled) },
+  });
+
+  // Log the handover as a system message
+  await prisma.message.create({
+    data: {
+      conversationId: params.id,
+      role: "SYSTEM",
+      content: isAiEnabled
+        ? "AI chatbot re-enabled by agent"
+        : "Human agent took over the conversation",
+    },
+  });
+
+  return NextResponse.json({ isAiEnabled: updated.isAiEnabled });
+}
+
+/**
+ * POST /api/conversations/[id] — Send a message as human agent
+ */
+export async function POST(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const membership = await getWorkspaceForAPI(user.id!);
+  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: params.id, workspaceId: membership.workspaceId },
+    include: { lead: true },
+  });
+  if (!conversation) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+
+  const { message } = await req.json();
+  if (!message || typeof message !== "string" || message.trim().length === 0) {
+    return NextResponse.json({ error: "Message is required" }, { status: 400 });
+  }
+
+  // Send via WhatsApp
+  const waConfig = await prisma.whatsAppConfig.findUnique({
+    where: { workspaceId: membership.workspaceId },
+  });
+
+  if (waConfig) {
+    try {
+      const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
+      const msgId = await client.sendTextMessage(conversation.lead.whatsappPhone, message.trim());
+
+      const msg = await prisma.message.create({
+        data: {
+          conversationId: params.id,
+          role: "ASSISTANT",
+          content: message.trim(),
+          whatsappMsgId: msgId,
+          metadata: { source: "human_agent", userId: user.id },
+        },
+      });
+
+      return NextResponse.json(msg);
+    } catch (error: any) {
+      return NextResponse.json({ error: error.message || "Failed to send message" }, { status: 500 });
+    }
+  }
+
+  // If no WhatsApp config, just save the message
+  const msg = await prisma.message.create({
+    data: {
+      conversationId: params.id,
+      role: "ASSISTANT",
+      content: message.trim(),
+      metadata: { source: "human_agent", userId: user.id },
+    },
+  });
+
+  return NextResponse.json(msg);
 }

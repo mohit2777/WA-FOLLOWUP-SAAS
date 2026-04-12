@@ -72,6 +72,13 @@ export default function SettingsPage() {
   const [purchasingNumber, setPurchasingNumber] = useState(false);
   const [areaCode, setAreaCode] = useState("");
 
+  // Retell agents & voices state
+  const [retellAgents, setRetellAgents] = useState<any[]>([]);
+  const [retellVoices, setRetellVoices] = useState<any[]>([]);
+  const [creatingAgent, setCreatingAgent] = useState(false);
+  const [newAgentName, setNewAgentName] = useState("");
+  const [newAgentVoice, setNewAgentVoice] = useState("11labs-Adrian");
+
   useEffect(() => {
     Promise.all([
       fetch("/api/settings").then((r) => r.json()),
@@ -333,6 +340,62 @@ export default function SettingsPage() {
     } finally {
       setPurchasingNumber(false);
     }
+  }
+
+  async function loadRetellAgents() {
+    try {
+      const resp = await fetch("/api/retell/agents");
+      const data = await resp.json();
+      setRetellAgents(data.agents || []);
+    } catch { /* ignore */ }
+  }
+
+  async function loadRetellVoices() {
+    try {
+      const resp = await fetch("/api/retell/voices");
+      const data = await resp.json();
+      setRetellVoices(data.voices || []);
+    } catch { /* ignore */ }
+  }
+
+  async function createRetellAgent() {
+    if (!newAgentName.trim()) return;
+    setCreatingAgent(true);
+    try {
+      const resp = await fetch("/api/retell/agents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentName: newAgentName, voiceId: newAgentVoice }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json();
+        throw new Error(err.error || "Failed to create agent");
+      }
+      const data = await resp.json();
+      const agentId = data.agent?.agent_id || data.agent?.id || "";
+      toast.success(`Agent "${newAgentName}" created!`);
+      setConfig((prev) => ({ ...prev, retell: { ...prev.retell, agentId } }));
+      setNewAgentName("");
+      loadRetellAgents();
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setCreatingAgent(false);
+    }
+  }
+
+  async function selectRetellAgent(agentId: string) {
+    try {
+      const resp = await fetch("/api/retell/agents", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentId }),
+      });
+      if (resp.ok) {
+        setConfig((prev) => ({ ...prev, retell: { ...prev.retell, agentId } }));
+        toast.success("Agent selected");
+      }
+    } catch { /* ignore */ }
   }
 
   const tabs = [
@@ -691,6 +754,110 @@ export default function SettingsPage() {
                 className="w-full px-3 py-2 border rounded-xl text-sm mt-1 bg-background"
                 placeholder="+1234567890"
               />
+            </div>
+
+            {/* Agent Management */}
+            <div className="border rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="h-5 w-5 text-purple-600" />
+                  <div>
+                    <p className="text-sm font-medium">AI Agents</p>
+                    <p className="text-xs text-muted-foreground">
+                      Create and manage Retell AI call agents
+                    </p>
+                  </div>
+                </div>
+                {config.retell.agentId && (
+                  <span className="flex items-center gap-1 text-xs text-green-600 font-medium">
+                    <CheckCircle2 className="h-4 w-4" /> Active
+                  </span>
+                )}
+              </div>
+
+              {/* Create new agent */}
+              <div className="space-y-2">
+                <div className="flex gap-2 items-end">
+                  <div className="flex-1">
+                    <label className="text-xs text-muted-foreground">Agent Name</label>
+                    <input
+                      type="text"
+                      value={newAgentName}
+                      onChange={(e) => setNewAgentName(e.target.value)}
+                      placeholder="e.g., Sales Follow-up Agent"
+                      className="w-full px-3 py-2 border rounded-xl text-sm mt-1 bg-background"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs text-muted-foreground">Voice</label>
+                  <select
+                    value={newAgentVoice}
+                    onChange={(e) => setNewAgentVoice(e.target.value)}
+                    className="w-full px-3 py-2 border rounded-xl text-sm mt-1 bg-background"
+                  >
+                    {retellVoices.length > 0 ? (
+                      retellVoices.map((v: any) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} ({v.gender}, {v.accent})
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="11labs-Adrian">Adrian (Male, American)</option>
+                        <option value="11labs-Myra">Myra (Female, American)</option>
+                        <option value="11labs-Rachel">Rachel (Female, American)</option>
+                        <option value="11labs-Drew">Drew (Male, American)</option>
+                        <option value="11labs-Sarah">Sarah (Female, American)</option>
+                        <option value="11labs-Dave">Dave (Male, British)</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+                <button
+                  onClick={createRetellAgent}
+                  disabled={creatingAgent || !config.retell.apiKey || !newAgentName.trim()}
+                  className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-purple-700 disabled:opacity-50 w-full justify-center"
+                >
+                  {creatingAgent ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  Create Agent
+                </button>
+              </div>
+
+              {/* Existing agents */}
+              {retellAgents.length > 0 && (
+                <div className="space-y-1 mt-2">
+                  <p className="text-xs font-medium text-muted-foreground">Your agents:</p>
+                  {retellAgents.map((a: any) => (
+                    <div key={a.agent_id || a.id} className="flex items-center justify-between py-1.5 text-sm border-b last:border-0">
+                      <span>{a.agent_name || a.name || "Unnamed"}</span>
+                      {(a.agent_id || a.id) === config.retell.agentId ? (
+                        <span className="text-xs text-green-600 font-medium">Active</span>
+                      ) : (
+                        <button
+                          onClick={() => selectRetellAgent(a.agent_id || a.id)}
+                          className="text-xs text-primary hover:underline"
+                        >
+                          Select
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {config.retell.apiKey && retellAgents.length === 0 && (
+                <button
+                  onClick={() => { loadRetellAgents(); loadRetellVoices(); }}
+                  className="text-xs text-primary hover:underline"
+                >
+                  Load existing agents & voices
+                </button>
+              )}
             </div>
 
             <div className="bg-accent/50 rounded-xl p-3 text-xs text-muted-foreground">

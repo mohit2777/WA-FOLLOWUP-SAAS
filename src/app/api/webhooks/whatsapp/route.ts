@@ -137,15 +137,17 @@ export async function POST(req: NextRequest) {
       // Cancel any active follow-up sequence if lead replied
       await cancelSequencesOnReply(workspaceId, lead.id);
 
-      // Trigger AI qualification + response directly
-      handleIncomingMessage({
-        workspaceId,
-        leadId: lead.id,
-        conversationId: conversation.id,
-        messageContent: messageText,
-        contactPhone,
-        contactName: parsed.contactName,
-      }).catch((e) => console.error("Message handling error:", e));
+      // Only trigger AI if conversation has AI enabled (not in human handover mode)
+      if (conversation.isAiEnabled) {
+        handleIncomingMessage({
+          workspaceId,
+          leadId: lead.id,
+          conversationId: conversation.id,
+          messageContent: messageText,
+          contactPhone,
+          contactName: parsed.contactName,
+        }).catch((e) => console.error("Message handling error:", e));
+      }
     }
 
     return NextResponse.json({ status: "ok" });
