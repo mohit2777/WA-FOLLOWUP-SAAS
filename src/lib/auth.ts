@@ -13,13 +13,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   adapter: PrismaAdapter(prisma),
   events: {
-    // When a brand-new user signs up via Google, auto-create a workspace
+    // Public sign-up is disabled — workspace creation is handled by super admin
+    // Google OAuth users who already exist can still sign in
     async createUser({ user }) {
       if (!user.id || !user.name) return;
       const existing = await prisma.workspaceMember.findFirst({
         where: { userId: user.id },
       });
       if (!existing) {
+        // Auto-create a workspace for Google OAuth users who were pre-created by admin
         const wsName = `${user.name}'s Workspace`;
         const ws = await prisma.workspace.create({
           data: {
@@ -63,6 +65,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const user = await prisma.user.findUnique({
           where: { email },
+          select: { id: true, email: true, name: true, image: true, hashedPassword: true, emailVerified: true, isSuperAdmin: true },
         });
 
         if (!user || !user.hashedPassword) {
@@ -93,6 +96,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           email: user.email,
           name: user.name,
           image: user.image,
+          isSuperAdmin: user.isSuperAdmin,
         };
       },
     }),

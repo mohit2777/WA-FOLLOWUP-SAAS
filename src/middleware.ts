@@ -24,6 +24,11 @@ const publicPaths = [
 export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Block registration page (registration is disabled)
+  if (pathname === "/register") {
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
+
   // Allow public paths and static files
   if (
     publicPaths.some((p) => pathname.startsWith(p)) ||
@@ -40,6 +45,14 @@ export default async function middleware(request: NextRequest) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(loginUrl);
+  }
+
+  // Protect super admin routes
+  if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) {
+    const isSuperAdmin = (session.user as any)?.isSuperAdmin;
+    if (!isSuperAdmin) {
+      return NextResponse.redirect(new URL("/dashboard", request.url));
+    }
   }
 
   return NextResponse.next();
