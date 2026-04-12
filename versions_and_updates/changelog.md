@@ -1,5 +1,42 @@
 # Changelog — Lead Qualification & Follow-Up System
 
+## v3.2.0 — WhatsApp Template Messaging with AI Variable Auto-Generation (Commit `f1fc1f7`)
+
+### Summary
+Full WhatsApp template messaging system integrated into the sequence builder. Templates comply with Meta's 24-hour messaging window rules — outside the window, only pre-approved template messages can be sent. AI automatically generates personalized variable values from lead context at send time.
+
+### New Files
+| File | Purpose |
+|------|---------|
+| `src/lib/whatsapp-templates.ts` | Template management: pre-built definitions, Meta submission, status sync, 24h window detection, AI variable generation, smart sending |
+| `src/app/api/templates/route.ts` | Template CRUD API with Meta submission and status sync endpoints |
+
+### Modified Files (5)
+| File | Changes |
+|------|---------|
+| `prisma/schema.prisma` | Added `WhatsAppTemplate` model, `TemplateCategory` enum (MARKETING/UTILITY/AUTHENTICATION), `TemplateStatus` enum (DRAFT/PENDING/APPROVED/REJECTED/PAUSED/DISABLED) |
+| `src/lib/services/pipeline.ts` | SEND_MESSAGE checks templateId → AI generates variables → sendTemplateMessage; SCHEDULED_MESSAGE stores templateId in metadata |
+| `src/app/api/cron/sequences/route.ts` | Handles `scheduledTemplateId` from metadata, generates AI variables, calls sendTemplateMessage, falls back to free-text with 24h check |
+| `src/app/(dashboard)/dashboard/sequences/[id]/page.tsx` | Template selector dropdown, status badges (color-coded), Meta submission button, rejection reason display, variable preview with AI auto-fill note, 24h rule info box |
+| `src/components/sequences/nodes/SendMessageNode.tsx` | Shows template name and approval status badge on canvas node |
+
+### Pre-Built Templates (6)
+1. **General Follow-Up** — `followup_general` — universal check-in
+2. **After Call Follow-Up** — `followup_after_call` — post-call summary
+3. **Value Proposition** — `followup_value_offer` — highlight product value
+4. **Gentle Reminder** — `followup_gentle_reminder` — soft re-engagement
+5. **Book a Call** — `followup_booking_invite` — scheduling prompt
+6. **Re-Engagement** — `followup_re_engagement` — win-back dormant leads
+
+### Key Features
+- **Meta Approval Workflow**: DRAFT → Submit to Meta → PENDING → APPROVED/REJECTED (with rejection reason display)
+- **AI Variable Generation**: `generateTemplateVariables()` uses workspace AI provider to fill `{{first_name}}`, `{{follow_up_message}}`, etc. from lead conversation history
+- **Smart 24h Window**: Within 24h → free-text (cheaper); outside 24h → template message (Meta requirement)
+- **Error Tracking**: Failed sends stored in enrollment metadata (`lastError`, `lastErrorAt`, `failedNodeId`)
+- **Lazy Seeding**: Pre-built templates auto-seeded on first API access per workspace
+
+---
+
 ## v3.1.0 — Security Audit: 9 Vulnerability Fixes (Commit `5016a8a`)
 
 ### Summary
