@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { WhatsAppClient, WhatsAppWebhookPayload } from "@/lib/whatsapp";
 import { handleIncomingMessage, cancelSequencesOnReply } from "@/lib/services/pipeline";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
+import { checkPlanLimit, getWorkspacePlan } from "@/lib/stripe";
 
 // Webhook verification (GET)
 export async function GET(req: NextRequest) {
@@ -114,6 +115,19 @@ export async function POST(req: NextRequest) {
       });
 
       if (!lead) {
+        // Check plan limits before creating a new lead
+        const wsPlan = await getWorkspacePlan(workspaceId);
+        if (wsPlan === "expired") {
+          console.warn(`Skipping lead creation for workspace ${workspaceId}: trial expired`);
+          continue;
+        }
+        const currentLeadCount = await prisma.lead.count({ where: { workspaceId } });
+        const leadLimitCheck = await checkPlanLimit(workspaceId, "leads", currentLeadCount);
+        if (!leadLimitCheck.allowed) {
+          console.warn(`Lead limit reached for workspace ${workspaceId} (${leadLimitCheck.current}/${leadLimitCheck.limit})`);
+          continue;
+        }
+
         // Try to fetch WhatsApp profile picture
         let profilePictureUrl: string | null = null;
         try {

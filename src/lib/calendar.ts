@@ -312,7 +312,7 @@ export function createCalendarClient(
     case "OUTLOOK":
       return new OutlookCalendarClient(accessToken);
     case "CALENDLY":
-      throw new Error("Calendly integration coming soon");
+      throw new Error("Calendly integration is not yet available. Please use Google Calendar or Outlook instead.");
     default:
       throw new Error(`Unsupported calendar provider: ${provider}`);
   }

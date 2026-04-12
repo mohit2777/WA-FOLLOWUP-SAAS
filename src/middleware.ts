@@ -24,11 +24,6 @@ const publicPaths = [
 export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Block registration page (registration is disabled)
-  if (pathname === "/register") {
-    return NextResponse.redirect(new URL("/login", request.url));
-  }
-
   // Allow public paths and static files
   if (
     publicPaths.some((p) => pathname.startsWith(p)) ||

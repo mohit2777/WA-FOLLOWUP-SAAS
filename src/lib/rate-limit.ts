@@ -1,6 +1,10 @@
 /**
  * In-memory rate limiter with sliding window.
- * For production, replace with Redis-backed limiter.
+ *
+ * LIMITATION: On serverless platforms (Vercel), each function invocation
+ * gets its own memory, so rate limits are not shared across instances.
+ * This still provides protection within a single warm instance.
+ * For stronger protection, upgrade to Redis/Upstash-backed rate limiting.
  */
 
 interface RateLimitEntry {

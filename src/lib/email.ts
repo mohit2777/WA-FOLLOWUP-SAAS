@@ -12,7 +12,10 @@ function getFromEmail(): string {
   return process.env.RESEND_FROM_EMAIL!;
 }
 
-const APP_URL = process.env.NEXTAUTH_URL || "http://localhost:3000";
+const APP_URL = process.env.NEXTAUTH_URL;
+if (!APP_URL) {
+  console.error("CRITICAL: NEXTAUTH_URL environment variable is not set. Email links will not work.");
+}
 
 // S13: HTML escape helper to prevent XSS in email templates
 function escapeHtml(str: string): string {

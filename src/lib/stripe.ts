@@ -5,9 +5,9 @@ let _stripe: Stripe | null = null;
 export function getStripeClient(): Stripe {
   if (!_stripe) {
     if (!process.env.STRIPE_SECRET_KEY) {
-      console.warn("STRIPE_SECRET_KEY not set. Billing features will not work.");
+      throw new Error("STRIPE_SECRET_KEY environment variable is not set. Billing features require a valid Stripe key.");
     }
-    _stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
+    _stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
       apiVersion: "2026-03-25.dahlia",
     });
   }
@@ -200,7 +200,8 @@ export async function createCheckoutSession(
 
   const customerId = await createOrGetStripeCustomer(workspaceId, email, name);
 
-  const APP_URL = process.env.NEXTAUTH_URL || "http://localhost:3000";
+  const APP_URL = process.env.NEXTAUTH_URL;
+  if (!APP_URL) throw new Error("NEXTAUTH_URL environment variable is not set");
 
   const session = await getStripeClient().checkout.sessions.create({
     customer: customerId,
@@ -228,7 +229,8 @@ export async function createPortalSession(
     throw new Error("No billing account found");
   }
 
-  const APP_URL = process.env.NEXTAUTH_URL || "http://localhost:3000";
+  const APP_URL = process.env.NEXTAUTH_URL;
+  if (!APP_URL) throw new Error("NEXTAUTH_URL environment variable is not set");
 
   const session = await getStripeClient().billingPortal.sessions.create({
     customer: subscription.stripeCustomerId,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { checkPlanLimit, getWorkspacePlan } from "@/lib/stripe";
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
@@ -31,6 +32,22 @@ export async function POST(req: NextRequest) {
 
   if (!name) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
+  }
+
+  // Check if workspace plan is expired
+  const plan = await getWorkspacePlan(membership.workspaceId);
+  if (plan === "expired") {
+    return NextResponse.json({ error: "Your trial has expired. Please upgrade to continue." }, { status: 403 });
+  }
+
+  // Check sequence limit
+  const currentCount = await prisma.sequence.count({ where: { workspaceId: membership.workspaceId } });
+  const limitCheck = await checkPlanLimit(membership.workspaceId, "sequences", currentCount);
+  if (!limitCheck.allowed) {
+    return NextResponse.json(
+      { error: `Sequence limit reached (${limitCheck.limit} on ${limitCheck.plan} plan). Please upgrade.` },
+      { status: 403 }
+    );
   }
 
   const sequence = await prisma.$transaction(async (tx) => {

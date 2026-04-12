@@ -40,8 +40,8 @@ const navItems = [
   { href: "/dashboard/api-keys", label: "API Keys", icon: Key },
   { href: "/dashboard/billing", label: "Billing", icon: CreditCard },
   { href: "/dashboard/notifications", label: "Notifications", icon: Bell },
-  { href: "/dashboard/admin", label: "Admin", icon: ShieldCheck },
-  { href: "/dashboard/test", label: "Test Simulator", icon: FlaskConical },
+  { href: "/dashboard/admin", label: "Admin", icon: ShieldCheck, adminOnly: true },
+  { href: "/dashboard/test", label: "Test Simulator", icon: FlaskConical, adminOnly: true },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
@@ -53,6 +53,17 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+
+  // Fetch session to check admin status
+  useEffect(() => {
+    fetch("/api/auth/session")
+      .then((res) => res.json())
+      .then((session) => {
+        if (session?.user?.isSuperAdmin) setIsSuperAdmin(true);
+      })
+      .catch(() => {});
+  }, []);
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -105,7 +116,9 @@ export default function DashboardLayout({
 
         {/* Navigation */}
         <nav className="flex-1 py-4 px-2 space-y-1">
-          {navItems.map((item) => {
+          {navItems
+            .filter((item) => !item.adminOnly || isSuperAdmin)
+            .map((item) => {
             const isActive =
               pathname === item.href ||
               (item.href !== "/dashboard" && pathname.startsWith(item.href));

@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
 
   const { plan, billingPeriod = "monthly" } = await req.json();
 
-  if (!plan || !["starter", "professional", "enterprise"].includes(plan)) {
+  if (!plan || !["growth", "professional", "enterprise"].includes(plan)) {
     return NextResponse.json({ error: "Invalid plan" }, { status: 400 });
   }
 

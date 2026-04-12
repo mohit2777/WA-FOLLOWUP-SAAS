@@ -38,7 +38,7 @@ export default async function HomePage() {
               Sign In
             </Link>
             <Link href="/register" className="text-sm bg-black text-white px-4 py-2 rounded-lg hover:bg-gray-800 transition-colors">
-              Get Started Free
+              Start Free Trial
             </Link>
           </div>
         </div>
@@ -128,14 +128,14 @@ export default async function HomePage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-bold text-gray-900">Simple, transparent pricing</h2>
-            <p className="mt-4 text-lg text-gray-600">Start free, scale as you grow</p>
+            <p className="mt-4 text-lg text-gray-600">Start with a 14-day free trial, upgrade when you&apos;re ready</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 max-w-6xl mx-auto">
             {[
-              { name: "Free", price: 0, icon: Zap, features: ["50 leads", "2 sequences", "10 AI calls/month", "100 WhatsApp msgs/month", "Basic analytics"], popular: false },
-              { name: "Starter", price: 29, icon: Star, features: ["500 leads", "10 sequences", "100 AI calls/month", "1,000 WhatsApp msgs/month", "3 team members", "CRM integration"], popular: false },
-              { name: "Professional", price: 79, icon: Crown, features: ["5,000 leads", "50 sequences", "500 AI calls/month", "10K WhatsApp msgs/month", "10 team members", "API access", "Advanced analytics"], popular: true },
-              { name: "Enterprise", price: 199, icon: Building2, features: ["Unlimited everything", "Unlimited team", "Unlimited AI calls", "Dedicated support", "Custom onboarding", "SLA guarantee"], popular: false },
+              { name: "14-Day Trial", price: 0, icon: Zap, features: ["500 leads", "10 sequences", "100 AI calls/month", "1,000 WhatsApp msgs/month", "3 team members", "All features included"], popular: false, cta: "Start Free Trial" },
+              { name: "Growth", price: 99, icon: Star, features: ["1,000 leads", "20 sequences", "250 AI calls/month", "5,000 WhatsApp msgs/month", "5 team members", "2 phone numbers", "CRM integration", "Priority support"], popular: false, cta: "Start Free Trial" },
+              { name: "Professional", price: 199, icon: Crown, features: ["10,000 leads", "100 sequences", "1,000 AI calls/month", "25K WhatsApp msgs/month", "15 team members", "5 phone numbers", "API access", "Advanced analytics"], popular: true, cta: "Start Free Trial" },
+              { name: "Enterprise", price: 499, icon: Building2, features: ["Unlimited leads", "Unlimited sequences", "Unlimited AI calls", "Unlimited WhatsApp msgs", "Unlimited team members", "20 phone numbers", "Dedicated support", "Custom onboarding"], popular: false, cta: "Start Free Trial" },
             ].map((plan, i) => (
               <div key={i} className={`relative bg-white rounded-xl p-6 flex flex-col ${plan.popular ? "border-2 border-black ring-1 ring-black" : "border border-gray-200"}`}>
                 {plan.popular && (
@@ -167,7 +167,7 @@ export default async function HomePage() {
                       : "border border-gray-300 hover:bg-gray-50"
                   }`}
                 >
-                  {plan.price === 0 ? "Get Started Free" : "Start Free Trial"}
+                  {plan.cta}
                 </Link>
               </div>
             ))}
@@ -185,7 +185,7 @@ export default async function HomePage() {
             Join businesses that are converting more leads with AI-powered WhatsApp qualification and automated calling.
           </p>
           <Link href="/register" className="inline-flex items-center gap-2 bg-black text-white px-8 py-3.5 rounded-lg text-base font-medium hover:bg-gray-800 transition-colors">
-            Get Started Free <ArrowRight className="w-4 h-4" />
+            Start Free Trial <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </section>

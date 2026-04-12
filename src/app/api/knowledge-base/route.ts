@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { checkPlanLimit, getWorkspacePlan } from "@/lib/stripe";
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
@@ -30,6 +31,22 @@ export async function POST(req: NextRequest) {
   if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
 
   const { name } = await req.json();
+
+  // Check if workspace plan is expired
+  const plan = await getWorkspacePlan(membership.workspaceId);
+  if (plan === "expired") {
+    return NextResponse.json({ error: "Your trial has expired. Please upgrade to continue." }, { status: 403 });
+  }
+
+  // Check knowledge base limit
+  const currentCount = await prisma.knowledgeBase.count({ where: { workspaceId: membership.workspaceId } });
+  const limitCheck = await checkPlanLimit(membership.workspaceId, "knowledgeBases", currentCount);
+  if (!limitCheck.allowed) {
+    return NextResponse.json(
+      { error: `Knowledge base limit reached (${limitCheck.limit} on ${limitCheck.plan} plan). Please upgrade.` },
+      { status: 403 }
+    );
+  }
 
   const kb = await prisma.knowledgeBase.create({
     data: {

@@ -121,6 +121,30 @@ export async function POST(req: NextRequest) {
       });
       break;
     }
+
+    case "invoice.paid": {
+      const invoice = event.data.object as Stripe.Invoice;
+      const customerId = invoice.customer as string;
+      const subscriptionId = (invoice as any).subscription as string | null;
+
+      if (subscriptionId) {
+        const stripeSubscription = await getStripeClient().subscriptions.retrieve(subscriptionId);
+        const periodStart = stripeSubscription.items?.data?.[0]?.current_period_start
+          ?? Math.floor(Date.now() / 1000);
+        const periodEnd = stripeSubscription.items?.data?.[0]?.current_period_end
+          ?? Math.floor(Date.now() / 1000) + 30 * 24 * 60 * 60;
+
+        await prisma.subscription.updateMany({
+          where: { stripeCustomerId: customerId },
+          data: {
+            status: "active",
+            currentPeriodStart: new Date(periodStart * 1000),
+            currentPeriodEnd: new Date(periodEnd * 1000),
+          },
+        });
+      }
+      break;
+    }
   }
 
   return NextResponse.json({ received: true });
