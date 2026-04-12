@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
-import { PLANS } from "@/lib/stripe";
+import { PLANS, getWorkspacePlan, getTrialInfo } from "@/lib/stripe";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -14,10 +14,10 @@ export async function GET() {
     where: { workspaceId: membership.workspaceId },
   });
 
-  const plan = subscription?.plan || "free";
-  const planConfig = PLANS[plan] || PLANS.free;
+  const plan = await getWorkspacePlan(membership.workspaceId);
+  const planConfig = PLANS[plan] || PLANS.trial;
+  const trialInfo = await getTrialInfo(membership.workspaceId);
 
-  // Get current usage counts
   const [leadCount, sequenceCount, memberCount] = await Promise.all([
     prisma.lead.count({ where: { workspaceId: membership.workspaceId } }),
     prisma.sequence.count({ where: { workspaceId: membership.workspaceId } }),
@@ -36,6 +36,12 @@ export async function GET() {
       leads: leadCount,
       sequences: sequenceCount,
       teamMembers: memberCount,
+    },
+    trial: {
+      isTrialing: trialInfo.isTrialing,
+      isExpired: trialInfo.isExpired,
+      daysRemaining: trialInfo.daysRemaining,
+      trialEndsAt: trialInfo.trialEndsAt,
     },
     allPlans: Object.entries(PLANS).map(([key, config]) => ({
       key,

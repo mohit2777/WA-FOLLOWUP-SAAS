@@ -5,6 +5,7 @@ import { generateSlug } from "@/lib/utils";
 import { createEmailVerificationToken } from "@/lib/tokens";
 import { sendVerificationEmail } from "@/lib/email";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
+import { createTrialSubscription } from "@/lib/stripe";
 
 export async function POST(req: NextRequest) {
   try {
@@ -96,6 +97,9 @@ export async function POST(req: NextRequest) {
 
       return { user, workspace };
     });
+
+    // Start 14-day trial
+    await createTrialSubscription(result.workspace.id);
 
     // Generate verification token and send email
     const token = await createEmailVerificationToken(normalizedEmail);

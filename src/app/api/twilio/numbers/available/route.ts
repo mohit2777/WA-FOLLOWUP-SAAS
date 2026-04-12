@@ -18,9 +18,9 @@ export async function GET(req: NextRequest) {
 
   // Plan gating: starter+ only
   const plan = await getWorkspacePlan(membership.workspaceId);
-  if (plan === "free") {
+  if (plan === "trial" || plan === "expired") {
     return NextResponse.json(
-      { error: "Phone numbers require a Starter plan or higher. Please upgrade to continue." },
+      { error: "Phone numbers require a paid plan. Please upgrade to continue." },
       { status: 403 }
     );
   }

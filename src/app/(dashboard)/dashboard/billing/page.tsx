@@ -11,6 +11,9 @@ import {
   Crown,
   Building2,
   Star,
+  Clock,
+  AlertTriangle,
+  Rocket,
 } from "lucide-react";
 
 interface PlanInfo {
@@ -34,18 +37,24 @@ interface BillingData {
     teamMembers: number;
   };
   allPlans: PlanInfo[];
+  trial?: {
+    isTrialing: boolean;
+    isExpired: boolean;
+    daysRemaining: number;
+    trialEndsAt: string | null;
+  };
 }
 
 const PLAN_PRICES: Record<string, { monthly: number; yearly: number }> = {
-  free: { monthly: 0, yearly: 0 },
-  starter: { monthly: 29, yearly: 290 },
-  professional: { monthly: 79, yearly: 790 },
-  enterprise: { monthly: 199, yearly: 1990 },
+  trial: { monthly: 0, yearly: 0 },
+  growth: { monthly: 99, yearly: 990 },
+  professional: { monthly: 199, yearly: 1990 },
+  enterprise: { monthly: 499, yearly: 4990 },
 };
 
 const PLAN_ICONS: Record<string, React.ReactNode> = {
-  free: <Zap className="w-5 h-5" />,
-  starter: <Star className="w-5 h-5" />,
+  trial: <Clock className="w-5 h-5" />,
+  growth: <Rocket className="w-5 h-5" />,
   professional: <Crown className="w-5 h-5" />,
   enterprise: <Building2 className="w-5 h-5" />,
 };
@@ -118,6 +127,10 @@ export default function BillingPage() {
 
   if (!billing) return null;
 
+  const trialActive = billing.trial?.isTrialing;
+  const trialExpired = billing.trial?.isExpired;
+  const trialDays = billing.trial?.daysRemaining ?? 0;
+
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-8">
       {/* Header */}
@@ -126,14 +139,67 @@ export default function BillingPage() {
         <p className="text-gray-500 mt-1">Manage your subscription and usage</p>
       </div>
 
+      {/* Trial Expired Banner */}
+      {trialExpired && (
+        <div className="bg-red-50 border-2 border-red-200 rounded-xl p-6">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-6 h-6 text-red-500 mt-0.5 flex-shrink-0" />
+            <div>
+              <h3 className="text-lg font-semibold text-red-900">Your trial has expired</h3>
+              <p className="text-red-700 mt-1">
+                Your 14-day trial has ended. Choose a plan below to continue using LeadFlow AI.
+                Your data is safe and will be available once you subscribe.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Trial Countdown Banner */}
+      {trialActive && (
+        <div className={`rounded-xl border-2 p-6 ${
+          trialDays <= 3 ? "bg-orange-50 border-orange-200" : "bg-blue-50 border-blue-200"
+        }`}>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Clock className={`w-6 h-6 ${trialDays <= 3 ? "text-orange-500" : "text-blue-500"}`} />
+              <div>
+                <h3 className={`text-lg font-semibold ${trialDays <= 3 ? "text-orange-900" : "text-blue-900"}`}>
+                  {trialDays} day{trialDays !== 1 ? "s" : ""} remaining in your trial
+                </h3>
+                <p className={`text-sm mt-0.5 ${trialDays <= 3 ? "text-orange-700" : "text-blue-700"}`}>
+                  {trialDays <= 3
+                    ? "Your trial ends soon. Subscribe now to avoid any interruption."
+                    : "You have full access to all features during your trial period."}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => document.getElementById("plans-section")?.scrollIntoView({ behavior: "smooth" })}
+              className={`px-5 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                trialDays <= 3
+                  ? "bg-orange-600 text-white hover:bg-orange-700"
+                  : "bg-blue-600 text-white hover:bg-blue-700"
+              }`}
+            >
+              Choose a Plan
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Current Plan Status */}
       <div className="bg-white rounded-xl border p-6">
         <div className="flex items-center justify-between">
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-semibold">Current Plan</h2>
-              <span className="px-3 py-1 bg-black text-white text-xs font-medium rounded-full">
-                {billing.planName}
+              <span className={`px-3 py-1 text-xs font-medium rounded-full ${
+                trialExpired ? "bg-red-100 text-red-700" :
+                trialActive ? "bg-blue-100 text-blue-700" :
+                "bg-black text-white"
+              }`}>
+                {trialExpired ? "Expired" : billing.planName}
               </span>
               {billing.cancelAtPeriodEnd && (
                 <span className="px-3 py-1 bg-orange-100 text-orange-700 text-xs font-medium rounded-full">
@@ -141,15 +207,20 @@ export default function BillingPage() {
                 </span>
               )}
             </div>
-            {billing.currentPeriodEnd && (
+            {billing.currentPeriodEnd && !trialActive && !trialExpired && (
               <p className="text-sm text-gray-500 mt-1">
                 {billing.cancelAtPeriodEnd
                   ? `Access until ${new Date(billing.currentPeriodEnd).toLocaleDateString()}`
                   : `Renews on ${new Date(billing.currentPeriodEnd).toLocaleDateString()}`}
               </p>
             )}
+            {trialActive && billing.trial?.trialEndsAt && (
+              <p className="text-sm text-gray-500 mt-1">
+                Trial ends on {new Date(billing.trial.trialEndsAt).toLocaleDateString()}
+              </p>
+            )}
           </div>
-          {billing.plan !== "free" && (
+          {!trialActive && !trialExpired && billing.plan !== "trial" && (
             <button
               onClick={handleManageBilling}
               className="flex items-center gap-2 px-4 py-2 text-sm border rounded-lg hover:bg-gray-50 transition-colors"
@@ -192,7 +263,7 @@ export default function BillingPage() {
       </div>
 
       {/* Billing Period Toggle */}
-      <div className="flex items-center justify-center gap-4">
+      <div id="plans-section" className="flex items-center justify-center gap-4">
         <button
           onClick={() => setBillingPeriod("monthly")}
           className={`px-4 py-2 text-sm rounded-lg transition-colors ${
@@ -213,8 +284,8 @@ export default function BillingPage() {
       </div>
 
       {/* Plans Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        {billing.allPlans.map((plan) => {
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {billing.allPlans.filter(p => p.key !== "trial").map((plan) => {
           const prices = PLAN_PRICES[plan.key];
           const price = billingPeriod === "yearly" ? prices?.yearly : prices?.monthly;
           const isCurrentPlan = billing.plan === plan.key;
@@ -242,10 +313,13 @@ export default function BillingPage() {
 
               <div className="mb-6">
                 <span className="text-3xl font-bold">${price}</span>
-                {plan.key !== "free" && (
-                  <span className="text-gray-500 text-sm">
-                    /{billingPeriod === "yearly" ? "year" : "month"}
-                  </span>
+                <span className="text-gray-500 text-sm">
+                  /{billingPeriod === "yearly" ? "year" : "month"}
+                </span>
+                {billingPeriod === "yearly" && prices && (
+                  <div className="text-xs text-green-600 mt-1">
+                    ${Math.round(prices.yearly / 12)}/mo billed annually
+                  </div>
                 )}
               </div>
 
@@ -265,13 +339,6 @@ export default function BillingPage() {
                 >
                   Current Plan
                 </button>
-              ) : plan.key === "free" ? (
-                <button
-                  disabled
-                  className="w-full py-2.5 px-4 rounded-lg text-sm font-medium bg-gray-100 text-gray-400 cursor-not-allowed"
-                >
-                  Free Forever
-                </button>
               ) : (
                 <button
                   onClick={() => handleUpgrade(plan.key)}
@@ -284,6 +351,8 @@ export default function BillingPage() {
                 >
                   {upgrading === plan.key ? (
                     <Loader2 className="w-4 h-4 animate-spin mx-auto" />
+                  ) : trialActive || trialExpired ? (
+                    "Subscribe Now"
                   ) : (
                     "Upgrade"
                   )}

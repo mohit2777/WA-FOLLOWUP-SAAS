@@ -32,32 +32,13 @@ export interface PlanConfig {
   features: string[];
 }
 
+export const TRIAL_DAYS = 14;
+
 export const PLANS: Record<string, PlanConfig> = {
-  free: {
-    name: "Free",
+  trial: {
+    name: "Trial",
     stripePriceIdMonthly: "",
     stripePriceIdYearly: "",
-    limits: {
-      leads: 50,
-      sequences: 2,
-      teamMembers: 1,
-      aiCallsPerMonth: 10,
-      whatsappMessagesPerMonth: 100,
-      knowledgeBases: 1,
-      phoneNumbers: 0,
-    },
-    features: [
-      "50 leads",
-      "2 sequences",
-      "10 AI calls/month",
-      "100 WhatsApp messages/month",
-      "Basic analytics",
-    ],
-  },
-  starter: {
-    name: "Starter",
-    stripePriceIdMonthly: process.env.STRIPE_STARTER_MONTHLY_PRICE_ID || "",
-    stripePriceIdYearly: process.env.STRIPE_STARTER_YEARLY_PRICE_ID || "",
     limits: {
       leads: 500,
       sequences: 10,
@@ -68,12 +49,37 @@ export const PLANS: Record<string, PlanConfig> = {
       phoneNumbers: 1,
     },
     features: [
+      "14-day full access",
       "500 leads",
       "10 sequences",
       "100 AI calls/month",
       "1,000 WhatsApp messages/month",
       "3 team members",
+      "All features included",
+    ],
+  },
+  growth: {
+    name: "Growth",
+    stripePriceIdMonthly: process.env.STRIPE_STARTER_MONTHLY_PRICE_ID || "",
+    stripePriceIdYearly: process.env.STRIPE_STARTER_YEARLY_PRICE_ID || "",
+    limits: {
+      leads: 1000,
+      sequences: 20,
+      teamMembers: 5,
+      aiCallsPerMonth: 250,
+      whatsappMessagesPerMonth: 5000,
+      knowledgeBases: 5,
+      phoneNumbers: 2,
+    },
+    features: [
+      "1,000 leads",
+      "20 sequences",
+      "250 AI calls/month",
+      "5,000 WhatsApp messages/month",
+      "5 team members",
+      "2 phone numbers",
       "CRM integration",
+      "ROI analytics",
       "Priority support",
     ],
   },
@@ -82,22 +88,24 @@ export const PLANS: Record<string, PlanConfig> = {
     stripePriceIdMonthly: process.env.STRIPE_PRO_MONTHLY_PRICE_ID || "",
     stripePriceIdYearly: process.env.STRIPE_PRO_YEARLY_PRICE_ID || "",
     limits: {
-      leads: 5000,
-      sequences: 50,
-      teamMembers: 10,
-      aiCallsPerMonth: 500,
-      whatsappMessagesPerMonth: 10000,
-      knowledgeBases: 10,
-      phoneNumbers: 3,
+      leads: 10000,
+      sequences: 100,
+      teamMembers: 15,
+      aiCallsPerMonth: 1000,
+      whatsappMessagesPerMonth: 25000,
+      knowledgeBases: 20,
+      phoneNumbers: 5,
     },
     features: [
-      "5,000 leads",
-      "50 sequences",
-      "500 AI calls/month",
-      "10,000 WhatsApp messages/month",
-      "10 team members",
+      "10,000 leads",
+      "100 sequences",
+      "1,000 AI calls/month",
+      "25,000 WhatsApp messages/month",
+      "15 team members",
+      "5 phone numbers",
       "CRM integration",
       "API access",
+      "ROI analytics",
       "Advanced analytics",
       "Priority support",
     ],
@@ -107,13 +115,13 @@ export const PLANS: Record<string, PlanConfig> = {
     stripePriceIdMonthly: process.env.STRIPE_ENTERPRISE_MONTHLY_PRICE_ID || "",
     stripePriceIdYearly: process.env.STRIPE_ENTERPRISE_YEARLY_PRICE_ID || "",
     limits: {
-      leads: -1, // unlimited
+      leads: -1,
       sequences: -1,
       teamMembers: -1,
       aiCallsPerMonth: -1,
       whatsappMessagesPerMonth: -1,
       knowledgeBases: -1,
-      phoneNumbers: 10,
+      phoneNumbers: 20,
     },
     features: [
       "Unlimited leads",
@@ -121,11 +129,14 @@ export const PLANS: Record<string, PlanConfig> = {
       "Unlimited AI calls",
       "Unlimited WhatsApp messages",
       "Unlimited team members",
+      "20 phone numbers",
       "CRM integration",
       "API access",
+      "ROI analytics",
       "Advanced analytics",
       "Dedicated support",
       "Custom onboarding",
+      "White-glove setup",
     ],
   },
 };
@@ -158,8 +169,9 @@ export async function createOrGetStripeCustomer(
     create: {
       workspaceId,
       stripeCustomerId: customer.id,
-      plan: "free",
+      plan: "trial",
       status: "active",
+      trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
     },
     update: {
       stripeCustomerId: customer.id,
@@ -235,11 +247,78 @@ export async function getWorkspacePlan(workspaceId: string): Promise<string> {
     where: { workspaceId },
   });
 
-  if (!subscription || subscription.status !== "active") {
-    return "free";
+  if (!subscription) {
+    return "trial";
+  }
+
+  // Handle trial expiry
+  if (subscription.plan === "trial" || subscription.plan === "free") {
+    if (subscription.trialEndsAt && new Date(subscription.trialEndsAt) < new Date()) {
+      return "expired";
+    }
+    return "trial";
+  }
+
+  if (subscription.status !== "active") {
+    return "expired";
   }
 
   return subscription.plan;
+}
+
+export interface TrialInfo {
+  isTrialing: boolean;
+  isExpired: boolean;
+  daysRemaining: number;
+  trialEndsAt: Date | null;
+  plan: string;
+}
+
+export async function getTrialInfo(workspaceId: string): Promise<TrialInfo> {
+  const { prisma } = await import("@/lib/db");
+
+  const subscription = await prisma.subscription.findUnique({
+    where: { workspaceId },
+  });
+
+  const plan = await getWorkspacePlan(workspaceId);
+
+  if (plan !== "trial" && plan !== "expired") {
+    return { isTrialing: false, isExpired: false, daysRemaining: 0, trialEndsAt: null, plan };
+  }
+
+  const trialEndsAt = subscription?.trialEndsAt ? new Date(subscription.trialEndsAt) : null;
+  const now = new Date();
+  const daysRemaining = trialEndsAt
+    ? Math.max(0, Math.ceil((trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)))
+    : TRIAL_DAYS;
+
+  return {
+    isTrialing: plan === "trial",
+    isExpired: plan === "expired",
+    daysRemaining,
+    trialEndsAt,
+    plan,
+  };
+}
+
+export async function createTrialSubscription(workspaceId: string): Promise<void> {
+  const { prisma } = await import("@/lib/db");
+
+  const trialEndsAt = new Date();
+  trialEndsAt.setDate(trialEndsAt.getDate() + TRIAL_DAYS);
+
+  await prisma.subscription.upsert({
+    where: { workspaceId },
+    create: {
+      workspaceId,
+      stripeCustomerId: `trial_${workspaceId}`,
+      plan: "trial",
+      status: "active",
+      trialEndsAt,
+    },
+    update: {},
+  });
 }
 
 export async function checkPlanLimit(

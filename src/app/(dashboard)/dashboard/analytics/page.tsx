@@ -11,6 +11,10 @@ import {
   TrendingUp,
   Target,
   BarChart3,
+  DollarSign,
+  Clock,
+  Zap,
+  ArrowRight,
 } from "lucide-react";
 
 interface AnalyticsData {
@@ -30,6 +34,16 @@ interface AnalyticsData {
     calls: number;
     completedCalls: number;
     bookings: number;
+  };
+  roi: {
+    totalHoursSaved: number;
+    hoursFollowUp: number;
+    hoursCallSetup: number;
+    hoursQualification: number;
+    convertedLeads: number;
+    conversionRate: number;
+    avgResponseMinutes: number;
+    estimatedSavings: number;
   };
   leadsByStatus: { status: string; count: number }[];
   recentLeads: {
@@ -128,6 +142,93 @@ export default function AnalyticsPage() {
             <div className="text-xs text-gray-500 mt-1">{kpi.sub}</div>
           </div>
         ))}
+      </div>
+
+      {/* ROI Dashboard */}
+      <div className="bg-gradient-to-r from-emerald-50 to-teal-50 rounded-xl border border-emerald-200 p-6">
+        <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">
+          <DollarSign className="w-5 h-5 text-emerald-600" />
+          ROI Impact
+        </h3>
+        <p className="text-sm text-gray-500 mb-5">How LeadFlow AI is saving your team time and money</p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          <div className="bg-white rounded-lg p-4 border border-emerald-100">
+            <div className="flex items-center gap-2 mb-2">
+              <Clock className="w-4 h-4 text-emerald-500" />
+              <span className="text-sm text-gray-500">Hours Saved</span>
+            </div>
+            <div className="text-3xl font-bold text-emerald-700">{data.roi?.totalHoursSaved || 0}h</div>
+            <div className="text-xs text-gray-500 mt-1">This period</div>
+          </div>
+          <div className="bg-white rounded-lg p-4 border border-emerald-100">
+            <div className="flex items-center gap-2 mb-2">
+              <DollarSign className="w-4 h-4 text-emerald-500" />
+              <span className="text-sm text-gray-500">Est. Savings</span>
+            </div>
+            <div className="text-3xl font-bold text-emerald-700">${(data.roi?.estimatedSavings || 0).toLocaleString()}</div>
+            <div className="text-xs text-gray-500 mt-1">At $25/hr avg</div>
+          </div>
+          <div className="bg-white rounded-lg p-4 border border-emerald-100">
+            <div className="flex items-center gap-2 mb-2">
+              <Zap className="w-4 h-4 text-emerald-500" />
+              <span className="text-sm text-gray-500">Avg Response</span>
+            </div>
+            <div className="text-3xl font-bold text-emerald-700">
+              {data.roi?.avgResponseMinutes ? `${data.roi.avgResponseMinutes}m` : "—"}
+            </div>
+            <div className="text-xs text-gray-500 mt-1">First reply time</div>
+          </div>
+          <div className="bg-white rounded-lg p-4 border border-emerald-100">
+            <div className="flex items-center gap-2 mb-2">
+              <TrendingUp className="w-4 h-4 text-emerald-500" />
+              <span className="text-sm text-gray-500">Conversion Rate</span>
+            </div>
+            <div className="text-3xl font-bold text-emerald-700">{data.roi?.conversionRate || 0}%</div>
+            <div className="text-xs text-gray-500 mt-1">{data.roi?.convertedLeads || 0} converted</div>
+          </div>
+        </div>
+
+        {/* Conversion Funnel */}
+        <div className="bg-white rounded-lg p-4 border border-emerald-100">
+          <h4 className="text-sm font-semibold text-gray-700 mb-3">Conversion Funnel</h4>
+          <div className="flex items-center justify-between gap-2">
+            {[
+              { label: "New Leads", value: data.overview.totalLeads, color: "bg-blue-500" },
+              { label: "Qualified", value: data.overview.qualifiedLeads, color: "bg-purple-500" },
+              { label: "Booked", value: data.overview.bookedLeads, color: "bg-orange-500" },
+              { label: "Converted", value: data.roi?.convertedLeads || 0, color: "bg-emerald-500" },
+            ].map((stage, i) => (
+              <div key={stage.label} className="flex items-center gap-2 flex-1">
+                <div className="flex-1 text-center">
+                  <div className={`mx-auto w-12 h-12 rounded-full ${stage.color} bg-opacity-10 flex items-center justify-center mb-1`}>
+                    <span className={`text-sm font-bold ${stage.color.replace("bg-", "text-")}`}>{stage.value}</span>
+                  </div>
+                  <div className="text-xs text-gray-500">{stage.label}</div>
+                </div>
+                {i < 3 && <ArrowRight className="w-4 h-4 text-gray-300 flex-shrink-0" />}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Time Saved Breakdown */}
+        {(data.roi?.totalHoursSaved || 0) > 0 && (
+          <div className="mt-4 grid grid-cols-3 gap-3">
+            <div className="bg-white rounded-lg p-3 border border-emerald-100 text-center">
+              <div className="text-lg font-bold text-gray-800">{data.roi?.hoursFollowUp || 0}h</div>
+              <div className="text-xs text-gray-500">Follow-up automation</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-emerald-100 text-center">
+              <div className="text-lg font-bold text-gray-800">{data.roi?.hoursCallSetup || 0}h</div>
+              <div className="text-xs text-gray-500">AI call handling</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-emerald-100 text-center">
+              <div className="text-lg font-bold text-gray-800">{data.roi?.hoursQualification || 0}h</div>
+              <div className="text-xs text-gray-500">Lead qualification</div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Activity + Lead Distribution */}

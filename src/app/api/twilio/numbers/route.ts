@@ -48,9 +48,9 @@ export async function POST(req: NextRequest) {
 
   // Plan gating
   const plan = await getWorkspacePlan(membership.workspaceId);
-  if (plan === "free") {
+  if (plan === "trial" || plan === "expired") {
     return NextResponse.json(
-      { error: "Phone numbers require a Starter plan or higher." },
+      { error: "Phone numbers require a paid plan. Please upgrade to continue." },
       { status: 403 }
     );
   }
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
   const maxNumbers = PLANS[plan]?.limits.phoneNumbers ?? 0;
   if (maxNumbers === 0) {
     return NextResponse.json(
-      { error: "Phone numbers require a Starter plan or higher." },
+      { error: "Phone numbers require a paid plan. Please upgrade to continue." },
       { status: 403 }
     );
   }

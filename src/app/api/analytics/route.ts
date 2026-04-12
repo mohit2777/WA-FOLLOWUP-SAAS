@@ -83,6 +83,52 @@ export async function GET(req: NextRequest) {
   const bookingRate = qualifiedLeads > 0 ? Math.round((bookedLeads / qualifiedLeads) * 100) : 0;
   const callSuccessRate = totalCalls > 0 ? Math.round((completedCalls / totalCalls) * 100) : 0;
 
+  // ROI metrics — estimate human hours saved
+  // Average: 5 min per manual follow-up message, 15 min per call setup, 10 min per lead qualification
+  const hoursFollowUp = Math.round((totalMessages * 5) / 60);
+  const hoursCallSetup = Math.round((totalCalls * 15) / 60);
+  const hoursQualification = Math.round((qualifiedLeads * 10) / 60);
+  const totalHoursSaved = hoursFollowUp + hoursCallSetup + hoursQualification;
+
+  // Conversion funnel
+  const convertedLeads = await prisma.lead.count({
+    where: { workspaceId, status: "CONVERTED" },
+  });
+  const conversionRate = totalLeads > 0 ? Math.round((convertedLeads / totalLeads) * 100) : 0;
+
+  // Response time - average time from lead creation to first message
+  const leadsWithFirstMessage = await prisma.lead.findMany({
+    where: { workspaceId, createdAt: { gte: startDate } },
+    select: {
+      createdAt: true,
+      conversations: {
+        select: {
+          messages: {
+            where: { role: "ASSISTANT" },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+            select: { createdAt: true },
+          },
+        },
+        take: 1,
+      },
+    },
+    take: 100,
+  });
+
+  let avgResponseMinutes = 0;
+  const responseTimes: number[] = [];
+  for (const lead of leadsWithFirstMessage) {
+    const firstMsg = lead.conversations[0]?.messages[0];
+    if (firstMsg) {
+      const diff = (new Date(firstMsg.createdAt).getTime() - new Date(lead.createdAt).getTime()) / 60000;
+      if (diff > 0 && diff < 1440) responseTimes.push(diff); // ignore > 24h
+    }
+  }
+  if (responseTimes.length > 0) {
+    avgResponseMinutes = Math.round(responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length);
+  }
+
   return NextResponse.json({
     period,
     overview: {
@@ -100,6 +146,17 @@ export async function GET(req: NextRequest) {
       calls: totalCalls,
       completedCalls,
       bookings: totalBookings,
+    },
+    roi: {
+      totalHoursSaved,
+      hoursFollowUp,
+      hoursCallSetup,
+      hoursQualification,
+      convertedLeads,
+      conversionRate,
+      avgResponseMinutes,
+      // Estimated cost savings: avg sales rep costs ~$25/hr
+      estimatedSavings: totalHoursSaved * 25,
     },
     leadsByStatus: leadsByStatus.map((s) => ({
       status: s.status,

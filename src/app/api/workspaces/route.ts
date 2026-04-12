@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { generateSlug } from "@/lib/utils";
 import { createAuditLog } from "@/lib/audit";
 import { setActiveWorkspaceId } from "@/lib/workspace";
+import { createTrialSubscription } from "@/lib/stripe";
 
 // GET /api/workspaces — list all workspaces the user belongs to
 export async function GET() {
@@ -66,6 +67,8 @@ export async function POST(req: NextRequest) {
       },
     },
   });
+
+  await createTrialSubscription(workspace.id);
 
   return NextResponse.json(workspace, { status: 201 });
 }
