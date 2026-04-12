@@ -386,61 +386,6 @@ export async function executeSequenceNode(data: {
       break;
     }
 
-    case "CONDITION": {
-      const conditionType = config.condition || "replied";
-      let conditionResult = false;
-
-      switch (conditionType) {
-        case "replied": {
-          const checkHours = config.withinHours || 24;
-          const since = new Date(Date.now() - checkHours * 3600000);
-          const recentMessage = await prisma.message.findFirst({
-            where: {
-              conversation: { leadId: lead.id, workspaceId },
-              role: "USER",
-              createdAt: { gte: since },
-            },
-          });
-          conditionResult = !!recentMessage;
-          break;
-        }
-        case "booked": {
-          const booking = await prisma.booking.findFirst({
-            where: { leadId: lead.id, status: "CONFIRMED" },
-          });
-          conditionResult = !!booking;
-          break;
-        }
-        case "score_above": {
-          conditionResult = lead.score >= (config.threshold || 70);
-          break;
-        }
-      }
-
-      const edges = flowData.edges || [];
-      const trueEdge = edges.find(
-        (e: any) => e.source === nodeId && e.sourceHandle === "true"
-      );
-      const falseEdge = edges.find(
-        (e: any) => e.source === nodeId && e.sourceHandle === "false"
-      );
-
-      const nextNodeId = conditionResult ? trueEdge?.target : falseEdge?.target;
-
-      if (nextNodeId) {
-        await executeSequenceNode({ workspaceId, enrollmentId, nodeId: nextNodeId });
-      }
-      return;
-    }
-
-    case "UPDATE_STATUS": {
-      await prisma.lead.update({
-        where: { id: lead.id },
-        data: { status: config.status || "INTERESTED" },
-      });
-      break;
-    }
-
     case "END": {
       await prisma.sequenceEnrollment.update({
         where: { id: enrollmentId },
@@ -450,9 +395,9 @@ export async function executeSequenceNode(data: {
     }
   }
 
-  // Find next node (non-condition, non-end, non-wait nodes follow the first edge)
-  const nonChainTypes = ["CONDITION", "END", "WAIT"];
-  if (!nonChainTypes.includes(node.type)) {
+  // Find next node (END and WAIT are terminal — other nodes follow the first edge)
+  const terminalTypes = ["END", "WAIT"];
+  if (!terminalTypes.includes(node.type)) {
     const edges = flowData.edges || [];
     const nextEdge = edges.find((e: any) => e.source === nodeId);
 

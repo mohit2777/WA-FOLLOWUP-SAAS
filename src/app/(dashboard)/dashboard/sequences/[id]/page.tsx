@@ -26,9 +26,6 @@ import {
   Clock,
   MessageSquare,
   PhoneCall,
-  GitBranch,
-  Tag,
-  CalendarCheck,
   StopCircle,
   Zap,
 } from "lucide-react";
@@ -39,8 +36,6 @@ import TriggerNode from "@/components/sequences/nodes/TriggerNode";
 import WaitNode from "@/components/sequences/nodes/WaitNode";
 import SendMessageNode from "@/components/sequences/nodes/SendMessageNode";
 import AICallNode from "@/components/sequences/nodes/AICallNode";
-import ConditionNode from "@/components/sequences/nodes/ConditionNode";
-import UpdateStatusNode from "@/components/sequences/nodes/UpdateStatusNode";
 import EndNode from "@/components/sequences/nodes/EndNode";
 
 const nodeTypes = {
@@ -48,8 +43,6 @@ const nodeTypes = {
   wait: WaitNode,
   sendMessage: SendMessageNode,
   aiCall: AICallNode,
-  condition: ConditionNode,
-  updateStatus: UpdateStatusNode,
   end: EndNode,
 };
 
@@ -58,8 +51,6 @@ const nodeTypeMap: Record<string, string> = {
   wait: "WAIT",
   sendMessage: "SEND_MESSAGE",
   aiCall: "AI_CALL",
-  condition: "CONDITION",
-  updateStatus: "UPDATE_STATUS",
   end: "END",
 };
 
@@ -83,18 +74,6 @@ const toolboxItems = [
     color: "bg-purple-100 text-purple-700",
   },
   {
-    type: "condition",
-    label: "Condition",
-    icon: GitBranch,
-    color: "bg-yellow-100 text-yellow-700",
-  },
-  {
-    type: "updateStatus",
-    label: "Update Status",
-    icon: Tag,
-    color: "bg-green-100 text-green-700",
-  },
-  {
     type: "end",
     label: "End",
     icon: StopCircle,
@@ -106,8 +85,6 @@ const defaultNodeData: Record<string, any> = {
   wait: { hours: 1, label: "Wait 1 hour" },
   sendMessage: { message: "Hey {{name}}, just following up!", label: "Send Message" },
   aiCall: { label: "AI Phone Call" },
-  condition: { condition: "replied", withinHours: 24, label: "Did they reply?" },
-  updateStatus: { status: "INTERESTED", label: "Update Status" },
   end: { label: "End Sequence" },
 };
 
@@ -428,88 +405,6 @@ function SequenceBuilderInner() {
                   <p className="text-[10px] text-muted-foreground mt-1">
                     Variables: {"{{name}}"}, {"{{company}}"}
                   </p>
-                </div>
-              )}
-
-              {/* Condition config */}
-              {selectedNode.type === "condition" && (
-                <>
-                  <div>
-                    <label className="text-xs font-medium text-muted-foreground">
-                      Condition Type
-                    </label>
-                    <select
-                      value={selectedNode.data.condition || "replied"}
-                      onChange={(e) =>
-                        updateNodeData(selectedNode.id, {
-                          condition: e.target.value,
-                        })
-                      }
-                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
-                    >
-                      <option value="replied">Lead replied?</option>
-                      <option value="booked">Meeting booked?</option>
-                      <option value="score_above">Score above threshold?</option>
-                    </select>
-                  </div>
-                  {selectedNode.data.condition === "replied" && (
-                    <div>
-                      <label className="text-xs font-medium text-muted-foreground">
-                        Within (hours)
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={selectedNode.data.withinHours || 24}
-                        onChange={(e) =>
-                          updateNodeData(selectedNode.id, {
-                            withinHours: parseInt(e.target.value) || 24,
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
-                      />
-                    </div>
-                  )}
-                  {selectedNode.data.condition === "score_above" && (
-                    <div>
-                      <label className="text-xs font-medium text-muted-foreground">
-                        Score Threshold
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={selectedNode.data.threshold || 70}
-                        onChange={(e) =>
-                          updateNodeData(selectedNode.id, {
-                            threshold: parseInt(e.target.value) || 70,
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
-                      />
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* Update status config */}
-              {selectedNode.type === "updateStatus" && (
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground">
-                    New Status
-                  </label>
-                  <select
-                    value={selectedNode.data.status || "INTERESTED"}
-                    onChange={(e) =>
-                      updateNodeData(selectedNode.id, { status: e.target.value })
-                    }
-                    className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
-                  >
-                    <option value="INTERESTED">Interested</option>
-                    <option value="QUALIFIED">Qualified</option>
-                    <option value="NOT_INTERESTED">Not Interested</option>
-                    <option value="LOST">Lost</option>
-                  </select>
                 </div>
               )}
 
