@@ -110,12 +110,13 @@ model Workspace {
   subscription     Subscription?
 
   // Data
-  leads            Lead[]
-  conversations    Conversation[]
-  sequences        Sequence[]
-  knowledgeBases   KnowledgeBase[]
-  bookings         Booking[]
-  crmSyncLogs      CrmSyncLog[]
+  leads              Lead[]
+  conversations      Conversation[]
+  sequences          Sequence[]
+  whatsappTemplates  WhatsAppTemplate[]
+  knowledgeBases     KnowledgeBase[]
+  bookings           Booking[]
+  crmSyncLogs        CrmSyncLog[]
 
   @@index([ownerId])
 }
@@ -321,6 +322,47 @@ enum MessageRole {
   USER
   ASSISTANT
   SYSTEM
+}
+
+// ─── WHATSAPP MESSAGE TEMPLATES ───────────────────────────────
+
+model WhatsAppTemplate {
+  id          String               @id @default(cuid())
+  workspaceId String
+  name        String               // Template name slug (e.g. "lead_followup_v1")
+  displayName String               // Human-readable name
+  category    TemplateCategory     @default(MARKETING)
+  language    String               @default("en")
+  status      TemplateStatus       @default(DRAFT)
+  headerText  String?              // Optional header
+  bodyText    String               @db.Text // Template body with {{variables}}
+  footerText  String?              // Optional footer
+  variables   Json?                // Array of variable definitions: [{ name: "first_name", description: "Lead's first name", example: "John" }]
+  metaTemplateId String?           // Meta's template ID after submission
+  rejectionReason String?          // Reason if rejected by Meta
+  isPrebuilt  Boolean              @default(false)  // Pre-built by system vs custom
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId, status])
+}
+
+enum TemplateCategory {
+  MARKETING
+  UTILITY
+  AUTHENTICATION
+}
+
+enum TemplateStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  PAUSED
+  DISABLED
 }
 
 // ─── SEQUENCES (FOLLOW-UP FLOWS) ──────────────────────────────

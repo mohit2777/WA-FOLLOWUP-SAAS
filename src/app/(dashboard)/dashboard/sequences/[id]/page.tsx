@@ -29,6 +29,13 @@ import {
   StopCircle,
   Zap,
   CalendarClock,
+  FileCheck,
+  AlertTriangle,
+  RefreshCw,
+  Send,
+  Loader2,
+  ExternalLink,
+  Info,
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -111,6 +118,8 @@ function SequenceBuilderInner() {
   const [sequence, setSequence] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [selectedNode, setSelectedNode] = useState<Node | null>(null);
+  const [templates, setTemplates] = useState<any[]>([]);
+  const [submittingTemplate, setSubmittingTemplate] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`/api/sequences/${params.id}`)
@@ -120,6 +129,12 @@ function SequenceBuilderInner() {
         const flowData = data.flowData as any;
         if (flowData?.nodes) setNodes(flowData.nodes);
         if (flowData?.edges) setEdges(flowData.edges);
+      });
+    // Load templates
+    fetch("/api/templates")
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data)) setTemplates(data);
       });
   }, [params.id, setNodes, setEdges]);
 
@@ -457,24 +472,252 @@ function SequenceBuilderInner() {
                 </div>
               )}
 
-              {/* Send message config */}
+              {/* Send message config — with template selection */}
               {selectedNode.type === "sendMessage" && (
-                <div>
-                  <label className="text-xs font-medium text-muted-foreground">
-                    Message
-                  </label>
-                  <textarea
-                    value={selectedNode.data.message || ""}
-                    onChange={(e) =>
-                      updateNodeData(selectedNode.id, { message: e.target.value })
-                    }
-                    rows={4}
-                    className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background resize-none"
-                    placeholder="Use {{name}} and {{company}} for personalization"
-                  />
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    Variables: {"{{name}}"}, {"{{company}}"}
-                  </p>
+                <div className="space-y-4">
+                  {/* 24h Window Info */}
+                  <div className="flex items-start gap-2 p-2.5 bg-blue-50 border border-blue-200 rounded-lg">
+                    <Info className="h-3.5 w-3.5 text-blue-600 mt-0.5 shrink-0" />
+                    <p className="text-[10px] text-blue-700 leading-relaxed">
+                      <strong>24h Rule:</strong> Within 24h of last customer message, any text can be sent free. 
+                      After 24h, only <strong>Meta-approved templates</strong> work.
+                      AI auto-fills template variables.
+                    </p>
+                  </div>
+
+                  {/* Template Selection */}
+                  <div>
+                    <label className="text-xs font-medium text-muted-foreground">
+                      WhatsApp Template
+                    </label>
+                    <select
+                      value={selectedNode.data.templateId || ""}
+                      onChange={(e) => {
+                        const tplId = e.target.value;
+                        if (!tplId) {
+                          updateNodeData(selectedNode.id, {
+                            templateId: null,
+                            templateName: null,
+                            templateDisplayName: null,
+                            templateStatus: null,
+                          });
+                          return;
+                        }
+                        const tpl = templates.find((t) => t.id === tplId);
+                        if (tpl) {
+                          updateNodeData(selectedNode.id, {
+                            templateId: tpl.id,
+                            templateName: tpl.name,
+                            templateDisplayName: tpl.displayName,
+                            templateStatus: tpl.status,
+                            label: tpl.displayName,
+                          });
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
+                    >
+                      <option value="">None (free-text / AI only)</option>
+                      <optgroup label="Pre-Built Templates">
+                        {templates
+                          .filter((t) => t.isPrebuilt)
+                          .map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.displayName} [{t.status}]
+                            </option>
+                          ))}
+                      </optgroup>
+                      {templates.filter((t) => !t.isPrebuilt).length > 0 && (
+                        <optgroup label="Custom Templates">
+                          {templates
+                            .filter((t) => !t.isPrebuilt)
+                            .map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.displayName} [{t.status}]
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                    </select>
+                  </div>
+
+                  {/* Selected Template Details */}
+                  {selectedNode.data.templateId && (() => {
+                    const tpl = templates.find((t: any) => t.id === selectedNode.data.templateId);
+                    if (!tpl) return null;
+                    
+                    const statusColors: Record<string, string> = {
+                      APPROVED: "bg-green-100 text-green-700 border-green-300",
+                      REJECTED: "bg-red-100 text-red-700 border-red-300",
+                      PENDING: "bg-yellow-100 text-yellow-700 border-yellow-300",
+                      DRAFT: "bg-gray-100 text-gray-600 border-gray-300",
+                      PAUSED: "bg-orange-100 text-orange-700 border-orange-300",
+                      DISABLED: "bg-red-100 text-red-700 border-red-300",
+                    };
+
+                    return (
+                      <div className="space-y-3">
+                        {/* Status Badge */}
+                        <div className={`flex items-center justify-between p-2 rounded-lg border ${statusColors[tpl.status] || statusColors.DRAFT}`}>
+                          <div className="flex items-center gap-1.5">
+                            {tpl.status === "APPROVED" && <FileCheck className="h-3.5 w-3.5" />}
+                            {tpl.status === "REJECTED" && <AlertTriangle className="h-3.5 w-3.5" />}
+                            {tpl.status === "PENDING" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            <span className="text-xs font-medium">{tpl.status}</span>
+                          </div>
+                          <div className="flex gap-1">
+                            {(tpl.status === "DRAFT" || tpl.status === "REJECTED") && (
+                              <button
+                                onClick={async () => {
+                                  setSubmittingTemplate(tpl.id);
+                                  try {
+                                    const res = await fetch("/api/templates", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ action: "submit", templateId: tpl.id }),
+                                    });
+                                    const result = await res.json();
+                                    if (result.success) {
+                                      toast.success("Template submitted for approval");
+                                      // Refresh templates
+                                      const updated = await fetch("/api/templates").then((r) => r.json());
+                                      if (Array.isArray(updated)) {
+                                        setTemplates(updated);
+                                        const newTpl = updated.find((t: any) => t.id === tpl.id);
+                                        if (newTpl) {
+                                          updateNodeData(selectedNode.id, { templateStatus: newTpl.status });
+                                        }
+                                      }
+                                    } else {
+                                      toast.error(result.error || "Submission failed");
+                                    }
+                                  } catch {
+                                    toast.error("Failed to submit template");
+                                  } finally {
+                                    setSubmittingTemplate(null);
+                                  }
+                                }}
+                                disabled={submittingTemplate === tpl.id}
+                                className="flex items-center gap-1 px-2 py-0.5 bg-white border rounded text-[10px] font-medium hover:bg-gray-50 disabled:opacity-50"
+                              >
+                                {submittingTemplate === tpl.id ? (
+                                  <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                ) : (
+                                  <Send className="h-2.5 w-2.5" />
+                                )}
+                                Submit to Meta
+                              </button>
+                            )}
+                            {tpl.status === "PENDING" && (
+                              <button
+                                onClick={async () => {
+                                  const res = await fetch("/api/templates", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ action: "sync", templateId: tpl.id }),
+                                  });
+                                  const result = await res.json();
+                                  toast.success(`Status: ${result.status || "Unknown"}`);
+                                  const updated = await fetch("/api/templates").then((r) => r.json());
+                                  if (Array.isArray(updated)) {
+                                    setTemplates(updated);
+                                    const newTpl = updated.find((t: any) => t.id === tpl.id);
+                                    if (newTpl) {
+                                      updateNodeData(selectedNode.id, { templateStatus: newTpl.status });
+                                    }
+                                  }
+                                }}
+                                className="flex items-center gap-1 px-2 py-0.5 bg-white border rounded text-[10px] font-medium hover:bg-gray-50"
+                              >
+                                <RefreshCw className="h-2.5 w-2.5" />
+                                Check
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Rejection Reason */}
+                        {tpl.status === "REJECTED" && tpl.rejectionReason && (
+                          <div className="p-2 bg-red-50 border border-red-200 rounded-lg">
+                            <p className="text-[10px] font-medium text-red-700 mb-0.5">Rejection Reason:</p>
+                            <p className="text-[10px] text-red-600">{tpl.rejectionReason}</p>
+                          </div>
+                        )}
+
+                        {/* Template Preview */}
+                        <div>
+                          <label className="text-xs font-medium text-muted-foreground">Template Body</label>
+                          <div className="mt-1 p-2.5 bg-gray-50 border rounded-lg text-[11px] text-gray-700 leading-relaxed whitespace-pre-wrap">
+                            {tpl.bodyText}
+                          </div>
+                        </div>
+
+                        {/* Variables */}
+                        {tpl.variables && (tpl.variables as any[]).length > 0 && (
+                          <div>
+                            <label className="text-xs font-medium text-muted-foreground">
+                              Variables <span className="font-normal">(AI auto-fills these)</span>
+                            </label>
+                            <div className="mt-1 space-y-1.5">
+                              {(tpl.variables as any[]).map((v: any) => (
+                                <div key={v.name} className="flex items-start gap-2 p-2 bg-indigo-50 border border-indigo-200 rounded-lg">
+                                  <code className="text-[10px] font-mono text-indigo-700 bg-indigo-100 px-1 py-0.5 rounded shrink-0">
+                                    {`{{${v.name}}}`}
+                                  </code>
+                                  <div className="text-[10px] text-indigo-600">
+                                    <p className="font-medium">{v.description}</p>
+                                    <p className="text-indigo-400 mt-0.5">e.g. &quot;{v.example}&quot;</p>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                            <p className="text-[10px] text-muted-foreground mt-1.5 italic">
+                              AI will generate personalized values for each lead based on their conversation history.
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Category */}
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] text-muted-foreground">Category:</span>
+                          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                            tpl.category === "UTILITY" ? "bg-teal-100 text-teal-700" : "bg-purple-100 text-purple-700"
+                          }`}>
+                            {tpl.category}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground">
+                            {tpl.category === "UTILITY" ? "(free in 24h window)" : "(always charged)"}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Legacy free-text message (only when no template selected) */}
+                  {!selectedNode.data.templateId && (
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground">
+                        Fallback Message <span className="font-normal">(only within 24h window)</span>
+                      </label>
+                      <textarea
+                        value={selectedNode.data.message || ""}
+                        onChange={(e) =>
+                          updateNodeData(selectedNode.id, { message: e.target.value })
+                        }
+                        rows={4}
+                        className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background resize-none"
+                        placeholder="Use {{name}} and {{company}} for personalization"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">
+                        Variables: {"{{name}}"}, {"{{company}}"}. AI will generate the actual message when possible.
+                      </p>
+                      <div className="mt-2 p-2 bg-amber-50 border border-amber-200 rounded-lg">
+                        <p className="text-[10px] text-amber-700">
+                          <strong>Warning:</strong> Without a template, messages can only be sent within the 24-hour window after the lead&apos;s last message.
+                          Select a template above for reliable delivery.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -521,23 +764,59 @@ function SequenceBuilderInner() {
                       className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
                     />
                   </div>
+
+                  {/* Template selection for scheduled messages */}
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">
-                      Message
+                      WhatsApp Template <span className="font-normal">(recommended for after 24h)</span>
                     </label>
-                    <textarea
-                      value={selectedNode.data.message || ""}
-                      onChange={(e) =>
-                        updateNodeData(selectedNode.id, { message: e.target.value })
-                      }
-                      rows={4}
-                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background resize-none"
-                      placeholder="Use {{name}} and {{company}} for personalization"
-                    />
-                    <p className="text-[10px] text-muted-foreground mt-1">
-                      Variables: {"{{name}}"}, {"{{company}}"}
-                    </p>
+                    <select
+                      value={selectedNode.data.templateId || ""}
+                      onChange={(e) => {
+                        const tplId = e.target.value;
+                        if (!tplId) {
+                          updateNodeData(selectedNode.id, { templateId: null, templateName: null, templateDisplayName: null });
+                          return;
+                        }
+                        const tpl = templates.find((t) => t.id === tplId);
+                        if (tpl) {
+                          updateNodeData(selectedNode.id, {
+                            templateId: tpl.id,
+                            templateName: tpl.name,
+                            templateDisplayName: tpl.displayName,
+                          });
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background"
+                    >
+                      <option value="">None (free-text fallback)</option>
+                      {templates.filter((t) => t.status === "APPROVED" || t.status === "DRAFT").map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.displayName} [{t.status}]
+                        </option>
+                      ))}
+                    </select>
                   </div>
+
+                  {!selectedNode.data.templateId && (
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground">
+                        Message
+                      </label>
+                      <textarea
+                        value={selectedNode.data.message || ""}
+                        onChange={(e) =>
+                          updateNodeData(selectedNode.id, { message: e.target.value })
+                        }
+                        rows={4}
+                        className="w-full px-2.5 py-1.5 border rounded-lg text-sm mt-1 bg-background resize-none"
+                        placeholder="Use {{name}} and {{company}} for personalization"
+                      />
+                      <p className="text-[10px] text-muted-foreground mt-1">
+                        Variables: {"{{name}}"}, {"{{company}}"}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 

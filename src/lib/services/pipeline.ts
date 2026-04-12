@@ -10,6 +10,11 @@ import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp } from "@/lib/ai/follow-up";
 import { summarizeConversation } from "@/lib/ai/summarize";
 import { createWhatsAppClient } from "@/lib/whatsapp";
+import {
+  isWithin24HourWindow,
+  generateTemplateVariables,
+  sendTemplateMessage,
+} from "@/lib/whatsapp-templates";
 import { createRetellClient, buildEnrichedCallContext, buildCallContext } from "@/lib/retell";
 import { createCalendarClient } from "@/lib/calendar";
 import type { CalendarProvider } from "@/lib/calendar";
@@ -327,16 +332,133 @@ export async function executeSequenceNode(data: {
       if (!waConfig) break;
 
       const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
-
-      // Use AI to generate personalized follow-up message
       const aiConfig = await prisma.aIConfig.findUnique({ where: { workspaceId } });
+
+      // Check 24-hour window
+      const within24h = await isWithin24HourWindow(workspaceId, lead.id);
+
+      // If a templateId is configured on this node, use template-based sending
+      if (config.templateId) {
+        const template = await prisma.whatsAppTemplate.findUnique({
+          where: { id: config.templateId },
+        });
+
+        if (template) {
+          // Generate AI-powered variable values
+          let variableValues: Record<string, string> = {};
+
+          if (aiConfig?.apiKey) {
+            try {
+              const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id, undefined, aiConfig.apiKey);
+              const allNodes = await prisma.sequenceNode.findMany({
+                where: { sequenceId: enrollment.sequenceId },
+              });
+              const sendNodes = allNodes.filter((n) => n.type === "SEND_MESSAGE");
+              const currentIndex = sendNodes.findIndex((n) => n.nodeId === nodeId);
+              const lastMsg = await prisma.message.findFirst({
+                where: { conversation: { leadId: lead.id, workspaceId }, role: "ASSISTANT" },
+                orderBy: { createdAt: "desc" },
+              });
+              const daysSinceLastContact = lastMsg
+                ? Math.floor((Date.now() - lastMsg.createdAt.getTime()) / 86400000)
+                : 0;
+
+              variableValues = await generateTemplateVariables(
+                aiConfig.provider as LLMProvider,
+                aiConfig.apiKey,
+                aiConfig.model,
+                {
+                  bodyText: template.bodyText,
+                  variables: (template.variables || []) as Array<{ name: string; description: string; example: string }>,
+                },
+                unifiedCtx,
+                { step: currentIndex + 1, totalSteps: sendNodes.length, daysSinceLastContact }
+              );
+            } catch (e) {
+              console.error("AI variable generation failed, using examples:", e);
+            }
+          }
+
+          // Always set first_name from lead data
+          variableValues.first_name = lead.name || lead.whatsappName || "there";
+          if ("business_name" in variableValues) {
+            const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { name: true } });
+            variableValues.business_name = ws?.name || variableValues.business_name;
+          }
+
+          const result = await sendTemplateMessage({
+            workspaceId,
+            leadId: lead.id,
+            templateId: template.id,
+            variableOverrides: variableValues,
+          });
+
+          if (result.success && result.sentText) {
+            const conversation = await prisma.conversation.findFirst({
+              where: { leadId: lead.id, workspaceId },
+              orderBy: { updatedAt: "desc" },
+            });
+            if (conversation) {
+              await prisma.message.create({
+                data: {
+                  conversationId: conversation.id,
+                  role: "ASSISTANT",
+                  content: result.sentText,
+                  whatsappMsgId: result.messageId,
+                  metadata: {
+                    source: "sequence",
+                    nodeId,
+                    templateId: template.id,
+                    templateName: template.name,
+                    within24hWindow: within24h,
+                    sentVia: within24h ? "free_text" : "template",
+                  },
+                },
+              });
+            }
+          } else {
+            console.error(`Template send failed for enrollment ${enrollmentId}:`, result.error);
+            // Store failure info in enrollment metadata
+            await prisma.sequenceEnrollment.update({
+              where: { id: enrollmentId },
+              data: {
+                metadata: {
+                  ...(enrollment.metadata as any || {}),
+                  lastError: result.error,
+                  lastErrorAt: new Date().toISOString(),
+                  failedNodeId: nodeId,
+                },
+              },
+            });
+          }
+          break;
+        }
+      }
+
+      // Fallback: No template configured — use AI-generated free text or static message
+      // This only works within the 24h window
+      if (!within24h) {
+        console.warn(`Cannot send free-text message outside 24h window for lead ${lead.id}. Configure a template.`);
+        await prisma.sequenceEnrollment.update({
+          where: { id: enrollmentId },
+          data: {
+            metadata: {
+              ...(enrollment.metadata as any || {}),
+              lastError: "Cannot send message outside 24h window without an approved template",
+              lastErrorAt: new Date().toISOString(),
+              failedNodeId: nodeId,
+            },
+          },
+        });
+        break;
+      }
+
       let message: string;
 
       if (aiConfig?.apiKey) {
         try {
           const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id, undefined, aiConfig.apiKey);
 
-          // Get sequence position info
           const allNodes = await prisma.sequenceNode.findMany({
             where: { sequenceId: enrollment.sequenceId },
           });
@@ -371,7 +493,6 @@ export async function executeSequenceNode(data: {
             .replace("{{company}}", lead.company || "your company");
         }
       } else {
-        // Fallback to static template
         message = config.message || "";
         message = message
           .replace("{{name}}", lead.name || lead.whatsappName || "there")
@@ -391,7 +512,7 @@ export async function executeSequenceNode(data: {
             conversationId: conversation.id,
             role: "ASSISTANT",
             content: message,
-            metadata: { source: "sequence", nodeId },
+            metadata: { source: "sequence", nodeId, within24hWindow: true, sentVia: "free_text" },
           },
         });
       }
@@ -423,7 +544,7 @@ export async function executeSequenceNode(data: {
         ? baseDate
         : new Date(baseDate.getTime() + 86400000);
 
-      // Store scheduled execution
+      // Store scheduled execution (include templateId if configured)
       const schedEdges = flowData.edges || [];
       const schedNextEdge = schedEdges.find((e: any) => e.source === nodeId);
 
@@ -435,6 +556,10 @@ export async function executeSequenceNode(data: {
             executeAt: executeAt.toISOString(),
             waitNodeId: nodeId,
             scheduledMessage: config.message || "",
+            ...(config.templateId ? {
+              scheduledTemplateId: config.templateId,
+              scheduledTemplateName: config.templateName || null,
+            } : {}),
           },
         },
       });

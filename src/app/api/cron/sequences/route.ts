@@ -6,6 +6,11 @@ import { createWhatsAppClient } from "@/lib/whatsapp";
 import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp } from "@/lib/ai/follow-up";
 import type { LLMProvider } from "@/lib/ai/llm";
+import {
+  isWithin24HourWindow,
+  generateTemplateVariables,
+  sendTemplateMessage,
+} from "@/lib/whatsapp-templates";
 
 /**
  * Cron endpoint to process scheduled sequence nodes (WAIT delays).
@@ -73,54 +78,118 @@ export async function GET(req: NextRequest) {
       }
 
       // Handle scheduled message nodes — send the message before advancing
-      if (meta.scheduledMessage) {
+      if (meta.scheduledMessage || meta.scheduledTemplateId) {
         try {
           const waConfig = await prisma.whatsAppConfig.findUnique({
             where: { workspaceId: lead.workspaceId },
           });
           if (waConfig) {
-            const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
-
-            // Try AI-generated follow-up, fall back to template
-            let message = meta.scheduledMessage;
             const aiConfig = await prisma.aIConfig.findUnique({ where: { workspaceId: lead.workspaceId } });
-            if (aiConfig?.apiKey) {
-              try {
-                const ctx = await buildUnifiedContext(lead.workspaceId, lead.id, undefined, aiConfig.apiKey);
-                const followUp = await generateFollowUp(
-                  aiConfig.provider as LLMProvider,
-                  aiConfig.apiKey,
-                  aiConfig.model,
-                  ctx,
-                  { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 }
-                );
-                message = followUp.message;
-              } catch {
-                // fallback to template
-              }
-            }
+            const workspace = await prisma.workspace.findUnique({ where: { id: lead.workspaceId }, select: { name: true } });
 
-            // Template variable replacement
-            message = message
-              .replace("{{name}}", lead.name || lead.whatsappName || "there")
-              .replace("{{company}}", lead.company || "your company");
-
-            await client.sendTextMessage(lead.whatsappPhone, message);
-
-            // Save message to conversation
-            const conversation = await prisma.conversation.findFirst({
-              where: { leadId: lead.id, workspaceId: lead.workspaceId },
-              orderBy: { updatedAt: "desc" },
-            });
-            if (conversation) {
-              await prisma.message.create({
-                data: {
-                  conversationId: conversation.id,
-                  role: "ASSISTANT",
-                  content: message,
-                  metadata: { source: "scheduled_message", nodeId: meta.waitNodeId },
-                },
+            // --- Template-based sending ---
+            if (meta.scheduledTemplateId) {
+              const template = await prisma.whatsAppTemplate.findUnique({
+                where: { id: meta.scheduledTemplateId },
               });
+
+              if (template) {
+                let variables: Record<string, string> = {};
+                if (aiConfig?.apiKey && template.variables) {
+                  try {
+                    const ctx = await buildUnifiedContext(lead.workspaceId, lead.id, undefined, aiConfig.apiKey);
+                    variables = await generateTemplateVariables(
+                      aiConfig.provider as LLMProvider,
+                      aiConfig.apiKey,
+                      aiConfig.model,
+                      template as any,
+                      ctx,
+                      { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 }
+                    );
+                  } catch {
+                    // Use fallback defaults
+                    variables = { first_name: lead.name || lead.whatsappName || "there", business_name: workspace?.name || "our team" };
+                  }
+                } else {
+                  variables = { first_name: lead.name || lead.whatsappName || "there", business_name: workspace?.name || "our team" };
+                }
+
+                const result = await sendTemplateMessage({
+                  workspaceId: lead.workspaceId,
+                  leadId: lead.id,
+                  templateId: template.id,
+                  variableOverrides: variables,
+                });
+
+                // Save message to conversation
+                const conversation = await prisma.conversation.findFirst({
+                  where: { leadId: lead.id, workspaceId: lead.workspaceId },
+                  orderBy: { updatedAt: "desc" },
+                });
+                if (conversation && result.success) {
+                  await prisma.message.create({
+                    data: {
+                      conversationId: conversation.id,
+                      role: "ASSISTANT",
+                      content: result.sentText || template.bodyText,
+                      metadata: {
+                        source: "scheduled_template_message",
+                        nodeId: meta.waitNodeId,
+                        templateId: template.id,
+                        templateName: template.name,
+                      },
+                    },
+                  });
+                } else if (!result.success) {
+                  console.error(`Scheduled template send failed for enrollment ${enrollment.id}: ${result.error}`);
+                }
+              }
+            } else {
+              // --- Legacy free-text sending ---
+              const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
+              const within24h = await isWithin24HourWindow(lead.workspaceId, lead.id);
+
+              if (!within24h) {
+                console.warn(`Skipping scheduled free-text for enrollment ${enrollment.id}: outside 24h window and no template configured`);
+              } else {
+                let message = meta.scheduledMessage;
+                if (aiConfig?.apiKey) {
+                  try {
+                    const ctx = await buildUnifiedContext(lead.workspaceId, lead.id, undefined, aiConfig.apiKey);
+                    const followUp = await generateFollowUp(
+                      aiConfig.provider as LLMProvider,
+                      aiConfig.apiKey,
+                      aiConfig.model,
+                      ctx,
+                      { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 }
+                    );
+                    message = followUp.message;
+                  } catch {
+                    // fallback to stored message
+                  }
+                }
+
+                message = message
+                  .replace("{{name}}", lead.name || lead.whatsappName || "there")
+                  .replace("{{company}}", lead.company || "your company");
+
+                await client.sendTextMessage(lead.whatsappPhone, message);
+
+                const conversation = await prisma.conversation.findFirst({
+                  where: { leadId: lead.id, workspaceId: lead.workspaceId },
+                  orderBy: { updatedAt: "desc" },
+                });
+                if (conversation) {
+                  await prisma.message.create({
+                    data: {
+                      conversationId: conversation.id,
+                      role: "ASSISTANT",
+                      content: message,
+                      metadata: { source: "scheduled_message", nodeId: meta.waitNodeId },
+                    },
+                  });
+                }
+              }
             }
           }
         } catch (e) {
@@ -137,6 +206,8 @@ export async function GET(req: NextRequest) {
             scheduledNodeId: null,
             executeAt: null,
             scheduledMessage: null,
+            scheduledTemplateId: null,
+            scheduledTemplateName: null,
           },
         },
       });
