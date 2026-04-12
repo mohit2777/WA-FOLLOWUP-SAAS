@@ -14,7 +14,16 @@ interface Lead {
   status: string;
   score: number;
   createdAt: string;
+  profilePictureUrl: string | null;
   _count: { conversations: number; bookings: number };
+}
+
+function getInitials(name: string | null, whatsappName: string | null, phone: string): string {
+  const display = name || whatsappName;
+  if (display) {
+    return display.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
+  }
+  return phone.slice(-2);
 }
 
 const statusColors: Record<string, string> = {
@@ -151,16 +160,42 @@ export default function LeadsPage() {
                     <td className="px-4 py-3">
                       <Link
                         href={`/dashboard/leads/${lead.id}`}
-                        className="font-medium text-sm hover:text-primary"
+                        className="flex items-center gap-3 group/lead"
                       >
-                        {lead.name || lead.whatsappName || "Unknown"}
-                      </Link>
-                      {lead.company && (
-                        <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
-                          <Building2 className="h-3 w-3" />
-                          {lead.company}
+                        <div className="relative shrink-0">
+                          {lead.profilePictureUrl ? (
+                            <img
+                              src={lead.profilePictureUrl}
+                              alt={lead.name || lead.whatsappName || "Lead"}
+                              className="h-9 w-9 rounded-full object-cover"
+                            />
+                          ) : (
+                            <div className="h-9 w-9 rounded-full bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center text-white text-xs font-bold">
+                              {getInitials(lead.name, lead.whatsappName, lead.whatsappPhone)}
+                            </div>
+                          )}
+                          <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                            (statusColors[lead.status] || statusColors.NEW).includes("green") ? "bg-green-500" :
+                            (statusColors[lead.status] || statusColors.NEW).includes("blue") ? "bg-blue-500" :
+                            (statusColors[lead.status] || statusColors.NEW).includes("purple") ? "bg-purple-500" :
+                            (statusColors[lead.status] || statusColors.NEW).includes("yellow") ? "bg-yellow-500" :
+                            (statusColors[lead.status] || statusColors.NEW).includes("red") ? "bg-red-500" :
+                            (statusColors[lead.status] || statusColors.NEW).includes("emerald") ? "bg-emerald-500" :
+                            "bg-gray-400"
+                          }`} />
                         </div>
-                      )}
+                        <div>
+                          <p className="font-medium text-sm group-hover/lead:text-primary">
+                            {lead.name || lead.whatsappName || "Unknown"}
+                          </p>
+                          {lead.company && (
+                            <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
+                              <Building2 className="h-3 w-3" />
+                              {lead.company}
+                            </div>
+                          )}
+                        </div>
+                      </Link>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1 text-xs text-muted-foreground">

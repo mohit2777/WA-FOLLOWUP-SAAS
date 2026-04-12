@@ -33,6 +33,7 @@ export async function GET(
           status: true,
           score: true,
           tags: true,
+          profilePictureUrl: true,
         },
       },
       messages: {

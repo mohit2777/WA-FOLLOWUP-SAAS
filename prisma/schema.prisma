@@ -239,12 +239,13 @@ enum LLMProvider {
 // ─── LEADS ────────────────────────────────────────────────────
 
 model Lead {
-  id            String     @id @default(cuid())
-  workspaceId   String
-  whatsappPhone String
-  whatsappName  String?
-  name          String?
-  email         String?
+  id                String     @id @default(cuid())
+  workspaceId       String
+  whatsappPhone     String
+  whatsappName      String?
+  name              String?
+  email             String?
+  profilePictureUrl String?
   company       String?
   status        LeadStatus @default(NEW)
   score         Int        @default(0) // 0-100 qualification score

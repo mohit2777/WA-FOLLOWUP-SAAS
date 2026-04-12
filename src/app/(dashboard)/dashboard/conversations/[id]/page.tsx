@@ -40,6 +40,7 @@ interface Lead {
   status: string;
   score: number;
   tags: string[];
+  profilePictureUrl: string | null;
 }
 
 interface CallLog {
@@ -233,8 +234,12 @@ export default function ConversationThreadPage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          <div className="h-10 w-10 rounded-full bg-accent flex items-center justify-center">
-            <User className="h-5 w-5 text-muted-foreground" />
+          <div className="h-10 w-10 rounded-full overflow-hidden bg-accent flex items-center justify-center shrink-0">
+            {lead.profilePictureUrl ? (
+              <img src={lead.profilePictureUrl} alt={lead.name || lead.whatsappName || "Lead"} className="h-10 w-10 rounded-full object-cover" />
+            ) : (
+              <User className="h-5 w-5 text-muted-foreground" />
+            )}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">

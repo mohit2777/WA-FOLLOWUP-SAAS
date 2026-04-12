@@ -19,6 +19,7 @@ interface ConversationItem {
     phone: string;
     status: string;
     score: number | null;
+    profilePictureUrl: string | null;
   };
   lastMessageAt: string | null;
   _count: { messages: number };
@@ -57,7 +58,12 @@ export default function ConversationsPage() {
     for (const lead of leadsWithConvos) {
       if (lead.conversations?.length) {
         for (const conv of lead.conversations) {
-          convos.push({ ...conv, lead: { ...lead, whatsappName: lead.whatsappName } });
+          const lastMessage = conv.messages?.[0];
+          convos.push({
+            ...conv,
+            lead: { ...lead, whatsappName: lead.whatsappName, profilePictureUrl: lead.profilePictureUrl || null },
+            lastMessageAt: lastMessage?.createdAt || conv.updatedAt || null,
+          });
         }
       }
     }
@@ -163,9 +169,17 @@ export default function ConversationsPage() {
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                   {/* Avatar with status dot */}
                   <div className="relative shrink-0">
-                    <div className="h-10 w-10 rounded-full bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center text-white text-sm font-bold">
-                      {getInitials(conv.lead.name || (conv.lead as any).whatsappName, conv.lead.phone)}
-                    </div>
+                    {conv.lead.profilePictureUrl ? (
+                      <img
+                        src={conv.lead.profilePictureUrl}
+                        alt={conv.lead.name || (conv.lead as any).whatsappName || "Lead"}
+                        className="h-10 w-10 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="h-10 w-10 rounded-full bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center text-white text-sm font-bold">
+                        {getInitials(conv.lead.name || (conv.lead as any).whatsappName, conv.lead.phone)}
+                      </div>
+                    )}
                     <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${sc.dot}`} />
                   </div>
                   <div className="min-w-0 flex-1">

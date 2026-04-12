@@ -92,6 +92,17 @@ export class WhatsAppClient {
     });
   }
 
+  async getProfilePictureUrl(phoneNumber: string): Promise<string | null> {
+    try {
+      const response = await this.client.get(`/${phoneNumber}/`, {
+        params: { fields: "profile_pic" },
+      });
+      return response.data?.profile_pic || null;
+    } catch {
+      return null;
+    }
+  }
+
   static verifyWebhookSignature(
     payload: string,
     signature: string,

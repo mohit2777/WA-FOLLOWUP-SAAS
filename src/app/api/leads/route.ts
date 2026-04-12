@@ -26,6 +26,14 @@ export async function GET(req: NextRequest) {
       take: limit,
       include: {
         _count: { select: { conversations: true, bookings: true } },
+        conversations: {
+          orderBy: { updatedAt: "desc" as const },
+          take: 1,
+          include: {
+            messages: { orderBy: { createdAt: "desc" as const }, take: 1 },
+            _count: { select: { messages: true } },
+          },
+        },
       },
     }),
     prisma.lead.count({ where }),

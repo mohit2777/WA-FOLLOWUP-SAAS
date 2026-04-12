@@ -87,6 +87,8 @@ export async function POST(req: NextRequest) {
       const contactPhone = parsed.contactPhone!;
       const messageText = parsed.message.text?.body || "";
 
+      const waClient = new WhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
+
       // Find or create lead
       let lead = await prisma.lead.findUnique({
         where: {
@@ -95,11 +97,18 @@ export async function POST(req: NextRequest) {
       });
 
       if (!lead) {
+        // Try to fetch WhatsApp profile picture
+        let profilePictureUrl: string | null = null;
+        try {
+          profilePictureUrl = await waClient.getProfilePictureUrl(contactPhone);
+        } catch { /* non-critical */ }
+
         lead = await prisma.lead.create({
           data: {
             workspaceId,
             whatsappPhone: contactPhone,
             whatsappName: parsed.contactName,
+            profilePictureUrl,
             status: "NEW",
           },
         });
@@ -131,7 +140,6 @@ export async function POST(req: NextRequest) {
       });
 
       // Mark as read
-      const waClient = new WhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
       await waClient.markAsRead(parsed.message.id);
 
       // Cancel any active follow-up sequence if lead replied
