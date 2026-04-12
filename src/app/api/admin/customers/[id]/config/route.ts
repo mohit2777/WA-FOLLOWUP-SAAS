@@ -2,6 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 
+// Helper: returns true if a value is a masked/redacted secret (e.g. "****abcd")
+function isMaskedSecret(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return value.startsWith("****");
+}
+
+// Helper: for update objects, only include a secret field if it was actually changed
+function secretUpdate(value: string | undefined): Record<string, string> | {} {
+  if (value === undefined || isMaskedSecret(value)) return {};
+  return {};
+}
+
 // PUT /api/admin/customers/[id]/config — save WhatsApp/Retell/AI config for a workspace
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const { error } = await requireSuperAdmin();
@@ -33,9 +45,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         update: {
           phoneNumberId: body.phoneNumberId,
           businessAccountId: body.businessAccountId,
-          accessToken: body.accessToken,
-          verifyToken: body.verifyToken,
-          webhookSecret: body.webhookSecret,
+          // Only update secrets if they are real values (not masked)
+          ...(!isMaskedSecret(body.accessToken) && body.accessToken ? { accessToken: body.accessToken } : {}),
+          ...(!isMaskedSecret(body.verifyToken) && body.verifyToken ? { verifyToken: body.verifyToken } : {}),
+          ...(!isMaskedSecret(body.webhookSecret) ? { webhookSecret: body.webhookSecret } : {}),
           isActive: body.isActive,
           displayPhoneNumber: body.displayPhoneNumber,
         },
@@ -53,7 +66,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
           isActive: body.isActive ?? true,
         },
         update: {
-          apiKey: body.apiKey,
+          ...(!isMaskedSecret(body.apiKey) && body.apiKey ? { apiKey: body.apiKey } : {}),
           agentId: body.agentId,
           fromNumber: body.fromNumber,
           isActive: body.isActive,
@@ -74,7 +87,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
         },
         update: {
           provider: body.provider,
-          apiKey: body.apiKey,
+          ...(!isMaskedSecret(body.apiKey) && body.apiKey ? { apiKey: body.apiKey } : {}),
           model: body.model,
           systemPrompt: body.systemPrompt,
           qualificationCriteria: body.qualificationCriteria,

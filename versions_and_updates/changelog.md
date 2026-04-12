@@ -1,5 +1,45 @@
 # Changelog — Lead Qualification & Follow-Up System
 
+## v3.1.0 — Security Audit: 9 Vulnerability Fixes (Commit `5016a8a`)
+
+### Summary
+Comprehensive OWASP-style security audit identified and fixed 9 vulnerabilities across webhooks, API routes, file uploads, and business logic.
+
+### Vulnerabilities Fixed
+
+| # | Severity | File | Fix |
+|---|----------|------|-----|
+| 1 | **CRITICAL** | `src/app/api/webhooks/whatsapp/route.ts` | WhatsApp webhook signature is now mandatory — rejects if `webhookSecret` not configured |
+| 2 | **HIGH** | `src/lib/crm.ts` | SSRF protection: validates CRM `instanceUrl` against allowed domains, blocks private IPs, requires HTTPS |
+| 3 | **HIGH** | `src/app/api/admin/customers/[id]/config/route.ts` | Admin config GET now redacts secrets (shows last 4 chars only) |
+| 4 | **HIGH** | `src/app/api/admin/customers/[id]/impersonate/route.ts` | Added audit logging (`admin.impersonate` action) for impersonation events |
+| 5 | **MEDIUM** | `src/app/api/team/route.ts` | Role validation: only MEMBER/ADMIN allowed; only OWNER can invite ADMIN |
+| 6 | **MEDIUM** | `src/app/api/team/route.ts` | Server-side enforcement of plan seat limits via `checkPlanLimit()` |
+| 7 | **MEDIUM** | `src/app/api/webhooks/retell/route.ts` | Retell webhook signature now mandatory — rejects if no `retellConfig` exists |
+| 8 | **MEDIUM** | `src/app/api/knowledge-base/upload/route.ts` | File upload path traversal protection — sanitizes filename characters |
+| 9 | **LOW** | `src/app/api/cron/sequences/route.ts` | Cron auth moved from query string to Authorization header (backward-compatible) |
+
+### Files Modified (9)
+- `src/app/api/webhooks/whatsapp/route.ts`
+- `src/app/api/webhooks/retell/route.ts`
+- `src/lib/crm.ts`
+- `src/app/api/admin/customers/[id]/config/route.ts`
+- `src/app/api/admin/customers/[id]/impersonate/route.ts`
+- `src/app/api/team/route.ts`
+- `src/app/api/knowledge-base/upload/route.ts`
+- `src/app/api/cron/sequences/route.ts`
+- `src/lib/audit.ts`
+
+### Areas Audited & Confirmed Clean
+- Auth/middleware (bcrypt cost 12, token hashing, rate limiting, lockout)
+- All IDOR paths (workspace-scoped queries via verified membership)
+- No XSS vectors (no dangerouslySetInnerHTML, innerHTML, eval, exec)
+- Prisma raw queries use parameterized tagged templates
+- Stripe webhook has mandatory signature verification
+- Password reset/email verification tokens use `crypto.randomBytes(48)` + SHA-256
+
+---
+
 ## v3.0.6 — PostgreSQL Schema Migration (Fix Production 500)
 
 ### Root Cause

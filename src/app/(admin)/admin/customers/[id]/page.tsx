@@ -598,34 +598,40 @@ export default function CustomerDetailPage() {
 
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                Access Token *
-              </label>
+                  Access Token {!config?.whatsapp ? "*" : ""}
+                </label>
               <input
                 type="password"
-                required
+                required={!config?.whatsapp}
                 value={waForm.accessToken}
                 onChange={(e) =>
                   setWaForm((f) => ({ ...f, accessToken: e.target.value }))
                 }
+                onFocus={(e) => {
+                  if (e.target.value.startsWith("****")) setWaForm((f) => ({ ...f, accessToken: "" }));
+                }}
                 className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500 font-mono text-sm"
-                placeholder="EAAxxxxxxx..."
+                placeholder={config?.whatsapp ? "Leave blank to keep current" : "EAAxxxxxxx..."}
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Verify Token *
+                  Verify Token {!config?.whatsapp ? "*" : ""}
                 </label>
                 <input
                   type="text"
-                  required
+                  required={!config?.whatsapp}
                   value={waForm.verifyToken}
                   onChange={(e) =>
                     setWaForm((f) => ({ ...f, verifyToken: e.target.value }))
                   }
+                  onFocus={(e) => {
+                    if (e.target.value.startsWith("****")) setWaForm((f) => ({ ...f, verifyToken: "" }));
+                  }}
                   className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500 font-mono text-sm"
-                  placeholder="your-webhook-verify-token"
+                  placeholder={config?.whatsapp ? "Leave blank to keep current" : "your-webhook-verify-token"}
                 />
               </div>
               <div>
@@ -638,8 +644,11 @@ export default function CustomerDetailPage() {
                   onChange={(e) =>
                     setWaForm((f) => ({ ...f, webhookSecret: e.target.value }))
                   }
+                  onFocus={(e) => {
+                    if (e.target.value.startsWith("****")) setWaForm((f) => ({ ...f, webhookSecret: "" }));
+                  }}
                   className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500 font-mono text-sm"
-                  placeholder="Optional"
+                  placeholder={config?.whatsapp ? "Leave blank to keep current" : "Optional"}
                 />
               </div>
             </div>
@@ -709,17 +718,20 @@ export default function CustomerDetailPage() {
           >
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                API Key *
+                API Key {!config?.retell ? "*" : ""}
               </label>
               <input
                 type="password"
-                required
+                required={!config?.retell}
                 value={retellForm.apiKey}
                 onChange={(e) =>
                   setRetellForm((f) => ({ ...f, apiKey: e.target.value }))
                 }
+                onFocus={(e) => {
+                  if (e.target.value.startsWith("****")) setRetellForm((f) => ({ ...f, apiKey: "" }));
+                }}
                 className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-amber-500 font-mono text-sm"
-                placeholder="key_xxxxxxxxxxxxxxxx"
+                placeholder={config?.retell ? "Leave blank to keep current" : "key_xxxxxxxxxxxxxxxx"}
               />
             </div>
 
@@ -837,17 +849,20 @@ export default function CustomerDetailPage() {
 
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                API Key *
+                API Key {!config?.ai ? "*" : ""}
               </label>
               <input
                 type="password"
-                required
+                required={!config?.ai}
                 value={aiForm.apiKey}
                 onChange={(e) =>
                   setAiForm((f) => ({ ...f, apiKey: e.target.value }))
                 }
+                onFocus={(e) => {
+                  if (e.target.value.startsWith("****")) setAiForm((f) => ({ ...f, apiKey: "" }));
+                }}
                 className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-purple-500 font-mono text-sm"
-                placeholder="sk-xxxxxxxxxxxxxxxx"
+                placeholder={config?.ai ? "Leave blank to keep current" : "sk-xxxxxxxxxxxxxxxx"}
               />
             </div>
 
