@@ -164,7 +164,7 @@ export default function TestSimulatorPage() {
 
   const runCallSimulation = async () => {
     await simulate({
-      type: "retell_call",
+      type: "vapi_call",
       workspaceId,
       leadId: callLeadId || undefined,
       event: callEvent,
@@ -371,7 +371,7 @@ export default function TestSimulatorPage() {
             <div className="bg-card rounded-xl border border-border p-6 space-y-4">
               <h2 className="font-semibold text-lg">Simulate AI Call</h2>
               <p className="text-sm text-muted-foreground">
-                Simulate Retell AI call webhook events (call started → ended →
+                Simulate Vapi AI call webhook events (call started → ended →
                 analyzed).
               </p>
 
@@ -520,7 +520,7 @@ export default function TestSimulatorPage() {
                           className="flex justify-between items-center text-sm py-1"
                         >
                           <span className="font-mono text-xs text-muted-foreground">
-                            {c.retellCallId?.slice(0, 16)}...
+                            {c.providerCallId?.slice(0, 16)}...
                           </span>
                           <StatusBadge status={c.status} />
                           {c.duration && (

@@ -1,35 +1,63 @@
 import { NextRequest, NextResponse } from "next/server";
+
 import { requireSuperAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
+import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
 
-// Helper: returns true if a value is a masked/redacted secret (e.g. "****abcd")
-function isMaskedSecret(value: string | null | undefined): boolean {
-  if (!value) return false;
-  return value.startsWith("****");
+function isMaskedSecret(value: string | null | undefined) {
+  return Boolean(value && value.startsWith("****"));
 }
 
-// Helper: for update objects, only include a secret field if it was actually changed
-function secretUpdate(value: string | undefined): Record<string, string> | {} {
-  if (value === undefined || isMaskedSecret(value)) return {};
-  return {};
+function mask(value: string | null | undefined) {
+  if (!value) return null;
+  if (value.length <= 4) return "****";
+  return `****${value.slice(-4)}`;
 }
 
-// PUT /api/admin/customers/[id]/config — save WhatsApp/Retell/AI config for a workspace
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+function trimOrNull(value: unknown) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function getAppBaseUrl() {
+  return (
+    process.env.APP_URL ||
+    process.env.NEXTAUTH_URL ||
+    "http://localhost:3000"
+  ).replace(/\/$/, "");
+}
+
+// PUT /api/admin/customers/[id]/config — save WhatsApp/Vapi/AI config for a workspace
+export async function PUT(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
   const { error } = await requireSuperAdmin();
   if (error) return error;
 
   const workspaceId = params.id;
-  const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId } });
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { id: true, name: true },
+  });
   if (!workspace) {
     return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
   }
 
   const body = await req.json();
   const { section } = body;
+  let responsePayload: Record<string, unknown> = {
+    status: "updated",
+    section,
+  };
 
   switch (section) {
-    case "whatsapp":
+    case "whatsapp": {
+      const existing = await prisma.whatsAppConfig.findUnique({
+        where: { workspaceId },
+      });
+
       await prisma.whatsAppConfig.upsert({
         where: { workspaceId },
         create: {
@@ -38,62 +66,180 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
           businessAccountId: body.businessAccountId,
           accessToken: body.accessToken,
           verifyToken: body.verifyToken,
-          webhookSecret: body.webhookSecret || null,
+          webhookSecret: trimOrNull(body.webhookSecret),
           isActive: body.isActive ?? true,
-          displayPhoneNumber: body.displayPhoneNumber || null,
+          displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
         },
         update: {
           phoneNumberId: body.phoneNumberId,
           businessAccountId: body.businessAccountId,
-          // Only update secrets if they are real values (not masked)
-          ...(!isMaskedSecret(body.accessToken) && body.accessToken ? { accessToken: body.accessToken } : {}),
-          ...(!isMaskedSecret(body.verifyToken) && body.verifyToken ? { verifyToken: body.verifyToken } : {}),
-          ...(!isMaskedSecret(body.webhookSecret) ? { webhookSecret: body.webhookSecret } : {}),
+          accessToken:
+            !isMaskedSecret(body.accessToken) && trimOrNull(body.accessToken)
+              ? body.accessToken
+              : existing?.accessToken || "",
+          verifyToken:
+            !isMaskedSecret(body.verifyToken) && trimOrNull(body.verifyToken)
+              ? body.verifyToken
+              : existing?.verifyToken || "",
+          webhookSecret:
+            !isMaskedSecret(body.webhookSecret)
+              ? trimOrNull(body.webhookSecret)
+              : existing?.webhookSecret || null,
           isActive: body.isActive,
-          displayPhoneNumber: body.displayPhoneNumber,
+          displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
         },
       });
       break;
+    }
 
-    case "retell":
-      await prisma.retellConfig.upsert({
+    case "vapi": {
+      const existing = await prisma.vapiConfig.findUnique({
+        where: { workspaceId },
+      });
+
+      const apiKey =
+        !isMaskedSecret(body.apiKey) && trimOrNull(body.apiKey)
+          ? body.apiKey.trim()
+          : existing?.apiKey || null;
+
+      if (!apiKey) {
+        return NextResponse.json(
+          { error: "Vapi API key is required for the initial save." },
+          { status: 400 }
+        );
+      }
+
+      const savedConfig = await prisma.vapiConfig.upsert({
         where: { workspaceId },
         create: {
           workspaceId,
-          apiKey: body.apiKey,
-          agentId: body.agentId,
-          fromNumber: body.fromNumber || null,
+          apiKey,
+          publicKey: trimOrNull(body.publicKey),
+          phoneNumberId: trimOrNull(body.phoneNumberId),
+          assistantName: trimOrNull(body.assistantName),
+          assistantId: trimOrNull(body.assistantId),
+          modelProvider: trimOrNull(body.modelProvider) || "openai",
+          modelName: trimOrNull(body.modelName) || "gpt-4o",
+          voiceProvider: trimOrNull(body.voiceProvider) || "vapi",
+          voiceId: trimOrNull(body.voiceId) || "Elliot",
+          transcriberProvider: trimOrNull(body.transcriberProvider) || "deepgram",
+          transcriberModel: trimOrNull(body.transcriberModel) || "nova-3",
+          language: trimOrNull(body.language) || "en",
+          firstMessage: trimOrNull(body.firstMessage),
+          voicemailMessage: trimOrNull(body.voicemailMessage),
+          endCallMessage: trimOrNull(body.endCallMessage),
+          systemPrompt: trimOrNull(body.systemPrompt),
+          customKeywords: Array.isArray(body.customKeywords) ? body.customKeywords : [],
+          customKeyterms: Array.isArray(body.customKeyterms) ? body.customKeyterms : [],
           isActive: body.isActive ?? true,
         },
         update: {
-          ...(!isMaskedSecret(body.apiKey) && body.apiKey ? { apiKey: body.apiKey } : {}),
-          agentId: body.agentId,
-          fromNumber: body.fromNumber,
-          isActive: body.isActive,
+          apiKey,
+          publicKey: trimOrNull(body.publicKey),
+          phoneNumberId: trimOrNull(body.phoneNumberId),
+          assistantName: trimOrNull(body.assistantName),
+          assistantId: trimOrNull(body.assistantId) || existing?.assistantId || null,
+          modelProvider: trimOrNull(body.modelProvider) || "openai",
+          modelName: trimOrNull(body.modelName) || "gpt-4o",
+          voiceProvider: trimOrNull(body.voiceProvider) || "vapi",
+          voiceId: trimOrNull(body.voiceId) || "Elliot",
+          transcriberProvider: trimOrNull(body.transcriberProvider) || "deepgram",
+          transcriberModel: trimOrNull(body.transcriberModel) || "nova-3",
+          language: trimOrNull(body.language) || "en",
+          firstMessage: trimOrNull(body.firstMessage),
+          voicemailMessage: trimOrNull(body.voicemailMessage),
+          endCallMessage: trimOrNull(body.endCallMessage),
+          systemPrompt: trimOrNull(body.systemPrompt),
+          customKeywords: Array.isArray(body.customKeywords) ? body.customKeywords : [],
+          customKeyterms: Array.isArray(body.customKeyterms) ? body.customKeyterms : [],
+          isActive: body.isActive ?? true,
         },
       });
-      break;
 
-    case "ai":
+      try {
+        const provisioned = await provisionWorkspaceVapiAssistant({
+          workspaceId,
+          workspaceName: workspace.name,
+          config: savedConfig,
+          appBaseUrl: getAppBaseUrl(),
+          serverSecret: process.env.VAPI_SERVER_SECRET,
+        });
+
+        await prisma.vapiConfig.update({
+          where: { workspaceId },
+          data: {
+            assistantId: provisioned.assistantId,
+            assistantLastSyncedAt: new Date(),
+            assistantSyncError: null,
+          },
+        });
+
+        responsePayload = {
+          ...responsePayload,
+          synced: true,
+          assistantId: provisioned.assistantId,
+        };
+      } catch (provisionError) {
+        const warning =
+          provisionError instanceof Error
+            ? provisionError.message
+            : "Vapi assistant provisioning failed";
+
+        await prisma.vapiConfig.update({
+          where: { workspaceId },
+          data: {
+            assistantSyncError: warning,
+          },
+        });
+
+        responsePayload = {
+          ...responsePayload,
+          synced: false,
+          warning,
+        };
+      }
+      break;
+    }
+
+    case "ai": {
+      const existing = await prisma.aIConfig.findUnique({
+        where: { workspaceId },
+      });
+
+      const apiKey =
+        !isMaskedSecret(body.apiKey) && trimOrNull(body.apiKey)
+          ? body.apiKey.trim()
+          : existing?.apiKey || null;
+
+      if (!apiKey) {
+        return NextResponse.json(
+          { error: "LLM API key is required for the initial save." },
+          { status: 400 }
+        );
+      }
+
       await prisma.aIConfig.upsert({
         where: { workspaceId },
         create: {
           workspaceId,
-          provider: body.provider || "openai",
-          apiKey: body.apiKey,
-          model: body.model || "gpt-4o-mini",
-          systemPrompt: body.systemPrompt || null,
+          provider: body.provider || "OPENAI",
+          apiKey,
+          model: trimOrNull(body.model) || "gpt-4o",
+          chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
+          followUpPrompt: trimOrNull(body.followUpPrompt),
           qualificationCriteria: body.qualificationCriteria || null,
         },
         update: {
-          provider: body.provider,
-          ...(!isMaskedSecret(body.apiKey) && body.apiKey ? { apiKey: body.apiKey } : {}),
-          model: body.model,
-          systemPrompt: body.systemPrompt,
-          qualificationCriteria: body.qualificationCriteria,
+          provider: body.provider || "OPENAI",
+          apiKey,
+          model: trimOrNull(body.model) || "gpt-4o",
+          chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
+          followUpPrompt: trimOrNull(body.followUpPrompt),
+          qualificationCriteria: body.qualificationCriteria || null,
         },
       });
       break;
+    }
 
     case "subscription":
       await prisma.subscription.upsert({
@@ -115,11 +261,14 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
       return NextResponse.json({ error: "Invalid section" }, { status: 400 });
   }
 
-  return NextResponse.json({ status: "updated", section });
+  return NextResponse.json(responsePayload);
 }
 
 // GET /api/admin/customers/[id]/config — get config for admin (secrets redacted)
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
   const { error } = await requireSuperAdmin();
   if (error) return error;
 
@@ -127,20 +276,23 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     where: { id: params.id },
     include: {
       whatsappConfig: true,
-      retellConfig: true,
-      aiConfig: { select: { id: true, provider: true, apiKey: true, model: true, systemPrompt: true, qualificationCriteria: true } },
+      vapiConfig: true,
+      aiConfig: {
+        select: {
+          id: true,
+          provider: true,
+          apiKey: true,
+          model: true,
+          chatSystemPrompt: true,
+          followUpPrompt: true,
+          qualificationCriteria: true,
+        },
+      },
     },
   });
 
   if (!workspace) {
     return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
-  }
-
-  // Redact secrets — show only last 4 chars
-  function mask(value: string | null | undefined): string | null {
-    if (!value) return null;
-    if (value.length <= 4) return "****";
-    return "****" + value.slice(-4);
   }
 
   const whatsapp = workspace.whatsappConfig
@@ -156,13 +308,30 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       }
     : null;
 
-  const retell = workspace.retellConfig
+  const vapi = workspace.vapiConfig
     ? {
-        id: workspace.retellConfig.id,
-        agentId: workspace.retellConfig.agentId,
-        fromNumber: workspace.retellConfig.fromNumber,
-        apiKey: mask(workspace.retellConfig.apiKey),
-        isActive: workspace.retellConfig.isActive,
+        id: workspace.vapiConfig.id,
+        apiKey: mask(workspace.vapiConfig.apiKey),
+        publicKey: workspace.vapiConfig.publicKey,
+        phoneNumberId: workspace.vapiConfig.phoneNumberId,
+        assistantName: workspace.vapiConfig.assistantName,
+        assistantId: workspace.vapiConfig.assistantId,
+        modelProvider: workspace.vapiConfig.modelProvider,
+        modelName: workspace.vapiConfig.modelName,
+        voiceProvider: workspace.vapiConfig.voiceProvider,
+        voiceId: workspace.vapiConfig.voiceId,
+        transcriberProvider: workspace.vapiConfig.transcriberProvider,
+        transcriberModel: workspace.vapiConfig.transcriberModel,
+        language: workspace.vapiConfig.language,
+        firstMessage: workspace.vapiConfig.firstMessage,
+        voicemailMessage: workspace.vapiConfig.voicemailMessage,
+        endCallMessage: workspace.vapiConfig.endCallMessage,
+        systemPrompt: workspace.vapiConfig.systemPrompt,
+        customKeywords: workspace.vapiConfig.customKeywords,
+        customKeyterms: workspace.vapiConfig.customKeyterms,
+        assistantLastSyncedAt: workspace.vapiConfig.assistantLastSyncedAt,
+        assistantSyncError: workspace.vapiConfig.assistantSyncError,
+        isActive: workspace.vapiConfig.isActive,
       }
     : null;
 
@@ -172,10 +341,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
         provider: workspace.aiConfig.provider,
         model: workspace.aiConfig.model,
         apiKey: mask(workspace.aiConfig.apiKey),
-        systemPrompt: workspace.aiConfig.systemPrompt,
+        chatSystemPrompt: workspace.aiConfig.chatSystemPrompt,
+        followUpPrompt: workspace.aiConfig.followUpPrompt,
         qualificationCriteria: workspace.aiConfig.qualificationCriteria,
       }
     : null;
 
-  return NextResponse.json({ whatsapp, retell, ai });
+  return NextResponse.json({ whatsapp, vapi, ai });
 }

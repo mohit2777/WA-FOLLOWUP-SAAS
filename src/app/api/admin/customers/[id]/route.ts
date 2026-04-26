@@ -29,11 +29,11 @@ export async function GET(
           businessAccountId: true,
         },
       },
-      retellConfig: {
+      vapiConfig: {
         select: {
           id: true,
-          agentId: true,
-          fromNumber: true,
+          assistantId: true,
+          phoneNumberId: true,
           isActive: true,
         },
       },
@@ -88,13 +88,13 @@ export async function DELETE(
     return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
   }
 
-  // Deactivate WhatsApp and Retell configs
+  // Deactivate WhatsApp and Vapi configs
   await Promise.all([
     prisma.whatsAppConfig.updateMany({
       where: { workspaceId: workspace.id },
       data: { isActive: false },
     }),
-    prisma.retellConfig.updateMany({
+    prisma.vapiConfig.updateMany({
       where: { workspaceId: workspace.id },
       data: { isActive: false },
     }),

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { searchKnowledgeBase } from "@/lib/ai/rag";
 import type { ChatMessage } from "@/lib/ai/llm";
+import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
 
 export interface UnifiedContext {
   /** Chat messages formatted for LLM consumption */
@@ -24,7 +25,7 @@ export interface UnifiedContext {
 /**
  * Builds a unified context object combining chat history, call outcomes,
  * and KB search results. This is the single source of truth for all AI
- * functions — qualification, follow-up generation, and Retell call prep.
+ * functions — qualification, follow-up generation, and Vapi call prep.
  */
 export async function buildUnifiedContext(
   workspaceId: string,
@@ -54,12 +55,19 @@ export async function buildUnifiedContext(
 
   if (!lead) throw new Error("Lead not found");
 
-  const apiKey = embeddingApiKey || aiConfig?.apiKey;
-
   // 1. Build chat history from all conversations
   const allMessages = conversations
     .flatMap((c) => c.messages)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+  let apiKey: string | null = null;
+  if (queryRequiresKnowledgeLookup(allMessages, currentMessage)) {
+    try {
+      apiKey = await resolveEmbeddingApiKey(workspaceId, aiConfig);
+    } catch {
+      apiKey = null;
+    }
+  }
 
   const chatHistory: ChatMessage[] = allMessages.map((m) => ({
     role: m.role.toLowerCase() as "user" | "assistant",
@@ -123,6 +131,17 @@ export async function buildUnifiedContext(
   };
 
   return { chatHistory, callContext, knowledgeContext, leadProfile };
+}
+
+function queryRequiresKnowledgeLookup(
+  allMessages: Array<{ role: string; content: string }>,
+  currentMessage?: string
+) {
+  if (currentMessage?.trim()) {
+    return true;
+  }
+
+  return allMessages.some((message) => message.role === "USER");
 }
 
 /**

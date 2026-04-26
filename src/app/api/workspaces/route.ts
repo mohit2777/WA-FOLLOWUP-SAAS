@@ -144,7 +144,7 @@ export async function DELETE(req: NextRequest) {
     await tx.crmSyncLog.deleteMany({ where: { workspaceId } });
     await tx.crmConfig.deleteMany({ where: { workspaceId } });
     await tx.whatsAppConfig.deleteMany({ where: { workspaceId } });
-    await tx.retellConfig.deleteMany({ where: { workspaceId } });
+    await tx.vapiConfig.deleteMany({ where: { workspaceId } });
     await tx.aIConfig.deleteMany({ where: { workspaceId } });
     await tx.calendarConfig.deleteMany({ where: { workspaceId } });
     await tx.workspaceInvitation.deleteMany({ where: { workspaceId } });

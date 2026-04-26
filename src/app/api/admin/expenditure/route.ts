@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 
 // Approximate costs per unit (adjust as needed)
 const COST_PER_WHATSAPP_MSG = 0.005; // $0.005 per WhatsApp message (Meta conversation pricing avg)
-const COST_PER_AI_CALL_MIN = 0.10;   // $0.10 per minute for Retell AI calls
+const COST_PER_AI_CALL_MIN = 0.10;   // $0.10 per minute for Vapi AI calls
 const AVG_CALL_DURATION_MIN = 3;     // Average AI call duration in minutes
 const COST_PER_TWILIO_NUMBER = 1.15; // $1.15/month per Twilio number
 const COST_PER_AI_TOKEN_1K = 0.003;  // $0.003 per 1K tokens (GPT-4o-mini avg)

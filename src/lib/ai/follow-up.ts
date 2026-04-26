@@ -39,7 +39,8 @@ export async function generateFollowUp(
   apiKey: string,
   model: string,
   context: UnifiedContext,
-  sequenceContext?: { step: number; totalSteps: number; daysSinceLastContact: number }
+  sequenceContext?: { step: number; totalSteps: number; daysSinceLastContact: number },
+  customPrompt?: string
 ): Promise<FollowUpResult> {
   // Summarize if history is too long (>20 messages)
   let conversationBlock: string;
@@ -61,7 +62,7 @@ export async function generateFollowUp(
   }
 
   const messages: ChatMessage[] = [
-    { role: "system", content: FOLLOW_UP_PROMPT },
+    { role: "system", content: customPrompt || FOLLOW_UP_PROMPT },
     { role: "user", content: userContent },
   ];
 

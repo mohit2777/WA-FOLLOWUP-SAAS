@@ -120,7 +120,7 @@ export async function sendWelcomeEmail(params: {
           <ol style="color: #666; font-size: 14px; line-height: 1.8; padding-left: 20px;">
             <li>Connect your WhatsApp Business number</li>
             <li>Upload your knowledge base (product docs, FAQs)</li>
-            <li>Set up your AI calling with Retell</li>
+            <li>Set up your AI calling with Vapi</li>
             <li>Create your first follow-up sequence</li>
           </ol>
           <div style="text-align: center; margin-top: 24px;">

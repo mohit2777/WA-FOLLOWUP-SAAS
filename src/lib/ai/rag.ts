@@ -1,48 +1,70 @@
-import { prisma } from "@/lib/db";
-import { generateEmbedding } from "@/lib/ai/llm";
+import { Prisma } from "@prisma/client";
 import pdf from "pdf-parse";
 
-const CHUNK_SIZE = 500; // characters per chunk
-const CHUNK_OVERLAP = 50;
+import { prisma } from "@/lib/db";
+import { generateEmbedding } from "@/lib/ai/llm";
+import { shouldUseMockService } from "@/lib/mock-mode";
+
+const CHUNK_SIZE = 700;
+const CHUNK_OVERLAP = 100;
+const DEFAULT_MIN_SIMILARITY = 0.58;
+
+export interface DocumentProcessingOptions {
+  title?: string;
+  label?: string | null;
+  guide?: string | null;
+  sourceType?: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+}
+
+export interface KnowledgeMatch {
+  title: string;
+  label: string | null;
+  guide: string | null;
+  sourceType: string;
+  content: string;
+  similarity: number;
+}
 
 export async function processTextDocument(
   documentId: string,
   text: string,
-  embeddingApiKey: string
-) {
-  const chunks = splitIntoChunks(text, CHUNK_SIZE, CHUNK_OVERLAP);
-
-  for (let i = 0; i < chunks.length; i++) {
-    const embedding = await generateEmbedding(embeddingApiKey, chunks[i]);
-
-    // Insert chunk with embedding using raw SQL (Prisma doesn't support vector type directly)
-    await prisma.$executeRaw`
-      INSERT INTO "DocumentChunk" (id, "documentId", content, embedding, metadata, "chunkIndex")
-      VALUES (
-        ${`chunk_${documentId}_${i}`},
-        ${documentId},
-        ${chunks[i]},
-        ${embedding}::vector,
-        ${JSON.stringify({ chunkIndex: i, totalChunks: chunks.length })}::jsonb,
-        ${i}
-      )
-    `;
-  }
-
-  await prisma.knowledgeDocument.update({
-    where: { id: documentId },
-    data: { status: "READY", chunkCount: chunks.length },
-  });
-}
-
-export async function processPDFDocument(
-  documentId: string,
-  pdfBuffer: Buffer,
-  embeddingApiKey: string
+  embeddingApiKey: string,
+  options: DocumentProcessingOptions = {}
 ) {
   try {
-    const data = await pdf(pdfBuffer);
-    await processTextDocument(documentId, data.text, embeddingApiKey);
+    const normalized = normalizeText(text);
+    const chunks = splitIntoChunks(normalized, CHUNK_SIZE, CHUNK_OVERLAP);
+
+    await prisma.documentChunk.deleteMany({
+      where: { documentId },
+    });
+
+    for (let i = 0; i < chunks.length; i += 1) {
+      const embedding = await generateEmbedding(embeddingApiKey, chunks[i]);
+      const vectorLiteral = toVectorLiteral(embedding);
+
+      await prisma.$executeRaw`
+        INSERT INTO "DocumentChunk" (id, "documentId", content, embedding, metadata, "chunkIndex")
+        VALUES (
+          ${`chunk_${documentId}_${i}`},
+          ${documentId},
+          ${chunks[i]},
+          ${vectorLiteral}::vector,
+          ${JSON.stringify(buildChunkMetadata(i, chunks.length, options))}::jsonb,
+          ${i}
+        )
+      `;
+    }
+
+    await prisma.knowledgeDocument.update({
+      where: { id: documentId },
+      data: {
+        status: "READY",
+        chunkCount: chunks.length,
+      },
+    });
   } catch (error) {
     await prisma.knowledgeDocument.update({
       where: { id: documentId },
@@ -52,60 +74,301 @@ export async function processPDFDocument(
   }
 }
 
-export async function searchKnowledgeBase(
+export async function processPDFDocument(
+  documentId: string,
+  pdfBuffer: Buffer,
+  embeddingApiKey: string,
+  options: DocumentProcessingOptions = {}
+) {
+  const data = await pdf(pdfBuffer);
+  await processTextDocument(documentId, data.text, embeddingApiKey, {
+    ...options,
+    sourceType: options.sourceType || "PDF",
+  });
+}
+
+export async function processCSVDocument(
+  documentId: string,
+  csvBuffer: Buffer,
+  embeddingApiKey: string,
+  options: DocumentProcessingOptions = {}
+) {
+  const csvText = csvBuffer.toString("utf8");
+  const rows = csvText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const normalizedRows = rows.map((row, index) => `Row ${index + 1}: ${row}`);
+
+  await processTextDocument(
+    documentId,
+    normalizedRows.join("\n"),
+    embeddingApiKey,
+    {
+      ...options,
+      sourceType: options.sourceType || "CSV",
+    }
+  );
+}
+
+export async function processTXTDocument(
+  documentId: string,
+  textBuffer: Buffer,
+  embeddingApiKey: string,
+  options: DocumentProcessingOptions = {}
+) {
+  await processTextDocument(documentId, textBuffer.toString("utf8"), embeddingApiKey, {
+    ...options,
+    sourceType: options.sourceType || "TXT",
+  });
+}
+
+export async function searchKnowledgeBaseDetailed(
   workspaceId: string,
   query: string,
   embeddingApiKey: string,
-  topK: number = 5
-): Promise<string> {
-  const queryEmbedding = await generateEmbedding(embeddingApiKey, query);
+  options: {
+    topK?: number;
+    minSimilarity?: number;
+    labels?: string[];
+  } = {}
+): Promise<KnowledgeMatch[]> {
+  if (shouldUseMockService(embeddingApiKey)) {
+    return searchKnowledgeBaseLexical(workspaceId, query, options);
+  }
 
-  // Semantic search using pgvector cosine similarity
-  const results = await prisma.$queryRaw<
-    Array<{ content: string; similarity: number; title: string }>
+  const queryEmbedding = await generateEmbedding(embeddingApiKey, query);
+  const vectorLiteral = toVectorLiteral(queryEmbedding);
+  const labels = normalizeLabels(options.labels);
+  const topK = options.topK || 6;
+  const minSimilarity = options.minSimilarity ?? DEFAULT_MIN_SIMILARITY;
+
+  const labelClause =
+    labels.length > 0
+      ? Prisma.sql`AND LOWER(COALESCE(kd.label, '')) IN (${Prisma.join(
+          labels.map((label) => label.toLowerCase())
+        )})`
+      : Prisma.empty;
+
+  const rows = await prisma.$queryRaw<
+    Array<{
+      title: string;
+      label: string | null;
+      guide: string | null;
+      sourceType: string;
+      content: string;
+      similarity: number;
+    }>
   >`
-    SELECT 
+    SELECT
+      kd.title,
+      kd.label,
+      kd.guide,
+      kd."sourceType",
       dc.content,
-      1 - (dc.embedding <=> ${queryEmbedding}::vector) as similarity,
-      kd.title
+      1 - (dc.embedding <=> ${vectorLiteral}::vector) AS similarity
     FROM "DocumentChunk" dc
     JOIN "KnowledgeDocument" kd ON dc."documentId" = kd.id
     JOIN "KnowledgeBase" kb ON kd."knowledgeBaseId" = kb.id
     WHERE kb."workspaceId" = ${workspaceId}
       AND kd.status = 'READY'
       AND dc.embedding IS NOT NULL
-    ORDER BY dc.embedding <=> ${queryEmbedding}::vector
+      ${labelClause}
+    ORDER BY dc.embedding <=> ${vectorLiteral}::vector
     LIMIT ${topK}
   `;
 
-  if (results.length === 0) {
+  const filtered = rows.filter((row) => row.similarity >= minSimilarity);
+  return (filtered.length > 0 ? filtered : rows.slice(0, Math.min(3, rows.length))).map(
+    (row) => ({
+      title: row.title,
+      label: row.label,
+      guide: row.guide,
+      sourceType: row.sourceType,
+      content: row.content,
+      similarity: row.similarity,
+    })
+  );
+}
+
+async function searchKnowledgeBaseLexical(
+  workspaceId: string,
+  query: string,
+  options: {
+    topK?: number;
+    minSimilarity?: number;
+    labels?: string[];
+  }
+): Promise<KnowledgeMatch[]> {
+  const labels = normalizeLabels(options.labels).map((label) => label.toLowerCase());
+  const topK = options.topK || 6;
+  const queryTokens = tokenizeForSearch(query);
+
+  const chunks = await prisma.documentChunk.findMany({
+    where: {
+      document: {
+        knowledgeBase: { workspaceId },
+        status: "READY",
+      },
+    },
+    include: {
+      document: {
+        select: {
+          title: true,
+          label: true,
+          guide: true,
+          sourceType: true,
+        },
+      },
+    },
+    take: 200,
+  });
+
+  const matches = chunks
+    .map((chunk): KnowledgeMatch | null => {
+      if (
+        labels.length > 0 &&
+        !labels.includes((chunk.document.label || "").toLowerCase())
+      ) {
+        return null;
+      }
+
+      const haystack = [
+        chunk.document.title,
+        chunk.document.label || "",
+        chunk.document.guide || "",
+        chunk.content,
+      ]
+        .join(" ")
+        .toLowerCase();
+
+      const score = scoreLexicalMatch(haystack, query.toLowerCase(), queryTokens);
+
+      return {
+        title: chunk.document.title,
+        label: chunk.document.label,
+        guide: chunk.document.guide,
+        sourceType: String(chunk.document.sourceType),
+        content: chunk.content,
+        similarity: score,
+      };
+    })
+    .filter((match): match is NonNullable<typeof match> => match !== null)
+    .filter((match) => match.similarity > 0)
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, topK);
+
+  return matches;
+}
+
+export async function searchKnowledgeBase(
+  workspaceId: string,
+  query: string,
+  embeddingApiKey: string,
+  topK: number = 5
+): Promise<string> {
+  const matches = await searchKnowledgeBaseDetailed(workspaceId, query, embeddingApiKey, {
+    topK,
+  });
+
+  return formatKnowledgeMatches(matches);
+}
+
+export function formatKnowledgeMatches(matches: KnowledgeMatch[]) {
+  if (matches.length === 0) {
     return "";
   }
 
-  return results
-    .filter((r) => r.similarity > 0.7) // Only use relevant results
-    .map((r) => `[Source: ${r.title}]\n${r.content}`)
+  return matches
+    .map((match) => {
+      const headerParts = [
+        `Source: ${match.title}`,
+        match.label ? `Label: ${match.label}` : null,
+        match.guide ? `Guide: ${match.guide}` : null,
+      ].filter(Boolean);
+
+      return `[${headerParts.join(" | ")}]\n${match.content}`;
+    })
     .join("\n\n---\n\n");
 }
 
-function splitIntoChunks(
-  text: string,
-  chunkSize: number,
-  overlap: number
-): string[] {
+function buildChunkMetadata(
+  chunkIndex: number,
+  totalChunks: number,
+  options: DocumentProcessingOptions
+) {
+  return {
+    chunkIndex,
+    totalChunks,
+    title: options.title || null,
+    label: options.label || null,
+    guide: options.guide || null,
+    sourceType: options.sourceType || null,
+    fileName: options.fileName || null,
+    mimeType: options.mimeType || null,
+  };
+}
+
+function normalizeLabels(labels?: string[]) {
+  return (labels || [])
+    .map((label) => label.trim())
+    .filter(Boolean);
+}
+
+function normalizeText(text: string) {
+  return text
+    .replace(/\r\n/g, "\n")
+    .replace(/\t/g, " ")
+    .replace(/[ ]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function tokenizeForSearch(text: string) {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 2);
+}
+
+function scoreLexicalMatch(haystack: string, fullQuery: string, queryTokens: string[]) {
+  if (!haystack) {
+    return 0;
+  }
+
+  let score = 0;
+  if (fullQuery && haystack.includes(fullQuery)) {
+    score += 1.5;
+  }
+
+  for (const token of queryTokens) {
+    if (haystack.includes(token)) {
+      score += 0.35;
+    }
+  }
+
+  return score;
+}
+
+function toVectorLiteral(embedding: number[]) {
+  return `[${embedding.join(",")}]`;
+}
+
+function splitIntoChunks(text: string, chunkSize: number, overlap: number) {
   const chunks: string[] = [];
-  const sentences = text.split(/(?<=[.!?])\s+/);
+  const sentences = text.split(/(?<=[.!?\n])\s+/);
   let currentChunk = "";
 
   for (const sentence of sentences) {
-    if (currentChunk.length + sentence.length > chunkSize && currentChunk) {
+    const next = currentChunk ? `${currentChunk} ${sentence}` : sentence;
+
+    if (next.length > chunkSize && currentChunk) {
       chunks.push(currentChunk.trim());
-      // Keep overlap from the end of previous chunk
-      const words = currentChunk.split(" ");
-      const overlapWords = words.slice(-Math.ceil(overlap / 5));
-      currentChunk = overlapWords.join(" ") + " " + sentence;
+      const overlapSlice = currentChunk.slice(Math.max(0, currentChunk.length - overlap));
+      currentChunk = `${overlapSlice} ${sentence}`.trim();
     } else {
-      currentChunk += (currentChunk ? " " : "") + sentence;
+      currentChunk = next;
     }
   }
 
@@ -113,5 +376,5 @@ function splitIntoChunks(
     chunks.push(currentChunk.trim());
   }
 
-  return chunks;
+  return chunks.filter(Boolean);
 }

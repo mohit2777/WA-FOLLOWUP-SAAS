@@ -90,7 +90,7 @@ export default function ExpenditurePage() {
       lastMonth: data.lastMonth.whatsapp,
     },
     {
-      label: "AI Calls (Retell)",
+      label: "AI Calls (Vapi)",
       icon: Phone,
       color: "text-orange-400",
       bgColor: "bg-orange-500/10",

@@ -1,5 +1,6 @@
 import axios, { AxiosInstance } from "axios";
 import crypto from "crypto";
+import { shouldUseMockService } from "@/lib/mock-mode";
 
 const WHATSAPP_API_URL = "https://graph.facebook.com/v21.0";
 
@@ -154,5 +155,14 @@ export function createWhatsAppClient(
   accessToken: string,
   phoneNumberId: string
 ) {
+  if (shouldUseMockService(accessToken) || shouldUseMockService(phoneNumberId)) {
+    return {
+      sendTextMessage: async () => `mock_wa_${Date.now()}`,
+      sendTemplateMessage: async () => `mock_wa_tpl_${Date.now()}`,
+      markAsRead: async () => undefined,
+      getProfilePictureUrl: async () => null,
+    };
+  }
+
   return new WhatsAppClient(accessToken, phoneNumberId);
 }

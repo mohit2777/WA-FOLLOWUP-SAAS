@@ -1,9 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+
 import { prisma } from "@/lib/db";
+import {
+  hasSupabaseStorageConfig,
+  saveKnowledgeBaseFile,
+} from "@/lib/knowledge-storage";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { processKnowledgeDocument } from "@/lib/services/pipeline";
-import { createClient } from "@supabase/supabase-js";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const FILE_SOURCE_TYPES = new Map<string, "PDF" | "CSV" | "TXT">([
+  ["application/pdf", "PDF"],
+  ["text/csv", "CSV"],
+  ["application/csv", "CSV"],
+  ["application/vnd.ms-excel", "CSV"],
+  ["text/plain", "TXT"],
+]);
 
 function getSupabase() {
   return createClient(
@@ -13,13 +27,17 @@ function getSupabase() {
 }
 
 export async function POST(req: NextRequest) {
-  // Rate limit uploads
   const ip = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip");
   const rl = checkRateLimit(getRateLimitKey(ip, "upload"), RATE_LIMITS.upload);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "Too many uploads. Please try again later." },
-      { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } }
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)),
+        },
+      }
     );
   }
 
@@ -29,23 +47,23 @@ export async function POST(req: NextRequest) {
   const membership = await getWorkspaceForAPI(user.id!);
   if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
 
-  const formData = await req.formData();
-  const knowledgeBaseId = formData.get("knowledgeBaseId") as string;
-  const title = formData.get("title") as string;
-  const sourceType = formData.get("sourceType") as string;
-  const textContent = formData.get("content") as string | null;
-  const file = formData.get("file") as File | null;
+  const contentType = req.headers.get("content-type") || "";
+  const payload = contentType.includes("application/json")
+    ? await readJsonPayload(req)
+    : await readMultipartPayload(req);
 
-  if (!knowledgeBaseId || !title || !sourceType) {
+  if (!payload.knowledgeBaseId || !payload.title || !payload.sourceType) {
     return NextResponse.json(
       { error: "knowledgeBaseId, title, and sourceType are required" },
       { status: 400 }
     );
   }
 
-  // Verify knowledge base belongs to workspace
   const kb = await prisma.knowledgeBase.findFirst({
-    where: { id: knowledgeBaseId, workspaceId: membership.workspaceId },
+    where: {
+      id: payload.knowledgeBaseId,
+      workspaceId: membership.workspaceId,
+    },
   });
   if (!kb) {
     return NextResponse.json({ error: "Knowledge base not found" }, { status: 404 });
@@ -53,64 +71,131 @@ export async function POST(req: NextRequest) {
 
   let fileUrl: string | undefined;
   let fileSize: number | undefined;
+  let fileName: string | undefined;
+  let mimeType: string | undefined;
 
-  // Handle file upload
-  if (sourceType === "PDF" && file) {
-    // S12: Validate file size (max 10MB) and type
-    const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-    const ALLOWED_TYPES = ["application/pdf", "text/plain", "text/csv", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
-    
-    if (file.size > MAX_FILE_SIZE) {
+  if (payload.file) {
+    if (payload.file.size > MAX_FILE_SIZE) {
       return NextResponse.json({ error: "File size must be under 10MB" }, { status: 400 });
     }
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      return NextResponse.json({ error: "Only PDF, TXT, CSV, and DOCX files are allowed" }, { status: 400 });
+
+    const detectedSourceType = detectFileSourceType(payload.file);
+    if (!detectedSourceType) {
+      return NextResponse.json(
+        { error: "Only PDF, CSV, and TXT files are supported in this prototype." },
+        { status: 400 }
+      );
     }
 
-    const buffer = Buffer.from(await file.arrayBuffer());
-    // SECURITY: Sanitize filename to prevent path traversal
-    const safeName = file.name
-      .replace(/[/\\]/g, "_")     // strip path separators
-      .replace(/\.\./g, "_")      // strip parent directory references
-      .replace(/[^a-zA-Z0-9._-]/g, "_"); // whitelist safe chars
-    const fileName = `${membership.workspaceId}/${knowledgeBaseId}/${Date.now()}-${safeName}`;
+    payload.sourceType = payload.sourceType || detectedSourceType;
+    mimeType = payload.file.type || "application/octet-stream";
+    fileName = sanitizeFileName(payload.file.name);
+    const storagePath = `${membership.workspaceId}/${payload.knowledgeBaseId}/${Date.now()}-${fileName}`;
 
-    const sb = getSupabase();
-    const { error } = await sb.storage
-      .from("knowledge-base")
-      .upload(fileName, buffer, {
-        contentType: file.type,
-      });
-
-    if (error) {
-      return NextResponse.json({ error: "File upload failed" }, { status: 500 });
-    }
-
-    const { data: urlData } = sb.storage
-      .from("knowledge-base")
-      .getPublicUrl(fileName);
-    fileUrl = urlData.publicUrl;
-    fileSize = file.size;
+    const buffer = Buffer.from(await payload.file.arrayBuffer());
+    const uploadResult = await uploadKnowledgeFile(storagePath, buffer, mimeType);
+    fileUrl = uploadResult.fileUrl;
+    fileSize = payload.file.size;
   }
 
-  // Create document record
   const doc = await prisma.knowledgeDocument.create({
     data: {
-      knowledgeBaseId,
-      title,
-      sourceType: sourceType as any,
-      content: textContent || undefined,
+      knowledgeBaseId: payload.knowledgeBaseId,
+      title: payload.title,
+      label: payload.label || null,
+      guide: payload.guide || null,
+      sourceType: payload.sourceType as any,
+      content: payload.content || undefined,
       fileUrl,
+      fileName,
       fileSize,
+      mimeType,
       status: "PROCESSING",
     },
   });
 
-  // Trigger async processing directly
   processKnowledgeDocument({
     documentId: doc.id,
     workspaceId: membership.workspaceId,
-  }).catch((e) => console.error("Document processing error:", e));
+  }).catch((error) => console.error("Document processing error:", error));
 
   return NextResponse.json(doc, { status: 201 });
+}
+
+async function readJsonPayload(req: NextRequest) {
+  const body = await req.json();
+  return {
+    knowledgeBaseId: String(body.knowledgeBaseId || ""),
+    title: String(body.title || ""),
+    label: body.label ? String(body.label) : "",
+    guide: body.guide ? String(body.guide) : "",
+    sourceType: String(body.sourceType || "TEXT"),
+    content: body.content ? String(body.content) : "",
+    file: null as File | null,
+  };
+}
+
+async function readMultipartPayload(req: NextRequest) {
+  const formData = await req.formData();
+  const file = formData.get("file");
+
+  return {
+    knowledgeBaseId: String(formData.get("knowledgeBaseId") || ""),
+    title: String(formData.get("title") || ""),
+    label: String(formData.get("label") || ""),
+    guide: String(formData.get("guide") || ""),
+    sourceType: String(formData.get("sourceType") || ""),
+    content: String(formData.get("content") || ""),
+    file: file instanceof File ? file : null,
+  };
+}
+
+function detectFileSourceType(file: File) {
+  const byMimeType = FILE_SOURCE_TYPES.get(file.type);
+  if (byMimeType) return byMimeType;
+
+  const loweredName = file.name.toLowerCase();
+  if (loweredName.endsWith(".pdf")) return "PDF";
+  if (loweredName.endsWith(".csv")) return "CSV";
+  if (loweredName.endsWith(".txt")) return "TXT";
+
+  return null;
+}
+
+function sanitizeFileName(fileName: string) {
+  return fileName
+    .replace(/[/\\]/g, "_")
+    .replace(/\.\./g, "_")
+    .replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
+async function uploadKnowledgeFile(
+  storagePath: string,
+  buffer: Buffer,
+  mimeType?: string
+) {
+  if (hasSupabaseStorageConfig()) {
+    try {
+      const sb = getSupabase();
+      const { error } = await sb.storage.from("knowledge-base").upload(storagePath, buffer, {
+        contentType: mimeType || "application/octet-stream",
+        upsert: false,
+      });
+
+      if (!error) {
+        const { data: urlData } = sb.storage.from("knowledge-base").getPublicUrl(storagePath);
+        return { fileUrl: urlData.publicUrl, storage: "supabase" as const };
+      }
+
+      console.warn("Supabase upload failed, falling back to local storage:", error.message);
+    } catch (error) {
+      console.warn("Supabase upload unavailable, falling back to local storage:", error);
+    }
+  }
+
+  const localFile = await saveKnowledgeBaseFile(storagePath, buffer);
+  return {
+    fileUrl: localFile.fileUrl,
+    storage: "local" as const,
+  };
 }

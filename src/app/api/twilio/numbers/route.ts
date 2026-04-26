@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
-import { purchaseNumber, listOwnedNumbers, releaseNumber } from "@/lib/twilio";
+import { purchaseNumber, releaseNumber } from "@/lib/twilio";
 import { getWorkspacePlan, PLANS } from "@/lib/stripe";
-import { RetellClient } from "@/lib/retell";
 
 /**
  * GET /api/twilio/numbers — list phone numbers owned by this workspace
@@ -27,7 +26,7 @@ export async function GET() {
 }
 
 /**
- * POST /api/twilio/numbers — purchase a phone number and auto-assign to Retell
+ * POST /api/twilio/numbers — purchase a Twilio number and store it on the workspace
  * Body: { phoneNumber: "+1...", country: "US" }
  * Requires starter+ plan.
  */
@@ -91,46 +90,7 @@ export async function POST(req: NextRequest) {
       `LeadFlow-${workspace?.name || membership.workspaceId.slice(0, 8)}`
     );
 
-    // 2. Import into Retell and assign to agent (if Retell is configured)
-    const retellConfig = await prisma.retellConfig.findUnique({
-      where: { workspaceId: membership.workspaceId },
-    });
-
-    let retellImported = false;
-    if (retellConfig?.apiKey) {
-      try {
-        const retell = new RetellClient(retellConfig.apiKey);
-        // Import the Twilio number into Retell via their phone number API
-        // Retell's importPhoneNumber uses the Twilio credentials
-        const importedNumber = await retell.importTwilioNumber({
-          phoneNumber: purchased.phoneNumber,
-          twilioAccountSid: process.env.TWILIO_ACCOUNT_SID!,
-          twilioAuthToken: process.env.TWILIO_AUTH_TOKEN!,
-          nickname: purchased.friendlyName,
-        });
-
-        // Assign to agent if one is configured
-        if (retellConfig.agentId && importedNumber) {
-          const numberId = (importedNumber as any).phone_number_id || (importedNumber as any).id;
-          if (numberId) {
-            await retell.assignAgentToNumber(numberId, retellConfig.agentId);
-          }
-        }
-
-        // Update fromNumber in retell config  
-        await prisma.retellConfig.update({
-          where: { workspaceId: membership.workspaceId },
-          data: { fromNumber: purchased.phoneNumber, isActive: true },
-        });
-
-        retellImported = true;
-      } catch (retellErr: any) {
-        console.error("Retell import error (non-fatal):", retellErr.message);
-        // Still save the number even if Retell import fails — user can retry
-      }
-    }
-
-    // 3. Store in workspace metadata
+    // 2. Store in workspace metadata
     const updatedNumbers = [
       ...existingNumbers,
       {
@@ -139,7 +99,6 @@ export async function POST(req: NextRequest) {
         friendlyName: purchased.friendlyName,
         country: country || "US",
         purchasedAt: new Date().toISOString(),
-        retellImported,
         isActive: existingNumbers.length === 0, // first number is active by default
       },
     ];
@@ -159,7 +118,6 @@ export async function POST(req: NextRequest) {
       number: {
         phoneNumber: purchased.phoneNumber,
         friendlyName: purchased.friendlyName,
-        retellImported,
       },
     });
   } catch (error: any) {
@@ -205,21 +163,11 @@ export async function DELETE(req: NextRequest) {
     const existingNumbers = (workspace?.metadata as any)?.twilioNumbers || [];
     const updatedNumbers = existingNumbers.filter((n: any) => n.sid !== sid);
 
-    // If we removed the active number, clear retell fromNumber  
+    // If we removed the active number, move the active marker to the next number.
     const removedNumber = existingNumbers.find((n: any) => n.sid === sid);
     if (removedNumber?.isActive) {
-      const retellConfig = await prisma.retellConfig.findUnique({
-        where: { workspaceId: membership.workspaceId },
-      });
-      if (retellConfig?.fromNumber === removedNumber.phoneNumber) {
-        // Set next number as active, or clear
-        const nextActive = updatedNumbers[0];
-        await prisma.retellConfig.update({
-          where: { workspaceId: membership.workspaceId },
-          data: { fromNumber: nextActive?.phoneNumber || "" },
-        });
-        if (nextActive) nextActive.isActive = true;
-      }
+      const nextActive = updatedNumbers[0];
+      if (nextActive) nextActive.isActive = true;
     }
 
     await prisma.workspace.update({

@@ -8,19 +8,37 @@ import { qualifyLead, buildConversationMessages } from "@/lib/ai/qualify";
 import type { LLMProvider } from "@/lib/ai/llm";
 import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp } from "@/lib/ai/follow-up";
-import { summarizeConversation } from "@/lib/ai/summarize";
+import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
+import { readKnowledgeBaseFile } from "@/lib/knowledge-storage";
 import { createWhatsAppClient } from "@/lib/whatsapp";
 import {
   isWithin24HourWindow,
   generateTemplateVariables,
   sendTemplateMessage,
 } from "@/lib/whatsapp-templates";
-import { createRetellClient, buildEnrichedCallContext, buildCallContext } from "@/lib/retell";
+import {
+  buildOutboundAssistantOverrides,
+  createVapiCall,
+  provisionWorkspaceVapiAssistant,
+} from "@/lib/vapi";
 import { createCalendarClient } from "@/lib/calendar";
 import type { CalendarProvider } from "@/lib/calendar";
 import { createCrmClient } from "@/lib/crm";
 import type { CrmLeadData, CrmProvider } from "@/lib/crm";
-import { processTextDocument, processPDFDocument, searchKnowledgeBase } from "@/lib/ai/rag";
+import {
+  processTextDocument,
+  processPDFDocument,
+  processCSVDocument,
+  processTXTDocument,
+} from "@/lib/ai/rag";
+
+function getAppBaseUrl() {
+  return (
+    process.env.APP_URL ||
+    process.env.NEXTAUTH_URL ||
+    "http://localhost:3000"
+  ).replace(/\/$/, "");
+}
 
 // ─── HANDLE INCOMING WHATSAPP MESSAGE ─────────────────────────
 export async function handleIncomingMessage(data: {
@@ -68,7 +86,7 @@ export async function handleIncomingMessage(data: {
     aiConfig.model,
     chatMessages,
     enrichedKB,
-    aiConfig.systemPrompt || undefined
+    aiConfig.chatSystemPrompt || undefined
   );
 
   // 4. Update lead with qualification data
@@ -128,55 +146,214 @@ async function handleAutoBook(
   qualification: any,
   waClient: any
 ) {
-  const calConfig = await prisma.calendarConfig.findFirst({
-    where: { workspaceId, isActive: true },
+  const result = await bookLeadUsingCalendar({
+    workspaceId,
+    leadId,
+    attendeeName: qualification.extractedInfo.name,
+    attendeeEmail: qualification.extractedInfo.email,
+    notes: `Auto-booked from WhatsApp qualification.\nScore: ${qualification.score}`,
+    source: "WHATSAPP",
+    title: `Call with ${qualification.extractedInfo.name || "Lead"}`,
   });
-  if (!calConfig) return;
+
+  if (!result.success || !result.booking) {
+    return;
+  }
+
+  const bookingMsg = formatBookingConfirmation(result.booking.startTime, result.booking.meetingLink);
+  await waClient.sendTextMessage(contactPhone, bookingMsg);
+}
+
+export async function bookLeadUsingCalendar(input: {
+  workspaceId: string;
+  leadId: string;
+  attendeeName?: string;
+  attendeeEmail?: string;
+  preferredDate?: string;
+  preferredTimeWindow?: string;
+  notes?: string;
+  title?: string;
+  source: "WHATSAPP" | "VAPI" | "MANUAL";
+}) {
+  const [lead, calConfig, existingBooking] = await Promise.all([
+    prisma.lead.findUnique({ where: { id: input.leadId } }),
+    prisma.calendarConfig.findFirst({
+      where: { workspaceId: input.workspaceId, isActive: true },
+    }),
+    prisma.booking.findFirst({
+      where: {
+        leadId: input.leadId,
+        startTime: { gte: new Date() },
+        status: "CONFIRMED",
+      },
+      orderBy: { startTime: "asc" },
+    }),
+  ]);
+
+  if (existingBooking) {
+    return {
+      success: true,
+      booking: existingBooking,
+      alreadyBooked: true,
+    };
+  }
+
+  if (!lead || !calConfig) {
+    return {
+      success: false,
+      reason: !lead ? "Lead not found" : "Calendar is not configured",
+    };
+  }
 
   const calClient = createCalendarClient(
     calConfig.provider as CalendarProvider,
     calConfig.accessToken,
-    calConfig.refreshToken
+    calConfig.refreshToken,
+    calConfig.calendarId || undefined
   );
 
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const slots = await calClient.getAvailableSlots(tomorrow, 30);
-  if (slots.length === 0) return;
-
-  const slot = slots[0];
-  const booking = await calClient.createBooking({
-    title: `Call with ${qualification.extractedInfo.name || "Lead"}`,
-    description: `Qualified lead conversation.\nScore: ${qualification.score}`,
-    startTime: slot.start,
-    endTime: slot.end,
-    attendeeEmail: qualification.extractedInfo.email,
-    attendeeName: qualification.extractedInfo.name,
+  const slot = await findBestBookingSlot(calClient, {
+    preferredDate: input.preferredDate,
+    preferredTimeWindow: input.preferredTimeWindow,
   });
 
-  await prisma.booking.create({
+  if (!slot) {
+    return {
+      success: false,
+      reason: "No suitable slots were available in the next 7 days",
+    };
+  }
+
+  const title = input.title || `Call with ${input.attendeeName || lead.name || lead.whatsappName || "Lead"}`;
+  const descriptionLines = [
+    `Lead: ${lead.name || lead.whatsappName || "Unknown"}`,
+    `Phone: ${lead.whatsappPhone}`,
+    lead.company ? `Company: ${lead.company}` : "",
+    input.notes ? `Notes: ${input.notes}` : "",
+  ].filter(Boolean);
+
+  const bookingResult = await calClient.createBooking({
+    title,
+    description: descriptionLines.join("\n"),
+    startTime: slot.start,
+    endTime: slot.end,
+    attendeeEmail: input.attendeeEmail || lead.email || undefined,
+    attendeeName:
+      input.attendeeName || lead.name || lead.whatsappName || undefined,
+  });
+
+  const booking = await prisma.booking.create({
     data: {
-      workspaceId,
-      leadId,
-      calendarEventId: booking.eventId,
-      title: `Call with ${qualification.extractedInfo.name || "Lead"}`,
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      calendarEventId: bookingResult.eventId,
+      title,
       startTime: slot.start,
       endTime: slot.end,
-      meetingLink: booking.meetingLink,
+      meetingLink: bookingResult.meetingLink || bookingResult.htmlLink,
+      notes: input.notes || null,
+      source: input.source,
+      metadata: {
+        preferredDate: input.preferredDate || null,
+        preferredTimeWindow: input.preferredTimeWindow || null,
+      },
     },
   });
 
   await prisma.lead.update({
-    where: { id: leadId },
+    where: { id: input.leadId },
     data: { status: "BOOKED" },
   });
 
-  syncLeadToCrm({ workspaceId, leadId, trigger: "booked" }).catch((e) =>
-    console.error("CRM sync error:", e)
-  );
+  await prisma.sequenceEnrollment.updateMany({
+    where: {
+      leadId: input.leadId,
+      status: "ACTIVE",
+    },
+    data: {
+      status: "COMPLETED",
+      completedAt: new Date(),
+    },
+  });
 
-  const bookingMsg = `Great! I've booked a call for you on ${slot.start.toLocaleDateString()} at ${slot.start.toLocaleTimeString()}. ${booking.meetingLink ? `Meeting link: ${booking.meetingLink}` : ""}`;
-  await waClient.sendTextMessage(contactPhone, bookingMsg);
+  syncLeadToCrm({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    trigger: "booked",
+  }).catch((error) => console.error("CRM sync error:", error));
+
+  return {
+    success: true,
+    booking,
+    alreadyBooked: false,
+  };
+}
+
+async function findBestBookingSlot(
+  calClient: ReturnType<typeof createCalendarClient>,
+  options: {
+    preferredDate?: string;
+    preferredTimeWindow?: string;
+  }
+) {
+  const requestedDate = parsePreferredDate(options.preferredDate);
+
+  for (let offset = 0; offset < 7; offset += 1) {
+    const day = requestedDate ? new Date(requestedDate) : new Date();
+    day.setHours(0, 0, 0, 0);
+    day.setDate(day.getDate() + offset);
+
+    const slots = await calClient.getAvailableSlots(day, 30);
+    const matchingSlot = slots.find((slot) =>
+      matchesTimeWindow(slot.start, options.preferredTimeWindow)
+    );
+
+    if (matchingSlot) {
+      return matchingSlot;
+    }
+
+    if (requestedDate) {
+      break;
+    }
+  }
+
+  return null;
+}
+
+function parsePreferredDate(preferredDate?: string) {
+  if (!preferredDate?.trim()) {
+    return null;
+  }
+
+  const parsed = new Date(preferredDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed;
+}
+
+function matchesTimeWindow(date: Date, preferredTimeWindow?: string) {
+  if (!preferredTimeWindow || preferredTimeWindow === "anytime") {
+    return true;
+  }
+
+  const hour = date.getHours();
+
+  switch (preferredTimeWindow) {
+    case "morning":
+      return hour >= 9 && hour < 12;
+    case "afternoon":
+      return hour >= 12 && hour < 17;
+    case "evening":
+      return hour >= 17 && hour < 21;
+    default:
+      return true;
+  }
+}
+
+function formatBookingConfirmation(startTime: Date, meetingLink?: string | null) {
+  return `Great! I've booked a call for you on ${startTime.toLocaleDateString()} at ${startTime.toLocaleTimeString()}.${meetingLink ? ` Meeting link: ${meetingLink}` : ""}`;
 }
 
 // ─── ENROLL IN DEFAULT FOLLOW-UP SEQUENCE ─────────────────────
@@ -199,12 +376,16 @@ async function enrollInDefaultSequence(workspaceId: string, leadId: string) {
     },
   });
 
-  // Start the sequence immediately (non-blocking)
-  startSequence({
-    workspaceId,
-    sequenceId: defaultSequence.id,
-    enrollmentId: enrollment.id,
-  }).catch((e) => console.error("Sequence start error:", e));
+  // Start the sequence immediately and wait for the first execution path.
+  try {
+    await startSequence({
+      workspaceId,
+      sequenceId: defaultSequence.id,
+      enrollmentId: enrollment.id,
+    });
+  } catch (error) {
+    console.error("Sequence start error:", error);
+  }
 }
 
 // ─── SEQUENCE STARTER ─────────────────────────────────────────
@@ -482,7 +663,8 @@ export async function executeSequenceNode(data: {
               step: currentIndex + 1,
               totalSteps: sendNodes.length,
               daysSinceLastContact,
-            }
+            },
+            aiConfig.followUpPrompt || undefined
           );
           message = followUp.message;
         } catch (e) {
@@ -593,7 +775,7 @@ export async function executeSequenceNode(data: {
   }
 }
 
-// ─── TRIGGER RETELL AI CALL (ENRICHED CONTEXT) ───────────────
+// ─── TRIGGER VAPI AI CALL (ENRICHED CONTEXT) ────────────────
 export async function triggerAICall(data: {
   workspaceId: string;
   leadId: string;
@@ -601,73 +783,86 @@ export async function triggerAICall(data: {
 }) {
   const { workspaceId, leadId } = data;
 
-  const [retellConfig, lead, aiConfig] = await Promise.all([
-    prisma.retellConfig.findUnique({ where: { workspaceId } }),
+  const [workspace, vapiConfig, lead] = await Promise.all([
+    prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { id: true, name: true },
+    }),
+    prisma.vapiConfig.findUnique({ where: { workspaceId } }),
     prisma.lead.findUnique({ where: { id: leadId } }),
-    prisma.aIConfig.findUnique({ where: { workspaceId } }),
   ]);
 
-  if (!retellConfig?.isActive) throw new Error("Retell AI not configured");
+  if (!workspace) throw new Error("Workspace not found");
   if (!lead) throw new Error("Lead not found");
-  if (!retellConfig.agentId) throw new Error("Retell agent not configured");
+  if (!vapiConfig?.isActive) {
+    throw new Error("No active Vapi voice configuration found");
+  }
+  if (!vapiConfig.phoneNumberId) {
+    throw new Error("Vapi phone number is not configured");
+  }
 
-  const retellClient = createRetellClient(retellConfig.apiKey);
-
-  // Build enriched context using unified context + optional AI summary
-  let dynamicVars: Record<string, string>;
-
-  if (aiConfig?.apiKey) {
-    const unifiedCtx = await buildUnifiedContext(workspaceId, leadId, undefined, aiConfig.apiKey);
-
-    let conversationSummary: string | undefined;
-    if (unifiedCtx.chatHistory.length > 10) {
-      try {
-        conversationSummary = await summarizeConversation(
-          aiConfig.provider as LLMProvider,
-          aiConfig.apiKey,
-          aiConfig.model,
-          unifiedCtx
-        );
-      } catch {
-        // Summary is optional
-      }
-    }
-
-    dynamicVars = buildEnrichedCallContext({
-      leadProfile: unifiedCtx.leadProfile,
-      chatHistory: unifiedCtx.chatHistory,
-      callContext: unifiedCtx.callContext,
-      knowledgeContext: unifiedCtx.knowledgeContext,
-      conversationSummary,
+  let assistantId = vapiConfig.assistantId || "";
+  if (!assistantId) {
+    const provisioned = await provisionWorkspaceVapiAssistant({
+      workspaceId,
+      workspaceName: workspace.name,
+      config: vapiConfig,
+      appBaseUrl: getAppBaseUrl(),
+      serverSecret: process.env.VAPI_SERVER_SECRET,
     });
-  } else {
-    // Fallback to basic context
-    dynamicVars = buildCallContext({
-      name: lead.name || lead.whatsappName || undefined,
-      company: lead.company || undefined,
-      previousMessages: [],
-      qualificationScore: lead.score,
+
+    assistantId = provisioned.assistantId;
+
+    await prisma.vapiConfig.update({
+      where: { workspaceId },
+      data: {
+        assistantId,
+        assistantLastSyncedAt: new Date(),
+        assistantSyncError: null,
+      },
     });
   }
 
-  const call = await retellClient.createPhoneCall({
-    agentId: retellConfig.agentId,
-    fromNumber: retellConfig.fromNumber || "",
+  const unifiedCtx = await buildUnifiedContext(workspaceId, leadId);
+  const assistantOverrides = await buildOutboundAssistantOverrides({
+    workspaceId,
+    workspaceName: workspace.name,
+    lead,
+    unifiedContext: unifiedCtx,
+  });
+
+  const call = await createVapiCall({
+    apiKey: vapiConfig.apiKey,
+    phoneNumberId: vapiConfig.phoneNumberId,
     customerNumber: lead.whatsappPhone,
+    customerName: lead.name || lead.whatsappName || undefined,
+    assistantId,
+    assistantOverrides,
+    name: `${workspace.name} follow-up for ${lead.name || lead.whatsappName || lead.whatsappPhone}`,
     metadata: {
       workspaceId,
       leadId,
       enrollmentId: data.enrollmentId || "",
+      provider: "VAPI",
     },
-    retellLlmDynamicVariables: dynamicVars,
   });
 
   await prisma.callLog.create({
     data: {
       leadId,
-      retellCallId: call.call_id,
+      providerCallId: call.id,
+      provider: "VAPI",
       status: "INITIATED",
-      metadata: { context: dynamicVars },
+      metadata: {
+        assistantId,
+        phoneNumberId: vapiConfig.phoneNumberId,
+        assistantOverrides,
+        context: {
+          leadProfile: unifiedCtx.leadProfile,
+          callContext: unifiedCtx.callContext,
+          knowledgeContext: unifiedCtx.knowledgeContext,
+        },
+      },
     },
   });
 
@@ -687,15 +882,30 @@ export async function processKnowledgeDocument(data: {
 
   const aiConfig = await prisma.aIConfig.findUnique({
     where: { workspaceId: data.workspaceId },
+    select: { provider: true, apiKey: true },
   });
-  if (!aiConfig) throw new Error("AI not configured");
+
+  const embeddingApiKey = await resolveEmbeddingApiKey(data.workspaceId, aiConfig);
+  const processOptions = {
+    title: doc.title,
+    label: doc.label,
+    guide: doc.guide,
+    sourceType: doc.sourceType,
+    fileName: doc.fileName,
+    mimeType: doc.mimeType,
+  };
 
   if (doc.sourceType === "TEXT" && doc.content) {
-    await processTextDocument(doc.id, doc.content, aiConfig.apiKey);
+    await processTextDocument(doc.id, doc.content, embeddingApiKey, processOptions);
   } else if (doc.sourceType === "PDF" && doc.fileUrl) {
-    const response = await fetch(doc.fileUrl);
-    const buffer = Buffer.from(await response.arrayBuffer());
-    await processPDFDocument(doc.id, buffer, aiConfig.apiKey);
+    const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+    await processPDFDocument(doc.id, buffer, embeddingApiKey, processOptions);
+  } else if (doc.sourceType === "CSV" && doc.fileUrl) {
+    const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+    await processCSVDocument(doc.id, buffer, embeddingApiKey, processOptions);
+  } else if (doc.sourceType === "TXT" && doc.fileUrl) {
+    const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+    await processTXTDocument(doc.id, buffer, embeddingApiKey, processOptions);
   }
 }
 
@@ -717,7 +927,7 @@ export async function syncLeadToCrm(data: {
 
   if (trigger === "qualified" && !crmConfig.syncOnQualify) return;
   if (trigger === "booked" && !crmConfig.syncOnBooked) return;
-  if (trigger !== "manual" && lead.score < crmConfig.minScoreToSync) return;
+  if (trigger === "qualified" && lead.score < crmConfig.minScoreToSync) return;
 
   // Check existing sync
   const existingSync = await prisma.crmSyncLog.findFirst({

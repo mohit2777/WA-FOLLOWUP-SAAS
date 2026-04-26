@@ -1,6 +1,7 @@
 export type CrmProvider = 'SALESFORCE' | 'HUBSPOT' | 'LEADSQUARED';
 
 import axios, { AxiosError } from "axios";
+import { shouldUseMockService } from "@/lib/mock-mode";
 
 function extractErrorMessage(err: unknown): string {
   if (err instanceof AxiosError) {
@@ -319,6 +320,28 @@ export interface CrmConfigData {
 }
 
 export function createCrmClient(config: CrmConfigData): CrmClient {
+  if (shouldUseMockService(config.apiKey)) {
+    return {
+      async createLead(data) {
+        return {
+          success: true,
+          crmRecordId: `mock_crm_${Date.now()}`,
+          rawResponse: { simulated: true, action: "create", data },
+        };
+      },
+      async updateLead(crmRecordId, data) {
+        return {
+          success: true,
+          crmRecordId,
+          rawResponse: { simulated: true, action: "update", data },
+        };
+      },
+      async testConnection() {
+        return { connected: true };
+      },
+    };
+  }
+
   switch (config.provider) {
     case "SALESFORCE":
       if (!config.instanceUrl || !config.accessToken) {

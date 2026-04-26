@@ -1,25 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  User,
-  Target,
+  Check,
+  Cpu,
+  ExternalLink,
+  Loader2,
   MessageSquare,
-  Phone,
-  GitBranch,
-  BookOpen,
+  PhoneCall,
+  Save,
+  User,
   Users,
   Wifi,
-  PhoneCall,
-  Calendar,
-  Shield,
-  Save,
-  ExternalLink,
-  Cpu,
-  Check,
-  AlertCircle,
 } from "lucide-react";
 
 interface CustomerDetail {
@@ -27,20 +21,14 @@ interface CustomerDetail {
   name: string;
   slug: string;
   createdAt: string;
-  metadata: any;
   owner: {
     id: string;
     name: string;
     email: string;
-    createdAt: string;
-    image: string | null;
   };
   subscription: {
     plan: string;
     status: string;
-    trialEndsAt: string | null;
-    currentPeriodStart: string | null;
-    currentPeriodEnd: string | null;
   } | null;
   members: Array<{
     role: string;
@@ -50,13 +38,13 @@ interface CustomerDetail {
     id: string;
     phoneNumberId: string;
     displayPhoneNumber: string | null;
-    isActive: boolean;
     businessAccountId: string;
+    isActive: boolean;
   } | null;
-  retellConfig: {
+  vapiConfig: {
     id: string;
-    agentId: string;
-    fromNumber: string | null;
+    assistantId: string | null;
+    phoneNumberId: string | null;
     isActive: boolean;
   } | null;
   _count: {
@@ -80,22 +68,40 @@ interface ConfigData {
     displayPhoneNumber: string;
     isActive: boolean;
   } | null;
-  retell: {
+  vapi: {
     apiKey: string;
-    agentId: string;
-    fromNumber: string;
+    publicKey: string | null;
+    phoneNumberId: string | null;
+    assistantName: string | null;
+    assistantId: string | null;
+    modelProvider: string;
+    modelName: string;
+    voiceProvider: string;
+    voiceId: string;
+    transcriberProvider: string;
+    transcriberModel: string;
+    language: string;
+    firstMessage: string | null;
+    voicemailMessage: string | null;
+    endCallMessage: string | null;
+    systemPrompt: string | null;
+    customKeywords: string[];
+    customKeyterms: string[];
+    assistantLastSyncedAt: string | null;
+    assistantSyncError: string | null;
     isActive: boolean;
   } | null;
   ai: {
     provider: string;
     apiKey: string;
     model: string;
-    systemPrompt: string;
-    qualificationCriteria: string;
+    chatSystemPrompt: string | null;
+    followUpPrompt: string | null;
+    qualificationCriteria: string | null;
   } | null;
 }
 
-type Tab = "overview" | "whatsapp" | "retell" | "ai";
+type Tab = "overview" | "whatsapp" | "vapi" | "ai";
 
 export default function CustomerDetailPage() {
   const params = useParams();
@@ -103,12 +109,11 @@ export default function CustomerDetailPage() {
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
   const [config, setConfig] = useState<ConfigData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
+  const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [impersonating, setImpersonating] = useState(false);
 
-  // WhatsApp form
   const [waForm, setWaForm] = useState({
     phoneNumberId: "",
     businessAccountId: "",
@@ -119,20 +124,34 @@ export default function CustomerDetailPage() {
     isActive: true,
   });
 
-  // Retell form
-  const [retellForm, setRetellForm] = useState({
+  const [vapiForm, setVapiForm] = useState({
     apiKey: "",
-    agentId: "",
-    fromNumber: "",
+    publicKey: "",
+    phoneNumberId: "",
+    assistantName: "",
+    assistantId: "",
+    modelProvider: "openai",
+    modelName: "gpt-4o",
+    voiceProvider: "vapi",
+    voiceId: "Elliot",
+    transcriberProvider: "deepgram",
+    transcriberModel: "nova-3",
+    language: "en",
+    firstMessage: "",
+    voicemailMessage: "",
+    endCallMessage: "",
+    systemPrompt: "",
+    customKeywords: "",
+    customKeyterms: "",
     isActive: true,
   });
 
-  // AI form
   const [aiForm, setAiForm] = useState({
-    provider: "openai",
+    provider: "OPENAI",
     apiKey: "",
-    model: "gpt-4o-mini",
-    systemPrompt: "",
+    model: "gpt-4o",
+    chatSystemPrompt: "",
+    followUpPrompt: "",
     qualificationCriteria: "",
   });
 
@@ -141,777 +160,483 @@ export default function CustomerDetailPage() {
       fetch(`/api/admin/customers/${params.id}`).then((r) => r.json()),
       fetch(`/api/admin/customers/${params.id}/config`).then((r) => r.json()),
     ])
-      .then(([custData, cfgData]) => {
-        setCustomer(custData.customer);
-        setConfig(cfgData);
+      .then(([customerData, configData]) => {
+        setCustomer(customerData.customer);
+        setConfig(configData);
 
-        if (cfgData.whatsapp) {
+        if (configData.whatsapp) {
           setWaForm({
-            phoneNumberId: cfgData.whatsapp.phoneNumberId || "",
-            businessAccountId: cfgData.whatsapp.businessAccountId || "",
-            accessToken: cfgData.whatsapp.accessToken || "",
-            verifyToken: cfgData.whatsapp.verifyToken || "",
-            webhookSecret: cfgData.whatsapp.webhookSecret || "",
-            displayPhoneNumber: cfgData.whatsapp.displayPhoneNumber || "",
-            isActive: cfgData.whatsapp.isActive ?? true,
+            phoneNumberId: configData.whatsapp.phoneNumberId || "",
+            businessAccountId: configData.whatsapp.businessAccountId || "",
+            accessToken: configData.whatsapp.accessToken || "",
+            verifyToken: configData.whatsapp.verifyToken || "",
+            webhookSecret: configData.whatsapp.webhookSecret || "",
+            displayPhoneNumber: configData.whatsapp.displayPhoneNumber || "",
+            isActive: configData.whatsapp.isActive ?? true,
           });
         }
-        if (cfgData.retell) {
-          setRetellForm({
-            apiKey: cfgData.retell.apiKey || "",
-            agentId: cfgData.retell.agentId || "",
-            fromNumber: cfgData.retell.fromNumber || "",
-            isActive: cfgData.retell.isActive ?? true,
+
+        if (configData.vapi) {
+          setVapiForm({
+            apiKey: configData.vapi.apiKey || "",
+            publicKey: configData.vapi.publicKey || "",
+            phoneNumberId: configData.vapi.phoneNumberId || "",
+            assistantName: configData.vapi.assistantName || "",
+            assistantId: configData.vapi.assistantId || "",
+            modelProvider: configData.vapi.modelProvider || "openai",
+            modelName: configData.vapi.modelName || "gpt-4o",
+            voiceProvider: configData.vapi.voiceProvider || "vapi",
+            voiceId: configData.vapi.voiceId || "Elliot",
+            transcriberProvider: configData.vapi.transcriberProvider || "deepgram",
+            transcriberModel: configData.vapi.transcriberModel || "nova-3",
+            language: configData.vapi.language || "en",
+            firstMessage: configData.vapi.firstMessage || "",
+            voicemailMessage: configData.vapi.voicemailMessage || "",
+            endCallMessage: configData.vapi.endCallMessage || "",
+            systemPrompt: configData.vapi.systemPrompt || "",
+            customKeywords: Array.isArray(configData.vapi.customKeywords)
+              ? configData.vapi.customKeywords.join(", ")
+              : "",
+            customKeyterms: Array.isArray(configData.vapi.customKeyterms)
+              ? configData.vapi.customKeyterms.join(", ")
+              : "",
+            isActive: configData.vapi.isActive ?? true,
           });
         }
-        if (cfgData.ai) {
+
+        if (configData.ai) {
           setAiForm({
-            provider: cfgData.ai.provider || "openai",
-            apiKey: cfgData.ai.apiKey || "",
-            model: cfgData.ai.model || "gpt-4o-mini",
-            systemPrompt: cfgData.ai.systemPrompt || "",
-            qualificationCriteria: cfgData.ai.qualificationCriteria || "",
+            provider: configData.ai.provider || "OPENAI",
+            apiKey: configData.ai.apiKey || "",
+            model: configData.ai.model || "gpt-4o",
+            chatSystemPrompt: configData.ai.chatSystemPrompt || "",
+            followUpPrompt: configData.ai.followUpPrompt || "",
+            qualificationCriteria:
+              typeof configData.ai.qualificationCriteria === "string"
+                ? configData.ai.qualificationCriteria
+                : JSON.stringify(configData.ai.qualificationCriteria || "", null, 2),
           });
         }
       })
       .finally(() => setLoading(false));
   }, [params.id]);
 
-  const saveConfig = async (section: string, data: any) => {
+  async function saveConfig(
+    section: "whatsapp" | "vapi" | "ai",
+    payload: Record<string, unknown>
+  ) {
     setSaving(true);
     setSaveMsg("");
     try {
       const res = await fetch(`/api/admin/customers/${params.id}/config`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ section, ...data }),
+        body: JSON.stringify({ section, ...payload }),
       });
-      if (res.ok) {
-        setSaveMsg(`${section} config saved successfully`);
-        setTimeout(() => setSaveMsg(""), 3000);
-      } else {
-        const err = await res.json();
-        setSaveMsg(`Error: ${err.error}`);
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to save");
       }
-    } catch {
-      setSaveMsg("Network error");
+
+      setSaveMsg(result.warning ? `Saved with warning: ${result.warning}` : "Saved successfully");
+      setTimeout(() => setSaveMsg(""), 4000);
+    } catch (error) {
+      setSaveMsg(error instanceof Error ? error.message : "Failed to save");
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  const handleImpersonate = async () => {
+  async function handleImpersonate() {
     setImpersonating(true);
     try {
-      const res = await fetch(
-        `/api/admin/customers/${params.id}/impersonate`,
-        { method: "POST" }
-      );
+      const res = await fetch(`/api/admin/customers/${params.id}/impersonate`, {
+        method: "POST",
+      });
       if (res.ok) {
         router.push("/dashboard");
       }
     } finally {
       setImpersonating(false);
     }
-  };
+  }
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-red-500" />
+      <div className="flex h-64 items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
       </div>
     );
   }
 
   if (!customer) {
     return (
-      <div className="text-center py-12">
+      <div className="py-12 text-center">
         <p className="text-gray-400">Customer not found</p>
-        <button
-          onClick={() => router.push("/admin/customers")}
-          className="mt-4 text-red-400 hover:text-red-300"
-        >
-          Back to Customers
-        </button>
       </div>
     );
   }
 
-  const stats = [
-    { label: "Leads", value: customer._count.leads, icon: Target, color: "text-green-400" },
-    { label: "Conversations", value: customer._count.conversations, icon: MessageSquare, color: "text-blue-400" },
-    { label: "Messages", value: customer.messageCount, icon: MessageSquare, color: "text-purple-400" },
-    { label: "Calls", value: customer.callCount, icon: Phone, color: "text-orange-400" },
-    { label: "Sequences", value: customer._count.sequences, icon: GitBranch, color: "text-cyan-400" },
-    { label: "KB Docs", value: customer._count.knowledgeBases, icon: BookOpen, color: "text-pink-400" },
-  ];
-
-  const getPlanColor = (plan: string) => {
-    const colors: Record<string, string> = {
-      TRIAL: "text-blue-400 bg-blue-500/20",
-      GROWTH: "text-green-400 bg-green-500/20",
-      PROFESSIONAL: "text-purple-400 bg-purple-500/20",
-      ENTERPRISE: "text-amber-400 bg-amber-500/20",
-    };
-    return colors[plan] || "text-gray-400 bg-gray-500/20";
-  };
-
-  const tabs: { key: Tab; label: string; icon: any }[] = [
-    { key: "overview", label: "Overview", icon: User },
-    { key: "whatsapp", label: "WhatsApp", icon: Wifi },
-    { key: "retell", label: "Retell", icon: PhoneCall },
-    { key: "ai", label: "AI Config", icon: Cpu },
-  ];
-
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center gap-4">
         <button
           onClick={() => router.push("/admin/customers")}
-          className="p-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-400 transition-colors"
+          className="rounded-lg bg-gray-900 p-2 text-gray-300 hover:bg-gray-800"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="flex-1">
           <h1 className="text-2xl font-bold text-white">{customer.name}</h1>
-          <p className="text-gray-400">
-            {customer.owner.email} &middot; Created{" "}
-            {new Date(customer.createdAt).toLocaleDateString()}
+          <p className="text-sm text-gray-400">
+            {customer.owner.email} · Created {new Date(customer.createdAt).toLocaleDateString()}
           </p>
         </div>
-        {customer.subscription && (
-          <span
-            className={`px-3 py-1 rounded-full text-sm font-medium ${getPlanColor(
-              customer.subscription.plan
-            )}`}
-          >
-            {customer.subscription.plan}
-          </span>
-        )}
         <button
           onClick={handleImpersonate}
           disabled={impersonating}
-          className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors"
+          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
         >
           <ExternalLink className="h-4 w-4" />
           {impersonating ? "Switching..." : "Enter Workspace"}
         </button>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {stats.map((stat) => (
-          <div
-            key={stat.label}
-            className="bg-gray-900 border border-gray-800 rounded-xl p-4"
-          >
-            <div className="flex items-center gap-2 mb-2">
-              <stat.icon className={`h-4 w-4 ${stat.color}`} />
-              <span className="text-xs text-gray-400">{stat.label}</span>
-            </div>
-            <p className="text-xl font-bold text-white">
-              {stat.value.toLocaleString()}
-            </p>
-          </div>
-        ))}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <StatCard label="Leads" value={customer._count.leads} icon={User} />
+        <StatCard label="Conversations" value={customer._count.conversations} icon={MessageSquare} />
+        <StatCard label="Calls" value={customer.callCount} icon={PhoneCall} />
+        <StatCard label="Knowledge Bases" value={customer._count.knowledgeBases} icon={Cpu} />
+        <StatCard label="Members" value={customer._count.members} icon={Users} />
       </div>
 
-      {/* Save notification */}
-      {saveMsg && (
-        <div
-          className={`flex items-center gap-2 p-3 rounded-lg text-sm ${
-            saveMsg.startsWith("Error")
-              ? "bg-red-500/10 border border-red-500/30 text-red-400"
-              : "bg-green-500/10 border border-green-500/30 text-green-400"
-          }`}
-        >
-          {saveMsg.startsWith("Error") ? (
-            <AlertCircle className="h-4 w-4" />
-          ) : (
-            <Check className="h-4 w-4" />
-          )}
+      {saveMsg ? (
+        <div className="rounded-xl border border-gray-700 bg-gray-900 px-4 py-3 text-sm text-gray-200">
           {saveMsg}
         </div>
-      )}
+      ) : null}
 
-      {/* Tabs */}
-      <div className="flex gap-1 bg-gray-900 border border-gray-800 rounded-xl p-1">
-        {tabs.map((tab) => (
+      <div className="flex gap-2 border-b border-gray-800">
+        {[
+          { id: "overview", label: "Overview" },
+          { id: "whatsapp", label: "WhatsApp" },
+          { id: "vapi", label: "Vapi" },
+          { id: "ai", label: "AI" },
+        ].map((tab) => (
           <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex-1 justify-center ${
-              activeTab === tab.key
-                ? "bg-gray-800 text-white"
-                : "text-gray-400 hover:text-white"
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id as Tab)}
+            className={`border-b-2 px-4 py-2.5 text-sm font-medium ${
+              activeTab === tab.id
+                ? "border-white text-white"
+                : "border-transparent text-gray-400 hover:text-white"
             }`}
           >
-            <tab.icon className="h-4 w-4" />
             {tab.label}
           </button>
         ))}
       </div>
 
-      {/* Tab Content */}
-      {activeTab === "overview" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Owner Info */}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-            <div className="flex items-center gap-2 mb-4">
-              <User className="h-5 w-5 text-gray-400" />
-              <h2 className="text-lg font-semibold text-white">Owner</h2>
-            </div>
-            <div className="space-y-3">
-              <div className="flex justify-between">
-                <span className="text-gray-400">Name</span>
-                <span className="text-white">{customer.owner.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-400">Email</span>
-                <span className="text-white">{customer.owner.email}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-400">Joined</span>
-                <span className="text-white">
-                  {new Date(customer.owner.createdAt).toLocaleDateString()}
-                </span>
-              </div>
-            </div>
-          </div>
+      <div className="rounded-2xl border border-gray-800 bg-gray-950 p-6">
+        {activeTab === "overview" && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <OverviewCard title="Workspace">
+              <Row label="Slug" value={customer.slug} />
+              <Row label="Plan" value={customer.subscription?.plan || "None"} />
+              <Row label="Status" value={customer.subscription?.status || "Unknown"} />
+              <Row
+                label="WhatsApp"
+                value={customer.whatsappConfig?.isActive ? "Active" : "Inactive"}
+              />
+              <Row
+                label="Vapi"
+                value={customer.vapiConfig?.isActive ? "Active" : "Inactive"}
+              />
+            </OverviewCard>
 
-          {/* Subscription Info */}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-            <div className="flex items-center gap-2 mb-4">
-              <Shield className="h-5 w-5 text-gray-400" />
-              <h2 className="text-lg font-semibold text-white">Subscription</h2>
-            </div>
-            {customer.subscription ? (
-              <div className="space-y-3">
-                <div className="flex justify-between">
-                  <span className="text-gray-400">Plan</span>
-                  <span className="text-white">
-                    {customer.subscription.plan}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-400">Status</span>
-                  <span className="text-white">
-                    {customer.subscription.status}
-                  </span>
-                </div>
-                {customer.subscription.trialEndsAt && (
-                  <div className="flex justify-between">
-                    <span className="text-gray-400">Trial Ends</span>
-                    <span className="text-white">
-                      {new Date(
-                        customer.subscription.trialEndsAt
-                      ).toLocaleDateString()}
-                    </span>
-                  </div>
-                )}
-                <div className="pt-3 border-t border-gray-800">
-                  <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                    Change Plan
-                  </label>
-                  <div className="flex gap-2">
-                    {["TRIAL", "GROWTH", "PROFESSIONAL", "ENTERPRISE"].map(
-                      (plan) => (
-                        <button
-                          key={plan}
-                          onClick={() =>
-                            saveConfig("subscription", { plan, status: "ACTIVE" })
-                          }
-                          disabled={
-                            saving || customer.subscription?.plan === plan
-                          }
-                          className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
-                            customer.subscription?.plan === plan
-                              ? "bg-gray-700 text-gray-400 cursor-not-allowed"
-                              : "bg-gray-800 text-gray-300 hover:bg-gray-700"
-                          }`}
-                        >
-                          {plan}
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <p className="text-gray-500">No subscription</p>
-            )}
-          </div>
-
-          {/* Connection Status */}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-            <h2 className="text-lg font-semibold text-white mb-4">
-              Connection Status
-            </h2>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Wifi className="h-4 w-4 text-emerald-400" />
-                  <span className="text-gray-300">WhatsApp</span>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded text-xs font-medium ${
-                    config?.whatsapp
-                      ? config.whatsapp.isActive
-                        ? "bg-green-500/20 text-green-400"
-                        : "bg-yellow-500/20 text-yellow-400"
-                      : "bg-gray-500/20 text-gray-400"
-                  }`}
-                >
-                  {config?.whatsapp
-                    ? config.whatsapp.isActive
-                      ? "Active"
-                      : "Inactive"
-                    : "Not configured"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <PhoneCall className="h-4 w-4 text-amber-400" />
-                  <span className="text-gray-300">Retell AI</span>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded text-xs font-medium ${
-                    config?.retell
-                      ? config.retell.isActive
-                        ? "bg-green-500/20 text-green-400"
-                        : "bg-yellow-500/20 text-yellow-400"
-                      : "bg-gray-500/20 text-gray-400"
-                  }`}
-                >
-                  {config?.retell
-                    ? config.retell.isActive
-                      ? "Active"
-                      : "Inactive"
-                    : "Not configured"}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Cpu className="h-4 w-4 text-purple-400" />
-                  <span className="text-gray-300">AI Provider</span>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded text-xs font-medium ${
-                    config?.ai
-                      ? "bg-green-500/20 text-green-400"
-                      : "bg-gray-500/20 text-gray-400"
-                  }`}
-                >
-                  {config?.ai ? config.ai.provider : "Not configured"}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Team Members */}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-            <div className="flex items-center gap-2 mb-4">
-              <Users className="h-5 w-5 text-gray-400" />
-              <h2 className="text-lg font-semibold text-white">Team Members</h2>
-            </div>
-            <div className="space-y-3">
-              {customer.members.map((member) => (
-                <div
-                  key={member.user.id}
-                  className="flex items-center justify-between py-2"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-full bg-gray-800 flex items-center justify-center text-white text-sm font-medium">
-                      {member.user.name?.[0]?.toUpperCase() || "?"}
+            <OverviewCard title="Owner & Team">
+              <Row label="Owner" value={customer.owner.name || customer.owner.email} />
+              <Row label="Owner Email" value={customer.owner.email} />
+              <div className="pt-3">
+                <p className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">
+                  Members
+                </p>
+                <div className="space-y-2">
+                  {customer.members.map((member) => (
+                    <div
+                      key={member.user.id}
+                      className="flex items-center justify-between rounded-lg bg-gray-900 px-3 py-2 text-sm"
+                    >
+                      <span className="text-gray-200">
+                        {member.user.name || member.user.email}
+                      </span>
+                      <span className="text-gray-500">{member.role}</span>
                     </div>
-                    <div>
-                      <p className="text-white text-sm font-medium">
-                        {member.user.name}
-                      </p>
-                      <p className="text-gray-400 text-xs">
-                        {member.user.email}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-xs font-medium px-2 py-0.5 rounded bg-gray-800 text-gray-300">
-                    {member.role}
-                  </span>
+                  ))}
                 </div>
-              ))}
-            </div>
+              </div>
+            </OverviewCard>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* WhatsApp Config */}
-      {activeTab === "whatsapp" && (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-          <div className="flex items-center gap-2 mb-6">
-            <Wifi className="h-5 w-5 text-emerald-400" />
-            <h2 className="text-lg font-semibold text-white">
-              WhatsApp Configuration
-            </h2>
+        {activeTab === "whatsapp" && (
+          <div className="space-y-4">
+            <SectionTitle icon={Wifi} title="WhatsApp Configuration" />
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Phone Number ID" value={waForm.phoneNumberId} onChange={(value) => setWaForm((current) => ({ ...current, phoneNumberId: value }))} />
+              <Field label="Business Account ID" value={waForm.businessAccountId} onChange={(value) => setWaForm((current) => ({ ...current, businessAccountId: value }))} />
+              <Field label="Access Token" value={waForm.accessToken} onChange={(value) => setWaForm((current) => ({ ...current, accessToken: value }))} />
+              <Field label="Verify Token" value={waForm.verifyToken} onChange={(value) => setWaForm((current) => ({ ...current, verifyToken: value }))} />
+              <Field label="Webhook Secret" value={waForm.webhookSecret} onChange={(value) => setWaForm((current) => ({ ...current, webhookSecret: value }))} />
+              <Field label="Display Number" value={waForm.displayPhoneNumber} onChange={(value) => setWaForm((current) => ({ ...current, displayPhoneNumber: value }))} />
+            </div>
+            <Toggle
+              label="WhatsApp active"
+              checked={waForm.isActive}
+              onChange={(checked) => setWaForm((current) => ({ ...current, isActive: checked }))}
+            />
+            <SaveButton
+              saving={saving}
+              onClick={() => saveConfig("whatsapp", waForm)}
+            />
           </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveConfig("whatsapp", waForm);
-            }}
-            className="space-y-4 max-w-2xl"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Phone Number ID *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={waForm.phoneNumberId}
-                  onChange={(e) =>
-                    setWaForm((f) => ({ ...f, phoneNumberId: e.target.value }))
-                  }
-                  className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500 font-mono text-sm"
-                  placeholder="e.g. 123456789012345"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Business Account ID *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={waForm.businessAccountId}
-                  onChange={(e) =>
-                    setWaForm((f) => ({
-                      ...f,
-                      businessAccountId: e.target.value,
-                    }))
-                  }
-                  className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500 font-mono text-sm"
-                  placeholder="e.g. 123456789012345"
-                />
-              </div>
-            </div>
+        )}
 
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Access Token {!config?.whatsapp ? "*" : ""}
-                </label>
-              <input
-                type="password"
-                required={!config?.whatsapp}
-                value={waForm.accessToken}
-                onChange={(e) =>
-                  setWaForm((f) => ({ ...f, accessToken: e.target.value }))
-                }
-                onFocus={(e) => {
-                  if (e.target.value.startsWith("****")) setWaForm((f) => ({ ...f, accessToken: "" }));
-                }}
-                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500 font-mono text-sm"
-                placeholder={config?.whatsapp ? "Leave blank to keep current" : "EAAxxxxxxx..."}
-              />
+        {activeTab === "vapi" && (
+          <div className="space-y-4">
+            <SectionTitle icon={PhoneCall} title="Vapi Configuration" />
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Vapi API Key" value={vapiForm.apiKey} onChange={(value) => setVapiForm((current) => ({ ...current, apiKey: value }))} />
+              <Field label="Vapi Public Key" value={vapiForm.publicKey} onChange={(value) => setVapiForm((current) => ({ ...current, publicKey: value }))} />
+              <Field label="Phone Number ID" value={vapiForm.phoneNumberId} onChange={(value) => setVapiForm((current) => ({ ...current, phoneNumberId: value }))} />
+              <Field label="Assistant Name" value={vapiForm.assistantName} onChange={(value) => setVapiForm((current) => ({ ...current, assistantName: value }))} />
+              <Field label="Assistant ID" value={vapiForm.assistantId} onChange={(value) => setVapiForm((current) => ({ ...current, assistantId: value }))} />
+              <Field label="Model Provider" value={vapiForm.modelProvider} onChange={(value) => setVapiForm((current) => ({ ...current, modelProvider: value }))} />
+              <Field label="Model Name" value={vapiForm.modelName} onChange={(value) => setVapiForm((current) => ({ ...current, modelName: value }))} />
+              <Field label="Voice Provider" value={vapiForm.voiceProvider} onChange={(value) => setVapiForm((current) => ({ ...current, voiceProvider: value }))} />
+              <Field label="Voice ID" value={vapiForm.voiceId} onChange={(value) => setVapiForm((current) => ({ ...current, voiceId: value }))} />
+              <Field label="Transcriber Provider" value={vapiForm.transcriberProvider} onChange={(value) => setVapiForm((current) => ({ ...current, transcriberProvider: value }))} />
+              <Field label="Transcriber Model" value={vapiForm.transcriberModel} onChange={(value) => setVapiForm((current) => ({ ...current, transcriberModel: value }))} />
+              <Field label="Language" value={vapiForm.language} onChange={(value) => setVapiForm((current) => ({ ...current, language: value }))} />
+              <Field label="Custom Keywords" value={vapiForm.customKeywords} onChange={(value) => setVapiForm((current) => ({ ...current, customKeywords: value }))} />
+              <Field label="Custom Keyterms" value={vapiForm.customKeyterms} onChange={(value) => setVapiForm((current) => ({ ...current, customKeyterms: value }))} />
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Verify Token {!config?.whatsapp ? "*" : ""}
-                </label>
-                <input
-                  type="text"
-                  required={!config?.whatsapp}
-                  value={waForm.verifyToken}
-                  onChange={(e) =>
-                    setWaForm((f) => ({ ...f, verifyToken: e.target.value }))
-                  }
-                  onFocus={(e) => {
-                    if (e.target.value.startsWith("****")) setWaForm((f) => ({ ...f, verifyToken: "" }));
-                  }}
-                  className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500 font-mono text-sm"
-                  placeholder={config?.whatsapp ? "Leave blank to keep current" : "your-webhook-verify-token"}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Webhook Secret
-                </label>
-                <input
-                  type="text"
-                  value={waForm.webhookSecret}
-                  onChange={(e) =>
-                    setWaForm((f) => ({ ...f, webhookSecret: e.target.value }))
-                  }
-                  onFocus={(e) => {
-                    if (e.target.value.startsWith("****")) setWaForm((f) => ({ ...f, webhookSecret: "" }));
-                  }}
-                  className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500 font-mono text-sm"
-                  placeholder={config?.whatsapp ? "Leave blank to keep current" : "Optional"}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                Display Phone Number
-              </label>
-              <input
-                type="text"
-                value={waForm.displayPhoneNumber}
-                onChange={(e) =>
-                  setWaForm((f) => ({
-                    ...f,
-                    displayPhoneNumber: e.target.value,
-                  }))
-                }
-                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-emerald-500"
-                placeholder="+91 98765 43210"
-              />
-            </div>
-
-            <div className="flex items-center gap-3">
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={waForm.isActive}
-                  onChange={(e) =>
-                    setWaForm((f) => ({ ...f, isActive: e.target.checked }))
-                  }
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-              </label>
-              <span className="text-sm text-gray-300">Active</span>
-            </div>
-
-            <div className="pt-4">
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex items-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors"
-              >
-                <Save className="h-4 w-4" />
-                {saving ? "Saving..." : "Save WhatsApp Config"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Retell Config */}
-      {activeTab === "retell" && (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-          <div className="flex items-center gap-2 mb-6">
-            <PhoneCall className="h-5 w-5 text-amber-400" />
-            <h2 className="text-lg font-semibold text-white">
-              Retell AI Configuration
-            </h2>
+            <TextArea label="First Message" value={vapiForm.firstMessage} onChange={(value) => setVapiForm((current) => ({ ...current, firstMessage: value }))} />
+            <TextArea label="Voicemail Message" value={vapiForm.voicemailMessage} onChange={(value) => setVapiForm((current) => ({ ...current, voicemailMessage: value }))} />
+            <TextArea label="End Call Message" value={vapiForm.endCallMessage} onChange={(value) => setVapiForm((current) => ({ ...current, endCallMessage: value }))} />
+            <TextArea label="Voice System Prompt" value={vapiForm.systemPrompt} rows={8} onChange={(value) => setVapiForm((current) => ({ ...current, systemPrompt: value }))} />
+            <Toggle
+              label="Vapi active"
+              checked={vapiForm.isActive}
+              onChange={(checked) => setVapiForm((current) => ({ ...current, isActive: checked }))}
+            />
+            <SaveButton
+              saving={saving}
+              onClick={() =>
+                saveConfig("vapi", {
+                  ...vapiForm,
+                  customKeywords: commaSeparatedList(vapiForm.customKeywords),
+                  customKeyterms: commaSeparatedList(vapiForm.customKeyterms),
+                })
+              }
+            />
+            {config?.vapi?.assistantLastSyncedAt ? (
+              <p className="text-xs text-gray-500">
+                Last synced: {new Date(config.vapi.assistantLastSyncedAt).toLocaleString()}
+              </p>
+            ) : null}
+            {config?.vapi?.assistantSyncError ? (
+              <p className="text-xs text-amber-400">{config.vapi.assistantSyncError}</p>
+            ) : null}
           </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveConfig("retell", retellForm);
-            }}
-            className="space-y-4 max-w-2xl"
-          >
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                API Key {!config?.retell ? "*" : ""}
-              </label>
-              <input
-                type="password"
-                required={!config?.retell}
-                value={retellForm.apiKey}
-                onChange={(e) =>
-                  setRetellForm((f) => ({ ...f, apiKey: e.target.value }))
-                }
-                onFocus={(e) => {
-                  if (e.target.value.startsWith("****")) setRetellForm((f) => ({ ...f, apiKey: "" }));
-                }}
-                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-amber-500 font-mono text-sm"
-                placeholder={config?.retell ? "Leave blank to keep current" : "key_xxxxxxxxxxxxxxxx"}
-              />
-            </div>
+        )}
 
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                Agent ID *
-              </label>
-              <input
-                type="text"
-                required
-                value={retellForm.agentId}
-                onChange={(e) =>
-                  setRetellForm((f) => ({ ...f, agentId: e.target.value }))
-                }
-                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-amber-500 font-mono text-sm"
-                placeholder="agent_xxxxxxxxxxxxxxxx"
-              />
+        {activeTab === "ai" && (
+          <div className="space-y-4">
+            <SectionTitle icon={Cpu} title="AI Configuration" />
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Provider" value={aiForm.provider} onChange={(value) => setAiForm((current) => ({ ...current, provider: value }))} />
+              <Field label="API Key" value={aiForm.apiKey} onChange={(value) => setAiForm((current) => ({ ...current, apiKey: value }))} />
+              <Field label="Model" value={aiForm.model} onChange={(value) => setAiForm((current) => ({ ...current, model: value }))} />
             </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                From Number
-              </label>
-              <input
-                type="text"
-                value={retellForm.fromNumber}
-                onChange={(e) =>
-                  setRetellForm((f) => ({ ...f, fromNumber: e.target.value }))
-                }
-                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-amber-500"
-                placeholder="+1234567890"
-              />
-            </div>
-
-            <div className="flex items-center gap-3">
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={retellForm.isActive}
-                  onChange={(e) =>
-                    setRetellForm((f) => ({
-                      ...f,
-                      isActive: e.target.checked,
-                    }))
-                  }
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600"></div>
-              </label>
-              <span className="text-sm text-gray-300">Active</span>
-            </div>
-
-            <div className="pt-4">
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex items-center gap-2 px-6 py-2.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors"
-              >
-                <Save className="h-4 w-4" />
-                {saving ? "Saving..." : "Save Retell Config"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* AI Config */}
-      {activeTab === "ai" && (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl p-6">
-          <div className="flex items-center gap-2 mb-6">
-            <Cpu className="h-5 w-5 text-purple-400" />
-            <h2 className="text-lg font-semibold text-white">
-              AI Provider Configuration
-            </h2>
+            <TextArea label="WhatsApp Chat Prompt" value={aiForm.chatSystemPrompt} rows={8} onChange={(value) => setAiForm((current) => ({ ...current, chatSystemPrompt: value }))} />
+            <TextArea label="WhatsApp Follow-up Prompt" value={aiForm.followUpPrompt} rows={6} onChange={(value) => setAiForm((current) => ({ ...current, followUpPrompt: value }))} />
+            <TextArea label="Qualification Criteria (JSON or notes)" value={aiForm.qualificationCriteria} rows={4} onChange={(value) => setAiForm((current) => ({ ...current, qualificationCriteria: value }))} />
+            <SaveButton
+              saving={saving}
+              onClick={() =>
+                saveConfig("ai", {
+                  ...aiForm,
+                  qualificationCriteria: parseQualificationCriteria(aiForm.qualificationCriteria),
+                })
+              }
+            />
           </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              saveConfig("ai", aiForm);
-            }}
-            className="space-y-4 max-w-2xl"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Provider
-                </label>
-                <select
-                  value={aiForm.provider}
-                  onChange={(e) =>
-                    setAiForm((f) => ({ ...f, provider: e.target.value }))
-                  }
-                  className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white focus:outline-none focus:border-purple-500"
-                >
-                  <option value="openai">OpenAI</option>
-                  <option value="anthropic">Anthropic</option>
-                  <option value="google">Google Gemini</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Model
-                </label>
-                <input
-                  type="text"
-                  value={aiForm.model}
-                  onChange={(e) =>
-                    setAiForm((f) => ({ ...f, model: e.target.value }))
-                  }
-                  className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-purple-500"
-                  placeholder="gpt-4o-mini"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                API Key {!config?.ai ? "*" : ""}
-              </label>
-              <input
-                type="password"
-                required={!config?.ai}
-                value={aiForm.apiKey}
-                onChange={(e) =>
-                  setAiForm((f) => ({ ...f, apiKey: e.target.value }))
-                }
-                onFocus={(e) => {
-                  if (e.target.value.startsWith("****")) setAiForm((f) => ({ ...f, apiKey: "" }));
-                }}
-                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-purple-500 font-mono text-sm"
-                placeholder={config?.ai ? "Leave blank to keep current" : "sk-xxxxxxxxxxxxxxxx"}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                System Prompt
-              </label>
-              <textarea
-                rows={4}
-                value={aiForm.systemPrompt}
-                onChange={(e) =>
-                  setAiForm((f) => ({ ...f, systemPrompt: e.target.value }))
-                }
-                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-purple-500 text-sm"
-                placeholder="Custom instructions for the AI assistant..."
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                Qualification Criteria
-              </label>
-              <textarea
-                rows={3}
-                value={aiForm.qualificationCriteria}
-                onChange={(e) =>
-                  setAiForm((f) => ({
-                    ...f,
-                    qualificationCriteria: e.target.value,
-                  }))
-                }
-                className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-purple-500 text-sm"
-                placeholder="Define when a lead should be marked as qualified..."
-              />
-            </div>
-
-            <div className="pt-4">
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex items-center gap-2 px-6 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors"
-              >
-                <Save className="h-4 w-4" />
-                {saving ? "Saving..." : "Save AI Config"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
+}
+
+function StatCard({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: number;
+  icon: ComponentType<{ className?: string }>;
+}) {
+  return (
+    <div className="rounded-xl border border-gray-800 bg-gray-950 p-4">
+      <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-wide text-gray-500">
+        <Icon className="h-4 w-4" />
+        {label}
+      </div>
+      <div className="text-2xl font-semibold text-white">{value}</div>
+    </div>
+  );
+}
+
+function OverviewCard({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-gray-800 bg-gray-950 p-5">
+      <h2 className="mb-4 text-lg font-semibold text-white">{title}</h2>
+      <div className="space-y-3">{children}</div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string | null }) {
+  return (
+    <div className="flex items-center justify-between gap-4 text-sm">
+      <span className="text-gray-500">{label}</span>
+      <span className="text-right text-gray-200">{value || "-"}</span>
+    </div>
+  );
+}
+
+function SectionTitle({
+  icon: Icon,
+  title,
+}: {
+  icon: ComponentType<{ className?: string }>;
+  title: string;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Icon className="h-5 w-5 text-gray-300" />
+      <h2 className="text-lg font-semibold text-white">{title}</h2>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-sm text-gray-400">{label}</label>
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-lg border border-gray-800 bg-gray-900 px-3 py-2 text-sm text-white"
+      />
+    </div>
+  );
+}
+
+function TextArea({
+  label,
+  value,
+  onChange,
+  rows = 4,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  rows?: number;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-sm text-gray-400">{label}</label>
+      <textarea
+        rows={rows}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-lg border border-gray-800 bg-gray-900 px-3 py-2 text-sm text-white"
+      />
+    </div>
+  );
+}
+
+function Toggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-3 text-sm text-gray-300">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      {label}
+    </label>
+  );
+}
+
+function SaveButton({
+  saving,
+  onClick,
+}: {
+  saving: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={saving}
+      className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-black hover:bg-gray-200 disabled:opacity-50"
+    >
+      {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+      Save
+    </button>
+  );
+}
+
+function commaSeparatedList(value: string) {
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+function parseQualificationCriteria(value: string) {
+  if (!value.trim()) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
 }

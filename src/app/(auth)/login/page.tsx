@@ -60,7 +60,7 @@ export default function LoginPage() {
             </div>
             <div className="flex items-start gap-3">
               <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center text-sm mt-0.5">3</div>
-              <p>AI phone calls via Retell for unresponsive leads</p>
+              <p>AI phone calls via Vapi for unresponsive leads</p>
             </div>
           </div>
         </div>

@@ -23,10 +23,12 @@ const publicPaths = [
 
 export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const isDev = process.env.NODE_ENV !== "production";
 
   // Allow public paths and static files
   if (
     publicPaths.some((p) => pathname.startsWith(p)) ||
+    (isDev && pathname.startsWith("/api/test")) ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/auth") ||
     pathname.includes(".")

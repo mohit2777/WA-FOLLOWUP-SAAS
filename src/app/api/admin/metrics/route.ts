@@ -17,7 +17,7 @@ export async function GET() {
     totalSequences,
     totalKBDocs,
     activeWhatsApp,
-    activeRetell,
+    activeVapi,
     recentLeads,
     recentMessages,
   ] = await Promise.all([
@@ -30,7 +30,7 @@ export async function GET() {
     prisma.sequence.count(),
     prisma.knowledgeDocument.count(),
     prisma.whatsAppConfig.count({ where: { isActive: true } }),
-    prisma.retellConfig.count({ where: { isActive: true } }),
+    prisma.vapiConfig.count({ where: { isActive: true } }),
     // Leads created in last 7 days
     prisma.lead.count({
       where: { createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } },
@@ -63,7 +63,7 @@ export async function GET() {
       totalSequences,
       totalKBDocs,
       activeWhatsApp,
-      activeRetell,
+      activeVapi,
       recentLeads,
       recentMessages,
       planBreakdown,

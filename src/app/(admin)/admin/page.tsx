@@ -24,7 +24,7 @@ interface Metrics {
   totalSequences: number;
   totalKBDocs: number;
   activeWhatsApp: number;
-  activeRetell: number;
+  activeVapi: number;
   recentLeads: number;
   recentMessages: number;
   planBreakdown: Record<string, number>;
@@ -84,7 +84,7 @@ export default function AdminDashboard() {
         { label: "Total Calls", value: metrics.totalCalls, icon: Phone, color: "text-orange-400" },
         { label: "Active Sequences", value: metrics.totalSequences, icon: GitBranch, color: "text-cyan-400" },
         { label: "Active WhatsApp", value: metrics.activeWhatsApp, icon: Wifi, color: "text-emerald-400" },
-        { label: "Active Retell", value: metrics.activeRetell, icon: PhoneCall, color: "text-amber-400" },
+        { label: "Active Vapi", value: metrics.activeVapi, icon: PhoneCall, color: "text-amber-400" },
         { label: "KB Documents", value: metrics.totalKBDocs, icon: Activity, color: "text-pink-400" },
       ]
     : [];
@@ -189,7 +189,7 @@ export default function AdminDashboard() {
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-300">AI Calls (Retell)</span>
+                    <span className="text-gray-300">AI Calls (Vapi)</span>
                     <span className="text-white font-medium">
                       ${expenditure.thisMonth.calls.toFixed(2)}
                     </span>

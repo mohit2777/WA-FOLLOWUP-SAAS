@@ -14,7 +14,18 @@ export async function GET(req: NextRequest) {
     where: { workspaceId: membership.workspaceId },
     include: {
       documents: {
-        select: { id: true, title: true, sourceType: true, status: true, chunkCount: true, createdAt: true },
+        select: {
+          id: true,
+          title: true,
+          label: true,
+          guide: true,
+          sourceType: true,
+          status: true,
+          chunkCount: true,
+          createdAt: true,
+          fileName: true,
+          mimeType: true,
+        },
       },
     },
     orderBy: { updatedAt: "desc" },
@@ -30,7 +41,7 @@ export async function POST(req: NextRequest) {
   const membership = await getWorkspaceForAPI(user.id!);
   if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
 
-  const { name } = await req.json();
+  const { name, description } = await req.json();
 
   // Check if workspace plan is expired
   const plan = await getWorkspacePlan(membership.workspaceId);
@@ -52,6 +63,7 @@ export async function POST(req: NextRequest) {
     data: {
       workspaceId: membership.workspaceId,
       name: name || "Default Knowledge Base",
+      description: description || null,
     },
   });
 

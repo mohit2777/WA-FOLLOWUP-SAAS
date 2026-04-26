@@ -1,4 +1,5 @@
 import { google } from "googleapis";
+import { shouldUseMockService } from "@/lib/mock-mode";
 
 export type CalendarProvider = 'GOOGLE' | 'OUTLOOK' | 'CALENDLY';
 
@@ -294,6 +295,37 @@ export class OutlookCalendarClient implements CalendarClient {
   }
 }
 
+export class MockCalendarClient implements CalendarClient {
+  async getAvailableSlots(
+    date: Date,
+    durationMinutes: number = 30
+  ): Promise<TimeSlot[]> {
+    const base = new Date(date);
+    base.setHours(10, 0, 0, 0);
+
+    return Array.from({ length: 6 }).map((_, index) => {
+      const start = new Date(base.getTime() + index * durationMinutes * 60000);
+      return {
+        start,
+        end: new Date(start.getTime() + durationMinutes * 60000),
+      };
+    });
+  }
+
+  async createBooking(request: BookingRequest): Promise<BookingResult> {
+    const id = `mock_cal_${Date.now()}`;
+    return {
+      eventId: id,
+      meetingLink: `https://meet.mock.local/${id}`,
+      htmlLink: `https://calendar.mock.local/event/${id}`,
+    };
+  }
+
+  async cancelBooking(): Promise<void> {
+    return;
+  }
+}
+
 // ─── FACTORY ──────────────────────────────────────────────────
 
 export function createCalendarClient(
@@ -302,6 +334,10 @@ export function createCalendarClient(
   refreshToken?: string | null,
   calendarId?: string
 ): CalendarClient {
+  if (shouldUseMockService(accessToken) || shouldUseMockService(calendarId)) {
+    return new MockCalendarClient();
+  }
+
   switch (provider) {
     case "GOOGLE":
       return new GoogleCalendarClient(

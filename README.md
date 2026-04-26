@@ -1,165 +1,137 @@
 # Lead Qualification & Follow-Up System
 
-A multi-tenant SaaS for qualifying leads via WhatsApp and following up with AI phone calls (Retell AI). Features a drag-and-drop sequence builder, RAG-powered knowledge base, and multi-provider LLM support.
+An internal orchestration tool for running client-specific WhatsApp automation, Vapi voice agents, labeled knowledge bases, bookings, and CRM sync from one workspace-driven platform.
 
 ## Architecture
 
+```text
+Next.js 14 App Router
+|- Frontend: dashboard, sequence builder, lead management, settings
+|- API Routes: webhooks, admin, workspace CRUD, integrations
+|- Service Layer: pipeline orchestration, sequence execution, booking sync
+|
+|- Supabase: PostgreSQL + pgvector + Storage
+|- Prisma ORM: schema and queries
+|- NextAuth v5: email/password + Google OAuth
+|
+`- Integrations:
+   |- Meta Cloud API (WhatsApp messaging)
+   |- Vapi (AI voice calls)
+   |- OpenAI / Anthropic / Gemini (LLM)
+   |- Google Calendar / Outlook (booking)
+   `- CRM providers
 ```
-Next.js 14 App Router (Full-Stack)
-├── Frontend: Dashboard, React Flow Sequence Builder, Lead Management
-├── API Routes: Webhooks, CRUD, Auth
-├── Service Layer: Pipeline orchestration, sequence execution
-│
-├── Supabase: PostgreSQL + pgvector + Storage
-├── Prisma ORM: Schema & queries
-├── NextAuth v5: Email/password + Google OAuth
-│
-└── Integrations:
-    ├── Meta Cloud API (WhatsApp messaging)
-    ├── Retell AI (AI phone calls)
-    ├── OpenAI / Anthropic / Gemini (LLM)
-    └── Google Calendar / Outlook (Booking)
-```
+
+## Core Model
+
+- Each client workspace has its own WhatsApp configuration
+- Each client workspace has its own Vapi configuration and saved assistant
+- WhatsApp chat and Vapi voice use separate prompts
+- Each client workspace has its own knowledge base and free-form labels
+- Booking can be completed from WhatsApp or Vapi and then synced to CRM
 
 ## Key Flows
 
-### 1. Lead Qualification
-```
+### 1. WhatsApp Qualification
+
+```text
 Lead sends WhatsApp message
-  → Webhook receives message
-  → AI qualifies lead (score 0-100, uses knowledge base via RAG)
-  → Status updated (NEW → QUALIFYING → INTERESTED/QUALIFIED/NOT_INTERESTED)
-  → Response sent back via WhatsApp
-  → If qualified → auto-books meeting
-  → If interested → enrolls in follow-up sequence
-  → If not interested → filters out
+  -> Webhook receives message
+  -> AI qualifies lead using chat prompt + RAG context
+  -> Lead status and extracted data are updated
+  -> Response is sent back on WhatsApp
+  -> If ready to book, calendar booking is attempted
+  -> If interested but not booked, follow-up sequence continues
 ```
 
 ### 2. Follow-Up Sequences
-```
+
+```text
 Lead enrolled in sequence
-  → Execute nodes in order:
-    Wait → Send WhatsApp Message → Check Condition (replied?)
-      → Yes: End sequence
-      → No: Wait → AI Phone Call (Retell) → Update Status → End
+  -> Execute nodes in order
+  -> Wait -> Send WhatsApp Message -> Wait -> AI Phone Call (Vapi) -> Update Status -> End
 ```
 
-### 3. AI Phone Calls
-```
-No reply to follow-ups → Trigger Retell AI call
-  → Full conversation context passed to Retell agent
-  → Call outcome logged (connected, voicemail, no_answer)
-  → Lead status updated based on result
+### 3. Vapi Voice Calls
+
+```text
+No reply to follow-ups -> Trigger Vapi AI call
+  -> Full conversation context is passed into assistant overrides
+  -> Voice agent uses custom RAG and booking tools
+  -> Call outcome is logged
+  -> Bookings update the lead and sync CRM
 ```
 
 ## Setup
 
 ### Prerequisites
+
 - Node.js 18+
-- Supabase project (with pgvector extension enabled)
-- Meta Business account (WhatsApp Cloud API)
-- Retell AI account
-- At least one LLM API key (OpenAI required for embeddings)
+- Supabase project with pgvector enabled
+- Meta Business account for WhatsApp Cloud API
+- Vapi account
+- At least one LLM API key
 
 ### Installation
 
 ```bash
-# Install dependencies
 npm install
-
-# Copy and configure environment variables
 cp .env.example .env.local
-# Edit .env.local with your API keys
-
-# Enable pgvector in Supabase SQL Editor:
-# CREATE EXTENSION IF NOT EXISTS vector;
-
-# Generate Prisma client and push schema
 npx prisma generate
 npx prisma db push
-
-# Run development server
 npm run dev
 ```
-
-### Supabase Setup
-
-1. Create a new Supabase project
-2. Go to SQL Editor and run: `CREATE EXTENSION IF NOT EXISTS vector;`
-3. Create a storage bucket named `knowledge-base` (public or private)
-4. Copy your project URL, anon key, and service role key to `.env.local`
 
 ### WhatsApp Setup
 
 1. Go to [Meta for Developers](https://developers.facebook.com)
-2. Create a Business App → Add WhatsApp product
-3. Get your Phone Number ID and Access Token
-4. Set webhook URL: `https://yourdomain.com/api/webhooks/whatsapp`
-5. Set verify token (same as `WHATSAPP_VERIFY_TOKEN` in .env)
-6. Subscribe to `messages` webhook field
+2. Create a Business App and add the WhatsApp product
+3. Configure webhook URL: `https://yourdomain.com/api/webhooks/whatsapp`
+4. Complete embedded signup or enter credentials in `/dashboard/settings`
 
-### Retell AI Setup
+### Vapi Setup
 
-1. Sign up at [retellai.com](https://www.retellai.com)
-2. Create an AI agent with your desired personality/script
-3. Get your API key and Agent ID
-4. Configure webhook URL: `https://yourdomain.com/api/webhooks/retell`
+1. Sign up at [vapi.ai](https://vapi.ai)
+2. Create or connect a Vapi phone number
+3. Configure webhook URL: `https://yourdomain.com/api/webhooks/vapi`
+4. Add Vapi credentials and phone number ID in `/dashboard/settings`
+5. Set `VAPI_SERVER_SECRET` for Vapi server events and tool calls
 
 ## Dashboard Pages
 
 | Page | Path | Description |
 |------|------|-------------|
 | Overview | `/dashboard` | Stats, recent leads, upcoming bookings |
-| Leads | `/dashboard/leads` | All leads with search, filters, pagination |
+| Leads | `/dashboard/leads` | All leads with search and filters |
 | Lead Detail | `/dashboard/leads/[id]` | Conversation, bookings, calls, sequences |
 | Conversations | `/dashboard/conversations` | WhatsApp chat threads |
 | Sequences | `/dashboard/sequences` | Follow-up sequence list |
-| Sequence Editor | `/dashboard/sequences/[id]` | Drag-and-drop React Flow builder |
-| Knowledge Base | `/dashboard/knowledge-base` | Upload text/PDF for RAG |
+| Sequence Editor | `/dashboard/sequences/[id]` | Drag-and-drop flow builder |
+| Knowledge Base | `/dashboard/knowledge-base` | Upload PDF, CSV, TXT, or text data with labels and guides |
 | Bookings | `/dashboard/bookings` | Scheduled meetings |
-| Settings | `/dashboard/settings` | WhatsApp, Retell, AI, workspace config |
+| Settings | `/dashboard/settings` | Workspace, WhatsApp, Vapi, AI, CRM |
 
 ## Sequence Node Types
 
 | Node | Purpose | Config |
 |------|---------|--------|
-| Trigger | Entry point (lead enrolled) | — |
-| Wait | Delay before next step | Hours to wait |
-| Send Message | Send WhatsApp message | Message text with {{name}} variables |
-| AI Call | Trigger Retell phone call | Uses full conversation context |
-| Condition | Branch based on lead behavior | replied / booked / score threshold |
-| Update Status | Change lead status | Target status |
-| End | Stop the sequence | — |
+| Trigger | Entry point | - |
+| Wait | Delay before next step | Hours, days, minutes |
+| Send Message | Send WhatsApp message | Static text or template |
+| AI Call | Trigger Vapi phone call | Uses full conversation context |
+| End | Stop the sequence | - |
 
 ## Tech Stack
 
-- **Framework**: Next.js 14 (App Router)
-- **Language**: TypeScript
-- **Database**: Supabase PostgreSQL + pgvector
-- **ORM**: Prisma
-- **Auth**: NextAuth.js v5
-- **UI**: Tailwind CSS, shadcn/ui patterns
-- **Flow Builder**: React Flow
-- **Workflows**: Service Layer (src/lib/services/pipeline.ts)
-- **State**: Zustand (client-side)
-- **Charts**: Recharts
-- **Toasts**: Sonner
-
-## Deployment
-
-Deploy to Vercel:
-
-```bash
-# Push to GitHub, then connect to Vercel
-# Add all .env variables to Vercel dashboard
-# Prisma will auto-generate on build via postinstall
-```
-
-Environment variables needed in Vercel:
-- All values from `.env.example`
-- Set `DATABASE_URL` and `DIRECT_URL` to Supabase connection strings
-- Use Supabase "Connection pooling" URL for `DATABASE_URL` on Vercel
+- Next.js 14
+- TypeScript
+- Prisma
+- Supabase PostgreSQL + pgvector
+- NextAuth v5
+- Tailwind CSS
+- React Flow
+- Vapi Web SDK
 
 ## License
 
-Private — All rights reserved.
+Private - All rights reserved.

@@ -26,7 +26,7 @@ model User {
   accounts Account[]
   sessions Session[]
 
-  // SaaS: user owns one or more workspaces
+  // A user can own one or more workspaces
   ownedWorkspaces Workspace[]
   memberships     WorkspaceMember[]
 }
@@ -103,7 +103,7 @@ model Workspace {
 
   // Config
   whatsappConfig   WhatsAppConfig?
-  retellConfig     RetellConfig?
+  vapiConfig       VapiConfig?
   calendarConfigs  CalendarConfig[]
   aiConfig         AIConfig?
   crmConfig        CrmConfig?
@@ -185,13 +185,32 @@ model WhatsAppConfig {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
 
-model RetellConfig {
-  id          String  @id @default(cuid())
-  workspaceId String  @unique
-  apiKey      String  @db.Text
-  agentId     String?
-  fromNumber  String? // The number Retell uses for outbound calls
-  isActive    Boolean @default(false)
+model VapiConfig {
+  id                 String   @id @default(cuid())
+  workspaceId        String   @unique
+  apiKey             String   @db.Text
+  publicKey          String?
+  phoneNumberId      String?
+  assistantName      String?
+  assistantId        String?
+  modelProvider      String   @default("openai")
+  modelName          String   @default("gpt-4o")
+  voiceProvider      String   @default("vapi")
+  voiceId            String   @default("Elliot")
+  transcriberProvider String  @default("deepgram")
+  transcriberModel   String   @default("nova-3")
+  language           String   @default("en")
+  firstMessage       String?  @db.Text
+  voicemailMessage   String?  @db.Text
+  endCallMessage     String?  @db.Text
+  systemPrompt       String?  @db.Text
+  customKeywords     String[]
+  customKeyterms     String[]
+  assistantLastSyncedAt DateTime?
+  assistantSyncError String?  @db.Text
+  isActive           Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
@@ -226,8 +245,9 @@ model AIConfig {
   apiKey      String      @db.Text
   model       String      @default("gpt-4o")
 
-  // Qualification prompt
-  systemPrompt          String? @db.Text
+  // WhatsApp chatbot prompts
+  chatSystemPrompt      String? @db.Text
+  followUpPrompt        String? @db.Text
   qualificationCriteria Json?   // { budget: true, timeline: true, ... }
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -433,12 +453,13 @@ enum EnrollmentStatus {
   CANCELLED
 }
 
-// ─── AI CALLS (RETELL) ────────────────────────────────────────
+// ─── AI CALLS (VAPI / LEGACY) ────────────────────────────────────────
 
 model CallLog {
   id            String      @id @default(cuid())
   leadId        String
-  retellCallId  String      @unique
+  providerCallId String      @unique
+  provider      CallProvider @default(VAPI)
   status        CallStatus  @default(INITIATED)
   duration      Int?        // seconds
   transcript    String?     @db.Text
@@ -452,6 +473,11 @@ model CallLog {
   lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@index([leadId])
+}
+
+enum CallProvider {
+  VAPI
+  LEGACY
 }
 
 enum CallStatus {
@@ -483,6 +509,8 @@ model Booking {
   endTime         DateTime
   meetingLink     String?
   notes           String?       @db.Text
+  source          BookingSource @default(WHATSAPP)
+  metadata        Json?
   status          BookingStatus @default(CONFIRMED)
   createdAt       DateTime @default(now())
 
@@ -491,6 +519,12 @@ model Booking {
 
   @@index([workspaceId, startTime])
   @@index([leadId])
+}
+
+enum BookingSource {
+  WHATSAPP
+  VAPI
+  MANUAL
 }
 
 enum BookingStatus {
@@ -506,6 +540,7 @@ model KnowledgeBase {
   id          String   @id @default(cuid())
   workspaceId String
   name        String
+  description String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -519,10 +554,14 @@ model KnowledgeDocument {
   id              String       @id @default(cuid())
   knowledgeBaseId String
   title           String
+  label           String?
+  guide           String?        @db.Text
   sourceType      DocumentSource
   content         String?        @db.Text
   fileUrl         String?
+  fileName        String?
   fileSize        Int?
+  mimeType        String?
   chunkCount      Int            @default(0)
   status          DocumentStatus @default(PROCESSING)
   createdAt       DateTime     @default(now())
@@ -536,6 +575,8 @@ model KnowledgeDocument {
 enum DocumentSource {
   TEXT
   PDF
+  CSV
+  TXT
   URL
 }
 
@@ -720,4 +761,5 @@ model NotificationPreference {
   @@unique([userId, workspaceId])
   @@index([workspaceId])
 }
+
 

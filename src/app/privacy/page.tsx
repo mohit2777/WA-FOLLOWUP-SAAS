@@ -37,7 +37,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold mt-8 mb-3">4. Third-Party Services</h2>
             <p className="text-gray-600 leading-relaxed">
-              We integrate with: (a) WhatsApp Business API for messaging; (b) Retell AI for voice calls; (c) Stripe for payments; (d) OpenAI for lead qualification. Each operates under their own privacy policies.
+              We integrate with: (a) WhatsApp Business API for messaging; (b) Vapi for voice calls; (c) Stripe for payments; (d) OpenAI for lead qualification. Each operates under their own privacy policies.
             </p>
           </section>
 

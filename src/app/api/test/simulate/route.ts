@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { handleIncomingMessage } from "@/lib/services/pipeline";
+import { processTextDocument } from "@/lib/ai/rag";
+import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
+import { POST as vapiRagToolPost } from "@/app/api/vapi/tools/rag/route";
+import { POST as vapiBookToolPost } from "@/app/api/vapi/tools/book/route";
+import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
 
 /**
- * Test simulation API — bypasses WhatsApp/Retell external APIs and injects
+ * Test simulation API — bypasses WhatsApp/Vapi external APIs and injects
  * events directly into the internal pipeline so you can verify the full
  * qualification→response→sequence flow without real credentials.
  *
@@ -14,13 +19,16 @@ import { handleIncomingMessage } from "@/lib/services/pipeline";
  * 1) Simulate incoming WhatsApp message
  *    { "type": "whatsapp_message", "workspaceId", "phone", "name", "message" }
  *
- * 2) Simulate Retell call webhook
- *    { "type": "retell_call", "workspaceId", "callId", "event": "call_started"|"call_ended"|"call_analyzed", ... }
+ * 2) Simulate Vapi call webhook
+ *    { "type": "vapi_call", "workspaceId", "callId", "event": "call_started"|"call_ended"|"call_analyzed", ... }
  *
  * 3) Run a full demo conversation (multiple messages)
  *    { "type": "demo_conversation", "workspaceId", "scenario": "qualified"|"not_interested"|"custom", "messages"?: [...] }
  *
- * 4) Check pipeline status for a lead
+ * 4) Run a complete simulated customer journey through WhatsApp, flow, Vapi tools, and booking
+ *    { "type": "full_customer_journey", "workspaceId"?: string }
+ *
+ * 5) Check pipeline status for a lead
  *    { "type": "check_status", "leadId" }
  */
 
@@ -44,10 +52,12 @@ export async function POST(req: NextRequest) {
     switch (type) {
       case "whatsapp_message":
         return handleWhatsAppSimulation(body);
-      case "retell_call":
-        return handleRetellSimulation(body);
+      case "vapi_call":
+        return handleVapiSimulation(body);
       case "demo_conversation":
         return handleDemoConversation(body);
+      case "full_customer_journey":
+        return handleFullCustomerJourney(body);
       case "check_status":
         return handleCheckStatus(body);
       default:
@@ -143,14 +153,14 @@ async function handleWhatsAppSimulation(body: {
   if (hasAIConfig) {
     // Trigger the AI pipeline directly
     try {
-      handleIncomingMessage({
+      await handleIncomingMessage({
         workspaceId,
         leadId: lead.id,
         conversationId: conversation.id,
         messageContent: message,
         contactPhone: phone,
         contactName: name || "Test User",
-      }).catch((e) => console.warn("Pipeline error:", e.message));
+      });
       pipelineTriggered = true;
     } catch (e: any) {
       console.warn("Pipeline trigger failed:", e.message);
@@ -173,8 +183,8 @@ async function handleWhatsAppSimulation(body: {
   });
 }
 
-// ─── SIMULATE RETELL CALL WEBHOOK ─────────────────────────────
-async function handleRetellSimulation(body: {
+// ─── SIMULATE VAPI CALL WEBHOOK ───────────────────────────────
+async function handleVapiSimulation(body: {
   workspaceId: string;
   leadId?: string;
   callId?: string;
@@ -196,7 +206,7 @@ async function handleRetellSimulation(body: {
 
   // If no existing CallLog, create one to simulate a call that was placed
   let callLog = await prisma.callLog.findFirst({
-    where: { retellCallId: callId },
+    where: { providerCallId: callId },
   });
 
   if (!callLog) {
@@ -219,7 +229,8 @@ async function handleRetellSimulation(body: {
     callLog = await prisma.callLog.create({
       data: {
         leadId: targetLeadId,
-        retellCallId: callId,
+        providerCallId: callId,
+        provider: "VAPI",
         status: "INITIATED",
       },
     });
@@ -282,7 +293,7 @@ async function handleRetellSimulation(body: {
 
   return NextResponse.json({
     success: true,
-    simulation: "retell_call",
+    simulation: "vapi_call",
     data: {
       callLog: updatedCallLog,
       note: `Simulated ${callEvent} event for call ${callId}`,
@@ -442,14 +453,14 @@ async function handleDemoConversation(body: {
 
     if (aiConfig?.apiKey && !aiConfig.apiKey.includes("PLACEHOLDER")) {
       try {
-        handleIncomingMessage({
+        await handleIncomingMessage({
           workspaceId,
           leadId: lead.id,
           conversationId: conversation.id,
           messageContent: messageText,
           contactPhone: demo.phone,
           contactName: demo.name,
-        }).catch((e) => console.warn("Pipeline error:", e.message));
+        });
         pipelineTriggered = true;
       } catch (e: any) {
         console.warn("Pipeline trigger failed:", e.message);
@@ -490,6 +501,622 @@ async function handleDemoConversation(body: {
       ],
     },
   });
+}
+
+async function handleFullCustomerJourney(body: { workspaceId?: string }) {
+  const workspace = body.workspaceId
+    ? await prisma.workspace.findUnique({ where: { id: body.workspaceId } })
+    : await prisma.workspace.findFirst({ orderBy: { createdAt: "asc" } });
+
+  if (!workspace) {
+    return NextResponse.json(
+      { error: "No workspace found. Create or seed a workspace first." },
+      { status: 404 }
+    );
+  }
+
+  const fixture = await ensureSimulationFixture(workspace.id);
+
+  const phone = "+14155550999";
+  const name = "Jordan Miles";
+  const email = "jordan.miles@example.com";
+
+  await resetLeadState(workspace.id, phone);
+
+  const stepOne = await handleWhatsAppSimulation({
+    workspaceId: workspace.id,
+    phone,
+    name,
+    message:
+      "Hi, can you explain your visiting policy and onboarding procedure before I decide what to do next?",
+  });
+  const stepOneData = await stepOne.json();
+  const leadId = stepOneData?.data?.leadId as string;
+
+  const firstLeadSnapshot = await prisma.lead.findUnique({
+    where: { id: leadId },
+    include: {
+      conversations: {
+        include: {
+          messages: {
+            orderBy: { createdAt: "asc" },
+          },
+        },
+        take: 1,
+      },
+    },
+  });
+
+  const stepTwo = await handleWhatsAppSimulation({
+    workspaceId: workspace.id,
+    phone,
+    name,
+    message: `Thanks, that helps. I'm interested, but I'd rather have someone call me tomorrow morning. My email is ${email}.`,
+  });
+  const stepTwoData = await stepTwo.json();
+
+  const enrollment = await prisma.sequenceEnrollment.findFirst({
+    where: { leadId },
+    include: { sequence: true },
+    orderBy: { startedAt: "desc" },
+  });
+
+  const callLog = await prisma.callLog.findFirst({
+    where: { leadId },
+    orderBy: { createdAt: "desc" },
+  });
+
+  if (!callLog) {
+    return NextResponse.json(
+      {
+        error: "Simulation failed before the voice step. No Vapi call log was created.",
+        fixture,
+        leadId,
+      },
+      { status: 500 }
+    );
+  }
+
+  const ragResponse = await callVapiToolRoute(vapiRagToolPost, "/api/vapi/tools/rag", {
+    message: {
+      type: "tool-calls",
+      call: {
+        id: callLog.providerCallId,
+        metadata: {
+          workspaceId: workspace.id,
+          leadId,
+        },
+      },
+      toolCallList: [
+        {
+          id: "rag_tool_1",
+          name: "lookupKnowledgeBase",
+          arguments: {
+            query: "What is the visiting policy and onboarding procedure?",
+            labelHints: ["Policies", "Procedures"],
+            maxResults: 3,
+          },
+        },
+      ],
+    },
+  });
+
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const bookingResponse = await callVapiToolRoute(
+    vapiBookToolPost,
+    "/api/vapi/tools/book",
+    {
+      message: {
+        type: "tool-calls",
+        call: {
+          id: callLog.providerCallId,
+          metadata: {
+            workspaceId: workspace.id,
+            leadId,
+          },
+        },
+        toolCallList: [
+          {
+            id: "book_tool_1",
+            name: "bookCustomerAppointment",
+            arguments: {
+              preferredDate: tomorrow.toISOString().slice(0, 10),
+              preferredTimeWindow: "morning",
+              attendeeName: name,
+              attendeeEmail: email,
+              notes: "Customer prefers a short onboarding call after reviewing policies.",
+            },
+          },
+        ],
+      },
+    }
+  );
+
+  const webhookResponse = await callVapiToolRoute(
+    vapiWebhookPost,
+    "/api/webhooks/vapi",
+    {
+      message: {
+        type: "end-of-call-report",
+        endedReason: "completed",
+        analysis: {
+          summary:
+            "Customer asked about policies, confirmed interest, and accepted a booked onboarding call.",
+          structuredData: {
+            outcome: "BOOKED",
+            booked: true,
+            followUpNeeded: false,
+            attendeeName: name,
+            attendeeEmail: email,
+            preferredDate: tomorrow.toISOString().slice(0, 10),
+            preferredTimeWindow: "morning",
+            notes: "Booked through the Vapi booking tool during simulation.",
+            labelUsed: "Policies",
+          },
+          successEvaluation: "pass",
+        },
+        call: {
+          id: callLog.providerCallId,
+          endedAt: new Date().toISOString(),
+          metadata: {
+            workspaceId: workspace.id,
+            leadId,
+          },
+        },
+        artifact: {
+          transcript:
+            "Assistant: I checked the policy details for you. Customer: Great, let's book tomorrow morning. Assistant: Done.",
+          messages: [
+            { role: "assistant", message: "I checked the policy details for you." },
+            { role: "user", message: "Great, let's book tomorrow morning." },
+          ],
+          recording: {
+            url: "https://mock.local/recordings/sim-call.mp3",
+          },
+        },
+      },
+    }
+  );
+
+  const finalLead = await prisma.lead.findUnique({
+    where: { id: leadId },
+    include: {
+      conversations: {
+        include: {
+          messages: {
+            orderBy: { createdAt: "asc" },
+          },
+        },
+        take: 1,
+      },
+      bookings: {
+        orderBy: { createdAt: "desc" },
+      },
+      callLogs: {
+        orderBy: { createdAt: "desc" },
+      },
+      crmSyncLogs: {
+        orderBy: { createdAt: "desc" },
+      },
+      sequenceEnrollments: {
+        include: { sequence: { select: { name: true } } },
+        orderBy: { startedAt: "desc" },
+      },
+    },
+  });
+
+  return NextResponse.json({
+    success: true,
+    simulation: "full_customer_journey",
+    data: {
+      workspaceId: workspace.id,
+      fixture,
+      lead: {
+        id: finalLead?.id,
+        name: finalLead?.name || finalLead?.whatsappName,
+        status: finalLead?.status,
+        score: finalLead?.score,
+        email: finalLead?.email,
+      },
+      chatPhase: {
+        firstInteraction: stepOneData,
+        secondInteraction: stepTwoData,
+        firstAssistantReply:
+          firstLeadSnapshot?.conversations[0]?.messages.find(
+            (message) => message.role === "ASSISTANT"
+          )?.content || null,
+      },
+      flowPhase: {
+        enrollment: enrollment
+          ? {
+              id: enrollment.id,
+              sequenceName: enrollment.sequence.name,
+              status: enrollment.status,
+            }
+          : null,
+      },
+      toolCalling: {
+        rag: ragResponse,
+        booking: bookingResponse,
+        webhook: webhookResponse,
+      },
+      booking: finalLead?.bookings[0] || null,
+      callLog: finalLead?.callLogs[0] || null,
+      crmSync: finalLead?.crmSyncLogs[0] || null,
+      conversation:
+        finalLead?.conversations[0]?.messages.map((message) => ({
+          role: message.role,
+          content: message.content,
+        })) || [],
+    },
+  });
+}
+
+async function ensureSimulationFixture(workspaceId: string) {
+  await prisma.whatsAppConfig.upsert({
+    where: { workspaceId },
+    create: {
+      workspaceId,
+      phoneNumberId: "mock_whatsapp_number",
+      businessAccountId: "mock_business_account",
+      accessToken: "mock_whatsapp",
+      verifyToken: "mock_whatsapp_verify",
+      webhookSecret: "mock_whatsapp_secret",
+      isActive: true,
+    },
+    update: {
+      phoneNumberId: "mock_whatsapp_number",
+      businessAccountId: "mock_business_account",
+      accessToken: "mock_whatsapp",
+      verifyToken: "mock_whatsapp_verify",
+      webhookSecret: "mock_whatsapp_secret",
+      isActive: true,
+    },
+  });
+
+  await prisma.vapiConfig.upsert({
+    where: { workspaceId },
+    create: {
+      workspaceId,
+      apiKey: "mock_vapi",
+      publicKey: "mock_vapi_public",
+      phoneNumberId: "mock_vapi_number",
+      assistantName: "Simulation Voice Agent",
+      assistantId: `mock_vapi_assistant_${workspaceId}`,
+      modelProvider: "openai",
+      modelName: "gpt-4o",
+      voiceProvider: "vapi",
+      voiceId: "Elliot",
+      transcriberProvider: "deepgram",
+      transcriberModel: "nova-3",
+      language: "en",
+      firstMessage: "Hi, I'm following up on your WhatsApp questions.",
+      systemPrompt:
+        "You are a careful voice agent. Use the knowledge base tool for factual questions and the booking tool when the customer agrees to book.",
+      customKeywords: ["LeadFlow", "policy", "onboarding"],
+      customKeyterms: ["visiting policy", "onboarding procedure"],
+      isActive: true,
+    },
+    update: {
+      apiKey: "mock_vapi",
+      publicKey: "mock_vapi_public",
+      phoneNumberId: "mock_vapi_number",
+      assistantName: "Simulation Voice Agent",
+      assistantId: `mock_vapi_assistant_${workspaceId}`,
+      modelProvider: "openai",
+      modelName: "gpt-4o",
+      voiceProvider: "vapi",
+      voiceId: "Elliot",
+      transcriberProvider: "deepgram",
+      transcriberModel: "nova-3",
+      language: "en",
+      firstMessage: "Hi, I'm following up on your WhatsApp questions.",
+      systemPrompt:
+        "You are a careful voice agent. Use the knowledge base tool for factual questions and the booking tool when the customer agrees to book.",
+      customKeywords: ["LeadFlow", "policy", "onboarding"],
+      customKeyterms: ["visiting policy", "onboarding procedure"],
+      isActive: true,
+      assistantSyncError: null,
+      assistantLastSyncedAt: new Date(),
+    },
+  });
+
+  await prisma.aIConfig.upsert({
+    where: { workspaceId },
+    create: {
+      workspaceId,
+      provider: "OPENAI",
+      apiKey: "mock_openai",
+      model: "gpt-4o",
+      chatSystemPrompt: null,
+      followUpPrompt: null,
+      qualificationCriteria: {
+        budget: true,
+        timeline: true,
+        fit: true,
+      },
+    },
+    update: {
+      provider: "OPENAI",
+      apiKey: "mock_openai",
+      model: "gpt-4o",
+      chatSystemPrompt: null,
+      followUpPrompt: null,
+      qualificationCriteria: {
+        budget: true,
+        timeline: true,
+        fit: true,
+      },
+    },
+  });
+
+  await prisma.calendarConfig.upsert({
+    where: {
+      workspaceId_provider: {
+        workspaceId,
+        provider: "GOOGLE",
+      },
+    },
+    create: {
+      workspaceId,
+      provider: "GOOGLE",
+      accessToken: "mock_calendar",
+      refreshToken: "mock_calendar_refresh",
+      calendarId: "mock_calendar_id",
+      isActive: true,
+    },
+    update: {
+      accessToken: "mock_calendar",
+      refreshToken: "mock_calendar_refresh",
+      calendarId: "mock_calendar_id",
+      isActive: true,
+    },
+  });
+
+  await prisma.crmConfig.upsert({
+    where: { workspaceId },
+    create: {
+      workspaceId,
+      provider: "HUBSPOT",
+      apiKey: "mock_crm",
+      isActive: true,
+      syncOnQualify: true,
+      syncOnBooked: true,
+      minScoreToSync: 50,
+    },
+    update: {
+      provider: "HUBSPOT",
+      apiKey: "mock_crm",
+      isActive: true,
+      syncOnQualify: true,
+      syncOnBooked: true,
+      minScoreToSync: 50,
+    },
+  });
+
+  const kb =
+    (await prisma.knowledgeBase.findFirst({
+      where: { workspaceId, name: "Simulation Knowledge Base" },
+    })) ||
+    (await prisma.knowledgeBase.create({
+      data: {
+        workspaceId,
+        name: "Simulation Knowledge Base",
+        description: "Structured simulation documents for WhatsApp and Vapi testing.",
+      },
+    }));
+
+  const embeddingApiKey = await resolveEmbeddingApiKey(workspaceId);
+  const documents = [
+    {
+      title: "Visiting Policy",
+      label: "Policies",
+      guide:
+        "Use this to answer visiting policy, access policy, and guest-entry questions.",
+      content:
+        "Visitors are welcome Monday to Saturday from 9 AM to 6 PM by prior confirmation. Every visit must be confirmed in advance and the team shares onboarding instructions before arrival. Pricing questions should be handled separately using the Pricing label.",
+    },
+    {
+      title: "Pricing Guide",
+      label: "Pricing",
+      guide: "Use this to answer pricing, package, and plan questions.",
+      content:
+        "Starter plans begin at 499 USD per month for light follow-up volume. Higher tiers include more workflows, more WhatsApp throughput, and deeper CRM sync options.",
+    },
+    {
+      title: "Onboarding Procedure",
+      label: "Procedures",
+      guide:
+        "Use this to answer onboarding steps, setup process, and booking-prep questions.",
+      content:
+        "Onboarding begins with a discovery call, then WhatsApp setup, knowledge-base labeling, Vapi assistant setup, and CRM mapping. Most setups are ready for internal testing within two business days.",
+    },
+  ];
+
+  const readyDocuments: string[] = [];
+  for (const doc of documents) {
+    const existing =
+      (await prisma.knowledgeDocument.findFirst({
+        where: {
+          knowledgeBaseId: kb.id,
+          title: doc.title,
+        },
+      })) ||
+      (await prisma.knowledgeDocument.create({
+        data: {
+          knowledgeBaseId: kb.id,
+          title: doc.title,
+          label: doc.label,
+          guide: doc.guide,
+          sourceType: "TEXT",
+          content: doc.content,
+          status: "PROCESSING",
+        },
+      }));
+
+    await processTextDocument(existing.id, doc.content, embeddingApiKey, {
+      title: doc.title,
+      label: doc.label,
+      guide: doc.guide,
+      sourceType: "TEXT",
+    });
+
+    readyDocuments.push(existing.id);
+  }
+
+  await ensureSimulationSequence(workspaceId);
+
+  return {
+    workspaceId,
+    knowledgeBaseId: kb.id,
+    documentIds: readyDocuments,
+  };
+}
+
+async function ensureSimulationSequence(workspaceId: string) {
+  const sequenceName = "Simulation Voice Booking Flow";
+  await prisma.sequence.updateMany({
+    where: { workspaceId, isDefault: true },
+    data: { isDefault: false },
+  });
+
+  const existing = await prisma.sequence.findFirst({
+    where: { workspaceId, name: sequenceName },
+  });
+
+  if (existing) {
+    await prisma.sequenceNode.deleteMany({ where: { sequenceId: existing.id } });
+    await prisma.sequence.delete({ where: { id: existing.id } });
+  }
+
+  const flowData = {
+    nodes: [
+      { id: "trigger", type: "TRIGGER" },
+      { id: "send_follow_up", type: "SEND_MESSAGE" },
+      { id: "voice_call", type: "AI_CALL" },
+      { id: "end", type: "END" },
+    ],
+    edges: [
+      { source: "trigger", target: "send_follow_up" },
+      { source: "send_follow_up", target: "voice_call" },
+      { source: "voice_call", target: "end" },
+    ],
+  };
+
+  const sequence = await prisma.sequence.create({
+    data: {
+      workspaceId,
+      name: sequenceName,
+      description: "Simulation-only flow that sends a follow-up and then places a Vapi call.",
+      isActive: true,
+      isDefault: true,
+      flowData,
+    },
+  });
+
+  const nodes = [
+    {
+      nodeId: "trigger",
+      type: "TRIGGER",
+      config: {},
+      position: { x: 0, y: 0 },
+      order: 0,
+    },
+    {
+      nodeId: "send_follow_up",
+      type: "SEND_MESSAGE",
+      config: {
+        message:
+          "Just checking in after your policy questions. I can also have our AI assistant call you to walk through the next step.",
+      },
+      position: { x: 220, y: 0 },
+      order: 1,
+    },
+    {
+      nodeId: "voice_call",
+      type: "AI_CALL",
+      config: {},
+      position: { x: 440, y: 0 },
+      order: 2,
+    },
+    {
+      nodeId: "end",
+      type: "END",
+      config: {},
+      position: { x: 660, y: 0 },
+      order: 3,
+    },
+  ] as const;
+
+  for (const node of nodes) {
+    await prisma.sequenceNode.create({
+      data: {
+        sequenceId: sequence.id,
+        nodeId: node.nodeId,
+        type: node.type,
+        config: node.config,
+        position: node.position,
+        order: node.order,
+      },
+    });
+  }
+
+  return sequence.id;
+}
+
+async function resetLeadState(workspaceId: string, phone: string) {
+  const existingLead = await prisma.lead.findUnique({
+    where: {
+      workspaceId_whatsappPhone: {
+        workspaceId,
+        whatsappPhone: phone,
+      },
+    },
+  });
+
+  if (!existingLead) {
+    return;
+  }
+
+  await prisma.crmSyncLog.deleteMany({ where: { leadId: existingLead.id } });
+  await prisma.booking.deleteMany({ where: { leadId: existingLead.id } });
+  await prisma.callLog.deleteMany({ where: { leadId: existingLead.id } });
+  await prisma.sequenceEnrollment.deleteMany({ where: { leadId: existingLead.id } });
+
+  const conversations = await prisma.conversation.findMany({
+    where: { leadId: existingLead.id },
+    select: { id: true },
+  });
+
+  for (const conversation of conversations) {
+    await prisma.message.deleteMany({ where: { conversationId: conversation.id } });
+  }
+
+  await prisma.conversation.deleteMany({ where: { leadId: existingLead.id } });
+  await prisma.lead.delete({ where: { id: existingLead.id } });
+}
+
+async function callVapiToolRoute(
+  handler: (req: NextRequest) => Promise<NextResponse>,
+  path: string,
+  body: Record<string, unknown>
+) {
+  const request = new NextRequest(`http://localhost:3000${path}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${process.env.VAPI_SERVER_SECRET || "mock_vapi_secret"}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const response = await handler(request);
+  const data = await response.json();
+  return {
+    status: response.status,
+    data,
+  };
 }
 
 // ─── CHECK PIPELINE STATUS ────────────────────────────────────
@@ -557,7 +1184,7 @@ async function handleCheckStatus(body: { leadId?: string; workspaceId?: string }
           : null,
         calls: lead.callLogs.map((c) => ({
           id: c.id,
-          retellCallId: c.retellCallId,
+          providerCallId: c.providerCallId,
           status: c.status,
           duration: c.duration,
           outcome: c.outcome,

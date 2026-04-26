@@ -249,7 +249,7 @@ export default function OnboardingPage() {
                       2
                     </span>
                     <span>
-                      <strong className="text-foreground">AI Voice Calls</strong> — Retell
+                      <strong className="text-foreground">AI Voice Calls</strong> — Vapi
                       AI makes follow-up calls on your behalf
                     </span>
                   </li>
@@ -266,7 +266,7 @@ export default function OnboardingPage() {
               </div>
 
               <p className="text-sm text-muted-foreground">
-                Add your OpenAI/Anthropic API key and Retell credentials in Settings, or skip for now.
+                Add your OpenAI/Anthropic API key and Vapi credentials in Settings, or skip for now.
               </p>
 
               <div className="flex gap-3">

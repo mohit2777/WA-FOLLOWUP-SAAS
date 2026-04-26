@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { shouldUseMockService } from "@/lib/mock-mode";
 
 export type LLMProvider = 'OPENAI' | 'ANTHROPIC' | 'GEMINI';
 
@@ -21,6 +22,10 @@ export async function chatCompletion(
   messages: ChatMessage[],
   temperature: number = 0.7
 ): Promise<LLMResponse> {
+  if (shouldUseMockService(apiKey)) {
+    return mockChatCompletion(messages);
+  }
+
   switch (provider) {
     case "OPENAI":
       return openAIChat(apiKey, model, messages, temperature);
@@ -129,10 +134,301 @@ export async function generateEmbedding(
   apiKey: string,
   text: string
 ): Promise<number[]> {
+  if (shouldUseMockService(apiKey)) {
+    return generateMockEmbedding(text);
+  }
+
   const client = new OpenAI({ apiKey });
   const response = await client.embeddings.create({
     model: "text-embedding-ada-002",
     input: text,
   });
   return response.data[0].embedding;
+}
+
+function mockChatCompletion(messages: ChatMessage[]): LLMResponse {
+  const systemPrompt = messages.find((message) => message.role === "system")?.content || "";
+  const latestUserMessage =
+    [...messages].reverse().find((message) => message.role === "user")?.content || "";
+  const fullConversation = messages
+    .filter((message) => message.role !== "system")
+    .map((message) => `${message.role}: ${message.content}`)
+    .join("\n");
+
+  if (systemPrompt.includes("lead qualification assistant")) {
+    return {
+      content: JSON.stringify(
+        buildMockQualificationResponse(latestUserMessage, fullConversation, systemPrompt),
+        null,
+        2
+      ),
+    };
+  }
+
+  if (systemPrompt.includes("follow-up message writer")) {
+    const name = extractNamedField(messages, /Name:\s*(.+)/i) || "there";
+    const need = inferPrimaryNeed(fullConversation) || "your inquiry";
+
+    return {
+      content: JSON.stringify({
+        message: `Hi ${name}, just checking in on ${need}. Happy to walk you through the next step on a quick call when you're ready.`,
+        tone: "friendly",
+        reasoning: "Mock follow-up generated from the latest need and lead name.",
+      }),
+    };
+  }
+
+  if (systemPrompt.includes("conversation summarizer")) {
+    return {
+      content: `Lead discussed ${inferPrimaryNeed(fullConversation) || "their inquiry"}, showed ${inferInterestLevel(fullConversation)}, and the next step is to continue follow-up toward booking.`,
+    };
+  }
+
+  return {
+    content: latestUserMessage
+      ? `Mock response: ${latestUserMessage}`
+      : "Mock response generated.",
+  };
+}
+
+function buildMockQualificationResponse(
+  latestUserMessage: string,
+  fullConversation: string,
+  systemPrompt: string
+) {
+  const loweredLatest = latestUserMessage.toLowerCase();
+  const loweredConversation = fullConversation.toLowerCase();
+  const knowledgeContext = extractKnowledgeContext(systemPrompt);
+  const knowledgeSnippet = extractKnowledgeSnippet(knowledgeContext);
+  const emailMatch = fullConversation.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+  const company =
+    extractCompany(fullConversation) ||
+    (loweredConversation.includes("shopify") ? "Shopify store" : undefined);
+
+  const needs = buildNeedsList(loweredConversation);
+  const objections: string[] = [];
+
+  if (
+    loweredConversation.includes("not interested") ||
+    loweredConversation.includes("happy with what we have")
+  ) {
+    return {
+      score: 10,
+      status: "NOT_INTERESTED",
+      reasoning: "Lead explicitly said they are not interested.",
+      extractedInfo: {
+        email: emailMatch?.[0],
+        company,
+        needs,
+        objections: ["Already using another solution"],
+      },
+      nextAction: "DISQUALIFY",
+      suggestedResponse:
+        "Understood, thanks for letting me know. If anything changes later, feel free to message me here.",
+    };
+  }
+
+  if (
+    loweredConversation.includes("book") ||
+    loweredConversation.includes("schedule a demo") ||
+    loweredConversation.includes("tuesday at") ||
+    loweredConversation.includes("tomorrow at")
+  ) {
+    return {
+      score: 90,
+      status: "QUALIFIED",
+      reasoning: "Lead is ready to book and provided a clear scheduling signal.",
+      extractedInfo: {
+        email: emailMatch?.[0],
+        company,
+        needs,
+        objections,
+      },
+      nextAction: "BOOK_CALL",
+      suggestedResponse:
+        "Absolutely. I can help get that booked. Let me line up the next available slot for you now.",
+    };
+  }
+
+  if (
+    loweredConversation.includes("call me") ||
+    loweredConversation.includes("someone call") ||
+    loweredConversation.includes("follow up") ||
+    loweredConversation.includes("interested") ||
+    loweredConversation.includes("tomorrow morning")
+  ) {
+    return {
+      score: 74,
+      status: "INTERESTED",
+      reasoning: "Lead is interested and wants the conversation to continue through follow-up.",
+      extractedInfo: {
+        email: emailMatch?.[0],
+        company,
+        needs,
+        objections,
+      },
+      nextAction: "FOLLOW_UP",
+      suggestedResponse: knowledgeSnippet
+        ? `${knowledgeSnippet} If it's easier, I can also have our AI assistant call you to walk through the details.`
+        : "That makes sense. I can follow up with a quick call to walk through the details and next steps.",
+    };
+  }
+
+  if (
+    loweredLatest.includes("policy") ||
+    loweredLatest.includes("price") ||
+    loweredLatest.includes("pricing") ||
+    loweredLatest.includes("procedure") ||
+    loweredLatest.includes("how does")
+  ) {
+    return {
+      score: 54,
+      status: "NEEDS_MORE_INFO",
+      reasoning: "Lead is still gathering information and asked a factual question.",
+      extractedInfo: {
+        email: emailMatch?.[0],
+        company,
+        needs,
+        objections,
+      },
+      nextAction: "ASK_MORE",
+      suggestedResponse: knowledgeSnippet
+        ? `${knowledgeSnippet} Would you like me to explain anything else or arrange a quick call?`
+        : "Happy to help. Could you share a bit more about what you're trying to solve so I can guide you properly?",
+    };
+  }
+
+  return {
+    score: 58,
+    status: "INTERESTED",
+    reasoning: "Lead appears warm enough to stay in follow-up.",
+    extractedInfo: {
+      email: emailMatch?.[0],
+      company,
+      needs,
+      objections,
+    },
+    nextAction: "FOLLOW_UP",
+    suggestedResponse:
+      "Thanks for the context. It sounds like there could be a good fit here. I can keep the conversation moving and line up a quick follow-up if helpful.",
+  };
+}
+
+function extractKnowledgeContext(systemPrompt: string) {
+  const marker = "KNOWLEDGE BASE CONTEXT:";
+  const index = systemPrompt.indexOf(marker);
+  if (index === -1) {
+    return "";
+  }
+
+  return systemPrompt.slice(index + marker.length).trim();
+}
+
+function extractKnowledgeSnippet(knowledgeContext: string) {
+  const cleaned = knowledgeContext
+    .replace(/\[[^\]]+\]\n?/g, "")
+    .replace(/---/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) {
+    return "";
+  }
+
+  const sentences = cleaned
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+
+  return sentences.slice(0, 2).join(" ").slice(0, 260).trim();
+}
+
+function extractCompany(text: string) {
+  const patterns = [
+    /we(?:'re| are)\s+an?\s+(.+?)\s+company/i,
+    /we run an?\s+(.+?)(?:\.|,|\n|$)/i,
+    /our company is\s+(.+?)(?:\.|,|\n|$)/i,
+  ];
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  }
+
+  return undefined;
+}
+
+function buildNeedsList(loweredConversation: string) {
+  const pairs = [
+    ["follow-up", "follow-up automation"],
+    ["whatsapp", "WhatsApp engagement"],
+    ["book", "booking automation"],
+    ["demo", "demo scheduling"],
+    ["policy", "policy clarification"],
+    ["price", "pricing clarity"],
+    ["shopify", "Shopify integration"],
+  ] as const;
+
+  return pairs
+    .filter(([needle]) => loweredConversation.includes(needle))
+    .map(([, label]) => label);
+}
+
+function inferPrimaryNeed(fullConversation: string) {
+  const lowered = fullConversation.toLowerCase();
+  if (lowered.includes("policy")) return "your policy questions";
+  if (lowered.includes("pricing") || lowered.includes("price")) return "pricing details";
+  if (lowered.includes("shopify")) return "Shopify integration";
+  if (lowered.includes("follow-up")) return "follow-up automation";
+  if (lowered.includes("booking")) return "booking automation";
+  return "";
+}
+
+function inferInterestLevel(fullConversation: string) {
+  const lowered = fullConversation.toLowerCase();
+  if (lowered.includes("not interested")) return "low interest";
+  if (lowered.includes("book") || lowered.includes("schedule")) return "high interest";
+  if (lowered.includes("interested") || lowered.includes("call me")) return "warm interest";
+  return "moderate interest";
+}
+
+function extractNamedField(messages: ChatMessage[], pattern: RegExp) {
+  for (const message of messages) {
+    const match = message.content.match(pattern);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  }
+
+  return "";
+}
+
+function generateMockEmbedding(text: string) {
+  const vector = Array<number>(1536).fill(0);
+  const tokens = text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 1);
+
+  if (tokens.length === 0) {
+    return vector;
+  }
+
+  tokens.forEach((token, tokenIndex) => {
+    let hash = 0;
+    for (let i = 0; i < token.length; i += 1) {
+      hash = (hash * 31 + token.charCodeAt(i) + tokenIndex) >>> 0;
+    }
+
+    for (let offset = 0; offset < 6; offset += 1) {
+      const index = (hash + offset * 257) % vector.length;
+      const sign = ((hash >> offset) & 1) === 0 ? 1 : -1;
+      vector[index] += sign * (((hash >> (offset + 3)) & 7) + 1);
+    }
+  });
+
+  const magnitude = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
+  return vector.map((value) => value / magnitude);
 }
