@@ -1,10 +1,19 @@
 import { mkdir, readFile, writeFile } from "fs/promises";
+import os from "os";
 import path from "path";
 
 const LOCAL_SCHEME = "local://";
 
 function getLocalStorageRoot() {
-  return process.env.LOCAL_STORAGE_ROOT || path.join(process.cwd(), "storage", "knowledge-base");
+  if (process.env.LOCAL_STORAGE_ROOT) {
+    return process.env.LOCAL_STORAGE_ROOT;
+  }
+
+  if (process.env.VERCEL) {
+    return path.join(os.tmpdir(), "leadflow", "knowledge-base");
+  }
+
+  return path.join(process.cwd(), "storage", "knowledge-base");
 }
 
 function normalizeRelativePath(relativePath: string) {

@@ -28,111 +28,119 @@ function getSupabase() {
 }
 
 export async function POST(req: NextRequest) {
-  const ip = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip");
-  const rl = await checkRateLimit(getRateLimitKey(ip, "upload"), RATE_LIMITS.upload);
-  if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many uploads. Please try again later." },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)),
-        },
-      }
-    );
-  }
-
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
-  if (!membership) {
-    return NextResponse.json(
-      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
-      { status: error === "Forbidden" ? 403 : 404 }
-    );
-  }
-
-  const contentType = req.headers.get("content-type") || "";
-  const payload = contentType.includes("application/json")
-    ? await readJsonPayload(req)
-    : await readMultipartPayload(req);
-
-  if (!payload.knowledgeBaseId || !payload.title) {
-    return NextResponse.json(
-      { error: "knowledgeBaseId and title are required" },
-      { status: 400 }
-    );
-  }
-
-  const kb = await prisma.knowledgeBase.findFirst({
-    where: {
-      id: payload.knowledgeBaseId,
-      workspaceId: membership.workspaceId,
-    },
-  });
-  if (!kb) {
-    return NextResponse.json({ error: "Knowledge base not found" }, { status: 404 });
-  }
-
-  let fileUrl: string | undefined;
-  let fileSize: number | undefined;
-  let fileName: string | undefined;
-  let mimeType: string | undefined;
-
-  if (payload.file) {
-    if (payload.file.size > MAX_FILE_SIZE) {
-      return NextResponse.json({ error: "File size must be under 10MB" }, { status: 400 });
+  try {
+    const ip = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip");
+    const rl = await checkRateLimit(getRateLimitKey(ip, "upload"), RATE_LIMITS.upload);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Too many uploads. Please try again later." },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)),
+          },
+        }
+      );
     }
 
-    const detectedSourceType = detectFileSourceType(payload.file);
-    if (!detectedSourceType) {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+    if (!membership) {
       return NextResponse.json(
-        { error: "Only PDF, CSV, and TXT files are supported in this prototype." },
+        { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+        { status: error === "Forbidden" ? 403 : 404 }
+      );
+    }
+
+    const contentType = req.headers.get("content-type") || "";
+    const payload = contentType.includes("application/json")
+      ? await readJsonPayload(req)
+      : await readMultipartPayload(req);
+
+    if (!payload.knowledgeBaseId || !payload.title) {
+      return NextResponse.json(
+        { error: "knowledgeBaseId and title are required" },
         { status: 400 }
       );
     }
 
-    payload.sourceType = payload.sourceType || detectedSourceType;
-    mimeType = payload.file.type || "application/octet-stream";
-    fileName = sanitizeFileName(payload.file.name);
-    const storagePath = `${membership.workspaceId}/${payload.knowledgeBaseId}/${Date.now()}-${fileName}`;
+    const kb = await prisma.knowledgeBase.findFirst({
+      where: {
+        id: payload.knowledgeBaseId,
+        workspaceId: membership.workspaceId,
+      },
+    });
+    if (!kb) {
+      return NextResponse.json({ error: "Knowledge base not found" }, { status: 404 });
+    }
 
-    const buffer = Buffer.from(await payload.file.arrayBuffer());
-    const uploadResult = await uploadKnowledgeFile(storagePath, buffer, mimeType);
-    fileUrl = uploadResult.fileUrl;
-    fileSize = payload.file.size;
-  }
+    let fileUrl: string | undefined;
+    let fileSize: number | undefined;
+    let fileName: string | undefined;
+    let mimeType: string | undefined;
 
-  if (!payload.sourceType) {
+    if (payload.file) {
+      if (payload.file.size > MAX_FILE_SIZE) {
+        return NextResponse.json({ error: "File size must be under 10MB" }, { status: 400 });
+      }
+
+      const detectedSourceType = detectFileSourceType(payload.file);
+      if (!detectedSourceType) {
+        return NextResponse.json(
+          { error: "Only PDF, CSV, and TXT files are supported in this prototype." },
+          { status: 400 }
+        );
+      }
+
+      payload.sourceType = payload.sourceType || detectedSourceType;
+      mimeType = payload.file.type || "application/octet-stream";
+      fileName = sanitizeFileName(payload.file.name);
+      const storagePath = `${membership.workspaceId}/${payload.knowledgeBaseId}/${Date.now()}-${fileName}`;
+
+      const buffer = Buffer.from(await payload.file.arrayBuffer());
+      const uploadResult = await uploadKnowledgeFile(storagePath, buffer, mimeType);
+      fileUrl = uploadResult.fileUrl;
+      fileSize = payload.file.size;
+    }
+
+    if (!payload.sourceType) {
+      return NextResponse.json(
+        { error: "sourceType is required for raw text documents" },
+        { status: 400 }
+      );
+    }
+
+    const doc = await prisma.knowledgeDocument.create({
+      data: {
+        knowledgeBaseId: payload.knowledgeBaseId,
+        title: payload.title,
+        label: payload.label || null,
+        guide: payload.guide || null,
+        sourceType: payload.sourceType as any,
+        content: payload.content || undefined,
+        fileUrl,
+        fileName,
+        fileSize,
+        mimeType,
+        status: "PROCESSING",
+      },
+    });
+
+    processKnowledgeDocument({
+      documentId: doc.id,
+      workspaceId: membership.workspaceId,
+    }).catch((error) => console.error("Document processing error:", error));
+
+    return NextResponse.json(doc, { status: 201 });
+  } catch (error) {
+    console.error("Knowledge base upload error:", error);
     return NextResponse.json(
-      { error: "sourceType is required for raw text documents" },
-      { status: 400 }
+      { error: "Knowledge base upload failed. Check storage configuration and try again." },
+      { status: 500 }
     );
   }
-
-  const doc = await prisma.knowledgeDocument.create({
-    data: {
-      knowledgeBaseId: payload.knowledgeBaseId,
-      title: payload.title,
-      label: payload.label || null,
-      guide: payload.guide || null,
-      sourceType: payload.sourceType as any,
-      content: payload.content || undefined,
-      fileUrl,
-      fileName,
-      fileSize,
-      mimeType,
-      status: "PROCESSING",
-    },
-  });
-
-  processKnowledgeDocument({
-    documentId: doc.id,
-    workspaceId: membership.workspaceId,
-  }).catch((error) => console.error("Document processing error:", error));
-
-  return NextResponse.json(doc, { status: 201 });
 }
 
 async function readJsonPayload(req: NextRequest) {

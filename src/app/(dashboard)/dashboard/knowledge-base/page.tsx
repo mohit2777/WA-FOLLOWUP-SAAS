@@ -39,6 +39,21 @@ const initialDocForm = {
   content: "",
 };
 
+async function readErrorMessage(
+  response: Response,
+  fallbackMessage: string
+) {
+  const text = await response.text();
+  if (!text) return fallbackMessage;
+
+  try {
+    const parsed = JSON.parse(text);
+    return parsed.error || parsed.message || fallbackMessage;
+  } catch {
+    return text;
+  }
+}
+
 function getSourceTypeForFile(file: File) {
   const loweredName = file.name.toLowerCase();
   if (loweredName.endsWith(".pdf")) return "PDF";
@@ -128,8 +143,7 @@ export default function KnowledgeBasePage() {
       });
 
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Upload failed");
+        throw new Error(await readErrorMessage(res, "Upload failed"));
       }
 
       toast.success("Document added and queued for embedding");
@@ -161,8 +175,7 @@ export default function KnowledgeBasePage() {
       });
 
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.error || "Upload failed");
+        throw new Error(await readErrorMessage(res, "Upload failed"));
       }
 
       toast.success("File uploaded and queued for embedding");
