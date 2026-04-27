@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useSession, signIn } from "next-auth/react";
+import { useSession, signOut } from "next-auth/react";
 import { Zap, Loader2, CheckCircle2, XCircle, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 
@@ -26,29 +26,31 @@ export default function InviteAcceptPage() {
 
   useEffect(() => {
     fetch(`/api/invite/${token}`)
-      .then(async (r) => {
-        if (!r.ok) {
-          const err = await r.json();
+      .then(async (response) => {
+        if (!response.ok) {
+          const err = await response.json();
           throw new Error(err.error || "Invalid invitation");
         }
-        return r.json();
+        return response.json();
       })
-      .then((data) => setInvite({
-        workspaceName: data.workspace?.name || data.workspaceName || "",
-        email: data.email,
-        role: data.role,
-        expiresAt: data.expiresAt,
-      }))
-      .catch((err) => setError(err.message))
+      .then((data) =>
+        setInvite({
+          workspaceName: data.workspace?.name || data.workspaceName || "",
+          email: data.email,
+          role: data.role,
+          expiresAt: data.expiresAt,
+        })
+      )
+      .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
   }, [token]);
 
   async function acceptInvite() {
     setAccepting(true);
     try {
-      const resp = await fetch(`/api/invite/${token}`, { method: "POST" });
-      if (!resp.ok) {
-        const err = await resp.json();
+      const response = await fetch(`/api/invite/${token}`, { method: "POST" });
+      if (!response.ok) {
+        const err = await response.json();
         throw new Error(err.error || "Failed to accept invitation");
       }
       toast.success(`Joined ${invite?.workspaceName}!`);
@@ -57,6 +59,16 @@ export default function InviteAcceptPage() {
       toast.error(err.message);
       setAccepting(false);
     }
+  }
+
+  function goToClientSignIn() {
+    router.push(`/?callbackUrl=${encodeURIComponent(`/invite/${token}`)}`);
+  }
+
+  async function switchAccount() {
+    await signOut({
+      callbackUrl: `/?callbackUrl=${encodeURIComponent(`/invite/${token}`)}`,
+    });
   }
 
   if (loading) {
@@ -75,10 +87,10 @@ export default function InviteAcceptPage() {
           <h2 className="text-xl font-bold">Invalid Invitation</h2>
           <p className="text-sm text-muted-foreground">{error}</p>
           <button
-            onClick={() => router.push("/login")}
+            onClick={() => router.push("/")}
             className="text-sm text-primary hover:underline"
           >
-            Go to login
+            Go to sign in
           </button>
         </div>
       </div>
@@ -123,30 +135,26 @@ export default function InviteAcceptPage() {
               <span className="font-medium">
                 {invite?.expiresAt
                   ? new Date(invite.expiresAt).toLocaleDateString()
-                  : "—"}
+                  : "-"}
               </span>
             </div>
           </div>
 
-          {emailMismatch && (
+          {emailMismatch ? (
             <div className="bg-destructive/10 text-destructive rounded-xl p-3 text-sm">
               You&apos;re signed in as <strong>{session.user?.email}</strong> but this
               invitation was sent to <strong>{invite?.email}</strong>. Please sign
               in with the correct account.
             </div>
-          )}
+          ) : null}
 
           {needsAuth ? (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground text-center">
-                Sign in or create an account to accept this invitation.
+                Sign in with the invited email address to accept this invitation.
               </p>
               <button
-                onClick={() =>
-                  signIn(undefined, {
-                    callbackUrl: `/invite/${token}`,
-                  })
-                }
+                onClick={goToClientSignIn}
                 className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-3 rounded-xl text-sm font-medium hover:bg-primary/90"
               >
                 Sign in to accept
@@ -155,11 +163,7 @@ export default function InviteAcceptPage() {
             </div>
           ) : emailMismatch ? (
             <button
-              onClick={() =>
-                signIn(undefined, {
-                  callbackUrl: `/invite/${token}`,
-                })
-              }
+              onClick={switchAccount}
               className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-3 rounded-xl text-sm font-medium hover:bg-primary/90"
             >
               Switch account

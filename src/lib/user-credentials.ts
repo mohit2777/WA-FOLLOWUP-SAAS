@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 
 const LOGIN_ID_PATTERN = /^[a-z0-9._-]{3,40}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function normalizeLoginId(value: string) {
   return value.trim().toLowerCase();
@@ -17,6 +18,22 @@ export function validateLoginId(value: string) {
   }
 
   return { valid: true, loginId: normalized } as const;
+}
+
+export function normalizeEmail(value: string) {
+  return value.trim().toLowerCase();
+}
+
+export function validateEmailAddress(value: string) {
+  const normalized = normalizeEmail(value);
+  if (!EMAIL_PATTERN.test(normalized)) {
+    return {
+      valid: false,
+      error: "Enter a valid email address.",
+    } as const;
+  }
+
+  return { valid: true, email: normalized } as const;
 }
 
 export function validatePasswordStrength(password: string) {

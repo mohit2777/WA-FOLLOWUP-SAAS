@@ -18,7 +18,7 @@ import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 
 const adminNavItems = [
-  { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/admin/overview", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/customers", label: "Customers", icon: Users },
   { href: "/admin/expenditure", label: "Expenditure", icon: DollarSign },
 ];
@@ -57,7 +57,7 @@ export default function AdminShell({
         {/* Logo */}
         <div className="flex items-center h-16 px-4 border-b border-red-900/30">
           <Link
-            href="/admin"
+            href="/admin/overview"
             className="flex items-center gap-2 overflow-hidden"
           >
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 shrink-0">
@@ -92,8 +92,8 @@ export default function AdminShell({
         <nav className="flex-1 px-2 py-4 space-y-1 overflow-y-auto">
           {adminNavItems.map((item) => {
             const isActive =
-              item.href === "/admin"
-                ? pathname === "/admin"
+              item.href === "/admin/overview"
+                ? pathname === "/admin/overview"
                 : pathname.startsWith(item.href);
             return (
               <Link
@@ -123,7 +123,7 @@ export default function AdminShell({
             {!collapsed && <span>Back to App</span>}
           </Link>
           <button
-            onClick={() => signOut({ callbackUrl: "/login" })}
+            onClick={() => signOut({ callbackUrl: "/admin" })}
             className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-gray-800 hover:text-red-400 transition-colors w-full"
           >
             <LogOut className="h-5 w-5 shrink-0" />

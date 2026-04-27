@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -8,10 +9,16 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const pathname = headers().get("x-pathname") || "";
+
+  if (pathname === "/admin") {
+    return <>{children}</>;
+  }
+
   const session = await auth();
 
   if (!session?.user?.id) {
-    redirect("/login");
+    redirect("/admin");
   }
 
   // Always verify against DB — never trust JWT claims alone

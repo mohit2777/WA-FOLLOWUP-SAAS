@@ -188,7 +188,7 @@ export default function DashboardLayout({
             {!collapsed && <span>Collapse</span>}
           </button>
           <button
-            onClick={() => signOut({ callbackUrl: "/login" })}
+            onClick={() => signOut({ callbackUrl: "/" })}
             className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-sidebar-foreground hover:bg-destructive/10 hover:text-destructive w-full transition-colors"
           >
             <LogOut className="h-5 w-5 shrink-0" />

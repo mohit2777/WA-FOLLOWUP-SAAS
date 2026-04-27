@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+﻿import { Resend } from "resend";
 
 let _resend: Resend | null = null;
 function getResend(): Resend {
@@ -27,7 +27,7 @@ function escapeHtml(str: string): string {
     .replace(/'/g, "&#39;");
 }
 
-// ─── SUPABASE EMAIL QUEUE (for heavy loads) ─────────────────────
+// â”€â”€â”€ SUPABASE EMAIL QUEUE (for heavy loads) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // When SUPABASE_EMAIL_QUEUE_URL is set, emails are enqueued to
 // a Supabase Edge Function instead of sent directly via Resend.
 const SUPABASE_EMAIL_QUEUE_URL = process.env.SUPABASE_EMAIL_QUEUE_URL;
@@ -78,7 +78,7 @@ export async function sendInviteEmail(params: {
   const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 32px;">
-          <div style="font-size: 28px; font-weight: 700; color: #111;">⚡ LeadFlow AI</div>
+          <div style="font-size: 28px; font-weight: 700; color: #111;">LeadFlow AI</div>
         </div>
         <div style="background: #f8f9fa; border-radius: 12px; padding: 32px; text-align: center;">
           <h2 style="font-size: 20px; font-weight: 600; color: #111; margin: 0 0 8px;">You've been invited!</h2>
@@ -110,7 +110,7 @@ export async function sendWelcomeEmail(params: {
   const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 32px;">
-          <div style="font-size: 28px; font-weight: 700; color: #111;">⚡ LeadFlow AI</div>
+          <div style="font-size: 28px; font-weight: 700; color: #111;">LeadFlow AI</div>
         </div>
         <div style="background: #f8f9fa; border-radius: 12px; padding: 32px;">
           <h2 style="font-size: 20px; font-weight: 600; color: #111; margin: 0 0 8px;">Welcome, ${escapeHtml(params.name)}!</h2>
@@ -154,18 +154,18 @@ export async function sendPasswordResetEmail(params: {
   const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 32px;">
-          <div style="font-size: 28px; font-weight: 700; color: #111;">⚡ LeadFlow AI</div>
+          <div style="font-size: 28px; font-weight: 700; color: #111;">LeadFlow AI</div>
         </div>
         <div style="background: #f8f9fa; border-radius: 12px; padding: 32px; text-align: center;">
-          <h2 style="font-size: 20px; font-weight: 600; color: #111; margin: 0 0 8px;">Password Reset</h2>
+          <h2 style="font-size: 20px; font-weight: 600; color: #111; margin: 0 0 8px;">Create New Login Details</h2>
           <p style="color: #666; font-size: 15px; margin: 0 0 24px;">
-            Click the button below to reset your password. This link expires in 1 hour.
+            Use this one-time secure link to create a new login ID and password. The link expires in 1 hour.
           </p>
           <a href="${resetUrl}" style="display: inline-block; background: #111; color: #fff; padding: 12px 32px; border-radius: 8px; font-size: 15px; font-weight: 500; text-decoration: none;">
-            Reset Password
+            Create New Sign-In
           </a>
           <p style="color: #999; font-size: 12px; margin: 24px 0 0;">
-            If you didn't request a password reset, you can ignore this email.
+            If you didn't request this, you can ignore this email.
           </p>
         </div>
       </div>
@@ -174,12 +174,12 @@ export async function sendPasswordResetEmail(params: {
   return sendOrQueueEmail({
     from: getFromEmail(),
     to: params.to,
-    subject: "Reset your password — LeadFlow AI",
+    subject: "Create a new sign-in - LeadFlow AI",
     html,
   });
 }
 
-// ─── EMAIL VERIFICATION ─────────────────────────────────────────
+// â”€â”€â”€ EMAIL VERIFICATION â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function sendVerificationEmail(params: {
   to: string;
@@ -191,7 +191,7 @@ export async function sendVerificationEmail(params: {
   const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 32px;">
-          <div style="font-size: 28px; font-weight: 700; color: #111;">⚡ LeadFlow AI</div>
+          <div style="font-size: 28px; font-weight: 700; color: #111;">LeadFlow AI</div>
         </div>
         <div style="background: #f8f9fa; border-radius: 12px; padding: 32px; text-align: center;">
           <h2 style="font-size: 20px; font-weight: 600; color: #111; margin: 0 0 8px;">Verify your email</h2>
@@ -214,12 +214,12 @@ export async function sendVerificationEmail(params: {
   return sendOrQueueEmail({
     from: getFromEmail(),
     to: params.to,
-    subject: "Verify your email — LeadFlow AI",
+    subject: "Verify your email - LeadFlow AI",
     html,
   });
 }
 
-// ─── RESEND VERIFICATION (for expired tokens) ────────────────────
+// â”€â”€â”€ RESEND VERIFICATION (for expired tokens) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function sendResendVerificationEmail(params: {
   to: string;
@@ -231,7 +231,7 @@ export async function sendResendVerificationEmail(params: {
   const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 20px;">
         <div style="text-align: center; margin-bottom: 32px;">
-          <div style="font-size: 28px; font-weight: 700; color: #111;">⚡ LeadFlow AI</div>
+          <div style="font-size: 28px; font-weight: 700; color: #111;">LeadFlow AI</div>
         </div>
         <div style="background: #f8f9fa; border-radius: 12px; padding: 32px; text-align: center;">
           <h2 style="font-size: 20px; font-weight: 600; color: #111; margin: 0 0 8px;">New verification link</h2>
@@ -254,12 +254,12 @@ export async function sendResendVerificationEmail(params: {
   return sendOrQueueEmail({
     from: getFromEmail(),
     to: params.to,
-    subject: "New verification link — LeadFlow AI",
+    subject: "New verification link - LeadFlow AI",
     html,
   });
 }
 
-// ─── GENERIC SEND EMAIL ──────────────────────────────────────────
+// â”€â”€â”€ GENERIC SEND EMAIL â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function sendEmail(params: {
   to: string;
@@ -273,3 +273,4 @@ export async function sendEmail(params: {
     html: params.html,
   });
 }
+

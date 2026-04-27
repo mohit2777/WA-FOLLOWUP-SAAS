@@ -11,7 +11,7 @@ export async function getCurrentUser() {
 
 export async function requireUser() {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/");
   return user;
 }
 
@@ -40,7 +40,7 @@ export async function getCurrentWorkspace() {
     if ((user as any).isSuperAdmin) {
       redirect("/admin/customers");
     }
-    redirect("/login");
+    redirect("/");
   }
   return membership.workspace;
 }

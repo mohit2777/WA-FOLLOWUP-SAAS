@@ -3,17 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/admin";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
-import { hashPassword, validateLoginId, validatePasswordStrength } from "@/lib/user-credentials";
-
-function normalizeEmail(value: unknown) {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim().toLowerCase();
-  return trimmed || null;
-}
-
-function createSyntheticEmail(loginId: string, workspaceSlug: string) {
-  return `${loginId}@${workspaceSlug}.client.local`;
-}
+import { isReservedAdminLoginId } from "@/lib/admin-user";
+import {
+  hashPassword,
+  validateEmailAddress,
+  validateLoginId,
+  validatePasswordStrength,
+} from "@/lib/user-credentials";
 
 // GET /api/admin/customers/[id]/members — list customer access accounts
 export async function GET(
@@ -88,15 +84,26 @@ export async function POST(
   if (!loginIdResult.valid) {
     return NextResponse.json({ error: loginIdResult.error }, { status: 400 });
   }
+  if (isReservedAdminLoginId(loginIdResult.loginId)) {
+    return NextResponse.json(
+      { error: "That login ID is reserved for the platform admin." },
+      { status: 400 }
+    );
+  }
 
   const passwordResult = validatePasswordStrength(password);
   if (!passwordResult.valid) {
     return NextResponse.json({ error: passwordResult.error }, { status: 400 });
   }
 
+  const emailResult = validateEmailAddress(String(body.email || ""));
+  if (!emailResult.valid) {
+    return NextResponse.json({ error: emailResult.error }, { status: 400 });
+  }
+
   const workspace = await prisma.workspace.findUnique({
     where: { id: params.id },
-    select: { id: true, slug: true, name: true },
+    select: { id: true, name: true },
   });
 
   if (!workspace) {
@@ -104,8 +111,7 @@ export async function POST(
   }
 
   const loginId = loginIdResult.loginId;
-  const email =
-    normalizeEmail(body.email) || createSyntheticEmail(loginId, workspace.slug);
+  const email = emailResult.email;
 
   const [existingByLoginId, existingByEmail] = await Promise.all([
     prisma.user.findUnique({ where: { loginId } }),

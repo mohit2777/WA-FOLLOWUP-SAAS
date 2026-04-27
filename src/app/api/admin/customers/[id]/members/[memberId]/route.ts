@@ -1,19 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireSuperAdmin } from "@/lib/admin";
+import { isReservedAdminLoginId } from "@/lib/admin-user";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import {
   hashPassword,
+  validateEmailAddress,
   validateLoginId,
   validatePasswordStrength,
 } from "@/lib/user-credentials";
-
-function normalizeEmail(value: unknown) {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim().toLowerCase();
-  return trimmed || null;
-}
 
 // PATCH /api/admin/customers/[id]/members/[memberId] — update role or rotate credentials
 export async function PATCH(
@@ -71,10 +67,11 @@ export async function PATCH(
   }
 
   if (body.email !== undefined) {
-    const email = normalizeEmail(body.email);
-    if (!email) {
-      return NextResponse.json({ error: "Email cannot be empty." }, { status: 400 });
+    const emailResult = validateEmailAddress(String(body.email || ""));
+    if (!emailResult.valid) {
+      return NextResponse.json({ error: emailResult.error }, { status: 400 });
     }
+    const email = emailResult.email;
 
     const existing = await prisma.user.findUnique({
       where: { email },
@@ -90,6 +87,12 @@ export async function PATCH(
     const loginIdResult = validateLoginId(String(body.loginId || ""));
     if (!loginIdResult.valid) {
       return NextResponse.json({ error: loginIdResult.error }, { status: 400 });
+    }
+    if (isReservedAdminLoginId(loginIdResult.loginId)) {
+      return NextResponse.json(
+        { error: "That login ID is reserved for the platform admin." },
+        { status: 400 }
+      );
     }
 
     const existing = await prisma.user.findUnique({

@@ -36,8 +36,8 @@ function VerifyEmailContent() {
         if (res.ok) {
           setStatus("success");
           setMessage(data.message);
-          // Redirect to login after 3 seconds
-          setTimeout(() => router.push("/login"), 3000);
+          // Redirect to sign-in after 3 seconds
+          setTimeout(() => router.push("/"), 3000);
         } else {
           setStatus("error");
           setMessage(data.error || "Verification failed");
@@ -94,9 +94,9 @@ function VerifyEmailContent() {
               <CheckCircle className="h-12 w-12 text-green-500 mx-auto mb-4" />
               <h2 className="text-xl font-bold mb-2">Email verified!</h2>
               <p className="text-muted-foreground text-sm mb-6">{message}</p>
-              <p className="text-sm text-muted-foreground">Redirecting to login...</p>
+              <p className="text-sm text-muted-foreground">Redirecting to sign in...</p>
               <Link
-                href="/login"
+                href="/"
                 className="inline-block mt-4 bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-medium hover:bg-primary/90 transition-colors"
               >
                 Sign in now
@@ -139,8 +139,8 @@ function VerifyEmailContent() {
         </div>
 
         <p className="mt-6 text-center text-sm text-muted-foreground">
-          <Link href="/login" className="text-primary font-medium hover:underline">
-            Back to login
+          <Link href="/" className="text-primary font-medium hover:underline">
+            Back to sign in
           </Link>
         </p>
       </div>

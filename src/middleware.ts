@@ -5,17 +5,17 @@ import authConfig from "@/lib/auth.config";
 
 const { auth } = NextAuth(authConfig);
 
-const publicPaths = [
+const exactPublicPaths = new Set([
+  "/",
   "/login",
+  "/admin",
   "/forgot-password",
   "/reset-password",
   "/verify-email",
-  "/invite",
-  "/api/webhooks",
-  "/api/cron",
   "/terms",
   "/privacy",
-];
+]);
+const publicPrefixes = ["/invite", "/api/webhooks", "/api/cron"];
 
 function applySecurityHeaders(response: NextResponse, isDev: boolean) {
   response.headers.set("X-Frame-Options", "DENY");
@@ -40,31 +40,49 @@ function applySecurityHeaders(response: NextResponse, isDev: boolean) {
   return response;
 }
 
+function continueRequest(request: NextRequest, isDev: boolean) {
+  const headers = new Headers(request.headers);
+  headers.set("x-pathname", request.nextUrl.pathname);
+
+  return applySecurityHeaders(
+    NextResponse.next({
+      request: {
+        headers,
+      },
+    }),
+    isDev
+  );
+}
+
 export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isDev = process.env.NODE_ENV !== "production";
 
   // Allow public paths and static files
   if (
-    publicPaths.some((p) => pathname.startsWith(p)) ||
+    exactPublicPaths.has(pathname) ||
+    publicPrefixes.some((prefix) => pathname.startsWith(prefix)) ||
     (isDev && pathname.startsWith("/api/test")) ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/auth") ||
     pathname.includes(".")
   ) {
-    return applySecurityHeaders(NextResponse.next(), isDev);
+    return continueRequest(request, isDev);
   }
 
   const session = await auth();
+  const callbackUrl = `${pathname}${request.nextUrl.search}`;
+  const isAdminRequest =
+    pathname.startsWith("/admin") || pathname.startsWith("/api/admin");
 
   if (!session) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("callbackUrl", pathname);
+    const loginUrl = new URL(isAdminRequest ? "/admin" : "/", request.url);
+    loginUrl.searchParams.set("callbackUrl", callbackUrl);
     return applySecurityHeaders(NextResponse.redirect(loginUrl), isDev);
   }
 
   // Protect super admin routes
-  if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) {
+  if (isAdminRequest) {
     const isSuperAdmin = (session.user as any)?.isSuperAdmin;
     if (!isSuperAdmin) {
       return applySecurityHeaders(
@@ -74,7 +92,7 @@ export default async function middleware(request: NextRequest) {
     }
   }
 
-  return applySecurityHeaders(NextResponse.next(), isDev);
+  return continueRequest(request, isDev);
 }
 
 export const config = {

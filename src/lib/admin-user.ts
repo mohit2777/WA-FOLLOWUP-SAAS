@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { normalizeLoginId } from "@/lib/user-credentials";
 
 function normalizeIdentifier(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "-");
@@ -10,6 +11,16 @@ export function getAdminLoginId() {
     process.env.ADMIN_USER_ID ||
     ""
   ).trim();
+}
+
+export function getNormalizedAdminLoginId() {
+  const loginId = getAdminLoginId();
+  return loginId ? normalizeLoginId(loginId) : "";
+}
+
+export function isReservedAdminLoginId(value: string) {
+  const adminLoginId = getNormalizedAdminLoginId();
+  return Boolean(adminLoginId) && normalizeLoginId(value) === adminLoginId;
 }
 
 export function getAdminPassword() {

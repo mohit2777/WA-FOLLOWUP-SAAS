@@ -39,6 +39,23 @@ const initialDocForm = {
   content: "",
 };
 
+function getSourceTypeForFile(file: File) {
+  const loweredName = file.name.toLowerCase();
+  if (loweredName.endsWith(".pdf")) return "PDF";
+  if (loweredName.endsWith(".csv")) return "CSV";
+  if (loweredName.endsWith(".txt")) return "TXT";
+  if (file.type === "application/pdf") return "PDF";
+  if (
+    file.type === "text/csv" ||
+    file.type === "application/csv" ||
+    file.type === "application/vnd.ms-excel"
+  ) {
+    return "CSV";
+  }
+  if (file.type === "text/plain") return "TXT";
+  return "";
+}
+
 export default function KnowledgeBasePage() {
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [loading, setLoading] = useState(true);
@@ -135,6 +152,7 @@ export default function KnowledgeBasePage() {
       formData.append("title", docForm.title);
       formData.append("label", docForm.label);
       formData.append("guide", docForm.guide);
+      formData.append("sourceType", getSourceTypeForFile(uploadFile));
       formData.append("file", uploadFile);
 
       const res = await fetch("/api/knowledge-base/upload", {

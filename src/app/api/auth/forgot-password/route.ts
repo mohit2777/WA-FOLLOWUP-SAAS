@@ -27,16 +27,21 @@ export async function POST(req: NextRequest) {
 
     // Always return success to prevent email enumeration attacks
     const successResponse = NextResponse.json({
-      message: "If an account with that email exists, we've sent a password reset link.",
+      message: "If an account with that email exists, we've sent a one-time credential recovery link.",
     });
 
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
-      select: { id: true, email: true, hashedPassword: true },
+      select: { id: true, email: true, hashedPassword: true, isSuperAdmin: true },
     });
 
-    // Only allow password reset for users with password (credentials users)
-    if (!user || !user.hashedPassword) {
+    // Only allow self-serve recovery for client credential users with deliverable emails.
+    if (
+      !user ||
+      !user.hashedPassword ||
+      user.isSuperAdmin ||
+      user.email.endsWith(".client.local")
+    ) {
       return successResponse;
     }
 

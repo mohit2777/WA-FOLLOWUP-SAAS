@@ -58,9 +58,9 @@ export async function POST(req: NextRequest) {
     ? await readJsonPayload(req)
     : await readMultipartPayload(req);
 
-  if (!payload.knowledgeBaseId || !payload.title || !payload.sourceType) {
+  if (!payload.knowledgeBaseId || !payload.title) {
     return NextResponse.json(
-      { error: "knowledgeBaseId, title, and sourceType are required" },
+      { error: "knowledgeBaseId and title are required" },
       { status: 400 }
     );
   }
@@ -102,6 +102,13 @@ export async function POST(req: NextRequest) {
     const uploadResult = await uploadKnowledgeFile(storagePath, buffer, mimeType);
     fileUrl = uploadResult.fileUrl;
     fileSize = payload.file.size;
+  }
+
+  if (!payload.sourceType) {
+    return NextResponse.json(
+      { error: "sourceType is required for raw text documents" },
+      { status: 400 }
+    );
   }
 
   const doc = await prisma.knowledgeDocument.create({

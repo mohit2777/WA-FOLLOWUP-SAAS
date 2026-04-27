@@ -49,8 +49,8 @@ export default function ForgotPasswordPage() {
               <CheckCircle className="h-12 w-12 text-green-500 mx-auto mb-4" />
               <h2 className="text-xl font-bold mb-2">Check your email</h2>
               <p className="text-muted-foreground text-sm mb-6">
-                If an account exists for <strong>{email}</strong>, we&apos;ve sent a password reset link.
-                The link expires in 1 hour.
+                If an account exists for <strong>{email}</strong>, we&apos;ve sent a one-time
+                credential recovery link. The link expires in 1 hour.
               </p>
               <p className="text-muted-foreground text-xs mb-6">
                 Didn&apos;t receive it? Check your spam folder or try again.
@@ -65,16 +65,17 @@ export default function ForgotPasswordPage() {
           ) : (
             <>
               <Link
-                href="/login"
+                href="/"
                 className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-6"
               >
                 <ArrowLeft className="h-4 w-4" />
-                Back to login
+                Back to sign in
               </Link>
 
-              <h2 className="text-xl font-bold mb-1">Forgot your password?</h2>
+              <h2 className="text-xl font-bold mb-1">Forgot your sign-in details?</h2>
               <p className="text-muted-foreground text-sm mb-6">
-                Enter your email address and we&apos;ll send you a link to reset it.
+                Enter your email address and we&apos;ll send you a one-time link to create
+                a new login ID and password.
               </p>
 
               {error && (
@@ -103,7 +104,7 @@ export default function ForgotPasswordPage() {
                   disabled={loading}
                   className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
                 >
-                  {loading ? "Sending..." : "Send reset link"}
+                  {loading ? "Sending..." : "Send recovery link"}
                 </button>
               </form>
             </>

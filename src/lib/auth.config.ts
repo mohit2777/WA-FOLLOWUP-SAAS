@@ -3,7 +3,7 @@ import type { NextAuthConfig } from "next-auth";
 const authConfig = {
   session: { strategy: "jwt" },
   pages: {
-    signIn: "/login",
+    signIn: "/",
   },
   callbacks: {
     async jwt({ token, user }) {
