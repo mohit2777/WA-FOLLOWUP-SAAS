@@ -29,7 +29,6 @@ interface Expenditure {
     whatsapp: number;
     calls: number;
     ai: number;
-    twilioNumbers: number;
     total: number;
   };
   lastMonth: {
@@ -48,7 +47,6 @@ interface Expenditure {
     whatsappPerMsg: number;
     callPerMin: number;
     avgCallDuration: number;
-    twilioNumberPerMonth: number;
     aiPer1KTokens: number;
   };
 }
@@ -105,14 +103,6 @@ export default function ExpenditurePage() {
       thisMonth: data.thisMonth.ai,
       lastMonth: data.lastMonth.ai,
     },
-    {
-      label: "Twilio Numbers",
-      icon: Phone,
-      color: "text-blue-400",
-      bgColor: "bg-blue-500/10",
-      thisMonth: data.thisMonth.twilioNumbers,
-      lastMonth: 0,
-    },
   ];
 
   return (
@@ -121,7 +111,7 @@ export default function ExpenditurePage() {
       <div>
         <h1 className="text-2xl font-bold text-white">Platform Expenditure</h1>
         <p className="text-gray-400 mt-1">
-          Estimated costs based on usage across all customer accounts
+          Estimated costs based on usage across all client workspaces
         </p>
       </div>
 
@@ -202,19 +192,19 @@ export default function ExpenditurePage() {
         <div className="flex items-center gap-2 mb-4">
           <Building2 className="h-5 w-5 text-gray-400" />
           <h2 className="text-lg font-semibold text-white">
-            Per-Customer Costs (This Month)
+            Per-Client Costs (This Month)
           </h2>
         </div>
 
         {data.perWorkspace.length === 0 ? (
-          <p className="text-gray-500 text-center py-8">No customers yet</p>
+          <p className="text-gray-500 text-center py-8">No clients yet</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="border-b border-gray-800 text-left">
                   <th className="pb-3 text-sm font-medium text-gray-400">
-                    Customer
+                    Client
                   </th>
                   <th className="pb-3 text-sm font-medium text-gray-400 text-right">
                     Messages
@@ -278,7 +268,7 @@ export default function ExpenditurePage() {
         <h2 className="text-sm font-medium text-gray-400 mb-3">
           Cost Rates (Adjust in API)
         </h2>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
           <div>
             <p className="text-gray-500">WhatsApp/msg</p>
             <p className="text-white font-mono">
@@ -295,12 +285,6 @@ export default function ExpenditurePage() {
             <p className="text-gray-500">Avg Call Duration</p>
             <p className="text-white font-mono">
               {data.costRates.avgCallDuration} min
-            </p>
-          </div>
-          <div>
-            <p className="text-gray-500">Twilio #/month</p>
-            <p className="text-white font-mono">
-              ${data.costRates.twilioNumberPerMonth}
             </p>
           </div>
           <div>

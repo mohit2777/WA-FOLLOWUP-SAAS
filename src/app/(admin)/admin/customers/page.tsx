@@ -5,35 +5,25 @@ import { useRouter } from "next/navigation";
 import {
   Plus,
   Search,
-  Users,
   Target,
   MessageSquare,
-  ExternalLink,
   Eye,
   X,
+  BookOpen,
+  Trash2,
 } from "lucide-react";
 
 interface Customer {
   id: string;
   name: string;
+  description: string;
   slug: string;
   createdAt: string;
-  owner: {
-    id: string;
-    name: string;
-    email: string;
-    createdAt: string;
-  };
-  subscription: {
-    plan: string;
-    status: string;
-    trialEndsAt: string | null;
-  } | null;
   stats: {
     leads: number;
     conversations: number;
     sequences: number;
-    members: number;
+    knowledgeBases: number;
   };
 }
 
@@ -44,12 +34,11 @@ export default function CustomersPage() {
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [createError, setCreateError] = useState("");
   const [form, setForm] = useState({
     name: "",
-    email: "",
-    password: "",
-    workspaceName: "",
+    description: "",
   });
 
   const loadCustomers = () => {
@@ -78,12 +67,12 @@ export default function CustomersPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        setCreateError(data.error || "Failed to create account");
+        setCreateError(data.error || "Failed to create client");
         return;
       }
 
       setShowCreate(false);
-      setForm({ name: "", email: "", password: "", workspaceName: "" });
+      setForm({ name: "", description: "" });
       loadCustomers();
     } catch {
       setCreateError("Network error. Please try again.");
@@ -95,20 +84,28 @@ export default function CustomersPage() {
   const filteredCustomers = customers.filter(
     (c) =>
       c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.owner.email.toLowerCase().includes(search.toLowerCase()) ||
-      c.owner.name?.toLowerCase().includes(search.toLowerCase())
+      c.description.toLowerCase().includes(search.toLowerCase())
   );
 
-  const getPlanBadge = (plan: string) => {
-    const colors: Record<string, string> = {
-      TRIAL: "bg-blue-500/20 text-blue-400",
-      GROWTH: "bg-green-500/20 text-green-400",
-      PROFESSIONAL: "bg-purple-500/20 text-purple-400",
-      ENTERPRISE: "bg-amber-500/20 text-amber-400",
-      FREE: "bg-gray-500/20 text-gray-400",
-    };
-    return colors[plan] || colors.FREE;
-  };
+  async function deleteCustomer(customer: Customer) {
+    if (!confirm(`Delete "${customer.name}" and all of its data?`)) return;
+
+    setDeletingId(customer.id);
+    try {
+      const res = await fetch(`/api/admin/customers/${customer.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete client");
+      }
+      loadCustomers();
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : "Failed to delete client");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   if (loading) {
     return (
@@ -123,9 +120,9 @@ export default function CustomersPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-white">Customers</h1>
+          <h1 className="text-2xl font-bold text-white">Clients</h1>
           <p className="text-gray-400 mt-1">
-            {customers.length} total customer{customers.length !== 1 ? "s" : ""}
+            {customers.length} total client{customers.length !== 1 ? "s" : ""}
           </p>
         </div>
         <button
@@ -133,7 +130,7 @@ export default function CustomersPage() {
           className="flex items-center gap-2 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium transition-colors"
         >
           <Plus className="h-4 w-4" />
-          New Customer
+          New Client
         </button>
       </div>
 
@@ -142,7 +139,7 @@ export default function CustomersPage() {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
         <input
           type="text"
-          placeholder="Search by name, email..."
+          placeholder="Search by name or description..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="w-full pl-10 pr-4 py-2.5 bg-gray-900 border border-gray-800 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-red-500"
@@ -160,25 +157,14 @@ export default function CustomersPage() {
               <div className="flex-1">
                 <div className="flex items-center gap-3">
                   <div className="h-10 w-10 rounded-full bg-gray-800 flex items-center justify-center text-white font-semibold">
-                    {customer.owner.name?.[0]?.toUpperCase() || "?"}
+                    {customer.name?.[0]?.toUpperCase() || "?"}
                   </div>
                   <div>
-                    <h3 className="font-semibold text-white">
-                      {customer.owner.name || "Unnamed"}
-                    </h3>
+                    <h3 className="font-semibold text-white">{customer.name}</h3>
                     <p className="text-sm text-gray-400">
-                      {customer.owner.email}
+                      {customer.description || "No description yet"}
                     </p>
                   </div>
-                  {customer.subscription && (
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${getPlanBadge(
-                        customer.subscription.plan
-                      )}`}
-                    >
-                      {customer.subscription.plan}
-                    </span>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-6 mt-4 text-sm text-gray-400">
@@ -191,8 +177,8 @@ export default function CustomersPage() {
                     <span>{customer.stats.conversations} conversations</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Users className="h-4 w-4" />
-                    <span>{customer.stats.members} members</span>
+                    <BookOpen className="h-4 w-4" />
+                    <span>{customer.stats.knowledgeBases} knowledge bases</span>
                   </div>
                   <span className="text-gray-500">
                     Workspace: {customer.name}
@@ -210,6 +196,14 @@ export default function CustomersPage() {
                   <Eye className="h-4 w-4" />
                   View
                 </button>
+                <button
+                  onClick={() => deleteCustomer(customer)}
+                  disabled={deletingId === customer.id}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-red-500/10 hover:bg-red-500/20 text-red-300 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {deletingId === customer.id ? "Deleting..." : "Delete"}
+                </button>
               </div>
             </div>
           </div>
@@ -218,19 +212,19 @@ export default function CustomersPage() {
         {filteredCustomers.length === 0 && (
           <div className="text-center py-12 text-gray-500">
             {search
-              ? "No customers match your search"
-              : "No customers yet. Create your first customer above."}
+              ? "No clients match your search"
+              : "No clients yet. Create your first client above."}
           </div>
         )}
       </div>
 
-      {/* Create Customer Modal */}
+      {/* Create Client Modal */}
       {showCreate && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
           <div className="bg-gray-900 border border-gray-800 rounded-2xl w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-bold text-white">
-                Create New Customer
+                Create New Client
               </h2>
               <button
                 onClick={() => {
@@ -246,7 +240,7 @@ export default function CustomersPage() {
             <form onSubmit={handleCreate} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Full Name *
+                  Client Name *
                 </label>
                 <input
                   type="text"
@@ -256,58 +250,22 @@ export default function CustomersPage() {
                     setForm((f) => ({ ...f, name: e.target.value }))
                   }
                   className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-red-500"
-                  placeholder="John Smith"
+                  placeholder="Acme Clinic"
                 />
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Email *
+                  Description
                 </label>
-                <input
-                  type="email"
-                  required
-                  value={form.email}
+                <textarea
+                  rows={4}
+                  value={form.description}
                   onChange={(e) =>
-                    setForm((f) => ({ ...f, email: e.target.value }))
+                    setForm((f) => ({ ...f, description: e.target.value }))
                   }
                   className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-red-500"
-                  placeholder="john@company.com"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Password *
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={8}
-                  value={form.password}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, password: e.target.value }))
-                  }
-                  className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-red-500"
-                  placeholder="Min 8 chars, uppercase, lowercase, number"
-                />
-                <p className="text-xs text-gray-500 mt-1">
-                  Share this password securely with the customer
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-300 mb-1.5">
-                  Workspace Name
-                </label>
-                <input
-                  type="text"
-                  value={form.workspaceName}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, workspaceName: e.target.value }))
-                  }
-                  className="w-full px-3 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-white placeholder:text-gray-500 focus:outline-none focus:border-red-500"
-                  placeholder="Company Name (optional)"
+                  placeholder="What this client does, how you use the workspace, or any operator notes."
                 />
               </div>
 
@@ -333,7 +291,7 @@ export default function CustomersPage() {
                   disabled={creating}
                   className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg font-medium transition-colors"
                 >
-                  {creating ? "Creating..." : "Create Account"}
+                  {creating ? "Creating..." : "Create Client"}
                 </button>
               </div>
             </form>

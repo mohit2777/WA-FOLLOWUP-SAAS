@@ -7,16 +7,8 @@ const { auth } = NextAuth(authConfig);
 
 const publicPaths = [
   "/login",
-  "/register",
-  "/verify-email",
-  "/forgot-password",
-  "/reset-password",
   "/api/webhooks",
   "/api/cron",
-  "/api/stripe/webhook",
-  "/invite",
-  "/onboarding",
-  "/pricing",
   "/terms",
   "/privacy",
 ];

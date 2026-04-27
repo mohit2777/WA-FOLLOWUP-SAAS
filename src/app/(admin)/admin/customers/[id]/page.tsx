@@ -19,17 +19,9 @@ import {
 interface CustomerDetail {
   id: string;
   name: string;
+  description: string;
   slug: string;
   createdAt: string;
-  owner: {
-    id: string;
-    name: string;
-    email: string;
-  };
-  subscription: {
-    plan: string;
-    status: string;
-  } | null;
   members: Array<{
     role: string;
     user: { id: string; name: string; email: string };
@@ -113,6 +105,11 @@ export default function CustomerDetailPage() {
   const [saveMsg, setSaveMsg] = useState("");
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [impersonating, setImpersonating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [clientForm, setClientForm] = useState({
+    name: "",
+    description: "",
+  });
 
   const [waForm, setWaForm] = useState({
     phoneNumberId: "",
@@ -162,6 +159,10 @@ export default function CustomerDetailPage() {
     ])
       .then(([customerData, configData]) => {
         setCustomer(customerData.customer);
+        setClientForm({
+          name: customerData.customer.name || "",
+          description: customerData.customer.description || "",
+        });
         setConfig(configData);
 
         if (configData.whatsapp) {
@@ -261,6 +262,58 @@ export default function CustomerDetailPage() {
     }
   }
 
+  async function saveClientProfile() {
+    setSaving(true);
+    setSaveMsg("");
+    try {
+      const res = await fetch(`/api/admin/customers/${params.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(clientForm),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to save client");
+      }
+      setCustomer((current) =>
+        current
+          ? {
+              ...current,
+              name: result.customer.name,
+              description: result.customer.description,
+            }
+          : current
+      );
+      setSaveMsg("Saved successfully");
+      setTimeout(() => setSaveMsg(""), 4000);
+    } catch (error) {
+      setSaveMsg(error instanceof Error ? error.message : "Failed to save");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deleteClient() {
+    if (!confirm(`Delete "${customer?.name}" and all of its workspace data?`)) {
+      return;
+    }
+
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/admin/customers/${params.id}`, {
+        method: "DELETE",
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to delete client");
+      }
+      router.push("/admin/customers");
+    } catch (error) {
+      setSaveMsg(error instanceof Error ? error.message : "Failed to delete");
+      setDeleting(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -272,7 +325,7 @@ export default function CustomerDetailPage() {
   if (!customer) {
     return (
       <div className="py-12 text-center">
-        <p className="text-gray-400">Customer not found</p>
+        <p className="text-gray-400">Client not found</p>
       </div>
     );
   }
@@ -289,9 +342,16 @@ export default function CustomerDetailPage() {
         <div className="flex-1">
           <h1 className="text-2xl font-bold text-white">{customer.name}</h1>
           <p className="text-sm text-gray-400">
-            {customer.owner.email} · Created {new Date(customer.createdAt).toLocaleDateString()}
+            {customer.description || "No client description yet"} · Created {new Date(customer.createdAt).toLocaleDateString()}
           </p>
         </div>
+        <button
+          onClick={deleteClient}
+          disabled={deleting}
+          className="inline-flex items-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+        >
+          {deleting ? "Deleting..." : "Delete Client"}
+        </button>
         <button
           onClick={handleImpersonate}
           disabled={impersonating}
@@ -341,9 +401,28 @@ export default function CustomerDetailPage() {
         {activeTab === "overview" && (
           <div className="grid gap-6 lg:grid-cols-2">
             <OverviewCard title="Workspace">
+              <div className="space-y-4">
+                <Field
+                  label="Client Name"
+                  value={clientForm.name}
+                  onChange={(value) =>
+                    setClientForm((current) => ({ ...current, name: value }))
+                  }
+                />
+                <TextArea
+                  label="Description"
+                  value={clientForm.description}
+                  rows={5}
+                  onChange={(value) =>
+                    setClientForm((current) => ({ ...current, description: value }))
+                  }
+                />
+                <SaveButton saving={saving} onClick={saveClientProfile} />
+              </div>
+            </OverviewCard>
+
+            <OverviewCard title="Workspace Stats">
               <Row label="Slug" value={customer.slug} />
-              <Row label="Plan" value={customer.subscription?.plan || "None"} />
-              <Row label="Status" value={customer.subscription?.status || "Unknown"} />
               <Row
                 label="WhatsApp"
                 value={customer.whatsappConfig?.isActive ? "Active" : "Inactive"}
@@ -352,14 +431,10 @@ export default function CustomerDetailPage() {
                 label="Vapi"
                 value={customer.vapiConfig?.isActive ? "Active" : "Inactive"}
               />
-            </OverviewCard>
-
-            <OverviewCard title="Owner & Team">
-              <Row label="Owner" value={customer.owner.name || customer.owner.email} />
-              <Row label="Owner Email" value={customer.owner.email} />
+              <Row label="Knowledge Bases" value={String(customer._count.knowledgeBases)} />
               <div className="pt-3">
                 <p className="mb-2 text-xs font-medium uppercase tracking-wide text-gray-500">
-                  Members
+                  Workspace Access
                 </p>
                 <div className="space-y-2">
                   {customer.members.map((member) => (

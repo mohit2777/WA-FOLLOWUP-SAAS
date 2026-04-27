@@ -140,7 +140,7 @@ export async function PUT(req: NextRequest) {
           businessAccountId: body.businessAccountId,
           accessToken: body.accessToken,
           verifyToken: body.verifyToken,
-          webhookSecret: trimOrNull(body.webhookSecret),
+          webhookSecret: trimOrNull(body.webhookSecret) || process.env.META_APP_SECRET || null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
           isActive: body.isActive ?? true,
         },
@@ -152,6 +152,7 @@ export async function PUT(req: NextRequest) {
           webhookSecret:
             trimOrNull(body.webhookSecret) ??
             existing?.webhookSecret ??
+            process.env.META_APP_SECRET ??
             null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
           isActive: body.isActive,

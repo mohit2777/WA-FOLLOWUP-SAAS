@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
       bookingReminder: true,
       weeklyDigest: true,
       billingAlerts: true,
-      teamUpdates: true,
+      teamUpdates: false,
       createdAt: new Date(),
       updatedAt: new Date(),
     };

@@ -1,0 +1,56 @@
+import { prisma } from "@/lib/db";
+
+function normalizeIdentifier(value: string) {
+  return value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "-");
+}
+
+export function getAdminLoginId() {
+  return (
+    process.env.ADMIN_LOGIN_ID ||
+    process.env.ADMIN_USER_ID ||
+    ""
+  ).trim();
+}
+
+export function getAdminPassword() {
+  return (process.env.ADMIN_PASSWORD || "").trim();
+}
+
+export function getAdminEmail() {
+  const explicit = (process.env.ADMIN_EMAIL || "").trim();
+  if (explicit) return explicit.toLowerCase();
+
+  const loginId = getAdminLoginId();
+  const normalized = loginId ? normalizeIdentifier(loginId) : "admin";
+  return `${normalized}@leadflow.local`;
+}
+
+export function getAdminDisplayName() {
+  return (process.env.ADMIN_DISPLAY_NAME || "LeadFlow Admin").trim();
+}
+
+export async function ensureAdminUser() {
+  const email = getAdminEmail();
+  const name = getAdminDisplayName();
+
+  return prisma.user.upsert({
+    where: { email },
+    create: {
+      email,
+      name,
+      isSuperAdmin: true,
+      emailVerified: new Date(),
+    },
+    update: {
+      name,
+      isSuperAdmin: true,
+      emailVerified: new Date(),
+    },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      isSuperAdmin: true,
+    },
+  });
+}

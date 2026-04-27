@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/db";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import {
   exchangeEmbeddedSignupCode,
   saveEmbeddedSignupResult,
@@ -11,10 +10,11 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await prisma.workspaceMember.findFirst({
-    where: { userId: user.id, role: { in: ["OWNER", "ADMIN"] } },
-  });
+  const membership = await getWorkspaceForAPI(user.id!);
   if (!membership) {
+    return NextResponse.json({ error: "No active workspace" }, { status: 404 });
+  }
+  if (!["OWNER", "ADMIN"].includes(membership.role)) {
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
@@ -35,7 +35,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      phoneNumberId: result.phoneNumberId,
+      wabaId: result.wabaId,
+      businessAccountId: result.businessAccountId,
       phoneNumber: saved.displayPhoneNumber,
+      displayPhoneNumber: saved.displayPhoneNumber,
       verifyToken: saved.verifyToken,
       message: "WhatsApp Business account connected successfully",
     });
@@ -51,6 +55,7 @@ export async function POST(req: NextRequest) {
 // GET /api/whatsapp/embedded-signup — get config for the embedded signup widget
 export async function GET() {
   return NextResponse.json({
+    metaAppId: process.env.META_APP_ID,
     appId: process.env.META_APP_ID,
     configId: process.env.META_EMBEDDED_SIGNUP_CONFIG_ID,
   });

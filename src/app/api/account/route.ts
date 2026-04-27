@@ -23,6 +23,13 @@ export async function DELETE(req: NextRequest) {
   const dbUser = await prisma.user.findUnique({ where: { id: user.id } });
   if (!dbUser) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
+  if (dbUser.isSuperAdmin) {
+    return NextResponse.json(
+      { error: "The admin login is managed through environment variables and cannot be deleted from the app." },
+      { status: 403 }
+    );
+  }
+
   if (dbUser.hashedPassword) {
     if (!password) {
       return NextResponse.json({ error: "Password required" }, { status: 400 });

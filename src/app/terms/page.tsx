@@ -6,7 +6,7 @@ export default function TermsPage() {
     <div className="min-h-screen bg-white">
       <div className="max-w-3xl mx-auto px-4 py-16">
         <Link href="/" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-black mb-8">
-          <ArrowLeft className="w-4 h-4" /> Back to Home
+          <ArrowLeft className="w-4 h-4" /> Back to Login
         </Link>
 
         <h1 className="text-3xl font-bold mb-2">Terms of Service</h1>
@@ -42,9 +42,9 @@ export default function TermsPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-semibold mt-8 mb-3">5. Billing and Payment</h2>
+            <h2 className="text-xl font-semibold mt-8 mb-3">5. Internal Use</h2>
             <p className="text-gray-600 leading-relaxed">
-              Paid plans are billed on a recurring basis. You can cancel at any time; access continues until the end of the billing period. Refunds are provided at our discretion. All fees are in USD.
+              This deployment is operated as an internal client-management system. Commercial terms with end clients are handled outside the application.
             </p>
           </section>
 
@@ -65,7 +65,7 @@ export default function TermsPage() {
           <section>
             <h2 className="text-xl font-semibold mt-8 mb-3">8. Termination</h2>
             <p className="text-gray-600 leading-relaxed">
-              We reserve the right to suspend or terminate your account for violation of these terms. You may delete your account at any time through the dashboard settings.
+              We reserve the right to suspend or terminate access for violation of these terms. Workspace deletion is managed by the platform admin.
             </p>
           </section>
 

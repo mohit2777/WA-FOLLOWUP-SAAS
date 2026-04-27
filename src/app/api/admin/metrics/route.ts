@@ -8,7 +8,6 @@ export async function GET() {
   if (error) return error;
 
   const [
-    totalUsers,
     totalWorkspaces,
     totalLeads,
     totalConversations,
@@ -21,7 +20,6 @@ export async function GET() {
     recentLeads,
     recentMessages,
   ] = await Promise.all([
-    prisma.user.count(),
     prisma.workspace.count(),
     prisma.lead.count(),
     prisma.conversation.count(),
@@ -41,20 +39,8 @@ export async function GET() {
     }),
   ]);
 
-  // Subscription breakdown
-  const subscriptions = await prisma.subscription.groupBy({
-    by: ["plan"],
-    _count: true,
-  });
-
-  const planBreakdown = subscriptions.reduce(
-    (acc, s) => ({ ...acc, [s.plan.toLowerCase()]: s._count }),
-    {} as Record<string, number>
-  );
-
   return NextResponse.json({
     metrics: {
-      totalUsers,
       totalWorkspaces,
       totalLeads,
       totalConversations,
@@ -66,7 +52,6 @@ export async function GET() {
       activeVapi,
       recentLeads,
       recentMessages,
-      planBreakdown,
     },
   });
 }

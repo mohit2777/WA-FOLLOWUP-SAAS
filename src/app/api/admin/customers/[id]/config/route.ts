@@ -240,23 +240,6 @@ export async function PUT(
       });
       break;
     }
-
-    case "subscription":
-      await prisma.subscription.upsert({
-        where: { workspaceId },
-        create: {
-          workspaceId,
-          plan: body.plan || "TRIAL",
-          status: body.status || "ACTIVE",
-          stripeCustomerId: body.stripeCustomerId || `admin_${workspaceId}`,
-        },
-        update: {
-          plan: body.plan,
-          status: body.status,
-        },
-      });
-      break;
-
     default:
       return NextResponse.json({ error: "Invalid section" }, { status: 400 });
   }

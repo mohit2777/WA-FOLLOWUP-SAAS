@@ -4,7 +4,6 @@ const authConfig = {
   session: { strategy: "jwt" },
   pages: {
     signIn: "/login",
-    newUser: "/onboarding",
   },
   callbacks: {
     async jwt({ token, user }) {

@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 
 interface Metrics {
-  totalUsers: number;
   totalWorkspaces: number;
   totalLeads: number;
   totalConversations: number;
@@ -27,7 +26,6 @@ interface Metrics {
   activeVapi: number;
   recentLeads: number;
   recentMessages: number;
-  planBreakdown: Record<string, number>;
 }
 
 interface Expenditure {
@@ -35,7 +33,6 @@ interface Expenditure {
     whatsapp: number;
     calls: number;
     ai: number;
-    twilioNumbers: number;
     total: number;
   };
   lastMonth: {
@@ -78,7 +75,7 @@ export default function AdminDashboard() {
 
   const statCards = metrics
     ? [
-        { label: "Total Customers", value: metrics.totalWorkspaces, icon: Users, color: "text-blue-400" },
+        { label: "Total Clients", value: metrics.totalWorkspaces, icon: Users, color: "text-blue-400" },
         { label: "Total Leads", value: metrics.totalLeads, icon: Target, color: "text-green-400" },
         { label: "Total Messages", value: metrics.totalMessages, icon: MessageSquare, color: "text-purple-400" },
         { label: "Total Calls", value: metrics.totalCalls, icon: Phone, color: "text-orange-400" },
@@ -93,9 +90,9 @@ export default function AdminDashboard() {
     <div className="space-y-8">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-white">Platform Overview</h1>
+        <h1 className="text-2xl font-bold text-white">Admin Overview</h1>
         <p className="text-gray-400 mt-1">
-          Manage all customer accounts and monitor platform usage
+          Manage all client workspaces and monitor platform usage
         </p>
       </div>
 
@@ -144,23 +141,29 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          {/* Plan Breakdown */}
           <div className="mt-6 pt-4 border-t border-gray-800">
             <h3 className="text-sm font-medium text-gray-400 mb-3">
-              Subscription Plans
+              Platform Snapshot
             </h3>
-            <div className="space-y-2">
-              {metrics &&
-                Object.entries(metrics.planBreakdown).map(([plan, count]) => (
-                  <div key={plan} className="flex items-center justify-between">
-                    <span className="text-sm text-gray-300 capitalize">
-                      {plan}
-                    </span>
-                    <span className="text-sm font-medium text-white bg-gray-800 px-2 py-0.5 rounded">
-                      {count}
-                    </span>
-                  </div>
-                ))}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-gray-300">Conversations</span>
+                <span className="text-sm font-medium text-white bg-gray-800 px-2 py-0.5 rounded">
+                  {metrics?.totalConversations.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-gray-300">WhatsApp Connected</span>
+                <span className="text-sm font-medium text-white bg-gray-800 px-2 py-0.5 rounded">
+                  {metrics?.activeWhatsApp.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-gray-300">Vapi Connected</span>
+                <span className="text-sm font-medium text-white bg-gray-800 px-2 py-0.5 rounded">
+                  {metrics?.activeVapi.toLocaleString()}
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -198,12 +201,6 @@ export default function AdminDashboard() {
                     <span className="text-gray-300">AI Processing</span>
                     <span className="text-white font-medium">
                       ${expenditure.thisMonth.ai.toFixed(2)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-300">Twilio Numbers</span>
-                    <span className="text-white font-medium">
-                      ${expenditure.thisMonth.twilioNumbers.toFixed(2)}
                     </span>
                   </div>
                   <div className="flex justify-between pt-2 border-t border-gray-800">

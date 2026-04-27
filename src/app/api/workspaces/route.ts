@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { generateSlug } from "@/lib/utils";
 import { createAuditLog } from "@/lib/audit";
 import { setActiveWorkspaceId } from "@/lib/workspace";
-import { createTrialSubscription } from "@/lib/stripe";
+import { deleteWorkspaceCascade } from "@/lib/workspace-admin";
 
 // GET /api/workspaces — list all workspaces the user belongs to
 export async function GET() {
@@ -38,39 +37,10 @@ export async function GET() {
 
 // POST /api/workspaces — create a new workspace
 export async function POST(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  // S19: Limit workspace creation (max 5 per user)
-  const existingCount = await prisma.workspaceMember.count({
-    where: { userId: user.id!, role: "OWNER" },
-  });
-  if (existingCount >= 5) {
-    return NextResponse.json(
-      { error: "Maximum of 5 workspaces allowed. Please delete one to create another." },
-      { status: 403 }
-    );
-  }
-
-  const { name } = await req.json();
-  if (!name || typeof name !== "string" || name.trim().length < 2) {
-    return NextResponse.json({ error: "Workspace name must be at least 2 characters" }, { status: 400 });
-  }
-
-  const workspace = await prisma.workspace.create({
-    data: {
-      name: name.trim(),
-      slug: generateSlug(name) + "-" + Date.now().toString(36),
-      ownerId: user.id!,
-      members: {
-        create: { userId: user.id!, role: "OWNER" },
-      },
-    },
-  });
-
-  await createTrialSubscription(workspace.id);
-
-  return NextResponse.json(workspace, { status: 201 });
+  return NextResponse.json(
+    { error: "Create clients from the admin dashboard." },
+    { status: 403 }
+  );
 }
 
 // DELETE /api/workspaces — delete a workspace (owner only)
@@ -99,17 +69,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Only the workspace owner can delete it" }, { status: 403 });
   }
 
-  // Check this isn't the user's only workspace
-  const ownedCount = await prisma.workspaceMember.count({
-    where: { userId: user.id!, role: "OWNER" },
-  });
-  if (ownedCount <= 1) {
-    return NextResponse.json(
-      { error: "Cannot delete your only workspace. Create another one first, or delete your account." },
-      { status: 400 }
-    );
-  }
-
   const fallbackMembership = await prisma.workspaceMember.findFirst({
     where: {
       userId: user.id!,
@@ -131,30 +90,7 @@ export async function DELETE(req: NextRequest) {
 
   // Cascading delete in transaction
   await prisma.$transaction(async (tx) => {
-    await tx.message.deleteMany({ where: { conversation: { workspaceId } } });
-    await tx.conversation.deleteMany({ where: { workspaceId } });
-    await tx.booking.deleteMany({ where: { workspaceId } });
-    await tx.callLog.deleteMany({ where: { lead: { workspaceId } } });
-    await tx.sequenceEnrollment.deleteMany({ where: { sequence: { workspaceId } } });
-    await tx.sequenceNode.deleteMany({ where: { sequence: { workspaceId } } });
-    await tx.sequence.deleteMany({ where: { workspaceId } });
-    await tx.lead.deleteMany({ where: { workspaceId } });
-    await tx.knowledgeDocument.deleteMany({ where: { knowledgeBase: { workspaceId } } });
-    await tx.knowledgeBase.deleteMany({ where: { workspaceId } });
-    await tx.crmSyncLog.deleteMany({ where: { workspaceId } });
-    await tx.crmConfig.deleteMany({ where: { workspaceId } });
-    await tx.whatsAppConfig.deleteMany({ where: { workspaceId } });
-    await tx.vapiConfig.deleteMany({ where: { workspaceId } });
-    await tx.aIConfig.deleteMany({ where: { workspaceId } });
-    await tx.calendarConfig.deleteMany({ where: { workspaceId } });
-    await tx.workspaceInvitation.deleteMany({ where: { workspaceId } });
-    await tx.notificationPreference.deleteMany({ where: { workspaceId } });
-    await tx.workspaceMember.deleteMany({ where: { workspaceId } });
-    await tx.auditLog.deleteMany({ where: { workspaceId } });
-    await tx.subscription.deleteMany({ where: { workspaceId } });
-    await tx.usageRecord.deleteMany({ where: { workspaceId } });
-    await tx.apiKey.deleteMany({ where: { workspaceId } });
-    await tx.workspace.delete({ where: { id: workspaceId } });
+    await deleteWorkspaceCascade(tx, workspaceId);
   });
 
   if (fallbackMembership?.workspaceId) {

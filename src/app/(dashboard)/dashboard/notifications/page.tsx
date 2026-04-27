@@ -7,9 +7,6 @@ import {
   Users,
   GitBranch,
   Calendar,
-  BarChart3,
-  CreditCard,
-  UserPlus,
   Loader2,
   Save,
 } from "lucide-react";
@@ -79,8 +76,8 @@ const SECTIONS = [
     bgColor: "bg-orange-100",
     items: [
       { key: "weeklyDigest" as const, label: "Weekly Digest", desc: "Summary of leads, conversions, and activity each week" },
-      { key: "billingAlerts" as const, label: "Billing Alerts", desc: "Payment confirmations and plan change notifications" },
-      { key: "teamUpdates" as const, label: "Team Updates", desc: "When team members join, leave, or change roles" },
+      { key: "billingAlerts" as const, label: "System Alerts", desc: "Connection warnings, sync issues, and automation problems" },
+      { key: "teamUpdates" as const, label: "Client Access Changes", desc: "Workspace membership changes tracked by the admin" },
     ],
   },
 ];

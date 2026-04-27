@@ -36,7 +36,12 @@ export async function getCurrentWorkspace() {
     orderBy: { createdAt: "asc" },
   });
 
-  if (!membership) redirect("/onboarding");
+  if (!membership) {
+    if ((user as any).isSuperAdmin) {
+      redirect("/admin/customers");
+    }
+    redirect("/login");
+  }
   return membership.workspace;
 }
 

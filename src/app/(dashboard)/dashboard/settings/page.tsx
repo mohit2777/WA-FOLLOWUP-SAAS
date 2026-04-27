@@ -263,7 +263,7 @@ export default function SettingsPage() {
       }
 
       toast.success("Workspace deleted");
-      window.location.href = result.nextWorkspaceId ? "/dashboard" : "/onboarding";
+      window.location.href = result.nextWorkspaceId ? "/dashboard" : "/admin/customers";
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to delete workspace");
       setDeletingWorkspace(false);
@@ -275,8 +275,9 @@ export default function SettingsPage() {
     try {
       const configResp = await fetch("/api/whatsapp/embedded-signup");
       const configData = await configResp.json();
+      const metaAppId = configData.metaAppId || configData.appId;
 
-      if (!configData.metaAppId) {
+      if (!metaAppId) {
         toast.error("META_APP_ID is not configured.");
         setEmbeddedSignupLoading(false);
         return;
@@ -288,7 +289,7 @@ export default function SettingsPage() {
           script.src = "https://connect.facebook.net/en_US/sdk.js";
           script.onload = () => {
             (window as any).FB.init({
-              appId: configData.metaAppId,
+              appId: metaAppId,
               cookie: true,
               xfbml: true,
               version: "v21.0",

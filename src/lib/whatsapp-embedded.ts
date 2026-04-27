@@ -118,6 +118,7 @@ export async function saveEmbeddedSignupResult(
       wabaId: result.wabaId,
       accessToken: result.accessToken,
       verifyToken,
+      webhookSecret: process.env.META_APP_SECRET ?? null,
       displayPhoneNumber: result.displayPhoneNumber,
       metaAppId: process.env.META_APP_ID,
       embeddedSignupCompleted: true,
@@ -128,6 +129,8 @@ export async function saveEmbeddedSignupResult(
       businessAccountId: result.businessAccountId,
       wabaId: result.wabaId,
       accessToken: result.accessToken,
+      verifyToken,
+      webhookSecret: process.env.META_APP_SECRET ?? undefined,
       displayPhoneNumber: result.displayPhoneNumber,
       metaAppId: process.env.META_APP_ID,
       embeddedSignupCompleted: true,
@@ -142,7 +145,9 @@ export async function saveEmbeddedSignupResult(
  * Register the webhook URL for a specific WABA.
  */
 export async function registerWebhook(wabaId: string, accessToken: string) {
-  const webhookUrl = `${process.env.NEXTAUTH_URL}/api/webhooks/whatsapp`;
+  const webhookUrl = `${
+    (process.env.APP_URL || process.env.NEXTAUTH_URL || "http://localhost:3000").replace(/\/$/, "")
+  }/api/webhooks/whatsapp`;
 
   const res = await fetch(`${META_GRAPH_URL}/${wabaId}/subscribed_apps`, {
     method: "POST",
@@ -150,6 +155,7 @@ export async function registerWebhook(wabaId: string, accessToken: string) {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
+    body: JSON.stringify({ override_callback_uri: webhookUrl }),
   });
 
   if (!res.ok) {

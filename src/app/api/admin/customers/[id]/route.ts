@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { requireSuperAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
+import { deleteWorkspaceCascade } from "@/lib/workspace-admin";
+
+function getWorkspaceDescription(metadata: unknown) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    return "";
+  }
+
+  const description = (metadata as Record<string, unknown>).description;
+  return typeof description === "string" ? description : "";
+}
 
 // GET /api/admin/customers/[id] — full customer workspace details
 export async function GET(
@@ -13,8 +24,6 @@ export async function GET(
   const workspace = await prisma.workspace.findUnique({
     where: { id: params.id },
     include: {
-      owner: { select: { id: true, name: true, email: true, createdAt: true, image: true } },
-      subscription: true,
       members: {
         include: {
           user: { select: { id: true, name: true, email: true } },
@@ -66,13 +75,73 @@ export async function GET(
   return NextResponse.json({
     customer: {
       ...workspace,
+      description: getWorkspaceDescription(workspace.metadata),
       messageCount,
       callCount,
     },
   });
 }
 
-// DELETE /api/admin/customers/[id] — delete workspace (soft: just deactivate)
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const { error } = await requireSuperAdmin();
+  if (error) return error;
+
+  const body = await req.json();
+  const name =
+    typeof body.name === "string" && body.name.trim() ? body.name.trim() : null;
+  const description =
+    typeof body.description === "string" ? body.description.trim() : "";
+
+  if (!name) {
+    return NextResponse.json({ error: "Client name is required" }, { status: 400 });
+  }
+
+  const existing = await prisma.workspace.findUnique({
+    where: { id: params.id },
+    select: { metadata: true },
+  });
+
+  if (!existing) {
+    return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
+  }
+
+  const metadata =
+    existing.metadata && typeof existing.metadata === "object" && !Array.isArray(existing.metadata)
+      ? { ...(existing.metadata as Record<string, unknown>) }
+      : {};
+
+  if (description) {
+    metadata.description = description;
+  } else {
+    delete metadata.description;
+  }
+
+  const workspace = await prisma.workspace.update({
+    where: { id: params.id },
+    data: {
+      name,
+      metadata: metadata as Prisma.InputJsonValue,
+    },
+    select: {
+      id: true,
+      name: true,
+      metadata: true,
+    },
+  });
+
+  return NextResponse.json({
+    customer: {
+      id: workspace.id,
+      name: workspace.name,
+      description: getWorkspaceDescription(workspace.metadata),
+    },
+  });
+}
+
+// DELETE /api/admin/customers/[id] — delete workspace completely
 export async function DELETE(
   req: NextRequest,
   { params }: { params: { id: string } }
@@ -88,17 +157,9 @@ export async function DELETE(
     return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
   }
 
-  // Deactivate WhatsApp and Vapi configs
-  await Promise.all([
-    prisma.whatsAppConfig.updateMany({
-      where: { workspaceId: workspace.id },
-      data: { isActive: false },
-    }),
-    prisma.vapiConfig.updateMany({
-      where: { workspaceId: workspace.id },
-      data: { isActive: false },
-    }),
-  ]);
+  await prisma.$transaction(async (tx) => {
+    await deleteWorkspaceCascade(tx, workspace.id);
+  });
 
-  return NextResponse.json({ message: "Workspace deactivated" });
+  return NextResponse.json({ message: "Workspace deleted" });
 }

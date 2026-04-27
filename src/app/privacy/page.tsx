@@ -6,7 +6,7 @@ export default function PrivacyPage() {
     <div className="min-h-screen bg-white">
       <div className="max-w-3xl mx-auto px-4 py-16">
         <Link href="/" className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-black mb-8">
-          <ArrowLeft className="w-4 h-4" /> Back to Home
+          <ArrowLeft className="w-4 h-4" /> Back to Login
         </Link>
 
         <h1 className="text-3xl font-bold mb-2">Privacy Policy</h1>
@@ -16,14 +16,14 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold mt-8 mb-3">1. Information We Collect</h2>
             <p className="text-gray-600 leading-relaxed">
-              We collect: (a) account information (name, email, password hash); (b) lead data you import or create; (c) conversation logs from WhatsApp and AI calls; (d) usage data and analytics; (e) payment information processed securely by Stripe.
+              We collect: (a) admin and operator account information; (b) lead data you import or create; (c) conversation logs from WhatsApp and AI calls; (d) usage data and analytics; (e) client configuration data needed to operate integrations.
             </p>
           </section>
 
           <section>
             <h2 className="text-xl font-semibold mt-8 mb-3">2. How We Use Your Data</h2>
             <p className="text-gray-600 leading-relaxed">
-              We use your data to: (a) provide and improve the Service; (b) send follow-up sequences and AI calls on your behalf; (c) process payments; (d) communicate service updates; (e) generate anonymized analytics.
+              We use your data to: (a) provide and improve the Service; (b) send follow-up sequences and AI calls on your behalf; (c) communicate service updates; (d) generate anonymized analytics; (e) operate connected providers such as WhatsApp, Vapi, CRM, and calendar systems.
             </p>
           </section>
 
@@ -37,7 +37,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold mt-8 mb-3">4. Third-Party Services</h2>
             <p className="text-gray-600 leading-relaxed">
-              We integrate with: (a) WhatsApp Business API for messaging; (b) Vapi for voice calls; (c) Stripe for payments; (d) OpenAI for lead qualification. Each operates under their own privacy policies.
+              We integrate with: (a) WhatsApp Business API for messaging; (b) Vapi for voice calls; (c) LLM providers such as OpenAI, Anthropic, or Google for AI behavior; (d) CRM and calendar providers when enabled. Each operates under their own privacy policies.
             </p>
           </section>
 
@@ -51,14 +51,14 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-xl font-semibold mt-8 mb-3">6. Data Retention</h2>
             <p className="text-gray-600 leading-relaxed">
-              We retain your data for as long as your account is active. When you delete your account, all associated data is permanently removed within 30 days.
+              We retain your data for as long as the workspace remains active. When a workspace is deleted by the platform admin, associated data is removed according to operational retention rules.
             </p>
           </section>
 
           <section>
             <h2 className="text-xl font-semibold mt-8 mb-3">7. Your Rights</h2>
             <p className="text-gray-600 leading-relaxed">
-              You have the right to: (a) access your data via the data export feature; (b) correct inaccurate data; (c) delete your account and all data; (d) export your data in a portable format (CSV/JSON). These features are available in your dashboard settings.
+              You have the right to: (a) access your data via the data export feature; (b) correct inaccurate data; (c) request workspace deletion through the platform admin; (d) export your data in a portable format (CSV/JSON).
             </p>
           </section>
 
