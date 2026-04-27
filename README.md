@@ -91,6 +91,13 @@ docker run -d --name leadflow-postgres \
   -e POSTGRES_DB=leadflow \
   -p 54329:5432 \
   pgvector/pgvector:pg16
+
+On Vercel Hobby, this project uses GitHub Actions instead of Vercel Cron for the
+5-minute sequence worker. Configure these GitHub repository secrets before going
+live:
+
+- `CRON_TARGET_URL` = your deployed app base URL, for example `https://your-app.vercel.app`
+- `CRON_SECRET` = the same value you configure in the app runtime environment
 ```
 
 ### WhatsApp Setup
