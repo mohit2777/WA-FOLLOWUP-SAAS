@@ -146,7 +146,12 @@ export default function KnowledgeBasePage() {
         throw new Error(await readErrorMessage(res, "Upload failed"));
       }
 
-      toast.success("Document added and queued for embedding");
+      const doc = await res.json();
+      toast.success(
+        doc?.status === "READY"
+          ? "Document added and embedded"
+          : "Document added and queued for embedding"
+      );
       resetUploadForm();
       fetchBases();
     } catch (error) {
@@ -178,7 +183,12 @@ export default function KnowledgeBasePage() {
         throw new Error(await readErrorMessage(res, "Upload failed"));
       }
 
-      toast.success("File uploaded and queued for embedding");
+      const doc = await res.json();
+      toast.success(
+        doc?.status === "READY"
+          ? "File uploaded and embedded"
+          : "File uploaded and queued for embedding"
+      );
       resetUploadForm();
       fetchBases();
     } catch (error) {

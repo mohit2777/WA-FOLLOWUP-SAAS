@@ -1003,38 +1003,58 @@ export async function processKnowledgeDocument(data: {
   documentId: string;
   workspaceId: string;
 }) {
-  const doc = await prisma.knowledgeDocument.findUnique({
-    where: { id: data.documentId },
-    include: { knowledgeBase: true },
-  });
-  if (!doc) throw new Error("Document not found");
+  try {
+    const doc = await prisma.knowledgeDocument.findUnique({
+      where: { id: data.documentId },
+      include: { knowledgeBase: true },
+    });
+    if (!doc) throw new Error("Document not found");
 
-  const aiConfig = await prisma.aIConfig.findUnique({
-    where: { workspaceId: data.workspaceId },
-    select: { provider: true, apiKey: true },
-  });
+    const aiConfig = await prisma.aIConfig.findUnique({
+      where: { workspaceId: data.workspaceId },
+      select: { provider: true, apiKey: true },
+    });
 
-  const embeddingApiKey = await resolveEmbeddingApiKey(data.workspaceId, aiConfig);
-  const processOptions = {
-    title: doc.title,
-    label: doc.label,
-    guide: doc.guide,
-    sourceType: doc.sourceType,
-    fileName: doc.fileName,
-    mimeType: doc.mimeType,
-  };
+    const embeddingApiKey = await resolveEmbeddingApiKey(data.workspaceId, aiConfig);
+    const processOptions = {
+      title: doc.title,
+      label: doc.label,
+      guide: doc.guide,
+      sourceType: doc.sourceType,
+      fileName: doc.fileName,
+      mimeType: doc.mimeType,
+    };
 
-  if (doc.sourceType === "TEXT" && doc.content) {
-    await processTextDocument(doc.id, doc.content, embeddingApiKey, processOptions);
-  } else if (doc.sourceType === "PDF" && doc.fileUrl) {
-    const buffer = await readKnowledgeBaseFile(doc.fileUrl);
-    await processPDFDocument(doc.id, buffer, embeddingApiKey, processOptions);
-  } else if (doc.sourceType === "CSV" && doc.fileUrl) {
-    const buffer = await readKnowledgeBaseFile(doc.fileUrl);
-    await processCSVDocument(doc.id, buffer, embeddingApiKey, processOptions);
-  } else if (doc.sourceType === "TXT" && doc.fileUrl) {
-    const buffer = await readKnowledgeBaseFile(doc.fileUrl);
-    await processTXTDocument(doc.id, buffer, embeddingApiKey, processOptions);
+    if (doc.sourceType === "TEXT" && doc.content) {
+      await processTextDocument(doc.id, doc.content, embeddingApiKey, processOptions);
+      return;
+    }
+
+    if (doc.sourceType === "PDF" && doc.fileUrl) {
+      const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+      await processPDFDocument(doc.id, buffer, embeddingApiKey, processOptions);
+      return;
+    }
+
+    if (doc.sourceType === "CSV" && doc.fileUrl) {
+      const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+      await processCSVDocument(doc.id, buffer, embeddingApiKey, processOptions);
+      return;
+    }
+
+    if (doc.sourceType === "TXT" && doc.fileUrl) {
+      const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+      await processTXTDocument(doc.id, buffer, embeddingApiKey, processOptions);
+      return;
+    }
+
+    throw new Error("Document content is missing or unsupported for processing.");
+  } catch (error) {
+    await prisma.knowledgeDocument.updateMany({
+      where: { id: data.documentId },
+      data: { status: "FAILED" },
+    });
+    throw error;
   }
 }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
+import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
 import { prisma } from "@/lib/db";
 import {
   hasSupabaseStorageConfig,
@@ -76,6 +77,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Knowledge base not found" }, { status: 404 });
     }
 
+    const aiConfig = await prisma.aIConfig.findUnique({
+      where: { workspaceId: membership.workspaceId },
+      select: { provider: true, apiKey: true },
+    });
+
+    try {
+      await resolveEmbeddingApiKey(membership.workspaceId, aiConfig);
+    } catch (error) {
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "Embeddings are not configured for this workspace.",
+        },
+        { status: 400 }
+      );
+    }
+
     let fileUrl: string | undefined;
     let fileSize: number | undefined;
     let fileName: string | undefined;
@@ -128,12 +148,29 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    processKnowledgeDocument({
-      documentId: doc.id,
-      workspaceId: membership.workspaceId,
-    }).catch((error) => console.error("Document processing error:", error));
+    try {
+      await processKnowledgeDocument({
+        documentId: doc.id,
+        workspaceId: membership.workspaceId,
+      });
+    } catch (error) {
+      console.error("Document processing error:", error);
+      return NextResponse.json(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "Document processing failed.",
+        },
+        { status: 500 }
+      );
+    }
 
-    return NextResponse.json(doc, { status: 201 });
+    const processedDoc = await prisma.knowledgeDocument.findUnique({
+      where: { id: doc.id },
+    });
+
+    return NextResponse.json(processedDoc || doc, { status: 201 });
   } catch (error) {
     console.error("Knowledge base upload error:", error);
     return NextResponse.json(
