@@ -15,6 +15,7 @@ import {
   Users,
   Wifi,
 } from "lucide-react";
+import CustomerAccessManager from "@/components/admin/customer-access-manager";
 
 interface CustomerDetail {
   id: string;
@@ -93,7 +94,7 @@ interface ConfigData {
   } | null;
 }
 
-type Tab = "overview" | "whatsapp" | "vapi" | "ai";
+type Tab = "overview" | "access" | "whatsapp" | "vapi" | "ai";
 
 export default function CustomerDetailPage() {
   const params = useParams();
@@ -376,12 +377,13 @@ export default function CustomerDetailPage() {
         </div>
       ) : null}
 
-      <div className="flex gap-2 border-b border-gray-800">
-        {[
-          { id: "overview", label: "Overview" },
-          { id: "whatsapp", label: "WhatsApp" },
-          { id: "vapi", label: "Vapi" },
-          { id: "ai", label: "AI" },
+        <div className="flex gap-2 border-b border-gray-800">
+          {[
+            { id: "overview", label: "Overview" },
+            { id: "access", label: "Access" },
+            { id: "whatsapp", label: "WhatsApp" },
+            { id: "vapi", label: "Vapi" },
+            { id: "ai", label: "AI" },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -452,6 +454,13 @@ export default function CustomerDetailPage() {
               </div>
             </OverviewCard>
           </div>
+        )}
+
+        {activeTab === "access" && (
+          <CustomerAccessManager
+            workspaceId={customer.id}
+            workspaceName={customer.name}
+          />
         )}
 
         {activeTab === "whatsapp" && (

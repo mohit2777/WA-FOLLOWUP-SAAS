@@ -164,6 +164,7 @@ export default function LeadsPage() {
                       >
                         <div className="relative shrink-0">
                           {lead.profilePictureUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={lead.profilePictureUrl}
                               alt={lead.name || lead.whatsappName || "Lead"}

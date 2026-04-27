@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
 import { createAuditLog } from "@/lib/audit";
 import { createHash, randomBytes } from "crypto";
+import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 
 function hashKey(key: string): string {
   return createHash("sha256").update(key).digest("hex");
@@ -13,8 +14,13 @@ export async function GET(request: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    const membership = await getWorkspaceForAPI(user.id!);
-    if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+    const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+    if (!membership) {
+      return NextResponse.json(
+        { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+        { status: error === "Forbidden" ? 403 : 404 }
+      );
+    }
 
     const keys = await prisma.apiKey.findMany({
       where: { workspaceId: membership.workspaceId },
@@ -43,8 +49,13 @@ export async function POST(request: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    const membership = await getWorkspaceForAPI(user.id!);
-    if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+    const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+    if (!membership) {
+      return NextResponse.json(
+        { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+        { status: error === "Forbidden" ? 403 : 404 }
+      );
+    }
 
     const body = await request.json();
     const { name, expiresInDays } = body;
@@ -113,8 +124,13 @@ export async function DELETE(request: NextRequest) {
   try {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    const membership = await getWorkspaceForAPI(user.id!);
-    if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+    const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+    if (!membership) {
+      return NextResponse.json(
+        { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+        { status: error === "Forbidden" ? 403 : 404 }
+      );
+    }
 
     const { searchParams } = new URL(request.url);
     const keyId = searchParams.get("id");

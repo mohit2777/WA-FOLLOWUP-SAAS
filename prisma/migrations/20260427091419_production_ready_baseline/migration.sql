@@ -1,0 +1,983 @@
+-- CreateExtension
+CREATE EXTENSION IF NOT EXISTS "vector";
+
+-- CreateEnum
+CREATE TYPE "InviteStatus" AS ENUM ('PENDING', 'ACCEPTED', 'EXPIRED', 'REVOKED');
+
+-- CreateEnum
+CREATE TYPE "MemberRole" AS ENUM ('OWNER', 'ADMIN', 'MEMBER');
+
+-- CreateEnum
+CREATE TYPE "CalendarProvider" AS ENUM ('GOOGLE', 'OUTLOOK', 'CALENDLY');
+
+-- CreateEnum
+CREATE TYPE "LLMProvider" AS ENUM ('OPENAI', 'ANTHROPIC', 'GEMINI');
+
+-- CreateEnum
+CREATE TYPE "LeadStatus" AS ENUM ('NEW', 'QUALIFYING', 'QUALIFIED', 'INTERESTED', 'NOT_INTERESTED', 'BOOKED', 'CONVERTED', 'LOST');
+
+-- CreateEnum
+CREATE TYPE "ConversationChannel" AS ENUM ('WHATSAPP', 'AI_CALL');
+
+-- CreateEnum
+CREATE TYPE "MessageRole" AS ENUM ('USER', 'ASSISTANT', 'SYSTEM');
+
+-- CreateEnum
+CREATE TYPE "DeliveryStatus" AS ENUM ('QUEUED', 'SENT', 'DELIVERED', 'READ', 'FAILED');
+
+-- CreateEnum
+CREATE TYPE "TemplateCategory" AS ENUM ('MARKETING', 'UTILITY', 'AUTHENTICATION');
+
+-- CreateEnum
+CREATE TYPE "TemplateStatus" AS ENUM ('DRAFT', 'PENDING', 'APPROVED', 'REJECTED', 'PAUSED', 'DISABLED');
+
+-- CreateEnum
+CREATE TYPE "NodeType" AS ENUM ('TRIGGER', 'WAIT', 'SEND_MESSAGE', 'SCHEDULED_MESSAGE', 'AI_CALL', 'END');
+
+-- CreateEnum
+CREATE TYPE "EnrollmentStatus" AS ENUM ('ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELLED');
+
+-- CreateEnum
+CREATE TYPE "AutomationStatus" AS ENUM ('ACTIVE', 'PAUSED', 'WAITING_FOR_REPLY', 'WAITING_FOR_CALL_RESULT', 'HANDOFF_REQUIRED', 'STOPPED', 'COMPLETED');
+
+-- CreateEnum
+CREATE TYPE "HandoffReason" AS ENUM ('LOW_CONFIDENCE', 'NO_RAG_MATCH', 'DELIVERY_FAILURE', 'TEMPLATE_NOT_APPROVED', 'BOOKING_CONFLICT', 'CUSTOMER_REQUESTED_HUMAN', 'HIGH_VALUE_LEAD', 'COMPLIANCE_RISK');
+
+-- CreateEnum
+CREATE TYPE "AutomationJobType" AS ENUM ('PROCESS_INBOUND_MESSAGE', 'ADVANCE_SEQUENCE', 'SEND_WHATSAPP_MESSAGE', 'START_VAPI_CALL', 'PROCESS_VAPI_RESULT', 'ATTEMPT_BOOKING', 'SYNC_TEMPLATE_STATUS', 'RECONCILE_WHATSAPP_MESSAGE', 'RECONCILE_VAPI_CALL', 'CRM_SYNC');
+
+-- CreateEnum
+CREATE TYPE "AutomationJobStatus" AS ENUM ('PENDING', 'LEASED', 'SUCCEEDED', 'FAILED', 'DEAD_LETTER');
+
+-- CreateEnum
+CREATE TYPE "ProviderEventSource" AS ENUM ('WHATSAPP', 'VAPI');
+
+-- CreateEnum
+CREATE TYPE "ProviderProcessStatus" AS ENUM ('PENDING', 'PROCESSED', 'FAILED');
+
+-- CreateEnum
+CREATE TYPE "CallProvider" AS ENUM ('VAPI', 'LEGACY');
+
+-- CreateEnum
+CREATE TYPE "CallStatus" AS ENUM ('INITIATED', 'RINGING', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'NO_ANSWER');
+
+-- CreateEnum
+CREATE TYPE "CallOutcome" AS ENUM ('BOOKED', 'INTERESTED', 'NOT_INTERESTED', 'CALLBACK_REQUESTED', 'VOICEMAIL');
+
+-- CreateEnum
+CREATE TYPE "BookingSource" AS ENUM ('WHATSAPP', 'VAPI', 'MANUAL');
+
+-- CreateEnum
+CREATE TYPE "BookingStatus" AS ENUM ('CONFIRMED', 'CANCELLED', 'COMPLETED', 'NO_SHOW');
+
+-- CreateEnum
+CREATE TYPE "DocumentSource" AS ENUM ('TEXT', 'PDF', 'CSV', 'TXT', 'URL');
+
+-- CreateEnum
+CREATE TYPE "DocumentStatus" AS ENUM ('PROCESSING', 'READY', 'FAILED');
+
+-- CreateEnum
+CREATE TYPE "CrmProvider" AS ENUM ('SALESFORCE', 'HUBSPOT', 'LEADSQUARED');
+
+-- CreateEnum
+CREATE TYPE "CrmSyncAction" AS ENUM ('CREATE_LEAD', 'UPDATE_LEAD', 'CREATE_CONTACT', 'CREATE_DEAL');
+
+-- CreateEnum
+CREATE TYPE "CrmSyncStatus" AS ENUM ('PENDING', 'SUCCESS', 'FAILED', 'RETRYING');
+
+-- CreateTable
+CREATE TABLE "User" (
+    "id" TEXT NOT NULL,
+    "name" TEXT,
+    "email" TEXT NOT NULL,
+    "loginId" TEXT,
+    "emailVerified" TIMESTAMP(3),
+    "hashedPassword" TEXT,
+    "image" TEXT,
+    "isSuperAdmin" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "User_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Account" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "type" TEXT NOT NULL,
+    "provider" TEXT NOT NULL,
+    "providerAccountId" TEXT NOT NULL,
+    "refresh_token" TEXT,
+    "access_token" TEXT,
+    "expires_at" INTEGER,
+    "token_type" TEXT,
+    "scope" TEXT,
+    "id_token" TEXT,
+    "session_state" TEXT,
+
+    CONSTRAINT "Account_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Session" (
+    "id" TEXT NOT NULL,
+    "sessionToken" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "expires" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Session_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "VerificationToken" (
+    "identifier" TEXT NOT NULL,
+    "token" TEXT NOT NULL,
+    "expires" TIMESTAMP(3) NOT NULL
+);
+
+-- CreateTable
+CREATE TABLE "PasswordResetToken" (
+    "id" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "token" TEXT NOT NULL,
+    "expires" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "PasswordResetToken_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "EmailVerificationToken" (
+    "id" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "token" TEXT NOT NULL,
+    "expires" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "EmailVerificationToken_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Workspace" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "slug" TEXT NOT NULL,
+    "ownerId" TEXT NOT NULL,
+    "metadata" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Workspace_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "WorkspaceMember" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "role" "MemberRole" NOT NULL DEFAULT 'MEMBER',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "WorkspaceMember_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "WorkspaceInvitation" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "email" TEXT NOT NULL,
+    "role" "MemberRole" NOT NULL DEFAULT 'MEMBER',
+    "token" TEXT NOT NULL,
+    "invitedBy" TEXT NOT NULL,
+    "status" "InviteStatus" NOT NULL DEFAULT 'PENDING',
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "WorkspaceInvitation_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "WhatsAppConfig" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "phoneNumberId" TEXT NOT NULL,
+    "businessAccountId" TEXT NOT NULL,
+    "wabaId" TEXT,
+    "accessToken" TEXT NOT NULL,
+    "verifyToken" TEXT NOT NULL,
+    "webhookSecret" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT false,
+    "embeddedSignupCompleted" BOOLEAN NOT NULL DEFAULT false,
+    "metaAppId" TEXT,
+    "displayPhoneNumber" TEXT,
+
+    CONSTRAINT "WhatsAppConfig_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "VapiConfig" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "apiKey" TEXT NOT NULL,
+    "publicKey" TEXT,
+    "phoneNumberId" TEXT,
+    "assistantName" TEXT,
+    "assistantId" TEXT,
+    "modelProvider" TEXT NOT NULL DEFAULT 'openai',
+    "modelName" TEXT NOT NULL DEFAULT 'gpt-4o',
+    "voiceProvider" TEXT NOT NULL DEFAULT 'vapi',
+    "voiceId" TEXT NOT NULL DEFAULT 'Elliot',
+    "transcriberProvider" TEXT NOT NULL DEFAULT 'deepgram',
+    "transcriberModel" TEXT NOT NULL DEFAULT 'nova-3',
+    "language" TEXT NOT NULL DEFAULT 'en',
+    "firstMessage" TEXT,
+    "voicemailMessage" TEXT,
+    "endCallMessage" TEXT,
+    "systemPrompt" TEXT,
+    "customKeywords" TEXT[],
+    "customKeyterms" TEXT[],
+    "assistantLastSyncedAt" TIMESTAMP(3),
+    "assistantSyncError" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "VapiConfig_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CalendarConfig" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "provider" "CalendarProvider" NOT NULL,
+    "accessToken" TEXT NOT NULL,
+    "refreshToken" TEXT,
+    "calendarId" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT false,
+    "expiresAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "CalendarConfig_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "AIConfig" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "provider" "LLMProvider" NOT NULL DEFAULT 'OPENAI',
+    "apiKey" TEXT NOT NULL,
+    "model" TEXT NOT NULL DEFAULT 'gpt-4o',
+    "chatSystemPrompt" TEXT,
+    "followUpPrompt" TEXT,
+    "qualificationCriteria" JSONB,
+
+    CONSTRAINT "AIConfig_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Lead" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "whatsappPhone" TEXT NOT NULL,
+    "whatsappName" TEXT,
+    "name" TEXT,
+    "email" TEXT,
+    "profilePictureUrl" TEXT,
+    "company" TEXT,
+    "status" "LeadStatus" NOT NULL DEFAULT 'NEW',
+    "score" INTEGER NOT NULL DEFAULT 0,
+    "tags" TEXT[],
+    "metadata" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Lead_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Conversation" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "leadId" TEXT NOT NULL,
+    "channel" "ConversationChannel" NOT NULL DEFAULT 'WHATSAPP',
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "isAiEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Conversation_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Message" (
+    "id" TEXT NOT NULL,
+    "conversationId" TEXT NOT NULL,
+    "role" "MessageRole" NOT NULL,
+    "content" TEXT NOT NULL,
+    "whatsappMsgId" TEXT,
+    "metadata" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Message_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "OutboundMessage" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "leadId" TEXT NOT NULL,
+    "conversationId" TEXT,
+    "provider" TEXT NOT NULL,
+    "channel" TEXT NOT NULL,
+    "externalMessageId" TEXT,
+    "templateId" TEXT,
+    "templateName" TEXT,
+    "sendMode" TEXT NOT NULL,
+    "status" "DeliveryStatus" NOT NULL DEFAULT 'QUEUED',
+    "content" TEXT NOT NULL,
+    "variableData" JSONB,
+    "failedReason" TEXT,
+    "sentAt" TIMESTAMP(3),
+    "deliveredAt" TIMESTAMP(3),
+    "readAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "OutboundMessage_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "WhatsAppTemplate" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "displayName" TEXT NOT NULL,
+    "category" "TemplateCategory" NOT NULL DEFAULT 'MARKETING',
+    "language" TEXT NOT NULL DEFAULT 'en',
+    "status" "TemplateStatus" NOT NULL DEFAULT 'DRAFT',
+    "headerText" TEXT,
+    "bodyText" TEXT NOT NULL,
+    "footerText" TEXT,
+    "variables" JSONB,
+    "metaTemplateId" TEXT,
+    "rejectionReason" TEXT,
+    "isPrebuilt" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "WhatsAppTemplate_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Sequence" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT false,
+    "isDefault" BOOLEAN NOT NULL DEFAULT false,
+    "flowData" JSONB NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Sequence_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "SequenceNode" (
+    "id" TEXT NOT NULL,
+    "sequenceId" TEXT NOT NULL,
+    "nodeId" TEXT NOT NULL,
+    "type" "NodeType" NOT NULL,
+    "config" JSONB NOT NULL,
+    "position" JSONB NOT NULL,
+    "order" INTEGER NOT NULL DEFAULT 0,
+
+    CONSTRAINT "SequenceNode_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "SequenceEnrollment" (
+    "id" TEXT NOT NULL,
+    "sequenceId" TEXT NOT NULL,
+    "leadId" TEXT NOT NULL,
+    "currentNodeId" TEXT,
+    "status" "EnrollmentStatus" NOT NULL DEFAULT 'ACTIVE',
+    "startedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "completedAt" TIMESTAMP(3),
+    "pausedAt" TIMESTAMP(3),
+    "metadata" JSONB,
+
+    CONSTRAINT "SequenceEnrollment_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "LeadAutomationState" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "leadId" TEXT NOT NULL,
+    "status" "AutomationStatus" NOT NULL DEFAULT 'ACTIVE',
+    "activeSequenceId" TEXT,
+    "activeEnrollmentId" TEXT,
+    "currentStepKey" TEXT,
+    "lastInboundAt" TIMESTAMP(3),
+    "lastOutboundAt" TIMESTAMP(3),
+    "nextActionAt" TIMESTAMP(3),
+    "replyRequired" BOOLEAN NOT NULL DEFAULT false,
+    "quietHoursDeferredUntil" TIMESTAMP(3),
+    "handoffReason" "HandoffReason",
+    "lastAiConfidence" DOUBLE PRECISION,
+    "lastAiDecision" JSONB,
+    "metadata" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "LeadAutomationState_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "AutomationJob" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "leadId" TEXT,
+    "type" "AutomationJobType" NOT NULL,
+    "status" "AutomationJobStatus" NOT NULL DEFAULT 'PENDING',
+    "priority" INTEGER NOT NULL DEFAULT 100,
+    "runAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "leaseExpiresAt" TIMESTAMP(3),
+    "attempts" INTEGER NOT NULL DEFAULT 0,
+    "maxAttempts" INTEGER NOT NULL DEFAULT 6,
+    "dedupeKey" TEXT,
+    "payload" JSONB NOT NULL,
+    "lastError" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "AutomationJob_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ProviderEvent" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT,
+    "provider" "ProviderEventSource" NOT NULL,
+    "externalEventId" TEXT NOT NULL,
+    "eventType" TEXT NOT NULL,
+    "payload" JSONB NOT NULL,
+    "receivedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "processedAt" TIMESTAMP(3),
+    "processStatus" "ProviderProcessStatus" NOT NULL DEFAULT 'PENDING',
+    "error" TEXT,
+
+    CONSTRAINT "ProviderEvent_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CallLog" (
+    "id" TEXT NOT NULL,
+    "leadId" TEXT NOT NULL,
+    "providerCallId" TEXT NOT NULL,
+    "provider" "CallProvider" NOT NULL DEFAULT 'VAPI',
+    "status" "CallStatus" NOT NULL DEFAULT 'INITIATED',
+    "duration" INTEGER,
+    "transcript" TEXT,
+    "summary" TEXT,
+    "outcome" "CallOutcome",
+    "recordingUrl" TEXT,
+    "metadata" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "endedAt" TIMESTAMP(3),
+
+    CONSTRAINT "CallLog_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Booking" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "leadId" TEXT NOT NULL,
+    "calendarEventId" TEXT,
+    "title" TEXT NOT NULL,
+    "startTime" TIMESTAMP(3) NOT NULL,
+    "endTime" TIMESTAMP(3) NOT NULL,
+    "meetingLink" TEXT,
+    "notes" TEXT,
+    "source" "BookingSource" NOT NULL DEFAULT 'WHATSAPP',
+    "metadata" JSONB,
+    "status" "BookingStatus" NOT NULL DEFAULT 'CONFIRMED',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Booking_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "KnowledgeBase" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "KnowledgeBase_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "KnowledgeDocument" (
+    "id" TEXT NOT NULL,
+    "knowledgeBaseId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "label" TEXT,
+    "guide" TEXT,
+    "sourceType" "DocumentSource" NOT NULL,
+    "content" TEXT,
+    "fileUrl" TEXT,
+    "fileName" TEXT,
+    "fileSize" INTEGER,
+    "mimeType" TEXT,
+    "chunkCount" INTEGER NOT NULL DEFAULT 0,
+    "status" "DocumentStatus" NOT NULL DEFAULT 'PROCESSING',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "KnowledgeDocument_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "DocumentChunk" (
+    "id" TEXT NOT NULL,
+    "documentId" TEXT NOT NULL,
+    "content" TEXT NOT NULL,
+    "embedding" vector(1536),
+    "metadata" JSONB,
+    "chunkIndex" INTEGER NOT NULL,
+
+    CONSTRAINT "DocumentChunk_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CrmConfig" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "provider" "CrmProvider" NOT NULL,
+    "apiKey" TEXT NOT NULL,
+    "instanceUrl" TEXT,
+    "refreshToken" TEXT,
+    "accessToken" TEXT,
+    "isActive" BOOLEAN NOT NULL DEFAULT false,
+    "syncOnQualify" BOOLEAN NOT NULL DEFAULT true,
+    "syncOnBooked" BOOLEAN NOT NULL DEFAULT true,
+    "fieldMapping" JSONB,
+    "minScoreToSync" INTEGER NOT NULL DEFAULT 70,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "CrmConfig_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CrmSyncLog" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "leadId" TEXT NOT NULL,
+    "provider" "CrmProvider" NOT NULL,
+    "crmRecordId" TEXT,
+    "action" "CrmSyncAction" NOT NULL,
+    "status" "CrmSyncStatus" NOT NULL DEFAULT 'PENDING',
+    "payload" JSONB,
+    "response" JSONB,
+    "errorMessage" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "CrmSyncLog_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Subscription" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "stripeCustomerId" TEXT NOT NULL,
+    "stripeSubscriptionId" TEXT,
+    "stripePriceId" TEXT,
+    "plan" TEXT NOT NULL DEFAULT 'FREE',
+    "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+    "currentPeriodStart" TIMESTAMP(3),
+    "currentPeriodEnd" TIMESTAMP(3),
+    "cancelAtPeriodEnd" BOOLEAN NOT NULL DEFAULT false,
+    "trialEndsAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Subscription_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "UsageRecord" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "metric" TEXT NOT NULL,
+    "count" INTEGER NOT NULL DEFAULT 0,
+    "period" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "UsageRecord_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "AuditLog" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "userId" TEXT,
+    "action" TEXT NOT NULL,
+    "resource" TEXT NOT NULL,
+    "resourceId" TEXT,
+    "details" TEXT,
+    "ipAddress" TEXT,
+    "userAgent" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "AuditLog_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ApiKey" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "keyHash" TEXT NOT NULL,
+    "keyPrefix" TEXT NOT NULL,
+    "lastUsedAt" TIMESTAMP(3),
+    "expiresAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdBy" TEXT NOT NULL,
+
+    CONSTRAINT "ApiKey_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "NotificationPreference" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "newLead" BOOLEAN NOT NULL DEFAULT true,
+    "leadQualified" BOOLEAN NOT NULL DEFAULT true,
+    "leadScoreChange" BOOLEAN NOT NULL DEFAULT false,
+    "sequenceComplete" BOOLEAN NOT NULL DEFAULT true,
+    "sequenceFailed" BOOLEAN NOT NULL DEFAULT true,
+    "newBooking" BOOLEAN NOT NULL DEFAULT true,
+    "bookingReminder" BOOLEAN NOT NULL DEFAULT true,
+    "weeklyDigest" BOOLEAN NOT NULL DEFAULT true,
+    "billingAlerts" BOOLEAN NOT NULL DEFAULT true,
+    "teamUpdates" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "NotificationPreference_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "SecurityThrottle" (
+    "id" TEXT NOT NULL,
+    "key" TEXT NOT NULL,
+    "scope" TEXT NOT NULL,
+    "count" INTEGER NOT NULL DEFAULT 0,
+    "resetAt" TIMESTAMP(3) NOT NULL,
+    "blockedUntil" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "SecurityThrottle_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_loginId_key" ON "User"("loginId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Account_provider_providerAccountId_key" ON "Account"("provider", "providerAccountId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Session_sessionToken_key" ON "Session"("sessionToken");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "VerificationToken_token_key" ON "VerificationToken"("token");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "VerificationToken_identifier_token_key" ON "VerificationToken"("identifier", "token");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "PasswordResetToken_token_key" ON "PasswordResetToken"("token");
+
+-- CreateIndex
+CREATE INDEX "PasswordResetToken_email_idx" ON "PasswordResetToken"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "EmailVerificationToken_token_key" ON "EmailVerificationToken"("token");
+
+-- CreateIndex
+CREATE INDEX "EmailVerificationToken_email_idx" ON "EmailVerificationToken"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Workspace_slug_key" ON "Workspace"("slug");
+
+-- CreateIndex
+CREATE INDEX "Workspace_ownerId_idx" ON "Workspace"("ownerId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "WorkspaceMember_workspaceId_userId_key" ON "WorkspaceMember"("workspaceId", "userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "WorkspaceInvitation_token_key" ON "WorkspaceInvitation"("token");
+
+-- CreateIndex
+CREATE INDEX "WorkspaceInvitation_token_idx" ON "WorkspaceInvitation"("token");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "WorkspaceInvitation_workspaceId_email_key" ON "WorkspaceInvitation"("workspaceId", "email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "WhatsAppConfig_workspaceId_key" ON "WhatsAppConfig"("workspaceId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "VapiConfig_workspaceId_key" ON "VapiConfig"("workspaceId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "CalendarConfig_workspaceId_provider_key" ON "CalendarConfig"("workspaceId", "provider");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AIConfig_workspaceId_key" ON "AIConfig"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "Lead_workspaceId_status_idx" ON "Lead"("workspaceId", "status");
+
+-- CreateIndex
+CREATE INDEX "Lead_workspaceId_createdAt_idx" ON "Lead"("workspaceId", "createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Lead_workspaceId_whatsappPhone_key" ON "Lead"("workspaceId", "whatsappPhone");
+
+-- CreateIndex
+CREATE INDEX "Conversation_workspaceId_leadId_idx" ON "Conversation"("workspaceId", "leadId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Message_whatsappMsgId_key" ON "Message"("whatsappMsgId");
+
+-- CreateIndex
+CREATE INDEX "Message_conversationId_createdAt_idx" ON "Message"("conversationId", "createdAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "OutboundMessage_externalMessageId_key" ON "OutboundMessage"("externalMessageId");
+
+-- CreateIndex
+CREATE INDEX "OutboundMessage_workspaceId_leadId_status_createdAt_idx" ON "OutboundMessage"("workspaceId", "leadId", "status", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "OutboundMessage_conversationId_createdAt_idx" ON "OutboundMessage"("conversationId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppTemplate_workspaceId_status_idx" ON "WhatsAppTemplate"("workspaceId", "status");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "WhatsAppTemplate_workspaceId_name_key" ON "WhatsAppTemplate"("workspaceId", "name");
+
+-- CreateIndex
+CREATE INDEX "Sequence_workspaceId_idx" ON "Sequence"("workspaceId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "SequenceNode_sequenceId_nodeId_key" ON "SequenceNode"("sequenceId", "nodeId");
+
+-- CreateIndex
+CREATE INDEX "SequenceEnrollment_sequenceId_status_idx" ON "SequenceEnrollment"("sequenceId", "status");
+
+-- CreateIndex
+CREATE INDEX "SequenceEnrollment_leadId_idx" ON "SequenceEnrollment"("leadId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "LeadAutomationState_leadId_key" ON "LeadAutomationState"("leadId");
+
+-- CreateIndex
+CREATE INDEX "LeadAutomationState_workspaceId_status_nextActionAt_idx" ON "LeadAutomationState"("workspaceId", "status", "nextActionAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AutomationJob_dedupeKey_key" ON "AutomationJob"("dedupeKey");
+
+-- CreateIndex
+CREATE INDEX "AutomationJob_status_runAt_priority_idx" ON "AutomationJob"("status", "runAt", "priority");
+
+-- CreateIndex
+CREATE INDEX "AutomationJob_workspaceId_leadId_status_idx" ON "AutomationJob"("workspaceId", "leadId", "status");
+
+-- CreateIndex
+CREATE INDEX "ProviderEvent_provider_processStatus_receivedAt_idx" ON "ProviderEvent"("provider", "processStatus", "receivedAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ProviderEvent_provider_externalEventId_key" ON "ProviderEvent"("provider", "externalEventId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "CallLog_providerCallId_key" ON "CallLog"("providerCallId");
+
+-- CreateIndex
+CREATE INDEX "CallLog_leadId_idx" ON "CallLog"("leadId");
+
+-- CreateIndex
+CREATE INDEX "Booking_workspaceId_startTime_idx" ON "Booking"("workspaceId", "startTime");
+
+-- CreateIndex
+CREATE INDEX "Booking_leadId_idx" ON "Booking"("leadId");
+
+-- CreateIndex
+CREATE INDEX "KnowledgeBase_workspaceId_idx" ON "KnowledgeBase"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "KnowledgeDocument_knowledgeBaseId_idx" ON "KnowledgeDocument"("knowledgeBaseId");
+
+-- CreateIndex
+CREATE INDEX "DocumentChunk_documentId_idx" ON "DocumentChunk"("documentId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "CrmConfig_workspaceId_key" ON "CrmConfig"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "CrmSyncLog_workspaceId_createdAt_idx" ON "CrmSyncLog"("workspaceId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "CrmSyncLog_leadId_idx" ON "CrmSyncLog"("leadId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Subscription_workspaceId_key" ON "Subscription"("workspaceId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Subscription_stripeCustomerId_key" ON "Subscription"("stripeCustomerId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Subscription_stripeSubscriptionId_key" ON "Subscription"("stripeSubscriptionId");
+
+-- CreateIndex
+CREATE INDEX "Subscription_stripeCustomerId_idx" ON "Subscription"("stripeCustomerId");
+
+-- CreateIndex
+CREATE INDEX "UsageRecord_workspaceId_period_idx" ON "UsageRecord"("workspaceId", "period");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "UsageRecord_workspaceId_metric_period_key" ON "UsageRecord"("workspaceId", "metric", "period");
+
+-- CreateIndex
+CREATE INDEX "AuditLog_workspaceId_createdAt_idx" ON "AuditLog"("workspaceId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AuditLog_userId_idx" ON "AuditLog"("userId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ApiKey_keyHash_key" ON "ApiKey"("keyHash");
+
+-- CreateIndex
+CREATE INDEX "ApiKey_workspaceId_idx" ON "ApiKey"("workspaceId");
+
+-- CreateIndex
+CREATE INDEX "ApiKey_keyHash_idx" ON "ApiKey"("keyHash");
+
+-- CreateIndex
+CREATE INDEX "NotificationPreference_workspaceId_idx" ON "NotificationPreference"("workspaceId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "NotificationPreference_userId_workspaceId_key" ON "NotificationPreference"("userId", "workspaceId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "SecurityThrottle_key_key" ON "SecurityThrottle"("key");
+
+-- CreateIndex
+CREATE INDEX "SecurityThrottle_scope_resetAt_idx" ON "SecurityThrottle"("scope", "resetAt");
+
+-- CreateIndex
+CREATE INDEX "SecurityThrottle_scope_blockedUntil_idx" ON "SecurityThrottle"("scope", "blockedUntil");
+
+-- AddForeignKey
+ALTER TABLE "Account" ADD CONSTRAINT "Account_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Workspace" ADD CONSTRAINT "Workspace_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WorkspaceMember" ADD CONSTRAINT "WorkspaceMember_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WorkspaceMember" ADD CONSTRAINT "WorkspaceMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WorkspaceInvitation" ADD CONSTRAINT "WorkspaceInvitation_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WhatsAppConfig" ADD CONSTRAINT "WhatsAppConfig_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "VapiConfig" ADD CONSTRAINT "VapiConfig_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CalendarConfig" ADD CONSTRAINT "CalendarConfig_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AIConfig" ADD CONSTRAINT "AIConfig_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Lead" ADD CONSTRAINT "Lead_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Conversation" ADD CONSTRAINT "Conversation_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Conversation" ADD CONSTRAINT "Conversation_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Message" ADD CONSTRAINT "Message_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "Conversation"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WhatsAppTemplate" ADD CONSTRAINT "WhatsAppTemplate_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Sequence" ADD CONSTRAINT "Sequence_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SequenceNode" ADD CONSTRAINT "SequenceNode_sequenceId_fkey" FOREIGN KEY ("sequenceId") REFERENCES "Sequence"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SequenceEnrollment" ADD CONSTRAINT "SequenceEnrollment_sequenceId_fkey" FOREIGN KEY ("sequenceId") REFERENCES "Sequence"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "SequenceEnrollment" ADD CONSTRAINT "SequenceEnrollment_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CallLog" ADD CONSTRAINT "CallLog_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Booking" ADD CONSTRAINT "Booking_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Booking" ADD CONSTRAINT "Booking_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "KnowledgeBase" ADD CONSTRAINT "KnowledgeBase_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "KnowledgeDocument" ADD CONSTRAINT "KnowledgeDocument_knowledgeBaseId_fkey" FOREIGN KEY ("knowledgeBaseId") REFERENCES "KnowledgeBase"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "DocumentChunk" ADD CONSTRAINT "DocumentChunk_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "KnowledgeDocument"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CrmConfig" ADD CONSTRAINT "CrmConfig_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CrmSyncLog" ADD CONSTRAINT "CrmSyncLog_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CrmSyncLog" ADD CONSTRAINT "CrmSyncLog_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Subscription" ADD CONSTRAINT "Subscription_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;

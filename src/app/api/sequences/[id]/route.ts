@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
+import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 
 export async function GET(
   req: NextRequest,
@@ -9,8 +10,13 @@ export async function GET(
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+  if (!membership) {
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
+  }
 
   const sequence = await prisma.sequence.findFirst({
     where: { id: params.id, workspaceId: membership.workspaceId },
@@ -38,8 +44,13 @@ export async function PUT(
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+  if (!membership) {
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
+  }
 
   // Verify sequence belongs to workspace
   const existing = await prisma.sequence.findFirst({
@@ -102,8 +113,13 @@ export async function DELETE(
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+  if (!membership) {
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
+  }
 
   // Verify sequence belongs to workspace
   const existing = await prisma.sequence.findFirst({

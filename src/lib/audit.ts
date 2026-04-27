@@ -19,8 +19,10 @@ export type AuditAction =
   | "sequence.delete"
   | "settings.update"
   | "team.invite"
+  | "team.create_account"
   | "team.remove"
   | "team.role_change"
+  | "team.password_reset"
   | "crm.configure"
   | "crm.sync"
   | "billing.subscribe"
@@ -28,7 +30,9 @@ export type AuditAction =
   | "billing.upgrade"
   | "api_key.create"
   | "api_key.revoke"
-  | "admin.impersonate";
+  | "admin.impersonate"
+  | "conversation.handoff"
+  | "conversation.manual_message";
 
 interface AuditLogParams {
   workspaceId: string;

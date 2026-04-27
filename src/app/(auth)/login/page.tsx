@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 
-export default function LoginPage() {
+function LoginPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -17,9 +18,12 @@ export default function LoginPage() {
     setLoading(true);
     setError("");
 
+    const callbackUrl = searchParams.get("callbackUrl") || "/dashboard";
+
     const result = await signIn("credentials", {
       loginId,
       password,
+      callbackUrl,
       redirect: false,
     });
 
@@ -27,7 +31,7 @@ export default function LoginPage() {
       setError(result.error);
       setLoading(false);
     } else {
-      router.push("/admin");
+      router.push(result?.url || callbackUrl);
     }
   }
 
@@ -39,8 +43,8 @@ export default function LoginPage() {
             <ShieldCheck className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-white">LeadFlow Admin</h1>
-            <p className="text-sm text-gray-400">Internal operator access</p>
+            <h1 className="text-xl font-semibold text-white">LeadFlow AI</h1>
+            <p className="text-sm text-gray-400">Workspace sign-in</p>
           </div>
         </div>
 
@@ -82,10 +86,18 @@ export default function LoginPage() {
             disabled={loading}
             className="w-full rounded-xl bg-blue-600 py-2.5 font-medium text-white transition hover:bg-blue-500 disabled:opacity-60"
           >
-            {loading ? "Signing in..." : "Enter Admin Dashboard"}
+            {loading ? "Signing in..." : "Sign in"}
           </button>
         </form>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginPageContent />
+    </Suspense>
   );
 }

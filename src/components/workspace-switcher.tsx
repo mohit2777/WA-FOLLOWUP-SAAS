@@ -9,6 +9,8 @@ interface Workspace {
   id: string;
   name: string;
   slug: string;
+  role: "OWNER" | "ADMIN" | "MEMBER";
+  active?: boolean;
   _count?: { members: number; leads: number };
 }
 
@@ -25,7 +27,7 @@ export default function WorkspaceSwitcher({ collapsed }: { collapsed: boolean })
         const items = Array.isArray(data) ? data : data.workspaces || [];
         setWorkspaces(items);
         if (items.length > 0) {
-          setActive(items[0]);
+          setActive(items.find((item: Workspace) => item.active) || items[0]);
         }
       });
   }, []);

@@ -236,6 +236,7 @@ export default function ConversationThreadPage() {
           </Link>
           <div className="h-10 w-10 rounded-full overflow-hidden bg-accent flex items-center justify-center shrink-0">
             {lead.profilePictureUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
               <img src={lead.profilePictureUrl} alt={lead.name || lead.whatsappName || "Lead"} className="h-10 w-10 rounded-full object-cover" />
             ) : (
               <User className="h-5 w-5 text-muted-foreground" />

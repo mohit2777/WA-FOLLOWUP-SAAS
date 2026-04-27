@@ -11,6 +11,9 @@ import {
   generateTemplateVariables,
   sendTemplateMessage,
 } from "@/lib/whatsapp-templates";
+import { createOutboundMessageRecord } from "@/lib/automation/outbound";
+import { completeAutomationJob, failAutomationJob, leaseDueAutomationJobs, touchLeadAutomationState } from "@/lib/automation/jobs";
+import { processAutomationJob } from "@/lib/automation/process";
 
 /**
  * Cron endpoint to process scheduled sequence nodes (WAIT delays).
@@ -126,18 +129,39 @@ export async function GET(req: NextRequest) {
                   where: { leadId: lead.id, workspaceId: lead.workspaceId },
                   orderBy: { updatedAt: "desc" },
                 });
+                await createOutboundMessageRecord({
+                  workspaceId: lead.workspaceId,
+                  leadId: lead.id,
+                  conversationId: conversation?.id,
+                  externalMessageId: result.messageId,
+                  templateId: template.id,
+                  templateName: template.name,
+                  sendMode: "scheduled_template",
+                  content: result.sentText || template.bodyText,
+                  variableData: variables,
+                });
                 if (conversation && result.success) {
                   await prisma.message.create({
                     data: {
                       conversationId: conversation.id,
                       role: "ASSISTANT",
                       content: result.sentText || template.bodyText,
+                      whatsappMsgId: result.messageId,
                       metadata: {
                         source: "scheduled_template_message",
                         nodeId: meta.waitNodeId,
                         templateId: template.id,
                         templateName: template.name,
                       },
+                    },
+                  });
+                  await touchLeadAutomationState({
+                    workspaceId: lead.workspaceId,
+                    leadId: lead.id,
+                    status: "WAITING_FOR_REPLY",
+                    patch: {
+                      lastOutboundAt: new Date(),
+                      replyRequired: true,
                     },
                   });
                 } else if (!result.success) {
@@ -173,22 +197,40 @@ export async function GET(req: NextRequest) {
                   .replace("{{name}}", lead.name || lead.whatsappName || "there")
                   .replace("{{company}}", lead.company || "your company");
 
-                await client.sendTextMessage(lead.whatsappPhone, message);
-
+                const msgId = await client.sendTextMessage(lead.whatsappPhone, message);
                 const conversation = await prisma.conversation.findFirst({
                   where: { leadId: lead.id, workspaceId: lead.workspaceId },
                   orderBy: { updatedAt: "desc" },
                 });
+                await createOutboundMessageRecord({
+                  workspaceId: lead.workspaceId,
+                  leadId: lead.id,
+                  conversationId: conversation?.id,
+                  externalMessageId: msgId,
+                  sendMode: "scheduled_free_text",
+                  content: message,
+                });
+
                 if (conversation) {
                   await prisma.message.create({
                     data: {
                       conversationId: conversation.id,
                       role: "ASSISTANT",
                       content: message,
+                      whatsappMsgId: msgId,
                       metadata: { source: "scheduled_message", nodeId: meta.waitNodeId },
                     },
                   });
                 }
+                await touchLeadAutomationState({
+                  workspaceId: lead.workspaceId,
+                  leadId: lead.id,
+                  status: "WAITING_FOR_REPLY",
+                  patch: {
+                    lastOutboundAt: new Date(),
+                    replyRequired: true,
+                  },
+                });
               }
             }
           }
@@ -224,7 +266,26 @@ export async function GET(req: NextRequest) {
       processed++;
     }
 
-    return NextResponse.json({ processed, total: enrollments.length });
+    const leasedJobs = await leaseDueAutomationJobs(10);
+    let automationProcessed = 0;
+
+    for (const job of leasedJobs) {
+      try {
+        await processAutomationJob(job);
+        await completeAutomationJob(job.id);
+        automationProcessed++;
+      } catch (error) {
+        console.error(`Automation job failed (${job.type} ${job.id}):`, error);
+        await failAutomationJob(job, error);
+      }
+    }
+
+    return NextResponse.json({
+      processed,
+      total: enrollments.length,
+      automationProcessed,
+      automationLeased: leasedJobs.length,
+    });
   } catch (error) {
     console.error("Cron sequence processing error:", error);
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });

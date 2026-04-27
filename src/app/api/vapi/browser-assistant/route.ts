@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 
-import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/db";
 import { buildBrowserAssistant } from "@/lib/vapi";
+import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -10,9 +11,12 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const membership = await getWorkspaceForAPI(user.id!);
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
   if (!membership) {
-    return NextResponse.json({ error: "No workspace" }, { status: 404 });
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
   }
 
   const workspace = await prisma.workspace.findUnique({

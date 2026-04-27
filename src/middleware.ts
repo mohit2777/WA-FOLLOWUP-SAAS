@@ -7,11 +7,38 @@ const { auth } = NextAuth(authConfig);
 
 const publicPaths = [
   "/login",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/invite",
   "/api/webhooks",
   "/api/cron",
   "/terms",
   "/privacy",
 ];
+
+function applySecurityHeaders(response: NextResponse, isDev: boolean) {
+  response.headers.set("X-Frame-Options", "DENY");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.headers.set(
+    "Permissions-Policy",
+    "camera=(), microphone=(), geolocation=(), browsing-topics=()"
+  );
+  response.headers.set(
+    "Content-Security-Policy",
+    "base-uri 'self'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"
+  );
+
+  if (!isDev) {
+    response.headers.set(
+      "Strict-Transport-Security",
+      "max-age=31536000; includeSubDomains; preload"
+    );
+  }
+
+  return response;
+}
 
 export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -25,7 +52,7 @@ export default async function middleware(request: NextRequest) {
     pathname.startsWith("/api/auth") ||
     pathname.includes(".")
   ) {
-    return NextResponse.next();
+    return applySecurityHeaders(NextResponse.next(), isDev);
   }
 
   const session = await auth();
@@ -33,18 +60,21 @@ export default async function middleware(request: NextRequest) {
   if (!session) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
-    return NextResponse.redirect(loginUrl);
+    return applySecurityHeaders(NextResponse.redirect(loginUrl), isDev);
   }
 
   // Protect super admin routes
   if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) {
     const isSuperAdmin = (session.user as any)?.isSuperAdmin;
     if (!isSuperAdmin) {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
+      return applySecurityHeaders(
+        NextResponse.redirect(new URL("/dashboard", request.url)),
+        isDev
+      );
     }
   }
 
-  return NextResponse.next();
+  return applySecurityHeaders(NextResponse.next(), isDev);
 }
 
 export const config = {

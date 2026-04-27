@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { createWhatsAppClient } from "@/lib/whatsapp";
+import { createAuditLog } from "@/lib/audit";
+import { touchLeadAutomationState } from "@/lib/automation/jobs";
+import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 
 /**
  * GET /api/conversations/[id] — Get full conversation thread with messages
@@ -105,6 +108,27 @@ export async function PATCH(
     },
   });
 
+  await touchLeadAutomationState({
+    workspaceId: membership.workspaceId,
+    leadId: conversation.leadId,
+    status: isAiEnabled ? "ACTIVE" : "HANDOFF_REQUIRED",
+    patch: {
+      handoffReason: isAiEnabled ? null : "CUSTOMER_REQUESTED_HUMAN",
+      replyRequired: false,
+    },
+  });
+
+  createAuditLog({
+    workspaceId: membership.workspaceId,
+    userId: user.id!,
+    action: "conversation.handoff",
+    resource: "conversation",
+    resourceId: params.id,
+    details: isAiEnabled
+      ? "AI chatbot re-enabled by workspace member"
+      : "Conversation handed over to human agent",
+  }).catch(() => {});
+
   return NextResponse.json({ isAiEnabled: updated.isAiEnabled });
 }
 
@@ -152,6 +176,36 @@ export async function POST(
         },
       });
 
+      await createOutboundMessageRecord({
+        workspaceId: membership.workspaceId,
+        leadId: conversation.leadId,
+        conversationId: conversation.id,
+        externalMessageId: msgId,
+        sendMode: "HUMAN_HANDOFF",
+        content: message.trim(),
+        variableData: { source: "human_agent", userId: user.id },
+      });
+
+      await touchLeadAutomationState({
+        workspaceId: membership.workspaceId,
+        leadId: conversation.leadId,
+        status: "HANDOFF_REQUIRED",
+        patch: {
+          handoffReason: "CUSTOMER_REQUESTED_HUMAN",
+          lastOutboundAt: new Date(),
+          replyRequired: false,
+        },
+      });
+
+      createAuditLog({
+        workspaceId: membership.workspaceId,
+        userId: user.id!,
+        action: "conversation.manual_message",
+        resource: "conversation",
+        resourceId: params.id,
+        details: `Manual WhatsApp reply sent by workspace member to lead ${conversation.leadId}`,
+      }).catch(() => {});
+
       return NextResponse.json(msg);
     } catch (error: any) {
       return NextResponse.json({ error: error.message || "Failed to send message" }, { status: 500 });
@@ -167,6 +221,37 @@ export async function POST(
       metadata: { source: "human_agent", userId: user.id },
     },
   });
+
+  await createOutboundMessageRecord({
+    workspaceId: membership.workspaceId,
+    leadId: conversation.leadId,
+    conversationId: conversation.id,
+    sendMode: "HUMAN_HANDOFF",
+    provider: "MANUAL",
+    channel: conversation.channel,
+    content: message.trim(),
+    variableData: { source: "human_agent", userId: user.id, delivery: "not_sent" },
+  });
+
+  await touchLeadAutomationState({
+    workspaceId: membership.workspaceId,
+    leadId: conversation.leadId,
+    status: "HANDOFF_REQUIRED",
+    patch: {
+      handoffReason: "CUSTOMER_REQUESTED_HUMAN",
+      lastOutboundAt: new Date(),
+      replyRequired: false,
+    },
+  });
+
+  createAuditLog({
+    workspaceId: membership.workspaceId,
+    userId: user.id!,
+    action: "conversation.manual_message",
+    resource: "conversation",
+    resourceId: params.id,
+    details: `Manual reply recorded without WhatsApp send for lead ${conversation.leadId}`,
+  }).catch(() => {});
 
   return NextResponse.json(msg);
 }

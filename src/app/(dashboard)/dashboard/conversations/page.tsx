@@ -168,11 +168,12 @@ export default function ConversationsPage() {
               >
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                   {/* Avatar with status dot */}
-                  <div className="relative shrink-0">
-                    {conv.lead.profilePictureUrl ? (
-                      <img
-                        src={conv.lead.profilePictureUrl}
-                        alt={conv.lead.name || (conv.lead as any).whatsappName || "Lead"}
+                    <div className="relative shrink-0">
+                      {conv.lead.profilePictureUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={conv.lead.profilePictureUrl}
+                          alt={conv.lead.name || (conv.lead as any).whatsappName || "Lead"}
                         className="h-10 w-10 rounded-full object-cover"
                       />
                     ) : (

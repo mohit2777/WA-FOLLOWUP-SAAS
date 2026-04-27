@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
   try {
     // Rate limit password reset requests
     const ip = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip");
-    const rl = checkRateLimit(getRateLimitKey(ip, "forgot-pw"), RATE_LIMITS.auth);
+    const rl = await checkRateLimit(getRateLimitKey(ip, "forgot-pw"), RATE_LIMITS.auth);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Too many requests. Please try again later." },

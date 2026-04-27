@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
+import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
 
@@ -29,9 +30,15 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const membership = await getWorkspaceForAPI(user.id!);
+  const { membership, error } = await getWorkspaceMembershipWithRole(
+    user.id!,
+    "ADMIN"
+  );
   if (!membership) {
-    return NextResponse.json({ error: "No workspace" }, { status: 404 });
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
   }
 
   const workspace = await prisma.workspace.findUnique({
@@ -113,12 +120,15 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const membership = await getWorkspaceForAPI(user.id!);
+  const { membership, error } = await getWorkspaceMembershipWithRole(
+    user.id!,
+    "ADMIN"
+  );
   if (!membership) {
-    return NextResponse.json({ error: "No workspace" }, { status: 404 });
-  }
-  if (!(["OWNER", "ADMIN"] as string[]).includes(membership.role)) {
-    return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
   }
 
   const workspaceId = membership.workspaceId;

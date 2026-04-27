@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Users,
   Activity,
@@ -42,15 +42,7 @@ export default function AdminPage() {
   });
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  useEffect(() => {
-    loadAuditLogs();
-  }, [auditPage]);
-
-  async function loadData() {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [teamRes, analyticsRes] = await Promise.all([
@@ -78,9 +70,9 @@ export default function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
-  async function loadAuditLogs() {
+  const loadAuditLogs = useCallback(async () => {
     try {
       const res = await fetch(`/api/audit-logs?page=${auditPage}&limit=20`);
       if (res.ok) {
@@ -91,7 +83,15 @@ export default function AdminPage() {
     } catch (e) {
       console.error("Failed to load audit logs", e);
     }
-  }
+  }, [auditPage]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    loadAuditLogs();
+  }, [loadAuditLogs]);
 
   async function handleRemoveMember(memberId: string) {
     if (!confirm("Remove this team member?")) return;

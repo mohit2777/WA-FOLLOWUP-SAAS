@@ -67,7 +67,8 @@ No reply to follow-ups -> Trigger Vapi AI call
 ### Prerequisites
 
 - Node.js 18+
-- Supabase project with pgvector enabled
+- PostgreSQL 15/16 with `pgvector` enabled
+- Docker Desktop or another way to run a local Postgres instance
 - Meta Business account for WhatsApp Cloud API
 - Vapi account
 - At least one LLM API key
@@ -77,9 +78,19 @@ No reply to follow-ups -> Trigger Vapi AI call
 ```bash
 npm install
 cp .env.example .env.local
-npx prisma generate
-npx prisma db push
+npx prisma migrate dev
 npm run dev
+```
+
+For local development, a matching pgvector Postgres container can be started with:
+
+```bash
+docker run -d --name leadflow-postgres \
+  -e POSTGRES_USER=postgres \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=leadflow \
+  -p 54329:5432 \
+  pgvector/pgvector:pg16
 ```
 
 ### WhatsApp Setup

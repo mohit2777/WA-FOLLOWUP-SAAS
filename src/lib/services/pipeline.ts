@@ -31,6 +31,8 @@ import {
   processCSVDocument,
   processTXTDocument,
 } from "@/lib/ai/rag";
+import { createOutboundMessageRecord } from "@/lib/automation/outbound";
+import { touchLeadAutomationState } from "@/lib/automation/jobs";
 
 function getAppBaseUrl() {
   return (
@@ -127,12 +129,50 @@ export async function handleIncomingMessage(data: {
       whatsappMsgId: msgId,
     },
   });
+  await createOutboundMessageRecord({
+    workspaceId,
+    leadId,
+    conversationId,
+    externalMessageId: msgId,
+    sendMode: "chatbot_free_text",
+    content: qualification.suggestedResponse,
+  });
 
   // 7. Handle next action
   if (qualification.nextAction === "BOOK_CALL") {
     await handleAutoBook(workspaceId, leadId, contactPhone, qualification, waClient);
+    await touchLeadAutomationState({
+      workspaceId,
+      leadId,
+      status: "COMPLETED",
+      patch: {
+        lastOutboundAt: new Date(),
+        lastAiDecision: qualification,
+      },
+    });
   } else if (qualification.nextAction === "FOLLOW_UP") {
-    await enrollInDefaultSequence(workspaceId, leadId);
+    const enrollment = await enrollInDefaultSequence(workspaceId, leadId);
+    await touchLeadAutomationState({
+      workspaceId,
+      leadId,
+      status: "ACTIVE",
+      patch: {
+        lastOutboundAt: new Date(),
+        activeSequenceId: enrollment?.sequenceId || null,
+        activeEnrollmentId: enrollment?.enrollmentId || null,
+        lastAiDecision: qualification,
+      },
+    });
+  } else {
+    await touchLeadAutomationState({
+      workspaceId,
+      leadId,
+      status: "ACTIVE",
+      patch: {
+        lastOutboundAt: new Date(),
+        lastAiDecision: qualification,
+      },
+    });
   }
 
   return { qualification };
@@ -161,7 +201,19 @@ async function handleAutoBook(
   }
 
   const bookingMsg = formatBookingConfirmation(result.booking.startTime, result.booking.meetingLink);
-  await waClient.sendTextMessage(contactPhone, bookingMsg);
+  const msgId = await waClient.sendTextMessage(contactPhone, bookingMsg);
+  const conversation = await prisma.conversation.findFirst({
+    where: { workspaceId, leadId, isActive: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  await createOutboundMessageRecord({
+    workspaceId,
+    leadId,
+    conversationId: conversation?.id,
+    externalMessageId: msgId,
+    sendMode: "booking_confirmation",
+    content: bookingMsg,
+  });
 }
 
 export async function bookLeadUsingCalendar(input: {
@@ -361,12 +413,14 @@ async function enrollInDefaultSequence(workspaceId: string, leadId: string) {
   const defaultSequence = await prisma.sequence.findFirst({
     where: { workspaceId, isDefault: true, isActive: true },
   });
-  if (!defaultSequence) return;
+  if (!defaultSequence) return null;
 
   const existing = await prisma.sequenceEnrollment.findFirst({
     where: { leadId, sequenceId: defaultSequence.id, status: "ACTIVE" },
   });
-  if (existing) return;
+  if (existing) {
+    return { sequenceId: defaultSequence.id, enrollmentId: existing.id };
+  }
 
   const enrollment = await prisma.sequenceEnrollment.create({
     data: {
@@ -386,6 +440,8 @@ async function enrollInDefaultSequence(workspaceId: string, leadId: string) {
   } catch (error) {
     console.error("Sequence start error:", error);
   }
+
+  return { sequenceId: defaultSequence.id, enrollmentId: enrollment.id };
 }
 
 // ─── SEQUENCE STARTER ─────────────────────────────────────────
@@ -443,10 +499,20 @@ export async function executeSequenceNode(data: {
     where: { id: enrollmentId },
     data: { currentNodeId: nodeId },
   });
+  const lead = enrollment.lead;
+  await touchLeadAutomationState({
+    workspaceId,
+    leadId: lead.id,
+    status: node.type === "AI_CALL" ? "WAITING_FOR_CALL_RESULT" : "ACTIVE",
+    patch: {
+      activeSequenceId: enrollment.sequenceId,
+      activeEnrollmentId: enrollmentId,
+      currentStepKey: nodeId,
+    },
+  });
 
   const config = (node.config || {}) as Record<string, any>;
   const flowData = sequence!.flowData as any;
-  const lead = enrollment.lead;
 
   // Skip follow-up nodes if lead is already qualified/booked/converted
   const skipStatuses = ["QUALIFIED", "BOOKED", "CONVERTED"];
@@ -579,6 +645,17 @@ export async function executeSequenceNode(data: {
               where: { leadId: lead.id, workspaceId },
               orderBy: { updatedAt: "desc" },
             });
+            await createOutboundMessageRecord({
+              workspaceId,
+              leadId: lead.id,
+              conversationId: conversation?.id,
+              externalMessageId: result.messageId,
+              templateId: template.id,
+              templateName: template.name,
+              sendMode: within24h ? "template_as_free_text" : "template",
+              content: result.sentText,
+              variableData: variableValues,
+            });
             if (conversation) {
               await prisma.message.create({
                 data: {
@@ -597,6 +674,15 @@ export async function executeSequenceNode(data: {
                 },
               });
             }
+            await touchLeadAutomationState({
+              workspaceId,
+              leadId: lead.id,
+              status: "WAITING_FOR_REPLY",
+              patch: {
+                lastOutboundAt: new Date(),
+                replyRequired: true,
+              },
+            });
           } else {
             console.error(`Template send failed for enrollment ${enrollmentId}:`, result.error);
             // Store failure info in enrollment metadata
@@ -609,6 +695,14 @@ export async function executeSequenceNode(data: {
                   lastErrorAt: new Date().toISOString(),
                   failedNodeId: nodeId,
                 },
+              },
+            });
+            await touchLeadAutomationState({
+              workspaceId,
+              leadId: lead.id,
+              status: "HANDOFF_REQUIRED",
+              patch: {
+                handoffReason: "TEMPLATE_NOT_APPROVED",
               },
             });
           }
@@ -629,6 +723,14 @@ export async function executeSequenceNode(data: {
               lastErrorAt: new Date().toISOString(),
               failedNodeId: nodeId,
             },
+          },
+        });
+        await touchLeadAutomationState({
+          workspaceId,
+          leadId: lead.id,
+          status: "HANDOFF_REQUIRED",
+          patch: {
+            handoffReason: "TEMPLATE_NOT_APPROVED",
           },
         });
         break;
@@ -681,11 +783,19 @@ export async function executeSequenceNode(data: {
           .replace("{{company}}", lead.company || "your company");
       }
 
-      await client.sendTextMessage(lead.whatsappPhone, message);
+      const msgId = await client.sendTextMessage(lead.whatsappPhone, message);
 
       const conversation = await prisma.conversation.findFirst({
         where: { leadId: lead.id, workspaceId },
         orderBy: { updatedAt: "desc" },
+      });
+      await createOutboundMessageRecord({
+        workspaceId,
+        leadId: lead.id,
+        conversationId: conversation?.id,
+        externalMessageId: msgId,
+        sendMode: "sequence_free_text",
+        content: message,
       });
 
       if (conversation) {
@@ -694,10 +804,20 @@ export async function executeSequenceNode(data: {
             conversationId: conversation.id,
             role: "ASSISTANT",
             content: message,
+            whatsappMsgId: msgId,
             metadata: { source: "sequence", nodeId, within24hWindow: true, sentVia: "free_text" },
           },
         });
       }
+      await touchLeadAutomationState({
+        workspaceId,
+        leadId: lead.id,
+        status: "WAITING_FOR_REPLY",
+        patch: {
+          lastOutboundAt: new Date(),
+          replyRequired: true,
+        },
+      });
       break;
     }
 
@@ -865,6 +985,15 @@ export async function triggerAICall(data: {
       },
     },
   });
+  await touchLeadAutomationState({
+    workspaceId,
+    leadId,
+    status: "WAITING_FOR_CALL_RESULT",
+    patch: {
+      lastOutboundAt: new Date(),
+      replyRequired: false,
+    },
+  });
 
   return call;
 }
@@ -1007,6 +1136,18 @@ export async function cancelSequencesOnReply(workspaceId: string, leadId: string
       },
     });
   }
+
+  await touchLeadAutomationState({
+    workspaceId,
+    leadId,
+    status: "ACTIVE",
+    patch: {
+      activeSequenceId: null,
+      activeEnrollmentId: null,
+      currentStepKey: null,
+      replyRequired: false,
+    },
+  });
 
   return activeEnrollments.length;
 }

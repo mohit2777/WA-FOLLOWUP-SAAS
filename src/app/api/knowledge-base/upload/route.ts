@@ -6,7 +6,8 @@ import {
   hasSupabaseStorageConfig,
   saveKnowledgeBaseFile,
 } from "@/lib/knowledge-storage";
-import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
+import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { processKnowledgeDocument } from "@/lib/services/pipeline";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
 
@@ -28,7 +29,7 @@ function getSupabase() {
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip");
-  const rl = checkRateLimit(getRateLimitKey(ip, "upload"), RATE_LIMITS.upload);
+  const rl = await checkRateLimit(getRateLimitKey(ip, "upload"), RATE_LIMITS.upload);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: "Too many uploads. Please try again later." },
@@ -44,8 +45,13 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+  if (!membership) {
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
+  }
 
   const contentType = req.headers.get("content-type") || "";
   const payload = contentType.includes("application/json")

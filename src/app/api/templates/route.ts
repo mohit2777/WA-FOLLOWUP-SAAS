@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
+import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import {
   seedPrebuiltTemplates,
   submitTemplateToMeta,
@@ -13,8 +14,13 @@ export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+  if (!membership) {
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
+  }
 
   // Seed pre-built templates on first access
   await seedPrebuiltTemplates(membership.workspaceId);
@@ -32,8 +38,13 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+  if (!membership) {
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
+  }
 
   const body = await req.json();
 
@@ -106,8 +117,13 @@ export async function PUT(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+  if (!membership) {
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
+  }
 
   const body = await req.json();
   const { id, displayName, bodyText, headerText, footerText, variables, category } = body;
@@ -145,8 +161,13 @@ export async function DELETE(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
+  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
+  if (!membership) {
+    return NextResponse.json(
+      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
+      { status: error === "Forbidden" ? 403 : 404 }
+    );
+  }
 
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id");

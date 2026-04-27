@@ -7,6 +7,10 @@ export async function deleteWorkspaceCascade(
   workspaceId: string
 ) {
   await db.message.deleteMany({ where: { conversation: { workspaceId } } });
+  await db.outboundMessage.deleteMany({ where: { workspaceId } });
+  await db.providerEvent.deleteMany({ where: { workspaceId } });
+  await db.automationJob.deleteMany({ where: { workspaceId } });
+  await db.leadAutomationState.deleteMany({ where: { workspaceId } });
   await db.conversation.deleteMany({ where: { workspaceId } });
   await db.booking.deleteMany({ where: { workspaceId } });
   await db.callLog.deleteMany({ where: { lead: { workspaceId } } });

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
-import { createAuditLog } from "@/lib/audit";
 import bcrypt from "bcryptjs";
+import { deleteWorkspaceCascade } from "@/lib/workspace-admin";
 
 // DELETE /api/account — delete user account and all owned data
 export async function DELETE(req: NextRequest) {
@@ -51,35 +51,7 @@ export async function DELETE(req: NextRequest) {
   // Delete all data in owned workspaces within a transaction
   await prisma.$transaction(async (tx) => {
     for (const wsId of ownedWorkspaceIds) {
-      // Delete workspace-related data in dependency order
-      await tx.message.deleteMany({
-        where: { conversation: { workspaceId: wsId } },
-      });
-      await tx.conversation.deleteMany({ where: { workspaceId: wsId } });
-      await tx.booking.deleteMany({ where: { workspaceId: wsId } });
-      await tx.callLog.deleteMany({ where: { lead: { workspaceId: wsId } } });
-      await tx.sequenceEnrollment.deleteMany({ where: { sequence: { workspaceId: wsId } } });
-      await tx.sequenceNode.deleteMany({ where: { sequence: { workspaceId: wsId } } });
-      await tx.sequence.deleteMany({ where: { workspaceId: wsId } });
-      await tx.lead.deleteMany({ where: { workspaceId: wsId } });
-      await tx.knowledgeDocument.deleteMany({
-        where: { knowledgeBase: { workspaceId: wsId } },
-      });
-      await tx.knowledgeBase.deleteMany({ where: { workspaceId: wsId } });
-      await tx.crmSyncLog.deleteMany({ where: { workspaceId: wsId } });
-      await tx.crmConfig.deleteMany({ where: { workspaceId: wsId } });
-      await tx.whatsAppConfig.deleteMany({ where: { workspaceId: wsId } });
-      await tx.vapiConfig.deleteMany({ where: { workspaceId: wsId } });
-      await tx.aIConfig.deleteMany({ where: { workspaceId: wsId } });
-      await tx.calendarConfig.deleteMany({ where: { workspaceId: wsId } });
-      await tx.workspaceInvitation.deleteMany({ where: { workspaceId: wsId } });
-      await tx.notificationPreference.deleteMany({ where: { workspaceId: wsId } });
-      await tx.workspaceMember.deleteMany({ where: { workspaceId: wsId } });
-      await tx.auditLog.deleteMany({ where: { workspaceId: wsId } });
-      await tx.subscription.deleteMany({ where: { workspaceId: wsId } });
-      await tx.usageRecord.deleteMany({ where: { workspaceId: wsId } });
-      await tx.apiKey.deleteMany({ where: { workspaceId: wsId } });
-      await tx.workspace.delete({ where: { id: wsId } });
+      await deleteWorkspaceCascade(tx, wsId);
     }
 
     // Remove memberships from non-owned workspaces

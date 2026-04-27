@@ -1,30 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { prisma } from "@/lib/db";
-import { bookLeadUsingCalendar } from "@/lib/services/pipeline";
-import { getVapiCall, verifyVapiRequest } from "@/lib/vapi";
-
-type VapiServerMessage = {
-  type: string;
-  status?: string;
-  endedReason?: string;
-  analysis?: {
-    summary?: string;
-    structuredData?: Record<string, unknown>;
-    successEvaluation?: unknown;
-  };
-  call?: {
-    id?: string;
-    startedAt?: string;
-    endedAt?: string;
-    metadata?: Record<string, string>;
-  };
-  artifact?: {
-    transcript?: string;
-    messages?: Array<{ role: string; message: string }>;
-    recording?: Record<string, unknown>;
-  };
-};
+import { markProviderEventFailed, markProviderEventProcessed, recordProviderEvent } from "@/lib/automation/jobs";
+import { verifyVapiRequest } from "@/lib/vapi";
+import { processVapiServerMessage, type VapiServerMessage } from "@/lib/vapi-events";
 
 function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
@@ -42,254 +20,38 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ status: "ignored" });
   }
 
-  const callId = message.call.id;
-  const callLog = await prisma.callLog.findFirst({
-    where: { providerCallId: callId },
-    include: {
-      lead: {
-        select: {
-          id: true,
-          workspaceId: true,
-        },
-      },
-    },
+  const externalEventId = [
+    message.call.id,
+    message.type,
+    message.status || "",
+    message.endedReason || "",
+    message.call.endedAt || "",
+  ]
+    .filter(Boolean)
+    .join(":");
+
+  const { event, duplicate } = await recordProviderEvent({
+    workspaceId: message.call.metadata?.workspaceId || null,
+    provider: "VAPI",
+    externalEventId,
+    eventType: message.type,
+    payload: rawBody,
   });
 
-  if (!callLog) {
-    return NextResponse.json({ status: "unknown_call" }, { status: 404 });
-  }
-
-  switch (message.type) {
-    case "status-update":
-      await prisma.callLog.update({
-        where: { id: callLog.id },
-        data: {
-          status: mapVapiStatus(message.status),
-          metadata: {
-            ...(callLog.metadata as Record<string, unknown> | null),
-            latestVapiStatus: message.status,
-          },
-        },
-      });
-      break;
-
-    case "end-of-call-report":
-      await prisma.callLog.update({
-        where: { id: callLog.id },
-        data: {
-          status: mapEndedReasonToStatus(message.endedReason),
-          transcript: message.artifact?.transcript || undefined,
-          recordingUrl: resolveRecordingUrl(message.artifact?.recording),
-          endedAt: message.call.endedAt ? new Date(message.call.endedAt) : new Date(),
-          metadata: {
-            ...(callLog.metadata as Record<string, unknown> | null),
-            endedReason: message.endedReason || null,
-            artifactMessages: message.artifact?.messages || [],
-          },
-        },
-      });
-
-      await enrichVapiAnalysis(callLog.id, callLog.lead.workspaceId, callLog.lead.id, callId, message);
-      break;
-
-    default:
-      break;
-  }
-
-  return NextResponse.json({ status: "ok" });
-}
-
-async function enrichVapiAnalysis(
-  callLogId: string,
-  workspaceId: string,
-  leadId: string,
-  callId: string,
-  message: VapiServerMessage
-) {
-  const vapiConfig = await prisma.vapiConfig.findUnique({
-    where: { workspaceId },
-    select: { apiKey: true },
-  });
-
-  if (!vapiConfig?.apiKey) {
-    return;
+  if (duplicate) {
+    return NextResponse.json({ status: "duplicate" });
   }
 
   try {
-    const call = message.analysis
-      ? {
-          analysis: message.analysis,
-          artifact: {
-            transcript: message.artifact?.transcript,
-            recording: message.artifact?.recording,
-          },
-        }
-      : await getVapiCall(vapiConfig.apiKey, callId);
-    const structuredData = call?.analysis?.structuredData || {};
-    const outcome = deriveOutcome(structuredData, message.endedReason);
-
-    await prisma.callLog.update({
-      where: { id: callLogId },
-      data: {
-        status: mapEndedReasonToStatus(message.endedReason),
-        summary: call?.analysis?.summary || undefined,
-        outcome,
-        transcript:
-          message.artifact?.transcript ||
-          call?.artifact?.transcript ||
-          undefined,
-        recordingUrl:
-          resolveRecordingUrl(message.artifact?.recording) ||
-          resolveRecordingUrl(call?.artifact?.recording),
-        metadata: {
-          structuredData,
-          successEvaluation: call?.analysis?.successEvaluation || null,
-          endedReason: message.endedReason || null,
-        },
-      },
-    });
-
-    const nextLeadStatus = outcome === "BOOKED" ? null : mapOutcomeToLeadStatus(outcome);
-    if (nextLeadStatus) {
-      await prisma.lead.update({
-        where: { id: leadId },
-        data: { status: nextLeadStatus },
-      });
+    const result = await processVapiServerMessage(message);
+    if (event?.id) {
+      await markProviderEventProcessed(event.id);
     }
-
-    if (outcome === "BOOKED") {
-      const bookingResult = await bookLeadUsingCalendar({
-        workspaceId,
-        leadId,
-        attendeeName:
-          typeof structuredData.attendeeName === "string"
-            ? structuredData.attendeeName
-            : undefined,
-        attendeeEmail:
-          typeof structuredData.attendeeEmail === "string"
-            ? structuredData.attendeeEmail
-            : undefined,
-        preferredDate:
-          typeof structuredData.preferredDate === "string"
-            ? structuredData.preferredDate
-            : undefined,
-        preferredTimeWindow:
-          typeof structuredData.preferredTimeWindow === "string"
-            ? structuredData.preferredTimeWindow
-            : undefined,
-        notes:
-          typeof structuredData.notes === "string"
-            ? structuredData.notes
-            : call?.analysis?.summary || undefined,
-        source: "VAPI",
-      });
-
-      await prisma.callLog.update({
-        where: { id: callLogId },
-        data: {
-          metadata: {
-            structuredData,
-            successEvaluation: call?.analysis?.successEvaluation || null,
-            endedReason: message.endedReason || null,
-            bookingResult: bookingResult.success
-              ? {
-                  bookingId: bookingResult.booking?.id || null,
-                  meetingLink: bookingResult.booking?.meetingLink || null,
-                  alreadyBooked: bookingResult.alreadyBooked || false,
-                }
-              : {
-                  success: false,
-                  reason: bookingResult.reason || "Booking failed",
-                },
-          },
-        },
-      });
-
-      if (!bookingResult.success) {
-        await prisma.lead.update({
-          where: { id: leadId },
-          data: { status: "INTERESTED" },
-        });
-      }
-    }
+    return NextResponse.json(result);
   } catch (error) {
-    console.error("Failed to enrich Vapi analysis:", error);
+    if (event?.id) {
+      await markProviderEventFailed(event.id, error);
+    }
+    throw error;
   }
-}
-
-function mapVapiStatus(status?: string) {
-  switch (status) {
-    case "ringing":
-    case "queued":
-    case "scheduled":
-      return "RINGING";
-    case "in-progress":
-    case "forwarding":
-      return "IN_PROGRESS";
-    case "ended":
-      return "COMPLETED";
-    default:
-      return "INITIATED";
-  }
-}
-
-function mapEndedReasonToStatus(endedReason?: string) {
-  if (!endedReason) return "COMPLETED";
-  if (endedReason === "customer-did-not-answer" || endedReason === "customer-busy") {
-    return "NO_ANSWER";
-  }
-  if (endedReason.includes("error") || endedReason.includes("failed")) {
-    return "FAILED";
-  }
-  return "COMPLETED";
-}
-
-function deriveOutcome(structuredData: Record<string, unknown>, endedReason?: string) {
-  const rawOutcome = typeof structuredData.outcome === "string" ? structuredData.outcome : "";
-  const normalized = rawOutcome.toUpperCase();
-
-  if (
-    [
-      "BOOKED",
-      "INTERESTED",
-      "NOT_INTERESTED",
-      "CALLBACK_REQUESTED",
-      "VOICEMAIL",
-    ].includes(normalized)
-  ) {
-    return normalized as "BOOKED" | "INTERESTED" | "NOT_INTERESTED" | "CALLBACK_REQUESTED" | "VOICEMAIL";
-  }
-
-  if (endedReason === "voicemail") return "VOICEMAIL";
-  if (endedReason === "customer-did-not-answer") return "CALLBACK_REQUESTED";
-
-  return null;
-}
-
-function mapOutcomeToLeadStatus(outcome: string | null) {
-  switch (outcome) {
-    case "BOOKED":
-      return "BOOKED";
-    case "INTERESTED":
-    case "CALLBACK_REQUESTED":
-      return "INTERESTED";
-    case "NOT_INTERESTED":
-      return "NOT_INTERESTED";
-    default:
-      return null;
-  }
-}
-
-function resolveRecordingUrl(recording: Record<string, unknown> | undefined) {
-  if (!recording) return null;
-
-  if (typeof recording.url === "string") return recording.url;
-  if (typeof recording.stereoUrl === "string") return recording.stereoUrl;
-
-  const mono = recording.mono as Record<string, unknown> | undefined;
-  if (mono && typeof mono.url === "string") {
-    return mono.url;
-  }
-
-  return null;
 }

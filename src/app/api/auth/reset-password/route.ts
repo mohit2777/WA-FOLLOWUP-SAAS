@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
+import { hashPassword, validatePasswordStrength } from "@/lib/user-credentials";
 
 function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   try {
     // Rate limit password reset attempts
     const ip = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip");
-    const rl = checkRateLimit(getRateLimitKey(ip, "reset-pw"), RATE_LIMITS.auth);
+    const rl = await checkRateLimit(getRateLimitKey(ip, "reset-pw"), RATE_LIMITS.auth);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: "Too many attempts. Please try again later." },
@@ -29,26 +29,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!password || typeof password !== "string" || password.length < 8) {
+    const passwordResult = validatePasswordStrength(password);
+    if (!passwordResult.valid) {
       return NextResponse.json(
-        { error: "Password must be at least 8 characters" },
-        { status: 400 }
-      );
-    }
-
-    // S10: Password strength validation
-    if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
-      return NextResponse.json(
-        { error: "Password must contain uppercase, lowercase, and a number" },
+        { error: passwordResult.error },
         { status: 400 }
       );
     }
 
     const hashedToken = hashToken(token);
-    const hashedPassword = await bcrypt.hash(password, 12);
+    const hashedPassword = await hashPassword(password);
 
     // S8 FIX: Atomic validate + consume + update in single transaction
-    const result = await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx) => {
       const tokenRecord = await tx.passwordResetToken.findUnique({
         where: { token: hashedToken },
       });
@@ -72,8 +65,6 @@ export async function POST(req: NextRequest) {
       });
 
       await tx.passwordResetToken.delete({ where: { id: tokenRecord.id } });
-
-      return { email: tokenRecord.email };
     });
 
     return NextResponse.json({

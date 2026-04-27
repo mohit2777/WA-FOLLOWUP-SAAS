@@ -214,8 +214,8 @@ export function VapiSettingsPanel() {
         throw new Error(data.error || "Failed to load browser assistant");
       }
 
-      const module = await import("@vapi-ai/web");
-      const Vapi = module.default;
+      const vapiModule = await import("@vapi-ai/web");
+      const Vapi = vapiModule.default;
 
       if (!vapiRef.current) {
         vapiRef.current = new Vapi(data.publicKey);

@@ -26,19 +26,43 @@ import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import WorkspaceSwitcher from "@/components/workspace-switcher";
 
-const navItems = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/dashboard/leads", label: "Leads", icon: Users },
-  { href: "/dashboard/conversations", label: "Conversations", icon: MessageSquare },
-  { href: "/dashboard/sequences", label: "Sequences", icon: GitBranch },
-  { href: "/dashboard/knowledge-base", label: "Knowledge Base", icon: BookOpen },
-  { href: "/dashboard/bookings", label: "Bookings", icon: Calendar },
-  { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/dashboard/api-keys", label: "API Keys", icon: Key },
-  { href: "/dashboard/notifications", label: "Notifications", icon: Bell },
+type MemberRole = "OWNER" | "ADMIN" | "MEMBER";
+type WorkspaceSummary = {
+  id: string;
+  role: MemberRole;
+  active?: boolean;
+};
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  minimumRole?: MemberRole;
+  adminOnly?: boolean;
+};
+
+function hasRole(role: MemberRole | null, minimum: MemberRole) {
+  const levels: Record<MemberRole, number> = {
+    MEMBER: 1,
+    ADMIN: 2,
+    OWNER: 3,
+  };
+
+  return role ? levels[role] >= levels[minimum] : false;
+}
+
+const navItems: NavItem[] = [
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard, minimumRole: "MEMBER" as MemberRole },
+  { href: "/dashboard/leads", label: "Leads", icon: Users, minimumRole: "MEMBER" as MemberRole },
+  { href: "/dashboard/conversations", label: "Conversations", icon: MessageSquare, minimumRole: "MEMBER" as MemberRole },
+  { href: "/dashboard/sequences", label: "Sequences", icon: GitBranch, minimumRole: "ADMIN" as MemberRole },
+  { href: "/dashboard/knowledge-base", label: "Knowledge Base", icon: BookOpen, minimumRole: "ADMIN" as MemberRole },
+  { href: "/dashboard/bookings", label: "Bookings", icon: Calendar, minimumRole: "MEMBER" as MemberRole },
+  { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3, minimumRole: "MEMBER" as MemberRole },
+  { href: "/dashboard/api-keys", label: "API Keys", icon: Key, minimumRole: "ADMIN" as MemberRole },
+  { href: "/dashboard/notifications", label: "Notifications", icon: Bell, minimumRole: "MEMBER" as MemberRole },
   { href: "/dashboard/admin", label: "Admin", icon: ShieldCheck, adminOnly: true },
   { href: "/dashboard/test", label: "Test Simulator", icon: FlaskConical, adminOnly: true },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings, minimumRole: "ADMIN" as MemberRole },
 ];
 
 export default function DashboardLayout({
@@ -50,13 +74,20 @@ export default function DashboardLayout({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [workspaceRole, setWorkspaceRole] = useState<MemberRole | null>(null);
 
-  // Fetch session to check admin status
+  // Fetch session and active workspace role
   useEffect(() => {
-    fetch("/api/auth/session")
-      .then((res) => res.json())
-      .then((session) => {
+    Promise.all([
+      fetch("/api/auth/session").then((res) => res.json()),
+      fetch("/api/workspaces").then((res) => res.json()),
+    ])
+      .then(([session, workspaces]) => {
         if (session?.user?.isSuperAdmin) setIsSuperAdmin(true);
+
+        const items: WorkspaceSummary[] = Array.isArray(workspaces) ? workspaces : [];
+        const activeWorkspace = items.find((item) => item.active) || items[0];
+        setWorkspaceRole(activeWorkspace?.role || null);
       })
       .catch(() => {});
   }, []);
@@ -113,7 +144,11 @@ export default function DashboardLayout({
         {/* Navigation */}
         <nav className="flex-1 py-4 px-2 space-y-1">
           {navItems
-            .filter((item) => !item.adminOnly || isSuperAdmin)
+            .filter((item) => {
+              if (item.adminOnly) return isSuperAdmin;
+              if (isSuperAdmin) return true;
+              return hasRole(workspaceRole, item.minimumRole || "MEMBER");
+            })
             .map((item) => {
             const isActive =
               pathname === item.href ||
