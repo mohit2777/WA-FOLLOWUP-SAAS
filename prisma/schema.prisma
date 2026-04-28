@@ -19,6 +19,7 @@ model User {
   loginId        String?   @unique
   emailVerified  DateTime?
   hashedPassword String?
+  adminPasswordCiphertext String? @db.Text
   image          String?
   isSuperAdmin   Boolean   @default(false)
   createdAt      DateTime  @default(now())

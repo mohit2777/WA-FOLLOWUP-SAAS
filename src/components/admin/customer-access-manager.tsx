@@ -16,6 +16,7 @@ type WorkspaceAccessMember = {
     loginId: string | null;
     isSuperAdmin: boolean;
     hasPassword: boolean;
+    password: string | null;
   };
 };
 
@@ -65,7 +66,7 @@ function toDraft(member: WorkspaceAccessMember): MemberDraft {
     email: member.user.email || "",
     loginId: member.user.loginId || "",
     role: member.role === "ADMIN" ? "ADMIN" : "MEMBER",
-    password: "",
+    password: member.user.password || "",
   };
 }
 
@@ -155,8 +156,8 @@ export default function CustomerAccessManager({
       setMembers(nextMembers);
       syncDrafts(nextMembers);
       setLastCredentials({
-        loginId: form.loginId,
-        password: form.password,
+        loginId: createdMember.user.loginId || form.loginId,
+        password: createdMember.user.password || form.password,
         name: form.name || createdMember.user.name || workspaceName,
       });
       setForm(EMPTY_FORM);
@@ -171,6 +172,9 @@ export default function CustomerAccessManager({
   async function saveMember(memberId: string) {
     const draft = drafts[memberId];
     if (!draft) return;
+    const member = members.find((entry) => entry.id === memberId);
+    const existingPassword = member?.user.password || "";
+    const passwordChanged = draft.password !== existingPassword;
 
     setSavingId(memberId);
     setMessage("");
@@ -183,7 +187,7 @@ export default function CustomerAccessManager({
           email: draft.email,
           loginId: draft.loginId,
           role: draft.role,
-          ...(draft.password ? { password: draft.password } : {}),
+          ...(passwordChanged && draft.password ? { password: draft.password } : {}),
         }),
       });
       const data = await res.json();
@@ -197,10 +201,10 @@ export default function CustomerAccessManager({
       );
       setMembers(nextMembers);
       syncDrafts(nextMembers);
-      if (draft.password) {
+      if (passwordChanged && draft.password) {
         setLastCredentials({
           loginId: updatedMember.user.loginId || draft.loginId,
-          password: draft.password,
+          password: updatedMember.user.password || draft.password,
           name: updatedMember.user.name || draft.name || workspaceName,
         });
       }
@@ -360,7 +364,7 @@ export default function CustomerAccessManager({
                       />
                       <div className="md:col-span-2">
                         <Field
-                          label="Rotate Password"
+                          label="Password"
                           type="text"
                           value={draft.password}
                           onChange={(value) =>

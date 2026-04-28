@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireSuperAdmin } from "@/lib/admin";
+import {
+  decryptAdminVisiblePassword,
+  encryptAdminVisiblePassword,
+} from "@/lib/admin-visible-credentials";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
 import { isReservedAdminLoginId } from "@/lib/admin-user";
@@ -36,6 +40,7 @@ export async function GET(
               loginId: true,
               isSuperAdmin: true,
               hashedPassword: true,
+              adminPasswordCiphertext: true,
             },
           },
         },
@@ -61,6 +66,7 @@ export async function GET(
         loginId: member.user.loginId,
         isSuperAdmin: member.user.isSuperAdmin,
         hasPassword: Boolean(member.user.hashedPassword),
+        password: decryptAdminVisiblePassword(member.user.adminPasswordCiphertext),
       },
     })),
   });
@@ -133,6 +139,7 @@ export async function POST(
   }
 
   const hashedPassword = await hashPassword(password);
+  const adminPasswordCiphertext = encryptAdminVisiblePassword(password);
 
   const created = await prisma.$transaction(async (tx) => {
     const createdUser = await tx.user.create({
@@ -141,6 +148,7 @@ export async function POST(
         email,
         loginId,
         hashedPassword,
+        adminPasswordCiphertext,
         emailVerified: new Date(),
       },
       select: {
@@ -148,6 +156,7 @@ export async function POST(
         name: true,
         email: true,
         loginId: true,
+        adminPasswordCiphertext: true,
       },
     });
 
@@ -186,6 +195,7 @@ export async function POST(
           ...created.createdUser,
           isSuperAdmin: false,
           hasPassword: true,
+          password: decryptAdminVisiblePassword(created.createdUser.adminPasswordCiphertext),
         },
       },
     },
