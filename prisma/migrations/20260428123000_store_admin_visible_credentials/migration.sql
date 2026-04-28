@@ -1,2 +1,2 @@
 ALTER TABLE "User"
-ADD COLUMN "adminPasswordCiphertext" TEXT;
+ADD COLUMN IF NOT EXISTS "adminPasswordCiphertext" TEXT;
