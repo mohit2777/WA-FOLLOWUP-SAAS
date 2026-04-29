@@ -1,12 +1,44 @@
+import { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/db";
 import { searchKnowledgeBase } from "@/lib/ai/rag";
 import type { ChatMessage } from "@/lib/ai/llm";
 import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
 import { buildAssetCatalogText } from "@/lib/business-assets";
+import { createLogger } from "@/lib/logging";
+import { isMissingTableError } from "@/lib/prisma-errors";
 import {
   getWorkspaceAgentArchitecture,
   getWorkspaceBusinessProfile,
 } from "@/lib/workspace-profile";
+
+const logger = createLogger({ component: "unifiedContext" });
+
+type LeadMemoryRecord = {
+  summary: string | null;
+  latestUserIntent: string | null;
+  relationshipStage: string | null;
+  nextBestAction: string | null;
+  openQuestions: string[];
+  lastInboundAt: Date | null;
+  lastOutboundAt: Date | null;
+  lastCallAt: Date | null;
+  lastCallOutcome: string | null;
+} | null;
+
+type LeadWithOptionalMemory = {
+  id: string;
+  name: string | null;
+  whatsappName: string | null;
+  company: string | null;
+  whatsappPhone: string;
+  score: number;
+  status: string;
+  tags: string[];
+  email: string | null;
+  metadata: Prisma.JsonValue | null;
+  memory: LeadMemoryRecord;
+} | null;
 
 export interface UnifiedContext {
   /** Chat messages formatted for LLM consumption */
@@ -71,10 +103,7 @@ export async function buildUnifiedContext(
 ): Promise<UnifiedContext> {
   // Fetch lead, recent messages, call logs, and workspace context in parallel.
   const [lead, recentMessages, callLogs, aiConfig, workspace, businessAssets] = await Promise.all([
-    prisma.lead.findUnique({
-      where: { id: leadId },
-      include: { memory: true },
-    }),
+    loadLeadWithOptionalMemory(leadId),
     prisma.message.findMany({
       where: {
         conversation: { workspaceId, leadId },
@@ -94,22 +123,7 @@ export async function buildUnifiedContext(
       where: { id: workspaceId },
       select: { metadata: true },
     }),
-    prisma.businessAsset.findMany({
-      where: {
-        workspaceId,
-        isActive: true,
-        assetType: "IMAGE",
-      },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        usageGuide: true,
-        tags: true,
-      },
-      orderBy: { createdAt: "desc" },
-      take: 8,
-    }),
+    listBusinessAssetsSafely(workspaceId),
   ]);
 
   if (!lead) throw new Error("Lead not found");
@@ -249,6 +263,73 @@ export async function buildUnifiedContext(
     knowledgeContext,
     leadProfile,
   };
+}
+
+async function loadLeadWithOptionalMemory(
+  leadId: string
+): Promise<LeadWithOptionalMemory> {
+  try {
+    return await prisma.lead.findUnique({
+      where: { id: leadId },
+      include: { memory: true },
+    });
+  } catch (error) {
+    if (!isMissingTableError(error, "LeadMemory")) {
+      throw error;
+    }
+
+    logger.warn("buildUnifiedContext.missingLeadMemoryTable", {
+      leadId,
+    });
+
+    const lead = await prisma.lead.findUnique({
+      where: { id: leadId },
+      select: {
+        id: true,
+        name: true,
+        whatsappName: true,
+        company: true,
+        whatsappPhone: true,
+        score: true,
+        status: true,
+        tags: true,
+        email: true,
+        metadata: true,
+      },
+    });
+
+    return lead ? { ...lead, memory: null } : null;
+  }
+}
+
+async function listBusinessAssetsSafely(workspaceId: string) {
+  try {
+    return await prisma.businessAsset.findMany({
+      where: {
+        workspaceId,
+        isActive: true,
+        assetType: "IMAGE",
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        usageGuide: true,
+        tags: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+    });
+  } catch (error) {
+    if (!isMissingTableError(error, "BusinessAsset")) {
+      throw error;
+    }
+
+    logger.warn("buildUnifiedContext.missingBusinessAssetTable", {
+      workspaceId,
+    });
+    return [];
+  }
 }
 
 function queryRequiresKnowledgeLookup(

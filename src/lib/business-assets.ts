@@ -8,8 +8,11 @@ import {
 import { hasSupabaseStorageConfig } from "@/lib/knowledge-storage";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { refreshLeadMemory } from "@/lib/automation/memory";
+import { createLogger } from "@/lib/logging";
+import { isMissingTableError } from "@/lib/prisma-errors";
 
 const MAX_IMAGE_FILE_SIZE = 10 * 1024 * 1024;
+const logger = createLogger({ component: "businessAssets" });
 
 function getSupabase() {
   return createClient(
@@ -90,24 +93,35 @@ export async function uploadBusinessAssetFile(input: {
 }
 
 export async function listWorkspaceAssetCatalog(workspaceId: string) {
-  return prisma.businessAsset.findMany({
-    where: {
-      workspaceId,
-      isActive: true,
-      assetType: "IMAGE",
-    },
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      usageGuide: true,
-      tags: true,
-      mimeType: true,
-      publicToken: true,
-    },
-    orderBy: { createdAt: "desc" },
-    take: 8,
-  });
+  try {
+    return await prisma.businessAsset.findMany({
+      where: {
+        workspaceId,
+        isActive: true,
+        assetType: "IMAGE",
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        usageGuide: true,
+        tags: true,
+        mimeType: true,
+        publicToken: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+    });
+  } catch (error) {
+    if (isMissingTableError(error, "BusinessAsset")) {
+      logger.warn("listWorkspaceAssetCatalog.skippedMissingTable", {
+        workspaceId,
+      });
+      return [];
+    }
+
+    throw error;
+  }
 }
 
 export function buildAssetCatalogText(
@@ -163,14 +177,31 @@ export async function sendBusinessAssetMessage(input: {
   caption?: string | null;
   sendMode: string;
 }) {
-  const asset = await prisma.businessAsset.findFirst({
-    where: {
-      id: input.assetId,
-      workspaceId: input.workspaceId,
-      isActive: true,
-      assetType: "IMAGE",
-    },
-  });
+  let asset;
+  try {
+    asset = await prisma.businessAsset.findFirst({
+      where: {
+        id: input.assetId,
+        workspaceId: input.workspaceId,
+        isActive: true,
+        assetType: "IMAGE",
+      },
+    });
+  } catch (error) {
+    if (isMissingTableError(error, "BusinessAsset")) {
+      logger.warn("sendBusinessAssetMessage.missingTable", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        assetId: input.assetId,
+        sendMode: input.sendMode,
+      });
+      throw new Error(
+        "Business assets are not available yet because the latest database migration has not been applied."
+      );
+    }
+
+    throw error;
+  }
 
   if (!asset) {
     throw new Error("Business asset not found");

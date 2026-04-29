@@ -2,20 +2,36 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { prisma } from "@/lib/db";
 import { readBusinessAssetFile } from "@/lib/business-asset-storage";
+import { isMissingTableError } from "@/lib/prisma-errors";
 
 export async function GET(
   req: NextRequest,
   { params }: { params: { token: string } }
 ) {
-  const asset = await prisma.businessAsset.findUnique({
-    where: { publicToken: params.token },
-    select: {
-      fileUrl: true,
-      mimeType: true,
-      fileName: true,
-      isActive: true,
-    },
-  });
+  let asset;
+  try {
+    asset = await prisma.businessAsset.findUnique({
+      where: { publicToken: params.token },
+      select: {
+        fileUrl: true,
+        mimeType: true,
+        fileName: true,
+        isActive: true,
+      },
+    });
+  } catch (error) {
+    if (isMissingTableError(error, "BusinessAsset")) {
+      return NextResponse.json(
+        {
+          error:
+            "Business assets are not available yet because the latest database migration has not been applied.",
+        },
+        { status: 503 }
+      );
+    }
+
+    throw error;
+  }
 
   if (!asset || !asset.isActive) {
     return NextResponse.json({ error: "Asset not found" }, { status: 404 });

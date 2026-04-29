@@ -5,6 +5,35 @@ import {
 
 import { chatCompletion, type ChatMessage, type LLMProvider } from "@/lib/ai/llm";
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logging";
+import { isMissingTableError } from "@/lib/prisma-errors";
+
+const logger = createLogger({ component: "leadMemory" });
+
+type LeadMemoryRecord = {
+  summary: string | null;
+  latestUserIntent: string | null;
+  relationshipStage: string | null;
+  nextBestAction: string | null;
+  lastInboundAt: Date | null;
+  lastOutboundAt: Date | null;
+  lastCallAt: Date | null;
+  lastCallOutcome: string | null;
+  openQuestions: string[];
+  extractedFacts: Prisma.JsonValue | null;
+} | null;
+
+type LeadWithOptionalMemory = {
+  id: string;
+  name: string | null;
+  whatsappName: string | null;
+  company: string | null;
+  status: string;
+  score: number;
+  metadata: Prisma.JsonValue | null;
+  updatedAt: Date;
+  memory: LeadMemoryRecord;
+} | null;
 
 const LEAD_MEMORY_PROMPT = `You are a lead memory updater for a lead follow-up system.
 
@@ -55,22 +84,35 @@ export async function recordLeadTimelineEvent(input: {
   bookingId?: string | null;
   occurredAt?: Date;
 }) {
-  return prisma.leadTimelineEvent.create({
-    data: {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      type: input.type,
-      summary: input.summary,
-      source: input.source || null,
-      details: input.details,
-      conversationId: input.conversationId || null,
-      messageId: input.messageId || null,
-      outboundMessageId: input.outboundMessageId || null,
-      callLogId: input.callLogId || null,
-      bookingId: input.bookingId || null,
-      occurredAt: input.occurredAt || new Date(),
-    },
-  });
+  try {
+    return await prisma.leadTimelineEvent.create({
+      data: {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        type: input.type,
+        summary: input.summary,
+        source: input.source || null,
+        details: input.details,
+        conversationId: input.conversationId || null,
+        messageId: input.messageId || null,
+        outboundMessageId: input.outboundMessageId || null,
+        callLogId: input.callLogId || null,
+        bookingId: input.bookingId || null,
+        occurredAt: input.occurredAt || new Date(),
+      },
+    });
+  } catch (error) {
+    if (isMissingTableError(error, "LeadTimelineEvent")) {
+      logger.warn("recordLeadTimelineEvent.skippedMissingTable", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        type: input.type,
+      });
+      return null;
+    }
+
+    throw error;
+  }
 }
 
 export async function refreshLeadMemory(input: {
@@ -82,10 +124,7 @@ export async function refreshLeadMemory(input: {
 
   const [lead, recentMessages, recentCalls, latestOutbound, latestBooking, automationState, aiConfig] =
     await Promise.all([
-      prisma.lead.findUnique({
-        where: { id: input.leadId },
-        include: { memory: true },
-      }),
+      loadLeadWithOptionalMemory(input.leadId),
       prisma.message.findMany({
         where: {
           conversation: {
@@ -192,47 +231,95 @@ export async function refreshLeadMemory(input: {
       : undefined
   );
 
-  return prisma.leadMemory.upsert({
-    where: { leadId: input.leadId },
-    create: {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      summary,
-      latestUserIntent,
-      relationshipStage,
-      nextBestAction,
-      lastInboundAt: lastInbound?.createdAt || null,
-      lastOutboundAt,
-      lastCallAt,
-      lastInteractionAt,
-      lastCallOutcome: lastCall?.outcome || null,
-      lastChannel: detectLastChannel({
+  try {
+    return await prisma.leadMemory.upsert({
+      where: { leadId: input.leadId },
+      create: {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        summary,
+        latestUserIntent,
+        relationshipStage,
+        nextBestAction,
         lastInboundAt: lastInbound?.createdAt || null,
         lastOutboundAt,
         lastCallAt,
-      }),
-      extractedFacts: extractedFacts as Prisma.InputJsonValue,
-      openQuestions,
-    },
-    update: {
-      summary,
-      latestUserIntent,
-      relationshipStage,
-      nextBestAction,
-      lastInboundAt: lastInbound?.createdAt || null,
-      lastOutboundAt,
-      lastCallAt,
-      lastInteractionAt,
-      lastCallOutcome: lastCall?.outcome || null,
-      lastChannel: detectLastChannel({
+        lastInteractionAt,
+        lastCallOutcome: lastCall?.outcome || null,
+        lastChannel: detectLastChannel({
+          lastInboundAt: lastInbound?.createdAt || null,
+          lastOutboundAt,
+          lastCallAt,
+        }),
+        extractedFacts: extractedFacts as Prisma.InputJsonValue,
+        openQuestions,
+      },
+      update: {
+        summary,
+        latestUserIntent,
+        relationshipStage,
+        nextBestAction,
         lastInboundAt: lastInbound?.createdAt || null,
         lastOutboundAt,
         lastCallAt,
-      }),
-      extractedFacts: extractedFacts as Prisma.InputJsonValue,
-      openQuestions,
-    },
-  });
+        lastInteractionAt,
+        lastCallOutcome: lastCall?.outcome || null,
+        lastChannel: detectLastChannel({
+          lastInboundAt: lastInbound?.createdAt || null,
+          lastOutboundAt,
+          lastCallAt,
+        }),
+        extractedFacts: extractedFacts as Prisma.InputJsonValue,
+        openQuestions,
+      },
+    });
+  } catch (error) {
+    if (isMissingTableError(error, "LeadMemory")) {
+      logger.warn("refreshLeadMemory.skippedMissingTable", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        mode,
+      });
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+async function loadLeadWithOptionalMemory(
+  leadId: string
+): Promise<LeadWithOptionalMemory> {
+  try {
+    return await prisma.lead.findUnique({
+      where: { id: leadId },
+      include: { memory: true },
+    });
+  } catch (error) {
+    if (!isMissingTableError(error, "LeadMemory")) {
+      throw error;
+    }
+
+    logger.warn("loadLeadWithOptionalMemory.missingTableFallback", {
+      leadId,
+    });
+
+    const lead = await prisma.lead.findUnique({
+      where: { id: leadId },
+      select: {
+        id: true,
+        name: true,
+        whatsappName: true,
+        company: true,
+        status: true,
+        score: true,
+        metadata: true,
+        updatedAt: true,
+      },
+    });
+
+    return lead ? { ...lead, memory: null } : null;
+  }
 }
 
 async function generateLeadMemorySnapshot(input: {
