@@ -20,6 +20,7 @@ import {
 import { PromptEditorField } from "@/components/settings/prompt-editor-field";
 import { AgentArchitecturePanel } from "@/components/settings/agent-architecture-panel";
 import { VapiSettingsPanel } from "@/components/settings/vapi-settings-panel";
+import { readJsonResponse } from "@/lib/http";
 import {
   AI_MODEL_OPTIONS_BY_PROVIDER,
   AI_PROVIDER_OPTIONS,
@@ -249,16 +250,15 @@ export default function SettingsPage() {
         fetch("/api/crm"),
       ]);
       const [settings, crm] = await Promise.all([
-        settingsResponse.json() as Promise<SettingsResponse & { error?: string }>,
-        crmResponse.json() as Promise<CrmConfigResponse & { error?: string }>,
+        readJsonResponse<SettingsResponse>(
+          settingsResponse,
+          "Failed to load settings"
+        ),
+        readJsonResponse<CrmConfigResponse>(
+          crmResponse,
+          "Failed to load CRM settings"
+        ),
       ]);
-
-      if (!settingsResponse.ok) {
-        throw new Error(settings.error || "Failed to load settings");
-      }
-      if (!crmResponse.ok) {
-        throw new Error(crm.error || "Failed to load CRM settings");
-      }
 
       setWorkspaceName(settings.name || "");
       setWorkspaceDescription(settings.description || "");
@@ -504,10 +504,10 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ section, ...payload }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to save settings");
-      }
+      const result = await readJsonResponse<{ warning?: string }>(
+        response,
+        "Failed to save settings"
+      );
 
       if (result.warning) {
         toast.warning(result.warning);
@@ -531,10 +531,7 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(crmForm),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to save CRM config");
-      }
+      await readJsonResponse(response, "Failed to save CRM config");
       setCrmForm((current) => ({
         ...current,
         apiKey: "",
@@ -565,7 +562,10 @@ export default function SettingsPage() {
           accessToken: crmForm.accessToken || undefined,
         }),
       });
-      const result = await response.json();
+      const result = await readJsonResponse<{
+        connected: boolean;
+        error?: string;
+      }>(response, "Failed to test CRM connection");
       setCrmTestResult(result);
       if (result.connected) {
         toast.success("CRM connection successful");
@@ -597,10 +597,10 @@ export default function SettingsPage() {
         }),
       });
 
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to delete workspace");
-      }
+      const result = await readJsonResponse<{ nextWorkspaceId?: string | null }>(
+        response,
+        "Failed to delete workspace"
+      );
 
       toast.success("Workspace deleted");
       window.location.href = result.nextWorkspaceId ? "/dashboard" : "/admin/customers";
@@ -614,7 +614,11 @@ export default function SettingsPage() {
     setEmbeddedSignupLoading(true);
     try {
       const configResp = await fetch("/api/whatsapp/embedded-signup");
-      const configData = await configResp.json();
+      const configData = await readJsonResponse<{
+        metaAppId?: string;
+        appId?: string;
+        configId?: string;
+      }>(configResp, "Failed to load WhatsApp signup configuration");
       const metaAppId = configData.metaAppId || configData.appId;
 
       if (!metaAppId) {
@@ -655,10 +659,12 @@ export default function SettingsPage() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ code: response.authResponse.code }),
             });
-            const result = await exchangeResp.json();
-            if (!exchangeResp.ok) {
-              throw new Error(result.error || "Failed to complete WhatsApp signup");
-            }
+            const result = await readJsonResponse<{
+              phoneNumberId?: string;
+              wabaId?: string;
+              displayPhoneNumber?: string;
+              verifyToken?: string;
+            }>(exchangeResp, "Failed to complete WhatsApp signup");
 
             toast.success("WhatsApp Business connected successfully");
             setWhatsappForm((current) => ({

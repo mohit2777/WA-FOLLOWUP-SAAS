@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { buildBusinessAssetPublicUrl, uploadBusinessAssetFile } from "@/lib/business-assets";
+import { Prisma } from "@prisma/client";
 
 function parseTags(value: FormDataEntryValue | null) {
   if (typeof value !== "string" || !value.trim()) {
@@ -30,17 +31,34 @@ export async function GET() {
     );
   }
 
-  const assets = await prisma.businessAsset.findMany({
-    where: { workspaceId: membership.workspaceId },
-    orderBy: { createdAt: "desc" },
-  });
+  try {
+    const assets = await prisma.businessAsset.findMany({
+      where: { workspaceId: membership.workspaceId },
+      orderBy: { createdAt: "desc" },
+    });
 
-  return NextResponse.json(
-    assets.map((asset) => ({
-      ...asset,
-      previewUrl: buildBusinessAssetPublicUrl(asset),
-    }))
-  );
+    return NextResponse.json(
+      assets.map((asset) => ({
+        ...asset,
+        previewUrl: buildBusinessAssetPublicUrl(asset),
+      }))
+    );
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2021"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Business assets are not available yet because the latest database migration has not been applied.",
+        },
+        { status: 503 }
+      );
+    }
+
+    throw error;
+  }
 }
 
 export async function POST(req: NextRequest) {

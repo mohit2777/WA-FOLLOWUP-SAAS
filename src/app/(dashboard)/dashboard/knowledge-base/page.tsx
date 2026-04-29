@@ -14,6 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { readJsonResponse } from "@/lib/http";
 
 interface KBDocument {
   id: string;
@@ -99,11 +100,10 @@ export default function KnowledgeBasePage() {
 
       try {
         const res = await fetch("/api/knowledge-base");
-        const data = await res.json();
-
-        if (!res.ok) {
-          throw new Error(data?.error || "Failed to load knowledge bases");
-        }
+        const data = await readJsonResponse<KnowledgeBase[]>(
+          res,
+          "Failed to load knowledge bases"
+        );
 
         setBases(Array.isArray(data) ? data : []);
       } catch (error) {
@@ -209,11 +209,10 @@ export default function KnowledgeBasePage() {
         }),
       });
 
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, "Upload failed"));
-      }
-
-      const doc = await res.json();
+      const doc = await readJsonResponse<{ status?: string }>(
+        res,
+        "Upload failed"
+      );
       toast.success(
         doc?.status === "READY"
           ? "Document added and embedded"
@@ -246,11 +245,10 @@ export default function KnowledgeBasePage() {
         body: formData,
       });
 
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, "Upload failed"));
-      }
-
-      const doc = await res.json();
+      const doc = await readJsonResponse<{ status?: string }>(
+        res,
+        "Upload failed"
+      );
       toast.success(
         doc?.status === "READY"
           ? "File uploaded and embedded"

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { AlertTriangle, ImagePlus, Loader2, RefreshCw, Upload, X } from "lucide-react";
 import { toast } from "sonner";
+import { readJsonResponse } from "@/lib/http";
 
 type BusinessAsset = {
   id: string;
@@ -38,10 +39,10 @@ export default function AssetsPage() {
     setError("");
     try {
       const response = await fetch("/api/assets");
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to load assets");
-      }
+      const data = await readJsonResponse<BusinessAsset[]>(
+        response,
+        "Failed to load assets"
+      );
       setAssets(Array.isArray(data) ? data : []);
     } catch (loadError) {
       setError(
@@ -76,10 +77,10 @@ export default function AssetsPage() {
         body: payload,
       });
 
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to upload asset");
-      }
+      await readJsonResponse<BusinessAsset>(
+        response,
+        "Failed to upload asset"
+      );
 
       toast.success("Business image uploaded");
       setForm(initialForm);

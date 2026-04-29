@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { PromptEditorField } from "@/components/settings/prompt-editor-field";
+import { readJsonResponse } from "@/lib/http";
 import {
   VAPI_LANGUAGE_OPTIONS,
   VAPI_MODEL_OPTIONS_BY_PROVIDER,
@@ -110,7 +111,10 @@ export function VapiSettingsPanel() {
     async function load() {
       try {
         const response = await fetch("/api/settings");
-        const data = await response.json();
+        const data = await readJsonResponse<any>(
+          response,
+          "Failed to load Vapi settings"
+        );
         setWorkspaceName(data.name || "Workspace");
         if (data.vapi) {
           setAssistantLastSyncedAt(data.vapi.assistantLastSyncedAt || null);
@@ -184,10 +188,11 @@ export function VapiSettingsPanel() {
         }),
       });
 
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to save");
-      }
+      const result = await readJsonResponse<{
+        synced?: boolean;
+        warning?: string | null;
+        assistantId?: string | null;
+      }>(response, "Failed to save");
 
       if (result.synced) {
         setAssistantLastSyncedAt(new Date().toISOString());
@@ -226,10 +231,10 @@ export function VapiSettingsPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ leadId }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Call failed");
-      }
+      const result = await readJsonResponse<{ callId: string }>(
+        response,
+        "Call failed"
+      );
 
       toast.success(`Outbound Vapi call started: ${result.callId}`);
     } catch (error) {
@@ -243,10 +248,10 @@ export function VapiSettingsPanel() {
     setBrowserLoading(true);
     try {
       const response = await fetch("/api/vapi/browser-assistant");
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to load browser assistant");
-      }
+      const data = await readJsonResponse<any>(
+        response,
+        "Failed to load browser assistant"
+      );
 
       const vapiModule = await import("@vapi-ai/web");
       const Vapi = vapiModule.default;
@@ -354,10 +359,10 @@ export function VapiSettingsPanel() {
             ? JSON.stringify({ apiKey: form.apiKey })
             : undefined,
         });
-        const result = await response.json();
-        if (!response.ok) {
-          throw new Error(result.error || "Failed to load Vapi metadata");
-        }
+        const result = await readJsonResponse<any>(
+          response,
+          "Failed to load Vapi metadata"
+        );
 
         const nextPhoneNumbers = Array.isArray(result.phoneNumbers)
           ? (result.phoneNumbers as VapiPhoneNumberOption[])

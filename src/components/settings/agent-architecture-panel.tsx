@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Bot, Loader2, Save, Wrench } from "lucide-react";
 import { toast } from "sonner";
+import { readJsonResponse } from "@/lib/http";
 
 type ArchitectureResponse = {
   architecture?: WorkspaceAgentArchitectureState | null;
@@ -89,10 +90,10 @@ export function AgentArchitecturePanel() {
     async function load() {
       try {
         const response = await fetch("/api/settings");
-        const data = (await response.json()) as ArchitectureResponse;
-        if (!response.ok) {
-          throw new Error("Failed to load architecture");
-        }
+        const data = await readJsonResponse<ArchitectureResponse>(
+          response,
+          "Failed to load architecture"
+        );
         if (data.architecture) {
           setForm(data.architecture);
         }
@@ -121,10 +122,7 @@ export function AgentArchitecturePanel() {
           architecture: form,
         }),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to save architecture");
-      }
+      await readJsonResponse(response, "Failed to save architecture");
       toast.success("AI architecture saved");
     } catch (error) {
       toast.error(

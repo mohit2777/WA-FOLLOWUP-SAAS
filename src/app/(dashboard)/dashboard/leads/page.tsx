@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search, Filter, Phone, Mail, Building2 } from "lucide-react";
+import { readJsonResponse } from "@/lib/http";
 
 interface Lead {
   id: string;
@@ -16,6 +17,16 @@ interface Lead {
   createdAt: string;
   profilePictureUrl: string | null;
   _count: { conversations: number; bookings: number };
+}
+
+interface LeadsResponse {
+  leads: Lead[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    pages: number;
+  };
 }
 
 function getInitials(name: string | null, whatsappName: string | null, phone: string): string {
@@ -55,17 +66,27 @@ export default function LeadsPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     setLoading(true);
+    setError("");
     const params = new URLSearchParams({ page: String(page), limit: "20" });
     if (filter !== "ALL") params.set("status", filter);
 
     fetch(`/api/leads?${params}`)
-      .then((r) => r.json())
+      .then((response) =>
+        readJsonResponse<LeadsResponse>(response, "Failed to load leads")
+      )
       .then((data) => {
         setLeads(data.leads);
         setTotalPages(data.pagination.pages);
+      })
+      .catch((loadError) => {
+        setLeads([]);
+        setError(
+          loadError instanceof Error ? loadError.message : "Failed to load leads"
+        );
       })
       .finally(() => setLoading(false));
   }, [filter, page]);
@@ -125,6 +146,10 @@ export default function LeadsPage() {
       <div className="bg-card border rounded-xl overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-muted-foreground">Loading...</div>
+        ) : error ? (
+          <div className="p-8 text-center text-muted-foreground">
+            {error}
+          </div>
         ) : filteredLeads.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground">
             No leads found. Leads will appear here when they message your WhatsApp number.

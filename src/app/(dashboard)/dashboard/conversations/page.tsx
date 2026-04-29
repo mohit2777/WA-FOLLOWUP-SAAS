@@ -15,6 +15,7 @@ import {
   UserCheck,
   Loader2,
 } from "lucide-react";
+import { readJsonResponse } from "@/lib/http";
 
 interface ConversationItem {
   id: string;
@@ -36,6 +37,10 @@ interface ConversationItem {
     role: string;
     createdAt: string;
   }>;
+}
+
+interface LeadsApiResponse {
+  leads?: Array<any>;
 }
 
 const statusConfig: Record<string, { color: string; dot: string; label: string }> = {
@@ -80,10 +85,10 @@ export default function ConversationsPage() {
       try {
         const q = search ? `?search=${encodeURIComponent(search)}` : "";
         const res = await fetch(`/api/leads${q}`);
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to load conversations");
-        }
+        const data = await readJsonResponse<LeadsApiResponse>(
+          res,
+          "Failed to load conversations"
+        );
 
         const leadsWithConversations = data.leads || [];
         const nextConversations: ConversationItem[] = [];
@@ -168,10 +173,10 @@ export default function ConversationsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isAiEnabled: nextIsAiEnabled }),
       });
-      const result = await res.json();
-      if (!res.ok) {
-        throw new Error(result.error || "Failed to update handoff mode");
-      }
+      const result = await readJsonResponse<{ isAiEnabled: boolean }>(
+        res,
+        "Failed to update handoff mode"
+      );
 
       setConversations((current) =>
         current.map((conversation) =>

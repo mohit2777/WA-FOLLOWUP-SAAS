@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
+import { readJsonResponse } from "@/lib/http";
 
 interface DashboardData {
   stats: {
@@ -59,10 +60,10 @@ export default function DashboardPage() {
     setError("");
     try {
       const response = await fetch("/api/dashboard");
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to load dashboard");
-      }
+      const result = await readJsonResponse<DashboardData>(
+        response,
+        "Failed to load dashboard"
+      );
       setData(result);
     } catch (loadError) {
       setError(

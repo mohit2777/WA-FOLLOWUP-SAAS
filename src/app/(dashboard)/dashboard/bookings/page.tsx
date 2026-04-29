@@ -10,6 +10,7 @@ import {
   MapPin,
   RefreshCw,
 } from "lucide-react";
+import { readJsonResponse } from "@/lib/http";
 
 interface Booking {
   id: string;
@@ -37,10 +38,9 @@ export default function BookingsPage() {
     setError("");
     try {
       const response = await fetch("/api/dashboard");
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to load bookings");
-      }
+      const result = await readJsonResponse<{
+        upcomingBookings: Booking[];
+      }>(response, "Failed to load bookings");
       setBookings(Array.isArray(result.upcomingBookings) ? result.upcomingBookings : []);
     } catch (loadError) {
       setError(
