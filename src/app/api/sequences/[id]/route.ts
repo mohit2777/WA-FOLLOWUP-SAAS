@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
+import { validateSequenceActivationForWorkspace } from "@/lib/sequences/server-validation";
+import { validateSequenceDefinition } from "@/lib/sequences/validation";
 
 export async function GET(
   req: NextRequest,
@@ -34,7 +36,17 @@ export async function GET(
     return NextResponse.json({ error: "Sequence not found" }, { status: 404 });
   }
 
-  return NextResponse.json(sequence);
+  const validation = await validateSequenceActivationForWorkspace(
+    membership.workspaceId,
+    {
+      flowData: sequence.flowData as { nodes?: unknown; edges?: unknown },
+    }
+  );
+
+  return NextResponse.json({
+    ...sequence,
+    validation,
+  });
 }
 
 export async function PUT(
@@ -59,6 +71,58 @@ export async function PUT(
   if (!existing) return NextResponse.json({ error: "Sequence not found" }, { status: 404 });
 
   const { name, description, isActive, isDefault, flowData, nodes } = await req.json();
+
+  if (
+    flowData &&
+    ((!Array.isArray(flowData.nodes) && flowData.nodes !== undefined) ||
+      (!Array.isArray(flowData.edges) && flowData.edges !== undefined))
+  ) {
+    return NextResponse.json(
+      { error: "Sequence flow data must contain nodes[] and edges[] arrays." },
+      { status: 400 }
+    );
+  }
+
+  if (nodes !== undefined && !Array.isArray(nodes)) {
+    return NextResponse.json(
+      { error: "Sequence nodes payload must be an array." },
+      { status: 400 }
+    );
+  }
+
+  const nextFlowData =
+    flowData !== undefined
+      ? flowData
+      : (existing.flowData as { nodes?: unknown; edges?: unknown });
+  const nextNodes =
+    nodes !== undefined
+      ? nodes
+      : existing.flowData && typeof existing.flowData === "object"
+        ? (existing.flowData as { nodes?: unknown }).nodes
+        : undefined;
+  const targetIsActive = isActive !== undefined ? Boolean(isActive) : existing.isActive;
+
+  const draftValidation = validateSequenceDefinition({
+    flowData: nextFlowData,
+    nodes: nextNodes,
+  });
+  const activationValidation = await validateSequenceActivationForWorkspace(
+    membership.workspaceId,
+    {
+      flowData: nextFlowData,
+      nodes: nextNodes,
+    }
+  );
+
+  if (targetIsActive && !activationValidation.isValid) {
+    return NextResponse.json(
+      {
+        error: "This sequence is not ready to activate yet.",
+        validation: activationValidation,
+      },
+      { status: 400 }
+    );
+  }
 
   const sequence = await prisma.$transaction(async (tx) => {
     // If setting as default, unset other defaults
@@ -103,7 +167,10 @@ export async function PUT(
     return updated;
   });
 
-  return NextResponse.json(sequence);
+  return NextResponse.json({
+    sequence,
+    validation: targetIsActive ? activationValidation : draftValidation,
+  });
 }
 
 export async function DELETE(

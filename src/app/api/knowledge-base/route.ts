@@ -32,6 +32,7 @@ export async function GET(req: NextRequest) {
           fileName: true,
           mimeType: true,
         },
+        orderBy: { createdAt: "desc" },
       },
     },
     orderBy: { updatedAt: "desc" },

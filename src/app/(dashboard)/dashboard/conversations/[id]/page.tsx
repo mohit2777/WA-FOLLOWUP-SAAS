@@ -5,21 +5,24 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   ArrowLeft,
-  User,
   Bot,
-  Phone,
-  Clock,
-  Star,
   Building,
-  Mail,
-  Tag,
-  UserCheck,
-  Shield,
-  Send,
   ChevronDown,
   ChevronUp,
+  Clock,
   FileText,
+  Loader2,
+  Mail,
+  Phone,
+  RefreshCw,
+  Send,
+  Shield,
+  Star,
+  Tag,
+  User,
+  UserCheck,
 } from "lucide-react";
 
 interface Message {
@@ -27,7 +30,7 @@ interface Message {
   role: "USER" | "ASSISTANT" | "SYSTEM";
   content: string;
   createdAt: string;
-  metadata?: any;
+  metadata?: { source?: string } | null;
 }
 
 interface Lead {
@@ -69,26 +72,55 @@ interface ConversationData {
 export default function ConversationThreadPage() {
   const params = useParams();
   const conversationId = params.id as string;
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
   const [data, setData] = useState<ConversationData | null>(null);
   const [loading, setLoading] = useState(true);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [handoffSaving, setHandoffSaving] = useState(false);
   const [messageInput, setMessageInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [expandedTranscript, setExpandedTranscript] = useState<string | null>(null);
+  const [expandedTranscript, setExpandedTranscript] = useState<string | null>(
+    null
+  );
+  const [error, setError] = useState("");
 
-  const fetchConversation = useCallback(async () => {
-    const res = await fetch(`/api/conversations/${conversationId}`);
-    if (res.ok) {
-      const json = await res.json();
-      setData(json);
-    }
-    setLoading(false);
-  }, [conversationId]);
+  const fetchConversation = useCallback(
+    async ({ background = false }: { background?: boolean } = {}) => {
+      if (background) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        const res = await fetch(`/api/conversations/${conversationId}`);
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(json.error || "Failed to load conversation");
+        }
+
+        setData(json);
+        setError("");
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Failed to load conversation"
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [conversationId]
+  );
 
   useEffect(() => {
-    fetchConversation();
-    // Poll for new messages every 5 seconds
-    const interval = setInterval(fetchConversation, 5000);
+    void fetchConversation();
+    const interval = setInterval(() => {
+      void fetchConversation({ background: true });
+    }, 5000);
     return () => clearInterval(interval);
   }, [fetchConversation]);
 
@@ -98,27 +130,51 @@ export default function ConversationThreadPage() {
 
   async function toggleHandover() {
     if (!data) return;
-    const newVal = !data.conversation.isAiEnabled;
+
+    const nextIsAiEnabled = !data.conversation.isAiEnabled;
+    setHandoffSaving(true);
     try {
       const res = await fetch(`/api/conversations/${conversationId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isAiEnabled: newVal }),
+        body: JSON.stringify({ isAiEnabled: nextIsAiEnabled }),
       });
-      if (res.ok) {
-        setData((prev) => prev ? {
-          ...prev,
-          conversation: { ...prev.conversation, isAiEnabled: newVal },
-        } : prev);
-        toast.success(newVal ? "AI chatbot re-enabled" : "Switched to human agent");
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to change conversation mode");
       }
-    } catch {
-      toast.error("Failed to toggle handover");
+
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              conversation: {
+                ...current.conversation,
+                isAiEnabled: result.isAiEnabled,
+              },
+            }
+          : current
+      );
+
+      toast.success(
+        nextIsAiEnabled
+          ? "AI chatbot re-enabled"
+          : "Conversation switched to Human Mode"
+      );
+    } catch (toggleError) {
+      toast.error(
+        toggleError instanceof Error
+          ? toggleError.message
+          : "Failed to toggle handoff"
+      );
+    } finally {
+      setHandoffSaving(false);
     }
   }
 
   async function sendMessage() {
     if (!messageInput.trim() || sending) return;
+
     setSending(true);
     try {
       const res = await fetch(`/api/conversations/${conversationId}`, {
@@ -126,15 +182,18 @@ export default function ConversationThreadPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: messageInput.trim() }),
       });
-      if (res.ok) {
-        setMessageInput("");
-        fetchConversation();
-      } else {
+
+      if (!res.ok) {
         const err = await res.json();
-        toast.error(err.error || "Failed to send");
+        throw new Error(err.error || "Failed to send");
       }
-    } catch {
-      toast.error("Failed to send message");
+
+      setMessageInput("");
+      await fetchConversation({ background: true });
+    } catch (sendError) {
+      toast.error(
+        sendError instanceof Error ? sendError.message : "Failed to send"
+      );
     } finally {
       setSending(false);
     }
@@ -142,24 +201,36 @@ export default function ConversationThreadPage() {
 
   async function updateLeadStatus(status: string) {
     if (!data) return;
+
     try {
       const res = await fetch(`/api/leads/${data.conversation.lead.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
-      if (res.ok) {
-        setData((prev) => prev ? {
-          ...prev,
-          conversation: {
-            ...prev.conversation,
-            lead: { ...prev.conversation.lead, status },
-          },
-        } : prev);
-        toast.success(`Lead marked as ${status}`);
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to update lead status");
       }
-    } catch {
-      toast.error("Failed to update status");
+
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              conversation: {
+                ...current.conversation,
+                lead: { ...current.conversation.lead, status },
+              },
+            }
+          : current
+      );
+      toast.success(`Lead marked as ${status}`);
+    } catch (statusError) {
+      toast.error(
+        statusError instanceof Error
+          ? statusError.message
+          : "Failed to update status"
+      );
     }
   }
 
@@ -187,6 +258,8 @@ export default function ConversationThreadPage() {
     NOT_INTERESTED: "bg-gray-100 text-gray-500",
     QUALIFIED: "bg-emerald-100 text-emerald-700",
     BOOKED: "bg-purple-100 text-purple-700",
+    CONVERTED: "bg-emerald-100 text-emerald-800",
+    LOST: "bg-red-100 text-red-600",
   };
 
   const outcomeColors: Record<string, string> = {
@@ -199,21 +272,31 @@ export default function ConversationThreadPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-[60vh]">
-        <div className="h-8 w-8 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+      <div className="flex h-[60vh] items-center justify-center">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
   }
 
   if (!data) {
     return (
-      <div className="text-center py-16">
-        <p className="text-muted-foreground">Conversation not found</p>
+      <div className="py-16 text-center">
+        <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-amber-500" />
+        <p className="text-muted-foreground">
+          {error || "Conversation not found"}
+        </p>
+        <button
+          onClick={() => void fetchConversation()}
+          className="mt-3 inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-medium hover:bg-accent"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Retry
+        </button>
         <Link
           href="/dashboard/conversations"
-          className="text-primary text-sm mt-2 inline-block"
+          className="mt-2 inline-block text-sm text-primary"
         >
-          Back to conversations
+          Back to inbox
         </Link>
       </div>
     );
@@ -224,76 +307,145 @@ export default function ConversationThreadPage() {
 
   return (
     <div className="flex h-[calc(100vh-4rem)] gap-4">
-      {/* Main chat area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
-        <div className="flex items-center gap-3 pb-4 border-b">
-          <Link
-            href="/dashboard/conversations"
-            className="p-1.5 rounded-lg hover:bg-accent transition-colors"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <div className="h-10 w-10 rounded-full overflow-hidden bg-accent flex items-center justify-center shrink-0">
-            {lead.profilePictureUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={lead.profilePictureUrl} alt={lead.name || lead.whatsappName || "Lead"} className="h-10 w-10 rounded-full object-cover" />
-            ) : (
-              <User className="h-5 w-5 text-muted-foreground" />
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="border-b pb-4">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/dashboard/conversations"
+              className="rounded-lg p-1.5 transition-colors hover:bg-accent"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Link>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent">
+              {lead.profilePictureUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={lead.profilePictureUrl}
+                  alt={lead.name || lead.whatsappName || "Lead"}
+                  className="h-10 w-10 rounded-full object-cover"
+                />
+              ) : (
+                <User className="h-5 w-5 text-muted-foreground" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="truncate font-semibold">
+                  {lead.name || lead.whatsappName || lead.whatsappPhone}
+                </h2>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                    statusColors[lead.status] || "bg-gray-100 text-gray-500"
+                  }`}
+                >
+                  {lead.status}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    conversation.isAiEnabled
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-orange-100 text-orange-700"
+                  }`}
+                >
+                  {conversation.isAiEnabled ? (
+                    <>
+                      <Bot className="h-3 w-3" />
+                      AI Active
+                    </>
+                  ) : (
+                    <>
+                      <UserCheck className="h-3 w-3" />
+                      Human Mode
+                    </>
+                  )}
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {lead.whatsappPhone}
+              </p>
+            </div>
             <div className="flex items-center gap-2">
-              <h2 className="font-semibold truncate">
-                {lead.name || lead.whatsappName || lead.whatsappPhone}
-              </h2>
-              <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
-                  statusColors[lead.status] || "bg-gray-100 text-gray-500"
+              <Link
+                href={`/dashboard/leads/${lead.id}`}
+                className="hidden items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent sm:inline-flex"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                Lead Profile
+              </Link>
+              <button
+                onClick={() => void fetchConversation({ background: true })}
+                disabled={refreshing}
+                className="flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent disabled:opacity-50"
+              >
+                {refreshing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                Refresh
+              </button>
+              <button
+                onClick={toggleHandover}
+                disabled={handoffSaving}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                  conversation.isAiEnabled
+                    ? "bg-orange-100 text-orange-700 hover:bg-orange-200"
+                    : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
                 }`}
               >
-                {lead.status}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground">{lead.whatsappPhone}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={toggleHandover}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                conversation.isAiEnabled
-                  ? "bg-green-100 text-green-700 hover:bg-green-200"
-                  : "bg-orange-100 text-orange-700 hover:bg-orange-200"
-              }`}
-            >
-              {conversation.isAiEnabled ? (
-                <>
-                  <Bot className="h-3.5 w-3.5" /> AI Active
-                </>
-              ) : (
-                <>
-                  <UserCheck className="h-3.5 w-3.5" /> Human Mode
-                </>
-              )}
-            </button>
-            <div className="flex items-center gap-1 text-sm">
-              <Star className="h-4 w-4 text-yellow-500" />
-              <span className="font-medium">{lead.score}</span>
+                {handoffSaving ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : conversation.isAiEnabled ? (
+                  <>
+                    <UserCheck className="h-3.5 w-3.5" />
+                    Human handoff
+                  </>
+                ) : (
+                  <>
+                    <Bot className="h-3.5 w-3.5" />
+                    Re-enable AI
+                  </>
+                )}
+              </button>
+              <div className="flex items-center gap-1 text-sm">
+                <Star className="h-4 w-4 text-yellow-500" />
+                <span className="font-medium">{lead.score}</span>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Messages */}
-        <div className="flex-1 overflow-y-auto py-4 space-y-3">
-          {conversation.messages.map((msg) => {
-            const isUser = msg.role === "USER";
-            const isSystem = msg.role === "SYSTEM";
+        <div className="flex-1 space-y-3 overflow-y-auto py-4">
+          <div
+            className={`rounded-xl border px-4 py-3 text-sm ${
+              conversation.isAiEnabled
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-orange-200 bg-orange-50 text-orange-800"
+            }`}
+          >
+            {conversation.isAiEnabled
+              ? "AI is currently handling this conversation. Switch to Human Mode when your team wants to reply manually."
+              : "Human Mode is active. Messages sent here will go out as manual replies from your team."}
+          </div>
+
+          {error ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              {error}
+            </div>
+          ) : null}
+
+          {conversation.messages.map((message) => {
+            const isUser = message.role === "USER";
+            const isSystem = message.role === "SYSTEM";
 
             if (isSystem) {
               return (
-                <div key={msg.id} className="flex justify-center">
-                  <span className="text-[11px] text-muted-foreground bg-accent px-3 py-1 rounded-full">
-                    {msg.content}
+                <div key={message.id} className="flex justify-center">
+                  <span className="rounded-full bg-accent px-3 py-1 text-[11px] text-muted-foreground">
+                    {message.content}
                   </span>
                 </div>
               );
@@ -301,124 +453,189 @@ export default function ConversationThreadPage() {
 
             return (
               <div
-                key={msg.id}
+                key={message.id}
                 className={`flex ${isUser ? "justify-start" : "justify-end"}`}
               >
                 <div
                   className={`max-w-[75%] rounded-2xl px-4 py-2.5 ${
                     isUser
-                      ? "bg-accent text-foreground rounded-bl-md"
-                      : "bg-primary text-primary-foreground rounded-br-md"
+                      ? "rounded-bl-md bg-accent text-foreground"
+                      : "rounded-br-md bg-primary text-primary-foreground"
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 mb-0.5">
+                  <div className="mb-0.5 flex items-center gap-1.5">
                     {isUser ? (
                       <User className="h-3 w-3 opacity-60" />
                     ) : (
                       <Bot className="h-3 w-3 opacity-60" />
                     )}
                     <span className="text-[10px] opacity-60">
-                      {isUser ? "Lead" : msg.metadata?.source === "human_agent" ? "Agent" : "AI"}
+                      {isUser
+                        ? "Lead"
+                        : message.metadata?.source === "human_agent"
+                          ? "Agent"
+                          : "AI"}
                     </span>
                   </div>
-                  <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                  <p className="whitespace-pre-wrap text-sm">
+                    {message.content}
+                  </p>
                   <p
-                    className={`text-[10px] mt-1 ${
+                    className={`mt-1 text-[10px] ${
                       isUser ? "text-muted-foreground/60" : "opacity-50"
                     }`}
                   >
-                    {formatTime(msg.createdAt)}
+                    {formatTime(message.createdAt)}
                   </p>
                 </div>
               </div>
             );
           })}
+
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Message input bar */}
-        <div className="border-t pt-3 pb-1">
+        <div className="border-t pb-1 pt-3">
           <div className="flex gap-2">
             <input
               type="text"
               value={messageInput}
-              onChange={(e) => setMessageInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }}
-              placeholder={conversation.isAiEnabled ? "AI is handling this conversation..." : "Type a message..."}
+              onChange={(event) => setMessageInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  void sendMessage();
+                }
+              }}
+              placeholder={
+                conversation.isAiEnabled
+                  ? "AI is handling this conversation..."
+                  : "Type a message..."
+              }
               disabled={conversation.isAiEnabled}
-              className="flex-1 px-3 py-2 border rounded-xl text-sm bg-background disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 rounded-xl border bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
             />
             <button
-              onClick={sendMessage}
-              disabled={sending || !messageInput.trim() || conversation.isAiEnabled}
-              className="flex items-center gap-1.5 bg-primary text-primary-foreground px-4 py-2 rounded-xl text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
+              onClick={() => void sendMessage()}
+              disabled={
+                sending || !messageInput.trim() || conversation.isAiEnabled
+              }
+              className="flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              <Send className="h-4 w-4" />
+              {sending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
             </button>
           </div>
-          {conversation.isAiEnabled && (
-            <p className="text-[10px] text-muted-foreground mt-1">
-              Switch to Human Mode to send messages manually
+          {conversation.isAiEnabled ? (
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              Switch to Human Mode to send messages manually.
+            </p>
+          ) : (
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              Manual replies are active for this thread.
             </p>
           )}
         </div>
       </div>
 
-      {/* Right sidebar — Lead info, qualification & call history */}
-      <div className="w-72 border-l pl-4 space-y-5 overflow-y-auto hidden lg:block">
+      <div className="hidden w-72 space-y-5 overflow-y-auto border-l pl-4 lg:block">
         <div>
-          <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Ownership
+          </h3>
+          <div className="rounded-lg bg-accent/50 p-3 text-sm">
+            <div className="flex items-center gap-2 font-medium">
+              {conversation.isAiEnabled ? (
+                <>
+                  <Bot className="h-4 w-4 text-emerald-600" />
+                  AI Active
+                </>
+              ) : (
+                <>
+                  <UserCheck className="h-4 w-4 text-orange-600" />
+                  Human Mode
+                </>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {conversation.isAiEnabled
+                ? "The assistant will keep replying automatically until your team hands this thread off."
+                : "Your team owns this thread right now, and manual replies are enabled."}
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Lead Info
           </h3>
           <div className="space-y-2.5 text-sm">
-            {lead.company && (
+            {lead.company ? (
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Building className="h-3.5 w-3.5" />
                 <span>{lead.company}</span>
               </div>
-            )}
-            {lead.email && (
+            ) : null}
+            {lead.email ? (
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Mail className="h-3.5 w-3.5" />
                 <span className="truncate">{lead.email}</span>
               </div>
-            )}
-            {lead.tags.length > 0 && (
+            ) : null}
+            {lead.tags.length > 0 ? (
               <div className="flex items-start gap-2 text-muted-foreground">
-                <Tag className="h-3.5 w-3.5 mt-0.5" />
+                <Tag className="mt-0.5 h-3.5 w-3.5" />
                 <div className="flex flex-wrap gap-1">
                   {lead.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="text-[11px] bg-accent px-1.5 py-0.5 rounded"
+                      className="rounded bg-accent px-1.5 py-0.5 text-[11px]"
                     >
                       {tag}
                     </span>
                   ))}
                 </div>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
 
-        {/* Qualification Actions */}
         <div>
-          <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Qualification
           </h3>
           <div className="grid grid-cols-2 gap-1.5">
             {[
-              { status: "QUALIFIED", label: "Qualified", color: "bg-emerald-100 text-emerald-700 hover:bg-emerald-200" },
-              { status: "INTERESTED", label: "Interested", color: "bg-green-100 text-green-700 hover:bg-green-200" },
-              { status: "NOT_INTERESTED", label: "Not Interested", color: "bg-red-100 text-red-700 hover:bg-red-200" },
-              { status: "BOOKED", label: "Booked", color: "bg-purple-100 text-purple-700 hover:bg-purple-200" },
+              {
+                status: "QUALIFIED",
+                label: "Qualified",
+                color: "bg-emerald-100 text-emerald-700 hover:bg-emerald-200",
+              },
+              {
+                status: "INTERESTED",
+                label: "Interested",
+                color: "bg-green-100 text-green-700 hover:bg-green-200",
+              },
+              {
+                status: "NOT_INTERESTED",
+                label: "Not Interested",
+                color: "bg-red-100 text-red-700 hover:bg-red-200",
+              },
+              {
+                status: "BOOKED",
+                label: "Booked",
+                color: "bg-purple-100 text-purple-700 hover:bg-purple-200",
+              },
             ].map(({ status, label, color }) => (
               <button
                 key={status}
-                onClick={() => updateLeadStatus(status)}
+                onClick={() => void updateLeadStatus(status)}
                 disabled={lead.status === status}
-                className={`px-2 py-1.5 rounded-lg text-[11px] font-medium transition-colors disabled:opacity-40 ${
-                  lead.status === status ? color + " ring-1 ring-offset-1" : color
+                className={`rounded-lg px-2 py-1.5 text-[11px] font-medium transition-colors disabled:opacity-40 ${
+                  lead.status === status ? `${color} ring-1 ring-offset-1` : color
                 }`}
               >
                 {label}
@@ -427,16 +644,16 @@ export default function ConversationThreadPage() {
           </div>
         </div>
 
-        {callLogs.length > 0 && (
+        {callLogs.length > 0 ? (
           <div>
-            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Call History
             </h3>
             <div className="space-y-3">
               {callLogs.map((call) => (
                 <div
                   key={call.id}
-                  className="bg-accent/50 rounded-lg p-2.5 text-sm space-y-1"
+                  className="space-y-1 rounded-lg bg-accent/50 p-2.5 text-sm"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
@@ -449,7 +666,7 @@ export default function ConversationThreadPage() {
                       {timeAgo(call.createdAt)}
                     </span>
                   </div>
-                  {call.outcome && (
+                  {call.outcome ? (
                     <p
                       className={`text-xs font-medium ${
                         outcomeColors[call.outcome] || "text-gray-500"
@@ -457,46 +674,51 @@ export default function ConversationThreadPage() {
                     >
                       {call.outcome}
                     </p>
-                  )}
-                  {call.duration && (
+                  ) : null}
+                  {call.duration ? (
                     <div className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Clock className="h-3 w-3" />
                       <span>
                         {Math.floor(call.duration / 60)}m {call.duration % 60}s
                       </span>
                     </div>
-                  )}
-                  {call.summary && (
-                    <p className="text-xs text-muted-foreground line-clamp-3">
+                  ) : null}
+                  {call.summary ? (
+                    <p className="line-clamp-3 text-xs text-muted-foreground">
                       {call.summary}
                     </p>
-                  )}
-                  {call.transcript && (
+                  ) : null}
+                  {call.transcript ? (
                     <div className="mt-1">
                       <button
-                        onClick={() => setExpandedTranscript(expandedTranscript === call.id ? null : call.id)}
+                        onClick={() =>
+                          setExpandedTranscript(
+                            expandedTranscript === call.id ? null : call.id
+                          )
+                        }
                         className="flex items-center gap-1 text-[10px] text-primary hover:underline"
                       >
                         <FileText className="h-3 w-3" />
-                        {expandedTranscript === call.id ? "Hide" : "View"} Transcript
+                        {expandedTranscript === call.id ? "Hide" : "View"}{" "}
+                        Transcript
                         {expandedTranscript === call.id ? (
                           <ChevronUp className="h-3 w-3" />
                         ) : (
                           <ChevronDown className="h-3 w-3" />
                         )}
                       </button>
-                      {expandedTranscript === call.id && (
-                        <div className="mt-1.5 bg-background rounded p-2 text-[11px] text-muted-foreground max-h-40 overflow-y-auto whitespace-pre-wrap border">
+                      {expandedTranscript === call.id ? (
+                        <div className="mt-1.5 max-h-40 overflow-y-auto whitespace-pre-wrap rounded border bg-background p-2 text-[11px] text-muted-foreground">
                           {call.transcript}
                         </div>
-                      )}
+                      ) : null}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               ))}
             </div>
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

@@ -1,21 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams } from "next/navigation";
-import {
-  ArrowLeft,
-  Phone,
-  Mail,
-  Building2,
-  MessageSquare,
-  Calendar,
-  PhoneCall,
-  GitBranch,
-  RefreshCw,
-  Loader2,
-} from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bot,
+  Building2,
+  Calendar,
+  Clock,
+  GitBranch,
+  Loader2,
+  Mail,
+  MessageSquare,
+  Phone,
+  PhoneCall,
+  RefreshCw,
+  Shield,
+  Star,
+  UserCheck,
+} from "lucide-react";
 
 interface LeadDetail {
   id: string;
@@ -27,11 +33,14 @@ interface LeadDetail {
   status: string;
   score: number;
   tags: string[];
-  metadata: any;
+  metadata: Record<string, unknown> | null;
+  profilePictureUrl: string | null;
   createdAt: string;
   conversations: Array<{
     id: string;
     channel: string;
+    isAiEnabled: boolean;
+    updatedAt: string;
     messages: Array<{
       id: string;
       role: string;
@@ -63,27 +72,64 @@ interface LeadDetail {
   }>;
 }
 
+const statusColors: Record<string, string> = {
+  NEW: "bg-blue-100 text-blue-700",
+  QUALIFYING: "bg-yellow-100 text-yellow-700",
+  QUALIFIED: "bg-emerald-100 text-emerald-700",
+  INTERESTED: "bg-green-100 text-green-700",
+  NOT_INTERESTED: "bg-gray-100 text-gray-500",
+  BOOKED: "bg-purple-100 text-purple-700",
+  CONVERTED: "bg-emerald-100 text-emerald-800",
+  LOST: "bg-red-100 text-red-600",
+};
+
 export default function LeadDetailPage() {
   const params = useParams();
+  const leadId = params.id as string;
+
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("conversation");
   const [syncing, setSyncing] = useState(false);
+  const [handoffSaving, setHandoffSaving] = useState(false);
+
+  const fetchLead = useCallback(
+    async ({ background = false }: { background?: boolean } = {}) => {
+      if (background) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
+      try {
+        const res = await fetch(`/api/leads/${leadId}`);
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to load lead");
+        }
+        setLead(data);
+        setError("");
+      } catch (loadError) {
+        setError(
+          loadError instanceof Error ? loadError.message : "Failed to load lead"
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [leadId]
+  );
 
   useEffect(() => {
-    fetch(`/api/leads/${params.id}`)
-      .then((r) => r.json())
-      .then(setLead)
-      .finally(() => setLoading(false));
-  }, [params.id]);
-
-  if (loading) {
-    return <div className="animate-pulse h-96 bg-card rounded-xl" />;
-  }
-  if (!lead) return <div>Lead not found</div>;
+    void fetchLead();
+  }, [fetchLead]);
 
   async function syncToCrm() {
     if (!lead) return;
+
     setSyncing(true);
     try {
       const res = await fetch("/api/crm/sync", {
@@ -92,264 +138,590 @@ export default function LeadDetailPage() {
         body: JSON.stringify({ leadId: lead.id }),
       });
       const data = await res.json();
-      if (res.ok) {
-        toast.success(`Lead ${data.action === "UPDATE_LEAD" ? "updated" : "synced"} to CRM`);
-      } else {
-        toast.error(data.error || "CRM sync failed");
+      if (!res.ok) {
+        throw new Error(data.error || "CRM sync failed");
       }
-    } catch {
-      toast.error("Failed to sync to CRM");
+
+      toast.success(
+        `Lead ${data.action === "UPDATE_LEAD" ? "updated" : "synced"} to CRM`
+      );
+    } catch (syncError) {
+      toast.error(
+        syncError instanceof Error ? syncError.message : "Failed to sync to CRM"
+      );
     } finally {
       setSyncing(false);
     }
   }
 
-  const conversation = lead.conversations[0];
+  async function toggleHandoff() {
+    if (!lead || !primaryConversation) return;
+
+    const nextIsAiEnabled = !primaryConversation.isAiEnabled;
+    setHandoffSaving(true);
+    try {
+      const res = await fetch(`/api/conversations/${primaryConversation.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isAiEnabled: nextIsAiEnabled }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to update conversation mode");
+      }
+
+      setLead((current) =>
+        current
+          ? {
+              ...current,
+              conversations: current.conversations.map((conversation) =>
+                conversation.id === primaryConversation.id
+                  ? { ...conversation, isAiEnabled: result.isAiEnabled }
+                  : conversation
+              ),
+            }
+          : current
+      );
+
+      toast.success(
+        nextIsAiEnabled
+          ? "AI chatbot re-enabled"
+          : "Lead conversation switched to Human Mode"
+      );
+    } catch (toggleError) {
+      toast.error(
+        toggleError instanceof Error
+          ? toggleError.message
+          : "Failed to update conversation mode"
+      );
+    } finally {
+      setHandoffSaving(false);
+    }
+  }
+
+  const primaryConversation = useMemo(
+    () => lead?.conversations[0] || null,
+    [lead]
+  );
+
+  if (loading) {
+    return <div className="h-96 animate-pulse rounded-xl bg-card" />;
+  }
+
+  if (!lead) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold">Lead Detail</h1>
+            <p className="text-sm text-muted-foreground">
+              Review qualification, activity, bookings, and inbox ownership for
+              a single lead.
+            </p>
+          </div>
+          <button
+            onClick={() => void fetchLead()}
+            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Retry
+          </button>
+        </div>
+        <div className="rounded-2xl border bg-card p-8 text-center">
+          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-amber-500" />
+          <p className="font-medium">Lead could not be loaded</p>
+          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-start gap-4">
         <Link
           href="/dashboard/leads"
-          className="mt-1 p-1.5 rounded-lg hover:bg-accent"
+          className="mt-1 rounded-lg p-1.5 hover:bg-accent"
         >
           <ArrowLeft className="h-5 w-5" />
         </Link>
+
         <div className="flex-1">
-          <h1 className="text-2xl font-bold">
-            {lead.name || lead.whatsappName || "Unknown Lead"}
-          </h1>
-          <div className="flex flex-wrap items-center gap-3 mt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold">
+              {lead.name || lead.whatsappName || "Unknown Lead"}
+            </h1>
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                statusColors[lead.status] || "bg-gray-100 text-gray-500"
+              }`}
+            >
+              {lead.status.replaceAll("_", " ")}
+            </span>
+            {primaryConversation ? (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${
+                  primaryConversation.isAiEnabled
+                    ? "bg-emerald-100 text-emerald-700"
+                    : "bg-orange-100 text-orange-700"
+                }`}
+              >
+                {primaryConversation.isAiEnabled ? (
+                  <>
+                    <Bot className="h-3.5 w-3.5" />
+                    AI Active
+                  </>
+                ) : (
+                  <>
+                    <UserCheck className="h-3.5 w-3.5" />
+                    Human Mode
+                  </>
+                )}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1 text-sm text-muted-foreground">
               <Phone className="h-3.5 w-3.5" />
               {lead.whatsappPhone}
             </div>
-            {lead.email && (
+            {lead.email ? (
               <div className="flex items-center gap-1 text-sm text-muted-foreground">
                 <Mail className="h-3.5 w-3.5" />
                 {lead.email}
               </div>
-            )}
-            {lead.company && (
+            ) : null}
+            {lead.company ? (
               <div className="flex items-center gap-1 text-sm text-muted-foreground">
                 <Building2 className="h-3.5 w-3.5" />
                 {lead.company}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
-        <div className="text-right">
+
+        <div className="flex flex-col items-end gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">Score:</span>
+            <Star className="h-4 w-4 text-yellow-500" />
             <span
               className={`text-2xl font-bold ${
                 lead.score >= 70
                   ? "text-green-600"
                   : lead.score >= 40
-                  ? "text-yellow-600"
-                  : "text-red-600"
+                    ? "text-yellow-600"
+                    : "text-red-600"
               }`}
             >
               {lead.score}
             </span>
           </div>
-          <span className="text-xs px-2.5 py-1 rounded-full font-medium bg-primary/10 text-primary">
-            {lead.status.replace("_", " ")}
-          </span>
-          <button
-            onClick={syncToCrm}
-            disabled={syncing}
-            className="mt-2 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border hover:bg-accent disabled:opacity-50 transition-colors"
-          >
-            {syncing ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-            Sync to CRM
-          </button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              onClick={() => void fetchLead({ background: true })}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50"
+            >
+              {refreshing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Refresh
+            </button>
+            <button
+              onClick={() => void syncToCrm()}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50"
+            >
+              {syncing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Shield className="h-3.5 w-3.5" />
+              )}
+              Sync to CRM
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex border-b gap-4">
-        {[
-          { id: "conversation", label: "Conversation", icon: MessageSquare },
-          { id: "bookings", label: "Bookings", icon: Calendar },
-          { id: "calls", label: "AI Calls", icon: PhoneCall },
-          { id: "sequences", label: "Sequences", icon: GitBranch },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-2 px-3 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
-              activeTab === tab.id
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <tab.icon className="h-4 w-4" />
-            {tab.label}
-          </button>
-        ))}
+      {error ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          {error}
+        </div>
+      ) : null}
+
+      <div className="grid gap-3 md:grid-cols-4">
+        <StatCard
+          label="Conversations"
+          value={String(lead.conversations.length)}
+          detail="Inbox threads for this lead."
+        />
+        <StatCard
+          label="Bookings"
+          value={String(lead.bookings.length)}
+          detail="Scheduled meetings and appointments."
+        />
+        <StatCard
+          label="AI Calls"
+          value={String(lead.callLogs.length)}
+          detail="Voice outreach history."
+        />
+        <StatCard
+          label="Sequences"
+          value={String(lead.sequenceEnrollments.length)}
+          detail="Automation flows this lead entered."
+        />
       </div>
 
-      {/* Tab content */}
-      {activeTab === "conversation" && (
-        <div className="bg-card border rounded-xl max-h-[600px] overflow-y-auto">
-          {!conversation || conversation.messages.length === 0 ? (
-            <p className="p-8 text-center text-muted-foreground">
-              No messages yet
-            </p>
-          ) : (
-            <div className="p-4 space-y-3">
-              {conversation.messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex ${
-                    msg.role === "USER" ? "justify-start" : "justify-end"
-                  }`}
-                >
-                  <div
-                    className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm ${
-                      msg.role === "USER"
-                        ? "bg-muted rounded-bl-md"
-                        : "bg-primary text-primary-foreground rounded-br-md"
+      <div className="grid gap-6 lg:grid-cols-[1.25fr_0.75fr]">
+        <div className="space-y-6">
+          <div className="rounded-2xl border bg-card p-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div>
+                <h2 className="font-semibold">Conversation Ownership</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Use human handoff to take control of the live thread, then
+                  reply manually from the inbox.
+                </p>
+              </div>
+
+              {primaryConversation ? (
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href={`/dashboard/conversations/${primaryConversation.id}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-accent"
+                  >
+                    <MessageSquare className="h-4 w-4" />
+                    Open Inbox Thread
+                  </Link>
+                  <button
+                    onClick={() => void toggleHandoff()}
+                    disabled={handoffSaving}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50 ${
+                      primaryConversation.isAiEnabled
+                        ? "bg-orange-100 text-orange-700 hover:bg-orange-200"
+                        : "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
                     }`}
                   >
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                    <p
-                      className={`text-[10px] mt-1 ${
-                        msg.role === "USER"
-                          ? "text-muted-foreground"
-                          : "text-primary-foreground/70"
+                    {handoffSaving ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : primaryConversation.isAiEnabled ? (
+                      <UserCheck className="h-4 w-4" />
+                    ) : (
+                      <Bot className="h-4 w-4" />
+                    )}
+                    {primaryConversation.isAiEnabled
+                      ? "Human handoff"
+                      : "Re-enable AI"}
+                  </button>
+                </div>
+              ) : (
+                <span className="text-sm text-muted-foreground">
+                  No active conversation yet
+                </span>
+              )}
+            </div>
+
+            {primaryConversation ? (
+              <div
+                className={`mt-4 rounded-xl border px-4 py-3 text-sm ${
+                  primaryConversation.isAiEnabled
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-orange-200 bg-orange-50 text-orange-800"
+                }`}
+              >
+                {primaryConversation.isAiEnabled
+                  ? "AI is currently answering this lead. Switch to Human Mode when your team wants to reply manually."
+                  : "Human Mode is active for this lead. Your team can answer from the inbox thread now."}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex gap-4 border-b">
+            {[
+              { id: "conversation", label: "Conversation", icon: MessageSquare },
+              { id: "bookings", label: "Bookings", icon: Calendar },
+              { id: "calls", label: "AI Calls", icon: PhoneCall },
+              { id: "sequences", label: "Sequences", icon: GitBranch },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors ${
+                  activeTab === tab.id
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <tab.icon className="h-4 w-4" />
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {activeTab === "conversation" ? (
+            <div className="max-h-[600px] overflow-y-auto rounded-xl border bg-card">
+              {!primaryConversation || primaryConversation.messages.length === 0 ? (
+                <p className="p-8 text-center text-muted-foreground">
+                  No messages yet
+                </p>
+              ) : (
+                <div className="space-y-3 p-4">
+                  {primaryConversation.messages.map((message) => (
+                    <div
+                      key={message.id}
+                      className={`flex ${
+                        message.role === "USER"
+                          ? "justify-start"
+                          : "justify-end"
                       }`}
                     >
-                      {new Date(msg.createdAt).toLocaleTimeString([], {
+                      <div
+                        className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm ${
+                          message.role === "USER"
+                            ? "rounded-bl-md bg-muted"
+                            : "rounded-br-md bg-primary text-primary-foreground"
+                        }`}
+                      >
+                        <p className="whitespace-pre-wrap">{message.content}</p>
+                        <p
+                          className={`mt-1 text-[10px] ${
+                            message.role === "USER"
+                              ? "text-muted-foreground"
+                              : "text-primary-foreground/70"
+                          }`}
+                        >
+                          {new Date(message.createdAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          {activeTab === "bookings" ? (
+            <div className="space-y-3">
+              {lead.bookings.length === 0 ? (
+                <p className="rounded-xl border bg-card p-8 text-center text-muted-foreground">
+                  No bookings yet
+                </p>
+              ) : (
+                lead.bookings.map((booking) => (
+                  <div key={booking.id} className="rounded-xl border bg-card p-4">
+                    <h3 className="font-medium">{booking.title}</h3>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {new Date(booking.startTime).toLocaleDateString()}{" "}
+                      {new Date(booking.startTime).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      -{" "}
+                      {new Date(booking.endTime).toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
                       })}
                     </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {activeTab === "bookings" && (
-        <div className="space-y-3">
-          {lead.bookings.length === 0 ? (
-            <p className="p-8 text-center text-muted-foreground bg-card border rounded-xl">
-              No bookings yet
-            </p>
-          ) : (
-            lead.bookings.map((booking) => (
-              <div key={booking.id} className="bg-card border rounded-xl p-4">
-                <h3 className="font-medium">{booking.title}</h3>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {new Date(booking.startTime).toLocaleDateString()}{" "}
-                  {new Date(booking.startTime).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}{" "}
-                  -{" "}
-                  {new Date(booking.endTime).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </p>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700 mt-2 inline-block">
-                  {booking.status}
-                </span>
-                {booking.meetingLink && (
-                  <a
-                    href={booking.meetingLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block text-sm text-primary hover:underline mt-2"
-                  >
-                    Join meeting →
-                  </a>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      )}
-
-      {activeTab === "calls" && (
-        <div className="space-y-3">
-          {lead.callLogs.length === 0 ? (
-            <p className="p-8 text-center text-muted-foreground bg-card border rounded-xl">
-              No AI calls made yet
-            </p>
-          ) : (
-            lead.callLogs.map((call) => (
-              <div key={call.id} className="bg-card border rounded-xl p-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-sm">
-                    AI Call — {call.status}
-                  </span>
-                  {call.duration && (
-                    <span className="text-xs text-muted-foreground">
-                      {Math.floor(call.duration / 60)}m {call.duration % 60}s
+                    <span className="mt-2 inline-block rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700">
+                      {booking.status}
                     </span>
-                  )}
-                </div>
-                {call.outcome && (
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 mt-2 inline-block">
-                    {call.outcome}
-                  </span>
-                )}
-                {call.summary && (
-                  <p className="text-sm text-muted-foreground mt-2">
-                    {call.summary}
-                  </p>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      )}
+                    {booking.meetingLink ? (
+                      <a
+                        href={booking.meetingLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 block text-sm text-primary hover:underline"
+                      >
+                        Join meeting →
+                      </a>
+                    ) : null}
+                  </div>
+                ))
+              )}
+            </div>
+          ) : null}
 
-      {activeTab === "sequences" && (
-        <div className="space-y-3">
-          {lead.sequenceEnrollments.length === 0 ? (
-            <p className="p-8 text-center text-muted-foreground bg-card border rounded-xl">
-              Not enrolled in any sequences
-            </p>
-          ) : (
-            lead.sequenceEnrollments.map((enrollment) => (
-              <div
-                key={enrollment.id}
-                className="bg-card border rounded-xl p-4 flex items-center justify-between"
-              >
-                <div>
-                  <Link
-                    href={`/dashboard/sequences/${enrollment.sequence.id}`}
-                    className="font-medium text-sm hover:text-primary"
+          {activeTab === "calls" ? (
+            <div className="space-y-3">
+              {lead.callLogs.length === 0 ? (
+                <p className="rounded-xl border bg-card p-8 text-center text-muted-foreground">
+                  No AI calls made yet
+                </p>
+              ) : (
+                lead.callLogs.map((call) => (
+                  <div key={call.id} className="rounded-xl border bg-card p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-sm">
+                        AI Call - {call.status}
+                      </span>
+                      {call.duration ? (
+                        <span className="text-xs text-muted-foreground">
+                          {Math.floor(call.duration / 60)}m {call.duration % 60}s
+                        </span>
+                      ) : null}
+                    </div>
+                    {call.outcome ? (
+                      <span className="mt-2 inline-block rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
+                        {call.outcome}
+                      </span>
+                    ) : null}
+                    {call.summary ? (
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {call.summary}
+                      </p>
+                    ) : null}
+                  </div>
+                ))
+              )}
+            </div>
+          ) : null}
+
+          {activeTab === "sequences" ? (
+            <div className="space-y-3">
+              {lead.sequenceEnrollments.length === 0 ? (
+                <p className="rounded-xl border bg-card p-8 text-center text-muted-foreground">
+                  Not enrolled in any sequences
+                </p>
+              ) : (
+                lead.sequenceEnrollments.map((enrollment) => (
+                  <div
+                    key={enrollment.id}
+                    className="flex items-center justify-between rounded-xl border bg-card p-4"
                   >
-                    {enrollment.sequence.name}
-                  </Link>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Started {new Date(enrollment.startedAt).toLocaleDateString()}
-                  </p>
+                    <div>
+                      <Link
+                        href={`/dashboard/sequences/${enrollment.sequence.id}`}
+                        className="text-sm font-medium hover:text-primary"
+                      >
+                        {enrollment.sequence.name}
+                      </Link>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Started{" "}
+                        {new Date(enrollment.startedAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                        enrollment.status === "ACTIVE"
+                          ? "bg-green-100 text-green-700"
+                          : enrollment.status === "COMPLETED"
+                            ? "bg-blue-100 text-blue-700"
+                            : "bg-gray-100 text-gray-700"
+                      }`}
+                    >
+                      {enrollment.status}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="space-y-5">
+          <div className="rounded-2xl border bg-card p-5">
+            <h2 className="font-semibold">Lead Snapshot</h2>
+            <div className="mt-4 space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-muted-foreground">Created</span>
+                <span>{new Date(lead.createdAt).toLocaleDateString()}</span>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-muted-foreground">Score</span>
+                <span className="font-medium">{lead.score}</span>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-muted-foreground">Phone</span>
+                <span>{lead.whatsappPhone}</span>
+              </div>
+              {lead.email ? (
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-muted-foreground">Email</span>
+                  <span className="truncate">{lead.email}</span>
                 </div>
-                <span
-                  className={`text-xs px-2.5 py-1 rounded-full font-medium ${
-                    enrollment.status === "ACTIVE"
-                      ? "bg-green-100 text-green-700"
-                      : enrollment.status === "COMPLETED"
-                      ? "bg-blue-100 text-blue-700"
-                      : "bg-gray-100 text-gray-700"
+              ) : null}
+              {lead.company ? (
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-muted-foreground">Company</span>
+                  <span>{lead.company}</span>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {lead.metadata && Object.keys(lead.metadata).length > 0 ? (
+            <div className="rounded-2xl border bg-card p-5">
+              <h2 className="font-semibold">Extracted Details</h2>
+              <div className="mt-4 space-y-2 text-sm">
+                {Object.entries(lead.metadata).map(([key, value]) => (
+                  <div
+                    key={key}
+                    className="flex items-start justify-between gap-4"
+                  >
+                    <span className="capitalize text-muted-foreground">
+                      {key.replaceAll("_", " ")}
+                    </span>
+                    <span className="max-w-[60%] text-right">
+                      {typeof value === "string"
+                        ? value
+                        : JSON.stringify(value)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {primaryConversation ? (
+            <div className="rounded-2xl border bg-card p-5">
+              <h2 className="font-semibold">Inbox Control</h2>
+              <div className="mt-4 space-y-3">
+                <div
+                  className={`rounded-xl border px-4 py-3 text-sm ${
+                    primaryConversation.isAiEnabled
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : "border-orange-200 bg-orange-50 text-orange-800"
                   }`}
                 >
-                  {enrollment.status}
-                </span>
+                  {primaryConversation.isAiEnabled
+                    ? "AI owns this thread right now."
+                    : "Human Mode is active for this thread."}
+                </div>
+                <Link
+                  href={`/dashboard/conversations/${primaryConversation.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-accent"
+                >
+                  <MessageSquare className="h-4 w-4" />
+                  Open Inbox Thread
+                </Link>
               </div>
-            ))
-          )}
+            </div>
+          ) : null}
         </div>
-      )}
+      </div>
+    </div>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+}) {
+  return (
+    <div className="rounded-2xl border bg-card p-4">
+      <p className="text-sm font-medium">{label}</p>
+      <p className="mt-2 text-2xl font-semibold">{value}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
     </div>
   );
 }

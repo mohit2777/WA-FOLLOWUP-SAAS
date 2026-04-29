@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
   CalendarCheck,
   Clock,
   User,
   Video,
-  Phone,
   MapPin,
-  ExternalLink,
+  RefreshCw,
 } from "lucide-react";
 
 interface Booking {
@@ -30,15 +30,32 @@ export default function BookingsPage() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("upcoming");
+  const [error, setError] = useState("");
+
+  const loadBookings = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/dashboard");
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to load bookings");
+      }
+      setBookings(Array.isArray(result.upcomingBookings) ? result.upcomingBookings : []);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Failed to load bookings"
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    fetch(`/api/dashboard`)
-      .then((r) => r.json())
-      .then((data) => {
-        setBookings(data.upcomingBookings || []);
-        setLoading(false);
-      });
-  }, []);
+    void loadBookings();
+  }, [loadBookings]);
 
   const now = new Date();
   const filtered = bookings.filter((b) => {
@@ -64,13 +81,49 @@ export default function BookingsPage() {
     );
   }
 
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold">Bookings</h1>
+            <p className="text-sm text-muted-foreground">
+              Scheduled meetings with qualified leads
+            </p>
+          </div>
+          <button
+            onClick={() => void loadBookings()}
+            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Retry
+          </button>
+        </div>
+        <div className="rounded-2xl border bg-card p-8 text-center">
+          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-amber-500" />
+          <p className="font-medium">Bookings could not be loaded</p>
+          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Bookings</h1>
-        <p className="text-sm text-muted-foreground">
-          Scheduled meetings with qualified leads
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Bookings</h1>
+          <p className="text-sm text-muted-foreground">
+            Scheduled meetings with qualified leads
+          </p>
+        </div>
+        <button
+          onClick={() => void loadBookings()}
+          className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Refresh
+        </button>
       </div>
 
       <div className="flex gap-2">

@@ -12,11 +12,21 @@ export async function GET(req: NextRequest) {
   const workspaceId = membership.workspaceId;
   const searchParams = req.nextUrl.searchParams;
   const status = searchParams.get("status");
+  const search = searchParams.get("search")?.trim();
   const page = parseInt(searchParams.get("page") || "1");
   const limit = Math.min(Math.max(parseInt(searchParams.get("limit") || "20"), 1), 100);
 
   const where: any = { workspaceId };
   if (status) where.status = status;
+  if (search) {
+    where.OR = [
+      { name: { contains: search, mode: "insensitive" } },
+      { whatsappName: { contains: search, mode: "insensitive" } },
+      { whatsappPhone: { contains: search } },
+      { email: { contains: search, mode: "insensitive" } },
+      { company: { contains: search, mode: "insensitive" } },
+    ];
+  }
 
   const [leads, total] = await Promise.all([
     prisma.lead.findMany({

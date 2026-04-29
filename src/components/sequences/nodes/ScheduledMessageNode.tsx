@@ -6,7 +6,7 @@ import { CalendarClock } from "lucide-react";
 export default function ScheduledMessageNode({ data, selected }: NodeProps) {
   const preview =
     data.message && data.message.length > 40
-      ? data.message.slice(0, 40) + "…"
+      ? data.message.slice(0, 40) + "..."
       : data.message || "No message set";
 
   const schedule = data.days

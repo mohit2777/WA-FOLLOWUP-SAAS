@@ -1,0 +1,43 @@
+import { NextRequest, NextResponse } from "next/server";
+
+import { prisma } from "@/lib/db";
+import { readBusinessAssetFile } from "@/lib/business-asset-storage";
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: { token: string } }
+) {
+  const asset = await prisma.businessAsset.findUnique({
+    where: { publicToken: params.token },
+    select: {
+      fileUrl: true,
+      mimeType: true,
+      fileName: true,
+      isActive: true,
+    },
+  });
+
+  if (!asset || !asset.isActive) {
+    return NextResponse.json({ error: "Asset not found" }, { status: 404 });
+  }
+
+  try {
+    const buffer = await readBusinessAssetFile(asset.fileUrl);
+    return new NextResponse(buffer, {
+      status: 200,
+      headers: {
+        "Content-Type": asset.mimeType || "application/octet-stream",
+        "Cache-Control": "public, max-age=3600",
+        ...(asset.fileName ? { "Content-Disposition": `inline; filename="${asset.fileName}"` } : {}),
+      },
+    });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error ? error.message : "Failed to read asset file",
+      },
+      { status: 500 }
+    );
+  }
+}

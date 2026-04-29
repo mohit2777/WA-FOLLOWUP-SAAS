@@ -7,7 +7,6 @@ const { auth } = NextAuth(authConfig);
 
 const exactPublicPaths = new Set([
   "/",
-  "/login",
   "/admin",
   "/forgot-password",
   "/reset-password",

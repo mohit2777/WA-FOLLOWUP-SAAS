@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+
 import { prisma } from "@/lib/db";
-import { WhatsAppClient, WhatsAppWebhookPayload } from "@/lib/whatsapp";
-import { handleIncomingMessage, cancelSequencesOnReply } from "@/lib/services/pipeline";
-import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
+import { createCorrelationId, createLogger } from "@/lib/logging";
+import {
+  createWhatsAppClient,
+  WhatsAppClient,
+  WhatsAppWebhookPayload,
+} from "@/lib/whatsapp";
+import {
+  cancelSequencesOnReply,
+  handleIncomingMessage,
+} from "@/lib/services/pipeline";
 import {
   markProviderEventFailed,
   markProviderEventProcessed,
@@ -10,6 +18,10 @@ import {
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
+import {
+  recordLeadTimelineEvent,
+  refreshLeadMemory,
+} from "@/lib/automation/memory";
 
 function collectStatusUpdates(body: WhatsAppWebhookPayload) {
   const updates: Array<{
@@ -52,7 +64,6 @@ function mapWhatsAppDeliveryStatus(status: string) {
   }
 }
 
-// Webhook verification (GET)
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
   const mode = searchParams.get("hub.mode");
@@ -60,13 +71,11 @@ export async function GET(req: NextRequest) {
   const challenge = searchParams.get("hub.challenge");
 
   if (mode === "subscribe" && token && challenge) {
-    // 1. Check app-level verify token (env var — for initial Meta app setup)
     const appVerifyToken = process.env.WHATSAPP_VERIFY_TOKEN;
     if (appVerifyToken && token === appVerifyToken) {
       return new NextResponse(challenge, { status: 200 });
     }
 
-    // 2. Check per-workspace verify tokens (DB — for Embedded Signup flows)
     const config = await prisma.whatsAppConfig.findFirst({
       where: { verifyToken: token },
     });
@@ -79,28 +88,36 @@ export async function GET(req: NextRequest) {
   return new NextResponse("Forbidden", { status: 403 });
 }
 
-// Message handler (POST)
 export async function POST(req: NextRequest) {
-  try {
-    // Rate limit webhook
-    const ip = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip");
-    const rl = await checkRateLimit(getRateLimitKey(ip, "wh-whatsapp"), RATE_LIMITS.webhook);
-    if (!rl.allowed) {
-      return NextResponse.json({ error: "Rate limited" }, { status: 429 });
-    }
+  const requestId = createCorrelationId("wa_webhook");
+  const logger = createLogger({
+    component: "whatsappWebhook",
+    requestId,
+  });
+  const timer = logger.startTimer("webhooks.whatsapp.post");
 
+  try {
     const rawBody = await req.text();
     const body: WhatsAppWebhookPayload = JSON.parse(rawBody);
 
-    // Verify it's a WhatsApp webhook
+    logger.info("webhooks.whatsapp.payloadReceived", {
+      object: body.object,
+      entryCount: body.entry?.length || 0,
+    });
+
     if (body.object !== "whatsapp_business_account") {
+      timer.success({ ignored: true, reason: "unexpected_object" });
       return NextResponse.json({ status: "ignored" });
     }
 
     const parsedMessages = WhatsAppClient.parseWebhook(body);
     const statusUpdates = collectStatusUpdates(body);
 
-    // Collect unique phone number IDs to verify signature once per config
+    logger.info("webhooks.whatsapp.parsed", {
+      parsedMessageCount: parsedMessages.length,
+      statusUpdateCount: statusUpdates.length,
+    });
+
     const signature = req.headers.get("x-hub-signature-256");
     const verifiedPhoneIds = new Set<string>();
     const rejectedPhoneIds = new Set<string>();
@@ -117,15 +134,28 @@ export async function POST(req: NextRequest) {
 
       if (!waConfig) continue;
 
+      const statusLogger = logger.child({
+        workspaceId: waConfig.workspaceId,
+        phoneNumberId: statusUpdate.phoneNumberId,
+        externalMessageId: statusUpdate.id,
+      });
+
       const providerEvent = await recordProviderEvent({
         workspaceId: waConfig.workspaceId,
         provider: "WHATSAPP",
-        externalEventId: `${statusUpdate.id}:${statusUpdate.status}:${statusUpdate.timestamp || ""}`,
+        externalEventId: `${statusUpdate.id}:${statusUpdate.status}:${
+          statusUpdate.timestamp || ""
+        }`,
         eventType: `status:${statusUpdate.status}`,
         payload: statusUpdate,
       });
 
-      if (providerEvent.duplicate) continue;
+      if (providerEvent.duplicate) {
+        statusLogger.debug("webhooks.whatsapp.statusUpdate.duplicate", {
+          rawStatus: statusUpdate.status,
+        });
+        continue;
+      }
 
       try {
         const mappedStatus = mapWhatsAppDeliveryStatus(statusUpdate.status);
@@ -139,10 +169,20 @@ export async function POST(req: NextRequest) {
           );
         }
 
+        statusLogger.info("webhooks.whatsapp.statusUpdate.processed", {
+          rawStatus: statusUpdate.status,
+          mappedStatus,
+          providerEventId: providerEvent.event?.id || null,
+        });
+
         if (providerEvent.event?.id) {
           await markProviderEventProcessed(providerEvent.event.id);
         }
       } catch (error) {
+        statusLogger.error("webhooks.whatsapp.statusUpdate.failed", error, {
+          rawStatus: statusUpdate.status,
+          providerEventId: providerEvent.event?.id || null,
+        });
         if (providerEvent.event?.id) {
           await markProviderEventFailed(providerEvent.event.id, error);
         }
@@ -151,11 +191,8 @@ export async function POST(req: NextRequest) {
 
     for (const parsed of parsedMessages) {
       if (!parsed.message || parsed.message.type !== "text") continue;
-
-      // Skip if already verified or rejected for this phone number ID
       if (rejectedPhoneIds.has(parsed.phoneNumberId)) continue;
 
-      // Find workspace by phone number ID
       const waConfig = await prisma.whatsAppConfig.findFirst({
         where: {
           phoneNumberId: parsed.phoneNumberId,
@@ -166,31 +203,51 @@ export async function POST(req: NextRequest) {
 
       if (!waConfig) continue;
 
-      // SECURITY: Mandatory webhook signature verification
-      // Reject if no webhookSecret is configured — admin must set it up
+      const messageLogger = logger.child({
+        workspaceId: waConfig.workspaceId,
+        phoneNumberId: parsed.phoneNumberId,
+        externalMessageId: parsed.message.id,
+      });
+      const messageTimer = messageLogger.startTimer(
+        "webhooks.whatsapp.inboundMessage",
+        {
+          messageType: parsed.message.type,
+          hasContactName: Boolean(parsed.contactName),
+        }
+      );
+
       if (!waConfig.webhookSecret) {
-        console.error(`WhatsApp webhook rejected: no webhookSecret configured for workspace ${waConfig.workspaceId}`);
+        messageLogger.error("webhooks.whatsapp.signatureRejected", undefined, {
+          reason: "missing_webhook_secret",
+        });
         rejectedPhoneIds.add(parsed.phoneNumberId);
         continue;
       }
 
       if (!verifiedPhoneIds.has(parsed.phoneNumberId)) {
         if (!signature) {
-          console.error("Missing WhatsApp webhook signature");
+          messageLogger.error("webhooks.whatsapp.signatureRejected", undefined, {
+            reason: "missing_signature",
+          });
           rejectedPhoneIds.add(parsed.phoneNumberId);
           continue;
         }
+
         const isValid = WhatsAppClient.verifyWebhookSignature(
           rawBody,
           signature,
           waConfig.webhookSecret
         );
         if (!isValid) {
-          console.error("Invalid WhatsApp webhook signature");
+          messageLogger.error("webhooks.whatsapp.signatureRejected", undefined, {
+            reason: "invalid_signature",
+          });
           rejectedPhoneIds.add(parsed.phoneNumberId);
           continue;
         }
+
         verifiedPhoneIds.add(parsed.phoneNumberId);
+        messageLogger.debug("webhooks.whatsapp.signatureVerified");
       }
 
       const workspaceId = waConfig.workspaceId;
@@ -204,11 +261,16 @@ export async function POST(req: NextRequest) {
         payload: JSON.parse(JSON.stringify(parsed)),
       });
 
-      if (providerEvent.duplicate) continue;
+      if (providerEvent.duplicate) {
+        messageLogger.debug("webhooks.whatsapp.inboundMessage.duplicate");
+        continue;
+      }
 
-      const waClient = new WhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
+      const waClient = createWhatsAppClient(
+        waConfig.accessToken,
+        waConfig.phoneNumberId
+      );
 
-      // Find or create lead
       let lead = await prisma.lead.findUnique({
         where: {
           workspaceId_whatsappPhone: { workspaceId, whatsappPhone: contactPhone },
@@ -216,24 +278,19 @@ export async function POST(req: NextRequest) {
       });
 
       if (!lead) {
-        // Try to fetch WhatsApp profile picture
-        let profilePictureUrl: string | null = null;
-        try {
-          profilePictureUrl = await waClient.getProfilePictureUrl(contactPhone);
-        } catch { /* non-critical */ }
-
         lead = await prisma.lead.create({
           data: {
             workspaceId,
             whatsappPhone: contactPhone,
             whatsappName: parsed.contactName,
-            profilePictureUrl,
             status: "NEW",
           },
         });
+        messageLogger.info("webhooks.whatsapp.leadCreated", {
+          leadId: lead.id,
+        });
       }
 
-      // Find or create conversation
       let conversation = await prisma.conversation.findFirst({
         where: { workspaceId, leadId: lead.id, isActive: true },
       });
@@ -246,16 +303,18 @@ export async function POST(req: NextRequest) {
             channel: "WHATSAPP",
           },
         });
+        messageLogger.info("webhooks.whatsapp.conversationCreated", {
+          conversationId: conversation.id,
+        });
       }
 
-      // Save incoming message
       const existingMessage = await prisma.message.findUnique({
         where: { whatsappMsgId: parsed.message.id },
         select: { id: true },
       });
 
       if (!existingMessage) {
-        await prisma.message.create({
+        const savedMessage = await prisma.message.create({
           data: {
             conversationId: conversation.id,
             role: "USER",
@@ -263,13 +322,41 @@ export async function POST(req: NextRequest) {
             whatsappMsgId: parsed.message.id,
           },
         });
+
+        messageLogger.info("webhooks.whatsapp.messageStored", {
+          leadId: lead.id,
+          conversationId: conversation.id,
+          savedMessageId: savedMessage.id,
+          contentLength: messageText.length,
+        });
+
+        await recordLeadTimelineEvent({
+          workspaceId,
+          leadId: lead.id,
+          type: "INBOUND_MESSAGE",
+          source: "WHATSAPP",
+          summary: "Inbound WhatsApp message received from lead.",
+          conversationId: conversation.id,
+          messageId: savedMessage.id,
+          occurredAt: savedMessage.createdAt,
+          details: {
+            whatsappMsgId: parsed.message.id,
+            contentPreview: messageText.slice(0, 280),
+            contactPhone,
+          },
+        });
       }
 
-      // Mark as read
-      await waClient.markAsRead(parsed.message.id);
+      void waClient.markAsRead(parsed.message.id).catch((error) => {
+        messageLogger.warn("webhooks.whatsapp.markAsReadFailed", {
+          error,
+        });
+      });
 
-      // Cancel any active follow-up sequence if lead replied
-      await cancelSequencesOnReply(workspaceId, lead.id);
+      const cancelledSequenceCount = await cancelSequencesOnReply(
+        workspaceId,
+        lead.id
+      );
       await touchLeadAutomationState({
         workspaceId,
         leadId: lead.id,
@@ -281,9 +368,19 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      // Only trigger AI if conversation has AI enabled (not in human handover mode)
+      messageLogger.info("webhooks.whatsapp.replyStateUpdated", {
+        leadId: lead.id,
+        conversationId: conversation.id,
+        cancelledSequenceCount,
+        aiEnabled: conversation.isAiEnabled,
+      });
+
       if (conversation.isAiEnabled) {
         try {
+          messageLogger.info("webhooks.whatsapp.aiDispatching", {
+            leadId: lead.id,
+            conversationId: conversation.id,
+          });
           await handleIncomingMessage({
             workspaceId,
             leadId: lead.id,
@@ -292,23 +389,51 @@ export async function POST(req: NextRequest) {
             contactPhone,
             contactName: parsed.contactName,
           });
+          messageLogger.info("webhooks.whatsapp.aiCompleted", {
+            leadId: lead.id,
+            conversationId: conversation.id,
+          });
         } catch (error) {
           if (providerEvent.event?.id) {
             await markProviderEventFailed(providerEvent.event.id, error);
           }
-          console.error("Message handling error:", error);
+          messageTimer.fail(error, {
+            leadId: lead.id,
+            conversationId: conversation.id,
+          });
           continue;
         }
+      } else {
+        await refreshLeadMemory({
+          workspaceId,
+          leadId: lead.id,
+          mode: "light",
+        });
+        messageLogger.info("webhooks.whatsapp.humanModeMemoryRefreshed", {
+          leadId: lead.id,
+          conversationId: conversation.id,
+        });
       }
 
       if (providerEvent.event?.id) {
         await markProviderEventProcessed(providerEvent.event.id);
       }
+
+      messageTimer.success({
+        leadId: lead.id,
+        conversationId: conversation.id,
+      });
     }
 
+    timer.success({
+      parsedMessageCount: parsedMessages.length,
+      statusUpdateCount: statusUpdates.length,
+      verifiedPhoneCount: verifiedPhoneIds.size,
+      rejectedPhoneCount: rejectedPhoneIds.size,
+    });
     return NextResponse.json({ status: "ok" });
   } catch (error) {
-    console.error("WhatsApp webhook error:", error);
+    timer.fail(error);
     return NextResponse.json({ status: "error" }, { status: 500 });
   }
 }

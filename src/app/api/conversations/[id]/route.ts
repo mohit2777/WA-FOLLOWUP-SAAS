@@ -5,6 +5,7 @@ import { createWhatsAppClient } from "@/lib/whatsapp";
 import { createAuditLog } from "@/lib/audit";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
+import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 
 /**
  * GET /api/conversations/[id] — Get full conversation thread with messages
@@ -108,6 +109,21 @@ export async function PATCH(
     },
   });
 
+  await recordLeadTimelineEvent({
+    workspaceId: membership.workspaceId,
+    leadId: conversation.leadId,
+    type: "HANDOFF_CHANGED",
+    source: isAiEnabled ? "WORKSPACE_MEMBER" : "HUMAN_AGENT",
+    summary: isAiEnabled
+      ? "AI chatbot was re-enabled for the conversation."
+      : "Conversation was handed over to a human agent.",
+    conversationId: params.id,
+    details: {
+      isAiEnabled: Boolean(isAiEnabled),
+      previousValue: conversation.isAiEnabled,
+    },
+  });
+
   await touchLeadAutomationState({
     workspaceId: membership.workspaceId,
     leadId: conversation.leadId,
@@ -116,6 +132,12 @@ export async function PATCH(
       handoffReason: isAiEnabled ? null : "CUSTOMER_REQUESTED_HUMAN",
       replyRequired: false,
     },
+  });
+
+  await refreshLeadMemory({
+    workspaceId: membership.workspaceId,
+    leadId: conversation.leadId,
+    mode: "full",
   });
 
   createAuditLog({
@@ -150,6 +172,13 @@ export async function POST(
     include: { lead: true },
   });
   if (!conversation) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+
+  if (conversation.isAiEnabled) {
+    return NextResponse.json(
+      { error: "Switch the conversation to Human Mode before sending a manual reply." },
+      { status: 400 }
+    );
+  }
 
   const { message } = await req.json();
   if (!message || typeof message !== "string" || message.trim().length === 0) {
@@ -197,6 +226,12 @@ export async function POST(
         },
       });
 
+      await refreshLeadMemory({
+        workspaceId: membership.workspaceId,
+        leadId: conversation.leadId,
+        mode: "full",
+      });
+
       createAuditLog({
         workspaceId: membership.workspaceId,
         userId: user.id!,
@@ -242,6 +277,12 @@ export async function POST(
       lastOutboundAt: new Date(),
       replyRequired: false,
     },
+  });
+
+  await refreshLeadMemory({
+    workspaceId: membership.workspaceId,
+    leadId: conversation.leadId,
+    mode: "full",
   });
 
   createAuditLog({

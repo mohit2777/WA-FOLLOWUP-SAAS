@@ -6,7 +6,7 @@ import { PhoneCall } from "lucide-react";
 export default function AICallNode({ data, selected }: NodeProps) {
   return (
     <div
-      className={`bg-white border-2 rounded-xl shadow-md px-4 py-3 min-w-[160px] transition-colors ${
+      className={`bg-white border-2 rounded-xl shadow-md px-4 py-3 min-w-[180px] transition-colors ${
         selected ? "border-purple-500 ring-2 ring-purple-200" : "border-purple-300"
       }`}
     >
@@ -26,13 +26,11 @@ export default function AICallNode({ data, selected }: NodeProps) {
           <p className="text-xs font-semibold text-gray-800">
             {data.label || "AI Phone Call"}
           </p>
+          <p className="text-[10px] text-gray-500 mt-1">
+            Ends the sequence after the call is placed
+          </p>
         </div>
       </div>
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        className="!bg-purple-500 !w-3 !h-3 !border-2 !border-white"
-      />
     </div>
   );
 }

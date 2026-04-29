@@ -174,6 +174,7 @@ function mockChatCompletion(messages: ChatMessage[]): LLMResponse {
         message: `Hi ${name}, just checking in on ${need}. Happy to walk you through the next step on a quick call when you're ready.`,
         tone: "friendly",
         reasoning: "Mock follow-up generated from the latest need and lead name.",
+        assetId: null,
       }),
     };
   }
@@ -181,6 +182,24 @@ function mockChatCompletion(messages: ChatMessage[]): LLMResponse {
   if (systemPrompt.includes("conversation summarizer")) {
     return {
       content: `Lead discussed ${inferPrimaryNeed(fullConversation) || "their inquiry"}, showed ${inferInterestLevel(fullConversation)}, and the next step is to continue follow-up toward booking.`,
+    };
+  }
+
+  if (systemPrompt.includes("lead memory updater")) {
+    return {
+      content: JSON.stringify({
+        summary:
+          "Lead is actively engaging and the next best step is to continue follow-up toward qualification or booking.",
+        latestUserIntent: latestUserMessage || "Continue the conversation",
+        relationshipStage: inferInterestLevel(fullConversation),
+        nextBestAction: "Continue follow-up",
+        openQuestions: latestUserMessage.includes("?") ? [latestUserMessage] : [],
+        extractedFacts: {
+          needs: inferPrimaryNeed(fullConversation)
+            ? [inferPrimaryNeed(fullConversation)]
+            : [],
+        },
+      }),
     };
   }
 
@@ -225,6 +244,7 @@ function buildMockQualificationResponse(
       nextAction: "DISQUALIFY",
       suggestedResponse:
         "Understood, thanks for letting me know. If anything changes later, feel free to message me here.",
+      assetId: null,
     };
   }
 
@@ -247,6 +267,7 @@ function buildMockQualificationResponse(
       nextAction: "BOOK_CALL",
       suggestedResponse:
         "Absolutely. I can help get that booked. Let me line up the next available slot for you now.",
+      assetId: null,
     };
   }
 
@@ -271,6 +292,7 @@ function buildMockQualificationResponse(
       suggestedResponse: knowledgeSnippet
         ? `${knowledgeSnippet} If it's easier, I can also have our AI assistant call you to walk through the details.`
         : "That makes sense. I can follow up with a quick call to walk through the details and next steps.",
+      assetId: null,
     };
   }
 
@@ -295,6 +317,7 @@ function buildMockQualificationResponse(
       suggestedResponse: knowledgeSnippet
         ? `${knowledgeSnippet} Would you like me to explain anything else or arrange a quick call?`
         : "Happy to help. Could you share a bit more about what you're trying to solve so I can guide you properly?",
+      assetId: null,
     };
   }
 
@@ -311,6 +334,7 @@ function buildMockQualificationResponse(
     nextAction: "FOLLOW_UP",
     suggestedResponse:
       "Thanks for the context. It sounds like there could be a good fit here. I can keep the conversation moving and line up a quick follow-up if helpful.",
+    assetId: null,
   };
 }
 

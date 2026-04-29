@@ -1,6 +1,10 @@
 import type { DeliveryStatus, Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logging";
+import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
+
+const logger = createLogger({ component: "automationOutbound" });
 
 export async function createOutboundMessageRecord(input: {
   workspaceId: string;
@@ -17,7 +21,17 @@ export async function createOutboundMessageRecord(input: {
   variableData?: Prisma.InputJsonValue;
   failedReason?: string | null;
 }) {
-  return prisma.outboundMessage.upsert({
+  const timer = logger.startTimer("createOutboundMessageRecord", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId || null,
+    externalMessageId: input.externalMessageId || null,
+    sendMode: input.sendMode,
+    status: input.status || "SENT",
+    templateId: input.templateId || null,
+  });
+
+  const outboundMessage = await prisma.outboundMessage.upsert({
     where: {
       externalMessageId: input.externalMessageId || `local_${Date.now()}_${Math.random()}`,
     },
@@ -53,6 +67,41 @@ export async function createOutboundMessageRecord(input: {
       ...(input.status === "FAILED" ? {} : { sentAt: new Date() }),
     },
   });
+
+  await recordLeadTimelineEvent({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    type: "OUTBOUND_MESSAGE",
+    source: input.provider || "WHATSAPP",
+    summary: `Outbound ${String(input.channel || "WHATSAPP").toLowerCase()} message recorded via ${input.sendMode}.`,
+    conversationId: input.conversationId || null,
+    outboundMessageId: outboundMessage.id,
+    occurredAt:
+      outboundMessage.sentAt ||
+      outboundMessage.createdAt,
+    details: {
+      provider: input.provider || "WHATSAPP",
+      channel: input.channel || "WHATSAPP",
+      sendMode: input.sendMode,
+      templateId: input.templateId || null,
+      templateName: input.templateName || null,
+      status: outboundMessage.status,
+      externalMessageId: outboundMessage.externalMessageId,
+      contentPreview: input.content.slice(0, 280),
+    },
+  });
+
+  await refreshLeadMemory({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    mode: "light",
+  });
+
+  timer.success({
+    outboundMessageId: outboundMessage.id,
+    finalStatus: outboundMessage.status,
+  });
+  return outboundMessage;
 }
 
 export async function updateOutboundMessageStatus(
@@ -60,6 +109,15 @@ export async function updateOutboundMessageStatus(
   status: DeliveryStatus,
   timestamp?: Date
 ) {
+  const timer = logger.startTimer("updateOutboundMessageStatus", {
+    externalMessageId,
+    status,
+    timestamp: timestamp || null,
+  });
+  const existing = await prisma.outboundMessage.findFirst({
+    where: { externalMessageId },
+  });
+
   const data: Record<string, unknown> = { status };
 
   if (status === "DELIVERED") data.deliveredAt = timestamp || new Date();
@@ -69,5 +127,46 @@ export async function updateOutboundMessageStatus(
   await prisma.outboundMessage.updateMany({
     where: { externalMessageId },
     data,
+  });
+
+  if (!existing) {
+    logger.warn("updateOutboundMessageStatus.missingRecord", {
+      externalMessageId,
+      status,
+    });
+    timer.success({
+      matchedExistingRecord: false,
+    });
+    return;
+  }
+
+  await recordLeadTimelineEvent({
+    workspaceId: existing.workspaceId,
+    leadId: existing.leadId,
+    type: "DELIVERY_STATUS_UPDATED",
+    source: existing.provider,
+    summary: `Message delivery status changed to ${status.toLowerCase()}.`,
+    conversationId: existing.conversationId,
+    outboundMessageId: existing.id,
+    occurredAt: timestamp || new Date(),
+    details: {
+      externalMessageId,
+      status,
+      channel: existing.channel,
+      provider: existing.provider,
+    },
+  });
+
+  await refreshLeadMemory({
+    workspaceId: existing.workspaceId,
+    leadId: existing.leadId,
+    mode: "light",
+  });
+
+  timer.success({
+    matchedExistingRecord: true,
+    outboundMessageId: existing.id,
+    workspaceId: existing.workspaceId,
+    leadId: existing.leadId,
   });
 }

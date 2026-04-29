@@ -5,6 +5,15 @@ import { prisma } from "@/lib/db";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
+import {
+  getWorkspaceAgentArchitecture,
+  getWorkspaceBusinessProfile,
+  getWorkspaceDescription,
+  getWorkspaceVapiManagementMode,
+  mergeWorkspaceMetadataWithBusinessProfile,
+  normalizeAgentArchitecture,
+  normalizeBusinessProfile,
+} from "@/lib/workspace-profile";
 
 function trimOrNull(value: unknown) {
   if (typeof value !== "string") {
@@ -49,6 +58,9 @@ export async function GET() {
           id: true,
           phoneNumberId: true,
           businessAccountId: true,
+          accessToken: true,
+          verifyToken: true,
+          webhookSecret: true,
           isActive: true,
           embeddedSignupCompleted: true,
           displayPhoneNumber: true,
@@ -75,6 +87,7 @@ export async function GET() {
           systemPrompt: true,
           customKeywords: true,
           customKeyterms: true,
+          apiKey: true,
           assistantLastSyncedAt: true,
           assistantSyncError: true,
           isActive: true,
@@ -84,6 +97,7 @@ export async function GET() {
         select: {
           id: true,
           provider: true,
+          apiKey: true,
           model: true,
           chatSystemPrompt: true,
           followUpPrompt: true,
@@ -96,19 +110,47 @@ export async function GET() {
     },
   });
 
+  if (!workspace) {
+    return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
+  }
+
+  const { whatsappConfig, vapiConfig, aiConfig, ...workspaceBase } = workspace;
+
   return NextResponse.json({
-    ...workspace,
-    whatsapp: workspace?.whatsappConfig || null,
-    vapi: workspace?.vapiConfig
+    ...workspaceBase,
+    description: getWorkspaceDescription(workspace.metadata),
+    businessProfile: getWorkspaceBusinessProfile(workspace.metadata),
+    architecture: getWorkspaceAgentArchitecture(workspace.metadata),
+    vapiManagementMode: getWorkspaceVapiManagementMode(workspace.metadata),
+    whatsapp: whatsappConfig
       ? {
-          ...workspace.vapiConfig,
-          hasApiKey: true,
+          id: whatsappConfig.id,
+          phoneNumberId: whatsappConfig.phoneNumberId,
+          businessAccountId: whatsappConfig.businessAccountId,
+          displayPhoneNumber: whatsappConfig.displayPhoneNumber,
+          embeddedSignupCompleted: whatsappConfig.embeddedSignupCompleted,
+          isActive: whatsappConfig.isActive,
+          metaAppId: whatsappConfig.metaAppId,
+          hasAccessToken: Boolean(whatsappConfig.accessToken),
+          hasVerifyToken: Boolean(whatsappConfig.verifyToken),
+          hasWebhookSecret: Boolean(
+            whatsappConfig.webhookSecret || process.env.META_APP_SECRET
+          ),
         }
       : null,
-    ai: workspace?.aiConfig
+    vapi: vapiConfig
       ? {
-          ...workspace.aiConfig,
-          hasApiKey: true,
+          ...vapiConfig,
+          apiKey: undefined,
+          managementMode: getWorkspaceVapiManagementMode(workspace.metadata),
+          hasApiKey: Boolean(vapiConfig.apiKey),
+        }
+      : null,
+    ai: aiConfig
+      ? {
+          ...aiConfig,
+          apiKey: undefined,
+          hasApiKey: Boolean(aiConfig.apiKey),
         }
       : null,
   });
@@ -174,7 +216,7 @@ export async function PUT(req: NextRequest) {
     case "vapi": {
       const workspace = await prisma.workspace.findUnique({
         where: { id: workspaceId },
-        select: { id: true, name: true },
+        select: { id: true, name: true, metadata: true },
       });
       if (!workspace) {
         return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
@@ -192,6 +234,25 @@ export async function PUT(req: NextRequest) {
       if (!apiKey) {
         return NextResponse.json(
           { error: "Vapi API key is required for the initial save." },
+          { status: 400 }
+        );
+      }
+
+      const managementMode =
+        body.managementMode === "managed_in_vapi"
+          ? "managed_in_vapi"
+          : getWorkspaceVapiManagementMode(workspace.metadata);
+
+      if (
+        managementMode === "managed_in_vapi" &&
+        (body.isActive ?? true) &&
+        !trimOrNull(body.assistantId)
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Assistant ID is required when Vapi is managed in the Vapi dashboard.",
+          },
           { status: 400 }
         );
       }
@@ -226,6 +287,34 @@ export async function PUT(req: NextRequest) {
         },
         update: vapiData,
       });
+
+      const metadata = mergeWorkspaceMetadataWithBusinessProfile({
+        existingMetadata: workspace.metadata,
+        vapiManagementMode: managementMode,
+      });
+
+      await prisma.workspace.update({
+        where: { id: workspaceId },
+        data: { metadata },
+      });
+
+      if (managementMode === "managed_in_vapi") {
+        await prisma.vapiConfig.update({
+          where: { workspaceId },
+          data: {
+            assistantSyncError: null,
+            assistantLastSyncedAt: null,
+          },
+        });
+
+        responsePayload = {
+          ...responsePayload,
+          synced: false,
+          manualMode: true,
+          assistantId: savedConfig.assistantId,
+        };
+        break;
+      }
 
       try {
         const provisioned = await provisionWorkspaceVapiAssistant({
@@ -313,16 +402,42 @@ export async function PUT(req: NextRequest) {
     }
 
     case "workspace": {
+      const existingWorkspace = await prisma.workspace.findUnique({
+        where: { id: workspaceId },
+        select: { metadata: true, name: true },
+      });
+      if (!existingWorkspace) {
+        return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
+      }
+
+      const metadata = mergeWorkspaceMetadataWithBusinessProfile({
+        existingMetadata: existingWorkspace.metadata,
+        description:
+          typeof body.description === "string" ? body.description : undefined,
+        businessProfile:
+          body.businessProfile && typeof body.businessProfile === "object"
+            ? normalizeBusinessProfile(body.businessProfile)
+            : undefined,
+        agentArchitecture:
+          body.agentArchitecture && typeof body.agentArchitecture === "object"
+            ? normalizeAgentArchitecture(body.agentArchitecture)
+            : undefined,
+      });
+
       const workspace = await prisma.workspace.update({
         where: { id: workspaceId },
-        data: { name: body.name },
+        data: {
+          name: body.name,
+          metadata,
+        },
       });
 
       const vapiConfig = await prisma.vapiConfig.findUnique({
         where: { workspaceId },
       });
+      const vapiManagementMode = getWorkspaceVapiManagementMode(workspace.metadata);
 
-      if (vapiConfig?.isActive) {
+      if (vapiConfig?.isActive && vapiManagementMode !== "managed_in_vapi") {
         try {
           const provisioned = await provisionWorkspaceVapiAssistant({
             workspaceId,
@@ -350,6 +465,30 @@ export async function PUT(req: NextRequest) {
           });
         }
       }
+      break;
+    }
+
+    case "architecture": {
+      const existingWorkspace = await prisma.workspace.findUnique({
+        where: { id: workspaceId },
+        select: { metadata: true },
+      });
+      if (!existingWorkspace) {
+        return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
+      }
+
+      const metadata = mergeWorkspaceMetadataWithBusinessProfile({
+        existingMetadata: existingWorkspace.metadata,
+        agentArchitecture:
+          body.architecture && typeof body.architecture === "object"
+            ? normalizeAgentArchitecture(body.architecture)
+            : undefined,
+      });
+
+      await prisma.workspace.update({
+        where: { id: workspaceId },
+        data: { metadata },
+      });
       break;
     }
 

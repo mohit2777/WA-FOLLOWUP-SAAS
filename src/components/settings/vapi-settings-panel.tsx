@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Eye,
@@ -9,12 +9,26 @@ import {
   Mic,
   PhoneCall,
   Play,
+  RefreshCw,
   Save,
   Square,
   Wand2,
 } from "lucide-react";
 
+import { PromptEditorField } from "@/components/settings/prompt-editor-field";
+import {
+  VAPI_LANGUAGE_OPTIONS,
+  VAPI_MODEL_OPTIONS_BY_PROVIDER,
+  VAPI_MODEL_PROVIDER_OPTIONS,
+  VAPI_PROMPT_VARIABLE_GROUPS,
+  VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER,
+  VAPI_TRANSCRIBER_PROVIDER_OPTIONS,
+  VAPI_VOICE_PROVIDER_OPTIONS,
+  type SelectOption,
+} from "@/lib/prompt-config";
+
 type VapiFormState = {
+  managementMode: "managed_in_app" | "managed_in_vapi";
   apiKey: string;
   publicKey: string;
   phoneNumberId: string;
@@ -37,7 +51,17 @@ type VapiFormState = {
   hasApiKey: boolean;
 };
 
+type VapiPhoneNumberOption = {
+  id: string;
+  number?: string;
+  name?: string;
+  status?: string;
+  provider?: string;
+  assistantId?: string;
+};
+
 const defaultState: VapiFormState = {
+  managementMode: "managed_in_app",
   apiKey: "",
   publicKey: "",
   phoneNumberId: "",
@@ -68,6 +92,12 @@ export function VapiSettingsPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
+  const [providerLoading, setProviderLoading] = useState(false);
+  const [providerLoadedOnce, setProviderLoadedOnce] = useState(false);
+  const [providerError, setProviderError] = useState("");
+  const [providerPhoneNumbers, setProviderPhoneNumbers] = useState<
+    VapiPhoneNumberOption[]
+  >([]);
   const [leadId, setLeadId] = useState("");
   const [calling, setCalling] = useState(false);
   const [browserStatus, setBrowserStatus] = useState("Idle");
@@ -86,6 +116,7 @@ export function VapiSettingsPanel() {
           setAssistantLastSyncedAt(data.vapi.assistantLastSyncedAt || null);
           setAssistantSyncError(data.vapi.assistantSyncError || null);
           setForm({
+            managementMode: data.vapi.managementMode || "managed_in_app",
             apiKey: "",
             publicKey: data.vapi.publicKey || "",
             phoneNumberId: data.vapi.phoneNumberId || "",
@@ -130,6 +161,7 @@ export function VapiSettingsPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           section: "vapi",
+          managementMode: form.managementMode,
           apiKey: form.apiKey,
           publicKey: form.publicKey,
           phoneNumberId: form.phoneNumberId,
@@ -169,6 +201,8 @@ export function VapiSettingsPanel() {
       }));
       if (result.warning) {
         toast.warning(result.warning);
+      } else if (form.managementMode === "managed_in_vapi") {
+        toast.success("Vapi connection saved. Assistant stays managed in Vapi.");
       } else {
         toast.success("Vapi settings saved and synced");
       }
@@ -257,7 +291,119 @@ export function VapiSettingsPanel() {
   }
 
   const toolUrl = useMemo(() => `${origin}/api/vapi/tools/rag`, [origin]);
+  const handoffToolUrl = useMemo(
+    () => `${origin}/api/vapi/tools/handoff`,
+    [origin]
+  );
+  const leadStatusToolUrl = useMemo(
+    () => `${origin}/api/vapi/tools/lead-status`,
+    [origin]
+  );
   const webhookUrl = useMemo(() => `${origin}/api/webhooks/vapi`, [origin]);
+  const modelOptions = useMemo(
+    () =>
+      mergeCurrentOption(
+        VAPI_MODEL_OPTIONS_BY_PROVIDER[form.modelProvider] || [],
+        form.modelName
+      ),
+    [form.modelName, form.modelProvider]
+  );
+  const transcriberModelOptions = useMemo(
+    () =>
+      mergeCurrentOption(
+        VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER[form.transcriberProvider] ||
+          [],
+        form.transcriberModel
+      ),
+    [form.transcriberModel, form.transcriberProvider]
+  );
+  const providerPhoneNumberOptions = useMemo(
+    () =>
+      mergeCurrentOption(
+        [
+          { value: "", label: "Select a Vapi phone number" },
+          ...providerPhoneNumbers.map((phoneNumber) => ({
+            value: phoneNumber.id,
+            label: buildVapiPhoneNumberLabel(phoneNumber),
+          })),
+        ],
+        form.phoneNumberId
+      ),
+    [form.phoneNumberId, providerPhoneNumbers]
+  );
+  const selectedProviderPhoneNumber = useMemo(
+    () =>
+      providerPhoneNumbers.find((phoneNumber) => phoneNumber.id === form.phoneNumberId) ||
+      null,
+    [form.phoneNumberId, providerPhoneNumbers]
+  );
+  const isManagedInVapi = form.managementMode === "managed_in_vapi";
+
+  const loadProviderMetadata = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      setProviderLoading(true);
+      setProviderError("");
+      try {
+        const shouldUseDraftApiKey = Boolean(form.apiKey.trim());
+        const response = await fetch("/api/integrations/vapi/metadata", {
+          method: shouldUseDraftApiKey ? "POST" : "GET",
+          headers: shouldUseDraftApiKey
+            ? { "Content-Type": "application/json" }
+            : undefined,
+          body: shouldUseDraftApiKey
+            ? JSON.stringify({ apiKey: form.apiKey })
+            : undefined,
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Failed to load Vapi metadata");
+        }
+
+        const nextPhoneNumbers = Array.isArray(result.phoneNumbers)
+          ? (result.phoneNumbers as VapiPhoneNumberOption[])
+          : [];
+        setProviderPhoneNumbers(nextPhoneNumbers);
+        setForm((current) => ({
+          ...current,
+          phoneNumberId:
+            current.phoneNumberId || result.currentPhoneNumberId || "",
+          assistantId: current.assistantId || result.currentAssistantId || "",
+        }));
+        setProviderLoadedOnce(true);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Failed to load Vapi metadata";
+        setProviderError(message);
+        setProviderLoadedOnce(true);
+        if (!silent) {
+          toast.error(message);
+        }
+      } finally {
+        setProviderLoading(false);
+      }
+    },
+    [form.apiKey]
+  );
+
+  useEffect(() => {
+    if (loading || providerLoading || providerLoadedOnce) {
+      return;
+    }
+
+    if (!form.phoneNumberId && !form.hasApiKey && !form.apiKey.trim()) {
+      return;
+    }
+
+    void loadProviderMetadata({ silent: true });
+  }, [
+    form.apiKey,
+    form.hasApiKey,
+    form.phoneNumberId,
+    loadProviderMetadata,
+    loading,
+    providerLoadedOnce,
+    providerLoading,
+  ]);
 
   if (loading) {
     return <div className="h-80 animate-pulse rounded-2xl bg-card" />;
@@ -269,7 +415,7 @@ export function VapiSettingsPanel() {
         <div>
           <h3 className="font-semibold">Vapi Voice Orchestration</h3>
           <p className="text-sm text-muted-foreground">
-            Configure the outbound voice agent, the browser test assistant, and the server routes used for RAG lookups.
+            Choose whether this app manages the Vapi assistant for you or whether you keep the assistant fully configured inside Vapi and only paste the connection details here.
           </p>
         </div>
         <label className="flex items-center gap-2 text-sm">
@@ -287,6 +433,65 @@ export function VapiSettingsPanel() {
         <div className="space-y-5">
           <section className="space-y-3 rounded-2xl border p-4">
             <div className="grid gap-3 sm:grid-cols-2">
+              <SelectField
+                label="Configuration Mode"
+                value={form.managementMode}
+                options={[
+                  {
+                    value: "managed_in_vapi",
+                    label: "Manage in Vapi only",
+                  },
+                  {
+                    value: "managed_in_app",
+                    label: "Manage from this app",
+                  },
+                ]}
+                onChange={(value) =>
+                  setForm((current) => ({
+                    ...current,
+                    managementMode:
+                      value === "managed_in_vapi"
+                        ? "managed_in_vapi"
+                        : "managed_in_app",
+                  }))
+                }
+              />
+            </div>
+
+            {isManagedInVapi ? (
+              <div className="rounded-xl bg-accent/60 p-4 text-sm text-muted-foreground">
+                Keep the assistant, model, prompt, tools, and phone-number linking inside Vapi. This app will only store your keys, the saved Assistant ID, and the Vapi Phone Number ID for outbound calls and webhooks.
+              </div>
+            ) : null}
+          </section>
+
+          <section className="space-y-3 rounded-2xl border p-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+              <div>
+                <h4 className="font-medium">Credentials & Phone Number</h4>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {isManagedInVapi
+                    ? "Paste the exact values from Vapi. No assistant provisioning will happen from this app."
+                    : "Save the Vapi credentials once, then pull live phone numbers and select the outbound line from a dropdown."}
+                </p>
+              </div>
+              {!isManagedInVapi ? (
+                <button
+                  onClick={() => void loadProviderMetadata()}
+                  disabled={providerLoading || (!form.apiKey.trim() && !form.hasApiKey)}
+                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {providerLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )}
+                  Load Vapi Numbers
+                </button>
+              ) : null}
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
               <SecretField
                 label="Vapi API Key"
                 value={form.apiKey}
@@ -301,126 +506,222 @@ export function VapiSettingsPanel() {
                 placeholder="Required for Web SDK browser tests"
                 onChange={(value) => setForm((current) => ({ ...current, publicKey: value }))}
               />
-              <Field
-                label="Phone Number ID"
-                value={form.phoneNumberId}
-                placeholder="The Vapi phoneNumberId used for outbound calls"
-                onChange={(value) => setForm((current) => ({ ...current, phoneNumberId: value }))}
-              />
-              <Field
-                label="Assistant Name"
-                value={form.assistantName}
-                placeholder={`${workspaceName} Voice Agent`}
-                onChange={(value) => setForm((current) => ({ ...current, assistantName: value }))}
-              />
-            </div>
-          </section>
-
-          <section className="space-y-3 rounded-2xl border p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <SelectField
-                label="Model Provider"
-                value={form.modelProvider}
-                options={[
-                  { value: "openai", label: "OpenAI" },
-                  { value: "anthropic", label: "Anthropic" },
-                  { value: "google", label: "Google" },
-                ]}
-                onChange={(value) => setForm((current) => ({ ...current, modelProvider: value }))}
-              />
-              <Field
-                label="Model Name"
-                value={form.modelName}
-                placeholder="gpt-4o"
-                onChange={(value) => setForm((current) => ({ ...current, modelName: value }))}
-              />
-              <Field
-                label="Voice Provider"
-                value={form.voiceProvider}
-                placeholder="vapi"
-                onChange={(value) => setForm((current) => ({ ...current, voiceProvider: value }))}
-              />
-              <Field
-                label="Voice ID"
-                value={form.voiceId}
-                placeholder="Elliot"
-                onChange={(value) => setForm((current) => ({ ...current, voiceId: value }))}
-              />
-              <Field
-                label="Transcriber Provider"
-                value={form.transcriberProvider}
-                placeholder="deepgram"
-                onChange={(value) => setForm((current) => ({ ...current, transcriberProvider: value }))}
-              />
-              <Field
-                label="Transcriber Model"
-                value={form.transcriberModel}
-                placeholder="nova-3"
-                onChange={(value) => setForm((current) => ({ ...current, transcriberModel: value }))}
-              />
-              <Field
-                label="Language"
-                value={form.language}
-                placeholder="en"
-                onChange={(value) => setForm((current) => ({ ...current, language: value }))}
-              />
+              {isManagedInVapi ? (
+                <Field
+                  label="Vapi Phone Number ID"
+                  value={form.phoneNumberId}
+                  placeholder="Paste the Vapi phone number ID"
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, phoneNumberId: value }))
+                  }
+                />
+              ) : (
+                <SelectField
+                  label="Phone Number"
+                  value={form.phoneNumberId}
+                  options={providerPhoneNumberOptions}
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, phoneNumberId: value }))
+                  }
+                />
+              )}
               <Field
                 label="Saved Assistant ID"
                 value={form.assistantId}
-                placeholder="Auto-created per client on save"
+                placeholder={
+                  isManagedInVapi
+                    ? "Paste the assistant ID from Vapi"
+                    : "Auto-created per client on save"
+                }
                 onChange={(value) => setForm((current) => ({ ...current, assistantId: value }))}
               />
+              {!isManagedInVapi ? (
+                <Field
+                  label="Assistant Name"
+                  value={form.assistantName}
+                  placeholder={`${workspaceName} Voice Agent`}
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, assistantName: value }))
+                  }
+                />
+              ) : null}
             </div>
+
+            {providerError ? (
+              <p className="text-sm text-destructive">{providerError}</p>
+            ) : null}
+
+            {!isManagedInVapi && selectedProviderPhoneNumber ? (
+              <div className="rounded-xl bg-accent/60 p-4 text-sm">
+                <p className="font-medium">
+                  {selectedProviderPhoneNumber.number ||
+                    selectedProviderPhoneNumber.name ||
+                    selectedProviderPhoneNumber.id}
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  Provider: {selectedProviderPhoneNumber.provider || "Unknown"} |
+                  Status: {selectedProviderPhoneNumber.status || "Unknown"}
+                </p>
+                <p className="text-muted-foreground">
+                  Linked assistant:{" "}
+                  {selectedProviderPhoneNumber.assistantId || "Not assigned yet"}
+                </p>
+              </div>
+            ) : null}
           </section>
 
-          <section className="space-y-3 rounded-2xl border p-4">
-            <TextAreaField
-              label="First Message"
-              value={form.firstMessage}
-              placeholder="The opening line for outbound calls."
-              rows={3}
-              onChange={(value) => setForm((current) => ({ ...current, firstMessage: value }))}
-            />
-            <TextAreaField
-              label="Voicemail Message"
-              value={form.voicemailMessage}
-              placeholder="What to say if voicemail is detected."
-              rows={3}
-              onChange={(value) => setForm((current) => ({ ...current, voicemailMessage: value }))}
-            />
-            <TextAreaField
-              label="End Call Message"
-              value={form.endCallMessage}
-              placeholder="Optional closing line."
-              rows={2}
-              onChange={(value) => setForm((current) => ({ ...current, endCallMessage: value }))}
-            />
-            <TextAreaField
-              label="Voice System Prompt"
-              value={form.systemPrompt}
-              placeholder="Defines how this client's Vapi voice agent should behave."
-              rows={6}
-              onChange={(value) => setForm((current) => ({ ...current, systemPrompt: value }))}
-            />
-          </section>
+          {!isManagedInVapi ? (
+            <>
+              <section className="space-y-3 rounded-2xl border p-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <SelectField
+                    label="Model Provider"
+                    value={form.modelProvider}
+                    options={VAPI_MODEL_PROVIDER_OPTIONS}
+                    onChange={(value) =>
+                      setForm((current) => ({
+                        ...current,
+                        modelProvider: value,
+                        modelName:
+                          VAPI_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]?.value ||
+                          current.modelName,
+                      }))
+                    }
+                  />
+                  <SelectField
+                    label="Model Name"
+                    value={form.modelName}
+                    options={modelOptions}
+                    onChange={(value) =>
+                      setForm((current) => ({ ...current, modelName: value }))
+                    }
+                  />
+                  <SelectField
+                    label="Voice Provider"
+                    value={form.voiceProvider}
+                    options={mergeCurrentOption(
+                      VAPI_VOICE_PROVIDER_OPTIONS,
+                      form.voiceProvider
+                    )}
+                    onChange={(value) =>
+                      setForm((current) => ({ ...current, voiceProvider: value }))
+                    }
+                  />
+                  <Field
+                    label="Voice ID"
+                    value={form.voiceId}
+                    placeholder="Elliot"
+                    onChange={(value) =>
+                      setForm((current) => ({ ...current, voiceId: value }))
+                    }
+                  />
+                  <SelectField
+                    label="Transcriber Provider"
+                    value={form.transcriberProvider}
+                    options={mergeCurrentOption(
+                      VAPI_TRANSCRIBER_PROVIDER_OPTIONS,
+                      form.transcriberProvider
+                    )}
+                    onChange={(value) =>
+                      setForm((current) => ({
+                        ...current,
+                        transcriberProvider: value,
+                        transcriberModel:
+                          VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]
+                            ?.value || current.transcriberModel,
+                      }))
+                    }
+                  />
+                  <SelectField
+                    label="Transcriber Model"
+                    value={form.transcriberModel}
+                    options={transcriberModelOptions}
+                    onChange={(value) =>
+                      setForm((current) => ({
+                        ...current,
+                        transcriberModel: value,
+                      }))
+                    }
+                  />
+                  <SelectField
+                    label="Language"
+                    value={form.language}
+                    options={mergeCurrentOption(VAPI_LANGUAGE_OPTIONS, form.language)}
+                    onChange={(value) =>
+                      setForm((current) => ({ ...current, language: value }))
+                    }
+                  />
+                </div>
+              </section>
 
-          <section className="space-y-3 rounded-2xl border p-4">
-            <Field
-              label="Custom Keywords"
-              value={form.customKeywords}
-              placeholder="Single words, comma separated. Example: HIPAA, Medify, Zoho"
-              onChange={(value) => setForm((current) => ({ ...current, customKeywords: value }))}
-            />
-            <Field
-              label="Custom Keyterms"
-              value={form.customKeyterms}
-              placeholder="Phrases, comma separated. Example: visiting policy, price policy"
-              onChange={(value) => setForm((current) => ({ ...current, customKeyterms: value }))}
-            />
-            <p className="text-xs text-muted-foreground">
-              The panel maps these into Deepgram keyword or keyterm settings depending on the transcriber model. `nova-3` uses keyterms for phrases.
-            </p>
-          </section>
+              <section className="space-y-3 rounded-2xl border p-4">
+                <PromptEditorField
+                  label="First Message"
+                  value={form.firstMessage}
+                  placeholder="The opening line for outbound calls."
+                  rows={3}
+                  variableGroups={VAPI_PROMPT_VARIABLE_GROUPS}
+                  helperText="Vapi resolves these with Liquid-style {{variable}} placeholders at call start. The app sends the values automatically in assistantOverrides.variableValues."
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, firstMessage: value }))
+                  }
+                />
+                <PromptEditorField
+                  label="Voicemail Message"
+                  value={form.voicemailMessage}
+                  placeholder="What to say if voicemail is detected."
+                  rows={3}
+                  variableGroups={VAPI_PROMPT_VARIABLE_GROUPS}
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, voicemailMessage: value }))
+                  }
+                />
+                <PromptEditorField
+                  label="End Call Message"
+                  value={form.endCallMessage}
+                  placeholder="Optional closing line."
+                  rows={2}
+                  variableGroups={VAPI_PROMPT_VARIABLE_GROUPS}
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, endCallMessage: value }))
+                  }
+                />
+                <PromptEditorField
+                  label="Voice System Prompt"
+                  value={form.systemPrompt}
+                  placeholder="Defines how this client's Vapi voice agent should behave."
+                  rows={6}
+                  variableGroups={VAPI_PROMPT_VARIABLE_GROUPS}
+                  helperText="Research note: Vapi supports {{variable}} placeholders and {{now}} by default. The actual values are passed at call time from this app."
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, systemPrompt: value }))
+                  }
+                />
+              </section>
+
+              <section className="space-y-3 rounded-2xl border p-4">
+                <Field
+                  label="Custom Keywords"
+                  value={form.customKeywords}
+                  placeholder="Single words, comma separated. Example: HIPAA, Medify, Zoho"
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, customKeywords: value }))
+                  }
+                />
+                <Field
+                  label="Custom Keyterms"
+                  value={form.customKeyterms}
+                  placeholder="Phrases, comma separated. Example: visiting policy, price policy"
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, customKeyterms: value }))
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  The panel maps these into Deepgram keyword or keyterm settings depending on the transcriber model. `nova-3` uses keyterms for phrases.
+                </p>
+              </section>
+            </>
+          ) : null}
 
           <button
             onClick={save}
@@ -428,12 +729,17 @@ export function VapiSettingsPanel() {
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Save Vapi Config
+            {isManagedInVapi ? "Save Vapi Connection" : "Save Vapi Config"}
           </button>
 
-          {assistantLastSyncedAt ? (
+          {!isManagedInVapi && assistantLastSyncedAt ? (
             <p className="text-xs text-muted-foreground">
               Assistant synced: {new Date(assistantLastSyncedAt).toLocaleString()}
+            </p>
+          ) : null}
+          {isManagedInVapi ? (
+            <p className="text-xs text-muted-foreground">
+              Manual mode is active. This app will use the saved Assistant ID directly and will not overwrite your Vapi assistant settings.
             </p>
           ) : null}
           {assistantSyncError ? (
@@ -499,10 +805,12 @@ export function VapiSettingsPanel() {
               <Wand2 className="h-4 w-4 text-primary" />
               <h4 className="font-medium">Server Routes</h4>
             </div>
-            <RouteBlock label="Tool URL" value={toolUrl} />
+            <RouteBlock label="Knowledge Tool URL" value={toolUrl} />
+            <RouteBlock label="Handoff Tool URL" value={handoffToolUrl} />
+            <RouteBlock label="Lead Status Tool URL" value={leadStatusToolUrl} />
             <RouteBlock label="Webhook URL" value={webhookUrl} />
             <p className="text-xs text-muted-foreground">
-              The transient assistant created by this prototype wires the RAG lookup tool to the tool URL above and sends Vapi call events to the webhook URL.
+              The saved assistant uses these routes for knowledge lookup, handoff requests, lead status changes, and Vapi call events.
             </p>
           </section>
         </div>
@@ -658,4 +966,28 @@ function parseToolArguments(input: unknown) {
     return input as Record<string, unknown>;
   }
   return {};
+}
+
+function mergeCurrentOption(options: SelectOption[], value: string) {
+  if (!value) {
+    return options;
+  }
+
+  if (options.some((option) => option.value === value)) {
+    return options;
+  }
+
+  return [{ value, label: `${value} (Current)` }, ...options];
+}
+
+function buildVapiPhoneNumberLabel(phoneNumber: VapiPhoneNumberOption) {
+  const primary =
+    phoneNumber.number || phoneNumber.name || phoneNumber.id || "Unknown number";
+  const detailParts = [phoneNumber.provider, phoneNumber.status].filter(Boolean);
+
+  if (!detailParts.length) {
+    return primary;
+  }
+
+  return `${primary} (${detailParts.join(" | ")})`;
 }

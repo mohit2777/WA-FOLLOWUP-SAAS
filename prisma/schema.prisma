@@ -113,9 +113,12 @@ model Workspace {
 
   // Data
   leads             Lead[]
+  leadMemories      LeadMemory[]
+  leadTimelineEvents LeadTimelineEvent[]
   conversations     Conversation[]
   sequences         Sequence[]
   whatsappTemplates WhatsAppTemplate[]
+  businessAssets    BusinessAsset[]
   knowledgeBases    KnowledgeBase[]
   bookings          Booking[]
   crmSyncLogs       CrmSyncLog[]
@@ -285,10 +288,13 @@ model Lead {
   sequenceEnrollments SequenceEnrollment[]
   callLogs            CallLog[]
   crmSyncLogs         CrmSyncLog[]
+  memory              LeadMemory?
+  timelineEvents      LeadTimelineEvent[]
 
   @@unique([workspaceId, whatsappPhone])
   @@index([workspaceId, status])
   @@index([workspaceId, createdAt])
+  @@index([workspaceId, updatedAt])
 }
 
 enum LeadStatus {
@@ -319,6 +325,7 @@ model Conversation {
   messages  Message[]
 
   @@index([workspaceId, leadId])
+  @@index([workspaceId, leadId, isActive, updatedAt])
 }
 
 enum ConversationChannel {
@@ -369,6 +376,98 @@ model OutboundMessage {
 
   @@index([workspaceId, leadId, status, createdAt])
   @@index([conversationId, createdAt])
+}
+
+model BusinessAsset {
+  id          String            @id @default(cuid())
+  workspaceId String
+  title       String
+  description String?           @db.Text
+  usageGuide  String?           @db.Text
+  assetType   BusinessAssetType @default(IMAGE)
+  fileUrl     String
+  fileName    String?
+  fileSize    Int?
+  mimeType    String?
+  tags        String[]
+  isActive    Boolean           @default(true)
+  publicToken String            @unique @default(cuid())
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, assetType, createdAt])
+  @@index([workspaceId, isActive, createdAt])
+}
+
+enum BusinessAssetType {
+  IMAGE
+}
+
+model LeadMemory {
+  id                String   @id @default(cuid())
+  workspaceId       String
+  leadId            String   @unique
+  summary           String?  @db.Text
+  latestUserIntent  String?
+  relationshipStage String?
+  nextBestAction    String?
+  lastInboundAt     DateTime?
+  lastOutboundAt    DateTime?
+  lastCallAt        DateTime?
+  lastInteractionAt DateTime?
+  lastCallOutcome   String?
+  lastChannel       String?
+  extractedFacts    Json?
+  openQuestions     String[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, updatedAt])
+  @@index([workspaceId, lastInteractionAt])
+}
+
+model LeadTimelineEvent {
+  id                String                @id @default(cuid())
+  workspaceId       String
+  leadId            String
+  type              LeadTimelineEventType
+  source            String?
+  summary           String                @db.Text
+  details           Json?
+  conversationId    String?
+  messageId         String?
+  outboundMessageId String?
+  callLogId         String?
+  bookingId         String?
+  occurredAt        DateTime              @default(now())
+  createdAt         DateTime              @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, leadId, occurredAt])
+  @@index([leadId, occurredAt])
+  @@index([workspaceId, type, occurredAt])
+}
+
+enum LeadTimelineEventType {
+  INBOUND_MESSAGE
+  OUTBOUND_MESSAGE
+  DELIVERY_STATUS_UPDATED
+  LEAD_STATUS_UPDATED
+  BOOKING_CREATED
+  BOOKING_UPDATED
+  CALL_INITIATED
+  CALL_COMPLETED
+  CALL_SUMMARIZED
+  AUTOMATION_STATE_UPDATED
+  HANDOFF_CHANGED
+  NOTE_ADDED
 }
 
 enum DeliveryStatus {
@@ -479,6 +578,8 @@ model SequenceEnrollment {
 
   @@index([sequenceId, status])
   @@index([leadId])
+  @@index([leadId, status])
+  @@index([status, startedAt])
 }
 
 enum EnrollmentStatus {
@@ -550,6 +651,7 @@ model AutomationJob {
   updatedAt      DateTime            @updatedAt
 
   @@index([status, runAt, priority])
+  @@index([status, leaseExpiresAt])
   @@index([workspaceId, leadId, status])
 }
 
@@ -588,6 +690,7 @@ model ProviderEvent {
 
   @@unique([provider, externalEventId])
   @@index([provider, processStatus, receivedAt])
+  @@index([workspaceId, receivedAt])
 }
 
 enum ProviderEventSource {
@@ -621,6 +724,7 @@ model CallLog {
   lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@index([leadId])
+  @@index([leadId, status, createdAt])
 }
 
 enum CallProvider {

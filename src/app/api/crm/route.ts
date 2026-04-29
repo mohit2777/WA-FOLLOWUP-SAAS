@@ -22,7 +22,9 @@ export async function GET() {
     select: {
       id: true,
       provider: true,
+      apiKey: true,
       instanceUrl: true,
+      accessToken: true,
       isActive: true,
       syncOnQualify: true,
       syncOnBooked: true,
@@ -34,7 +36,17 @@ export async function GET() {
     },
   });
 
-  return NextResponse.json({ config });
+  return NextResponse.json({
+    config: config
+      ? {
+          ...config,
+          apiKey: undefined,
+          accessToken: undefined,
+          hasApiKey: Boolean(config.apiKey),
+          hasAccessToken: Boolean(config.accessToken),
+        }
+      : null,
+  });
 }
 
 // PUT /api/crm — create or update CRM config
@@ -103,7 +115,20 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { provider, apiKey, instanceUrl, accessToken } = body;
+  const existing = await prisma.crmConfig.findUnique({
+    where: { workspaceId: membership.workspaceId },
+    select: {
+      provider: true,
+      apiKey: true,
+      instanceUrl: true,
+      accessToken: true,
+    },
+  });
+
+  const provider = body.provider || existing?.provider;
+  const apiKey = body.apiKey || existing?.apiKey;
+  const instanceUrl = body.instanceUrl || existing?.instanceUrl;
+  const accessToken = body.accessToken || existing?.accessToken;
 
   if (!provider || !apiKey) {
     return NextResponse.json({ error: "Provider and API key are required" }, { status: 400 });

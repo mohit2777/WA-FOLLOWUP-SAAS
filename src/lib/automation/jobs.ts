@@ -1,8 +1,10 @@
 import { Prisma, type AutomationJob, type AutomationJobType } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logging";
 
 const DEFAULT_LEASE_MS = 4 * 60 * 1000;
+const logger = createLogger({ component: "automationJobs" });
 
 export async function enqueueAutomationJob(input: {
   workspaceId: string;
@@ -14,8 +16,17 @@ export async function enqueueAutomationJob(input: {
   maxAttempts?: number;
   dedupeKey?: string | null;
 }) {
+  const timer = logger.startTimer("enqueueAutomationJob", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId || null,
+    type: input.type,
+    priority: input.priority ?? 100,
+    hasDedupeKey: Boolean(input.dedupeKey),
+    runAt: input.runAt || new Date(),
+  });
+
   try {
-    return await prisma.automationJob.create({
+    const job = await prisma.automationJob.create({
       data: {
         workspaceId: input.workspaceId,
         leadId: input.leadId || null,
@@ -27,21 +38,46 @@ export async function enqueueAutomationJob(input: {
         dedupeKey: input.dedupeKey || null,
       },
     });
+
+    timer.success({
+      jobId: job.id,
+      runAt: job.runAt,
+      maxAttempts: job.maxAttempts,
+    });
+
+    return job;
   } catch (error) {
     if (
       input.dedupeKey &&
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      return prisma.automationJob.findUnique({
+      const existing = await prisma.automationJob.findUnique({
         where: { dedupeKey: input.dedupeKey },
       });
+      logger.info("enqueueAutomationJob.duplicate", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId || null,
+        type: input.type,
+        dedupeKey: input.dedupeKey,
+        existingJobId: existing?.id || null,
+      });
+      timer.success({
+        deduped: true,
+        jobId: existing?.id || null,
+      });
+      return existing;
     }
+    timer.fail(error);
     throw error;
   }
 }
 
 export async function leaseDueAutomationJobs(limit = 10, leaseMs = DEFAULT_LEASE_MS) {
+  const timer = logger.startTimer("leaseDueAutomationJobs", {
+    limit,
+    leaseMs,
+  });
   const now = new Date();
 
   const candidates = await prisma.automationJob.findMany({
@@ -60,6 +96,11 @@ export async function leaseDueAutomationJobs(limit = 10, leaseMs = DEFAULT_LEASE
   });
 
   const leased: AutomationJob[] = [];
+  logger.debug("leaseDueAutomationJobs.candidates", {
+    limit,
+    candidateCount: candidates.length,
+    candidateIds: candidates.map((candidate) => candidate.id),
+  });
 
   for (const candidate of candidates) {
     const leaseExpiresAt = new Date(Date.now() + leaseMs);
@@ -82,10 +123,16 @@ export async function leaseDueAutomationJobs(limit = 10, leaseMs = DEFAULT_LEASE
     }
   }
 
+  timer.success({
+    candidateCount: candidates.length,
+    leasedCount: leased.length,
+    leasedJobIds: leased.map((job) => job.id),
+  });
   return leased;
 }
 
 export async function completeAutomationJob(jobId: string) {
+  const timer = logger.startTimer("completeAutomationJob", { jobId });
   await prisma.automationJob.update({
     where: { id: jobId },
     data: {
@@ -94,9 +141,18 @@ export async function completeAutomationJob(jobId: string) {
       lastError: null,
     },
   });
+  timer.success();
 }
 
 export async function failAutomationJob(job: AutomationJob, error: unknown) {
+  const timer = logger.startTimer("failAutomationJob", {
+    jobId: job.id,
+    workspaceId: job.workspaceId,
+    leadId: job.leadId,
+    type: job.type,
+    currentAttempts: job.attempts,
+    maxAttempts: job.maxAttempts,
+  });
   const attempts = job.attempts + 1;
   const message = error instanceof Error ? error.message : "Unknown automation error";
   const hasAttemptsLeft = attempts < job.maxAttempts;
@@ -114,6 +170,12 @@ export async function failAutomationJob(job: AutomationJob, error: unknown) {
         : job.runAt,
     },
   });
+  timer.success({
+    nextStatus: hasAttemptsLeft ? "PENDING" : "DEAD_LETTER",
+    attempts,
+    retryDelayMinutes: hasAttemptsLeft ? retryDelayMinutes : null,
+    errorMessage: message,
+  });
 }
 
 export async function touchLeadAutomationState(input: {
@@ -126,6 +188,13 @@ export async function touchLeadAutomationState(input: {
     ...(input.status ? { status: input.status } : {}),
     ...(input.patch || {}),
   };
+
+  logger.debug("touchLeadAutomationState", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    status: input.status || null,
+    patchKeys: Object.keys(input.patch || {}),
+  });
 
   await prisma.leadAutomationState.upsert({
     where: { leadId: input.leadId },
@@ -145,6 +214,12 @@ export async function recordProviderEvent(input: {
   eventType: string;
   payload: Prisma.InputJsonValue;
 }) {
+  const timer = logger.startTimer("recordProviderEvent", {
+    workspaceId: input.workspaceId || null,
+    provider: input.provider,
+    eventType: input.eventType,
+    externalEventId: input.externalEventId,
+  });
   try {
     const event = await prisma.providerEvent.create({
       data: {
@@ -156,6 +231,10 @@ export async function recordProviderEvent(input: {
       },
     });
 
+    timer.success({
+      eventId: event.id,
+      duplicate: false,
+    });
     return { event, duplicate: false as const };
   } catch (error) {
     if (
@@ -169,13 +248,19 @@ export async function recordProviderEvent(input: {
         },
       });
 
+      timer.success({
+        eventId: event?.id || null,
+        duplicate: true,
+      });
       return { event, duplicate: true as const };
     }
+    timer.fail(error);
     throw error;
   }
 }
 
 export async function markProviderEventProcessed(eventId: string) {
+  logger.debug("markProviderEventProcessed", { eventId });
   await prisma.providerEvent.update({
     where: { id: eventId },
     data: {
@@ -187,6 +272,10 @@ export async function markProviderEventProcessed(eventId: string) {
 }
 
 export async function markProviderEventFailed(eventId: string, error: unknown) {
+  logger.warn("markProviderEventFailed", {
+    eventId,
+    error,
+  });
   await prisma.providerEvent.update({
     where: { id: eventId },
     data: {

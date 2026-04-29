@@ -1,5 +1,10 @@
 import { prisma } from "@/lib/db";
 import { shouldUseMockService } from "@/lib/mock-mode";
+import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
+import {
+  getWorkspaceAgentArchitecture,
+  getWorkspaceBusinessProfile,
+} from "@/lib/workspace-profile";
 
 const VAPI_API_BASE = "https://api.vapi.ai";
 
@@ -39,6 +44,29 @@ export type VapiConfigShape = {
 export type UnifiedContextShape = {
   chatHistory: Array<{ role: string; content: string }>;
   callContext: string;
+  leadMemory: {
+    summary: string;
+    latestUserIntent?: string;
+    relationshipStage?: string;
+    nextBestAction?: string;
+    openQuestions: string[];
+    lastInboundAt?: string;
+    lastOutboundAt?: string;
+    lastCallAt?: string;
+    lastCallOutcome?: string;
+  } | null;
+  temporalContext: {
+    currentDateTime: string;
+    currentDate: string;
+    timezone: string;
+    lastInboundAt?: string;
+    lastOutboundAt?: string;
+    lastCallAt?: string;
+    lastCallOutcome?: string;
+    daysSinceLastInbound?: number;
+    daysSinceLastOutbound?: number;
+    daysSinceLastCall?: number;
+  };
   knowledgeContext: string;
   leadProfile: {
     name: string;
@@ -203,6 +231,11 @@ export async function buildOutboundAssistantOverrides(input: {
   unifiedContext: UnifiedContextShape;
 }) {
   const knowledgeCatalog = await listWorkspaceKnowledgeCatalog(input.workspaceId);
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: input.workspaceId },
+    select: { metadata: true },
+  });
+  const businessProfile = getWorkspaceBusinessProfile(workspace?.metadata);
 
   return {
     variableValues: {
@@ -222,6 +255,46 @@ export async function buildOutboundAssistantOverrides(input: {
       leadScore: String(input.lead.score ?? input.unifiedContext.leadProfile.score ?? 0),
       leadTags:
         input.lead.tags.length > 0 ? input.lead.tags.join(", ") : "none",
+      businessDescription: businessProfile.description || "",
+      businessType: businessProfile.businessType || "",
+      targetAudience: businessProfile.targetAudience || "",
+      offerSummary: businessProfile.offerSummary || "",
+      valueProposition: businessProfile.valueProposition || "",
+      toneGuidelines: businessProfile.toneGuidelines || "",
+      bookingInstructions: businessProfile.bookingInstructions || "",
+      escalationInstructions: businessProfile.escalationInstructions || "",
+      prohibitedClaims:
+        businessProfile.prohibitedClaims.length > 0
+          ? businessProfile.prohibitedClaims.join(" | ")
+          : "",
+      supportedLanguages:
+        businessProfile.supportedLanguages.length > 0
+          ? businessProfile.supportedLanguages.join(", ")
+          : "",
+      workspaceTimezone: businessProfile.timezone || "UTC",
+      currentDate: input.unifiedContext.temporalContext.currentDate,
+      currentDateTime: input.unifiedContext.temporalContext.currentDateTime,
+      lastInboundAt: input.unifiedContext.temporalContext.lastInboundAt || "unknown",
+      lastOutboundAt:
+        input.unifiedContext.temporalContext.lastOutboundAt || "unknown",
+      lastCallAt: input.unifiedContext.temporalContext.lastCallAt || "unknown",
+      lastCallOutcome:
+        input.unifiedContext.temporalContext.lastCallOutcome || "unknown",
+      daysSinceLastInbound:
+        input.unifiedContext.temporalContext.daysSinceLastInbound != null
+          ? String(input.unifiedContext.temporalContext.daysSinceLastInbound)
+          : "unknown",
+      daysSinceLastOutbound:
+        input.unifiedContext.temporalContext.daysSinceLastOutbound != null
+          ? String(input.unifiedContext.temporalContext.daysSinceLastOutbound)
+          : "unknown",
+      daysSinceLastCall:
+        input.unifiedContext.temporalContext.daysSinceLastCall != null
+          ? String(input.unifiedContext.temporalContext.daysSinceLastCall)
+          : "unknown",
+      nextBestAction:
+        input.unifiedContext.leadMemory?.nextBestAction ||
+        "continue the conversation",
       knowledgeCatalog: buildKnowledgeCatalogText(knowledgeCatalog),
       conversationSummary: truncateText(
         buildConversationExcerpt(input.unifiedContext) ||
@@ -309,17 +382,44 @@ export function verifyVapiRequest(
 }
 
 async function buildSavedAssistant(input: ProvisionAssistantInput) {
-  const promptTemplate = buildVoicePromptTemplate(input.config);
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: input.workspaceId },
+    select: { metadata: true },
+  });
+  const businessProfile = getWorkspaceBusinessProfile(workspace?.metadata);
+  const agentArchitecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+  const promptTemplate = buildVoicePromptTemplate(
+    input.config,
+    input.workspaceName,
+    businessProfile,
+    agentArchitecture
+  );
+  const textTemplates = buildVoiceMessageTemplates(input.config, input.workspaceName);
+  const tools: Array<Record<string, unknown>> = [];
+
+  if (agentArchitecture.vapiVoice.allowKnowledgeBaseTool) {
+    tools.push(buildKnowledgeLookupTool(input.appBaseUrl, input.serverSecret));
+  }
+  if (agentArchitecture.vapiVoice.allowBookingTool) {
+    tools.push(buildBookingTool(input.appBaseUrl, input.serverSecret));
+  }
+  if (agentArchitecture.vapiVoice.allowHumanHandoffTool) {
+    tools.push(buildHumanHandoffTool(input.appBaseUrl, input.serverSecret));
+  }
+  if (agentArchitecture.vapiVoice.allowLeadStatusTool) {
+    tools.push(buildLeadStatusTool(input.appBaseUrl, input.serverSecret));
+  }
+  if (agentArchitecture.vapiVoice.allowEndCallTool) {
+    tools.push({
+      type: "endCall",
+    });
+  }
 
   return {
     name: input.config.assistantName || `${input.workspaceName} Voice Agent`,
-    firstMessage:
-      input.config.firstMessage ||
-      "Hi {{leadName}}, this is {{workspaceName}}. I'm following up on your recent inquiry.",
-    voicemailMessage:
-      input.config.voicemailMessage ||
-      "Hi, this is {{workspaceName}}. I'm following up on your recent inquiry. Please call or message us back when you have a moment.",
-    endCallMessage: input.config.endCallMessage || "Thanks for your time. Goodbye.",
+    firstMessage: textTemplates.firstMessage,
+    voicemailMessage: textTemplates.voicemailMessage,
+    endCallMessage: textTemplates.endCallMessage,
     server: {
       url: `${input.appBaseUrl}/api/webhooks/vapi`,
       ...(input.serverSecret ? { secret: input.serverSecret } : {}),
@@ -385,49 +485,79 @@ async function buildSavedAssistant(input: ProvisionAssistantInput) {
           content: promptTemplate,
         },
       ],
-      tools: [
-        buildKnowledgeLookupTool(input.appBaseUrl, input.serverSecret),
-        buildBookingTool(input.appBaseUrl, input.serverSecret),
-        {
-          type: "endCall",
-        },
-      ],
+      tools,
     },
   };
 }
 
-function buildVoicePromptTemplate(config: VapiConfigShape) {
+export function buildVoiceMessageTemplates(
+  config: VapiConfigShape,
+  workspaceName: string
+) {
+  return {
+    firstMessage:
+      config.firstMessage ||
+      "Hi {{leadName}}, this is {{workspaceName}}. I'm following up on your recent inquiry.",
+    voicemailMessage:
+      config.voicemailMessage ||
+      "Hi, this is {{workspaceName}}. I'm following up on your recent inquiry. Please call or message us back when you have a moment.",
+    endCallMessage:
+      config.endCallMessage || "Thanks for your time. Goodbye.",
+    assistantName:
+      config.assistantName || `${workspaceName} Voice Agent`,
+  };
+}
+
+export function buildVoicePromptTemplate(
+  config: VapiConfigShape,
+  workspaceName: string,
+  businessProfile: ReturnType<typeof getWorkspaceBusinessProfile>,
+  agentArchitecture?: ReturnType<typeof getWorkspaceAgentArchitecture>
+) {
   const basePrompt =
     config.systemPrompt?.trim() ||
     "You are the AI voice agent for {{workspaceName}}. Your job is to answer accurately, qualify intent, and help the caller move to the next useful step.";
+  const toolRules = buildVoiceToolRules(agentArchitecture);
 
-  return [
-    basePrompt,
-    "",
-    "Voice channel rules:",
-    "- Speak naturally, clearly, and briefly.",
-    "- Never invent pricing, policy, procedure, service, or booking details.",
-    "- Use the lookupKnowledgeBase tool whenever the caller asks about business facts, pricing, policies, procedures, offers, FAQs, or any factual detail.",
-    "- Use the bookCustomerAppointment tool when the caller clearly agrees to book and you have enough information to proceed.",
-    "- If a booking tool call cannot secure a slot, explain that you will follow up on WhatsApp or with a human.",
-    "- If the caller is uninterested, wrap up politely.",
-    "- Confirm the next step before ending the call.",
-    "",
-    "Available knowledge labels:",
-    "{{knowledgeCatalog}}",
-    "",
-    "Lead context:",
-    "- Name: {{leadName}}",
-    "- Company: {{leadCompany}}",
-    "- Phone: {{leadPhone}}",
-    "- Email: {{leadEmail}}",
-    "- Status: {{leadStatus}}",
-    "- Score: {{leadScore}}/100",
-    "- Tags: {{leadTags}}",
-    "",
-    "Recent WhatsApp and prior voice context:",
-    "{{conversationSummary}}",
-  ].join("\n");
+  return composeChannelSystemPrompt({
+    channel: "VAPI_VOICE",
+    basePrompt: [
+      basePrompt,
+      "",
+      "Voice channel rules:",
+      "- Speak naturally, clearly, and briefly.",
+      "- Never invent pricing, policy, procedure, service, or booking details.",
+      ...toolRules,
+      "- If the caller is uninterested, wrap up politely.",
+      "- Confirm the next step before ending the call.",
+      "",
+      "Available knowledge labels:",
+      "{{knowledgeCatalog}}",
+      "",
+      "Lead context:",
+      "- Name: {{leadName}}",
+      "- Company: {{leadCompany}}",
+      "- Phone: {{leadPhone}}",
+      "- Email: {{leadEmail}}",
+      "- Status: {{leadStatus}}",
+      "- Score: {{leadScore}}/100",
+      "- Tags: {{leadTags}}",
+      "",
+      "Temporal context:",
+      "- Current datetime: {{currentDateTime}}",
+      "- Last inbound at: {{lastInboundAt}}",
+      "- Last outbound at: {{lastOutboundAt}}",
+      "- Last call at: {{lastCallAt}}",
+      "- Last call outcome: {{lastCallOutcome}}",
+      "- Suggested next step: {{nextBestAction}}",
+      "",
+      "Recent WhatsApp and prior voice context:",
+      "{{conversationSummary}}",
+    ].join("\n"),
+    workspaceName,
+    businessProfile,
+    agentArchitecture,
+  });
 }
 
 async function createVapiAssistant(
@@ -606,6 +736,115 @@ function buildBookingTool(appBaseUrl: string, serverSecret?: string) {
   };
 }
 
+function buildHumanHandoffTool(appBaseUrl: string, serverSecret?: string) {
+  return {
+    type: "function",
+    async: true,
+    function: {
+      name: "requestHumanHandoff",
+      description:
+        "Use this when the caller explicitly asks for a human, the situation is high-risk, or you are not confident autonomous handling should continue.",
+      parameters: {
+        type: "object",
+        properties: {
+          reason: {
+            type: "string",
+            enum: [
+              "customer_requested_human",
+              "low_confidence",
+              "compliance_risk",
+              "high_value_lead",
+              "other",
+            ],
+            description: "Why the call should be handed to a human.",
+          },
+          note: {
+            type: "string",
+            description:
+              "Optional short note explaining what the human should know next.",
+          },
+        },
+      },
+    },
+    server: {
+      url: `${appBaseUrl}/api/vapi/tools/handoff`,
+      timeoutSeconds: 20,
+      ...(serverSecret ? { secret: serverSecret } : {}),
+    },
+    messages: [
+      {
+        type: "request-start",
+        content: "Let me hand this over to a human teammate.",
+        blocking: false,
+      },
+      {
+        type: "request-complete",
+        content: "A human handoff has been requested.",
+        blocking: false,
+      },
+    ],
+  };
+}
+
+function buildLeadStatusTool(appBaseUrl: string, serverSecret?: string) {
+  return {
+    type: "function",
+    async: true,
+    function: {
+      name: "updateLeadStatus",
+      description:
+        "Use this when the caller clearly communicates a lead state that should be persisted during the call, such as interested, qualified, not interested, or lost.",
+      parameters: {
+        type: "object",
+        properties: {
+          status: {
+            type: "string",
+            enum: [
+              "NEW",
+              "QUALIFYING",
+              "QUALIFIED",
+              "INTERESTED",
+              "NOT_INTERESTED",
+              "BOOKED",
+              "CONVERTED",
+              "LOST",
+            ],
+            description: "The lead status to store.",
+          },
+          note: {
+            type: "string",
+            description:
+              "Optional short explanation for why the status changed.",
+          },
+          confidence: {
+            type: "number",
+            description:
+              "Optional confidence score between 0 and 1 for the status change.",
+          },
+        },
+        required: ["status"],
+      },
+    },
+    server: {
+      url: `${appBaseUrl}/api/vapi/tools/lead-status`,
+      timeoutSeconds: 20,
+      ...(serverSecret ? { secret: serverSecret } : {}),
+    },
+    messages: [
+      {
+        type: "request-start",
+        content: "Updating the lead status.",
+        blocking: false,
+      },
+      {
+        type: "request-complete",
+        content: "The lead status is updated.",
+        blocking: false,
+      },
+    ],
+  };
+}
+
 function buildTranscriberConfig(config: VapiConfigShape) {
   const transcriber: Record<string, unknown> = {
     provider: config.transcriberProvider,
@@ -642,6 +881,55 @@ function buildTranscriberConfig(config: VapiConfigShape) {
   return transcriber;
 }
 
+function buildVoiceToolRules(
+  architecture?: ReturnType<typeof getWorkspaceAgentArchitecture>
+) {
+  const rules: string[] = [];
+
+  if (architecture?.vapiVoice.allowKnowledgeBaseTool !== false) {
+    rules.push(
+      "- Use the lookupKnowledgeBase tool whenever the caller asks about business facts, pricing, policies, procedures, offers, FAQs, or any factual detail."
+    );
+  } else {
+    rules.push(
+      "- The knowledge lookup tool is disabled, so if a factual business answer is missing, say you will have a teammate follow up instead of guessing."
+    );
+  }
+
+  if (architecture?.vapiVoice.allowBookingTool !== false) {
+    rules.push(
+      "- Use the bookCustomerAppointment tool when the caller clearly agrees to book and you have enough information to proceed."
+    );
+    rules.push(
+      "- If a booking tool call cannot secure a slot, explain that you will follow up on WhatsApp or with a human."
+    );
+  } else {
+    rules.push(
+      "- Direct booking is disabled, so collect the booking intent and offer a human or WhatsApp follow-up instead."
+    );
+  }
+
+  if (architecture?.vapiVoice.allowHumanHandoffTool) {
+    rules.push(
+      "- Use the requestHumanHandoff tool when the caller explicitly asks for a human, when compliance risk appears, or when confidence drops too low."
+    );
+  }
+
+  if (architecture?.vapiVoice.allowLeadStatusTool) {
+    rules.push(
+      "- Use the updateLeadStatus tool when the caller clearly moves into a new durable state such as interested, qualified, not interested, or lost."
+    );
+  }
+
+  if (architecture?.vapiVoice.allowEndCallTool === false) {
+    rules.push(
+      "- The explicit endCall tool is disabled, so wrap up naturally and let the platform end the call."
+    );
+  }
+
+  return rules;
+}
+
 function buildConversationExcerpt(context: UnifiedContextShape) {
   const recentMessages = context.chatHistory.slice(-8);
   const messageLines = recentMessages.map(
@@ -649,6 +937,9 @@ function buildConversationExcerpt(context: UnifiedContextShape) {
   );
 
   const blocks = [
+    context.leadMemory?.summary
+      ? `Lead memory:\n${context.leadMemory.summary}`
+      : "",
     context.callContext ? `Previous call outcomes:\n${context.callContext}` : "",
     messageLines.length > 0 ? `Recent conversation:\n${messageLines.join("\n")}` : "",
     context.knowledgeContext ? `Most recent RAG context:\n${context.knowledgeContext}` : "",

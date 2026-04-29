@@ -1,11 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
   Cpu,
+  Eye,
+  EyeOff,
   ExternalLink,
   Loader2,
   RefreshCw,
@@ -14,16 +17,41 @@ import {
   Wifi,
 } from "lucide-react";
 
+import { PromptEditorField } from "@/components/settings/prompt-editor-field";
+import { AgentArchitecturePanel } from "@/components/settings/agent-architecture-panel";
 import { VapiSettingsPanel } from "@/components/settings/vapi-settings-panel";
+import {
+  AI_MODEL_OPTIONS_BY_PROVIDER,
+  AI_PROVIDER_OPTIONS,
+  WHATSAPP_PROMPT_VARIABLE_GROUPS,
+  WORKSPACE_TIMEZONE_OPTIONS,
+  type SelectOption,
+} from "@/lib/prompt-config";
 
 type SettingsResponse = {
   id: string;
   name: string;
+  description?: string | null;
+  businessProfile?: {
+    businessType?: string | null;
+    targetAudience?: string | null;
+    offerSummary?: string | null;
+    valueProposition?: string | null;
+    toneGuidelines?: string | null;
+    bookingInstructions?: string | null;
+    escalationInstructions?: string | null;
+    prohibitedClaims?: string[];
+    supportedLanguages?: string[];
+    timezone?: string | null;
+  } | null;
   whatsapp: {
     phoneNumberId: string;
     businessAccountId: string;
     displayPhoneNumber?: string | null;
     embeddedSignupCompleted?: boolean;
+    hasAccessToken?: boolean;
+    hasVerifyToken?: boolean;
+    hasWebhookSecret?: boolean;
     isActive: boolean;
   } | null;
   ai: {
@@ -36,10 +64,34 @@ type SettingsResponse = {
   } | null;
 };
 
+type MetaPhoneNumberOption = {
+  id: string;
+  displayPhoneNumber: string;
+  verifiedName?: string;
+  qualityRating?: string;
+  nameStatus?: string;
+  status?: string;
+};
+
+type MetaTemplateOption = {
+  id: string;
+  name: string;
+  status?: string;
+  category?: string;
+  language?: string;
+  bodyText?: string;
+  headerText?: string;
+  footerText?: string;
+  variableTokens: string[];
+  existsLocally: boolean;
+};
+
 type CrmConfigResponse = {
   config: {
     provider: string;
     instanceUrl?: string | null;
+    hasApiKey?: boolean;
+    hasAccessToken?: boolean;
     isActive: boolean;
     syncOnQualify: boolean;
     syncOnBooked: boolean;
@@ -47,7 +99,13 @@ type CrmConfigResponse = {
   } | null;
 };
 
-type Tab = "workspace" | "whatsapp" | "vapi" | "ai" | "crm";
+type Tab =
+  | "workspace"
+  | "whatsapp"
+  | "architecture"
+  | "vapi"
+  | "ai"
+  | "crm";
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<Tab>("workspace");
@@ -61,8 +119,33 @@ export default function SettingsPage() {
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [deletingWorkspace, setDeletingWorkspace] = useState(false);
   const [embeddedSignupLoading, setEmbeddedSignupLoading] = useState(false);
+  const [metaLoading, setMetaLoading] = useState(false);
+  const [metaLoadedOnce, setMetaLoadedOnce] = useState(false);
+  const [metaError, setMetaError] = useState("");
+  const [metaPhoneNumbers, setMetaPhoneNumbers] = useState<MetaPhoneNumberOption[]>([]);
+  const [metaTemplates, setMetaTemplates] = useState<MetaTemplateOption[]>([]);
+  const [selectedMetaTemplateId, setSelectedMetaTemplateId] = useState("");
+  const [pageError, setPageError] = useState("");
+  const [showWhatsAppAccessToken, setShowWhatsAppAccessToken] = useState(false);
+  const [showWhatsAppWebhookSecret, setShowWhatsAppWebhookSecret] = useState(false);
+  const [showAiApiKey, setShowAiApiKey] = useState(false);
+  const [showCrmApiKey, setShowCrmApiKey] = useState(false);
+  const [showCrmAccessToken, setShowCrmAccessToken] = useState(false);
 
   const [workspaceName, setWorkspaceName] = useState("");
+  const [workspaceDescription, setWorkspaceDescription] = useState("");
+  const [businessProfile, setBusinessProfile] = useState({
+    businessType: "",
+    targetAudience: "",
+    offerSummary: "",
+    valueProposition: "",
+    toneGuidelines: "",
+    bookingInstructions: "",
+    escalationInstructions: "",
+    prohibitedClaims: "",
+    supportedLanguages: "",
+    timezone: "",
+  });
   const [workspaceId, setWorkspaceId] = useState("");
   const [whatsappForm, setWhatsappForm] = useState({
     phoneNumberId: "",
@@ -71,6 +154,9 @@ export default function SettingsPage() {
     verifyToken: "",
     webhookSecret: "",
     displayPhoneNumber: "",
+    hasAccessToken: false,
+    hasVerifyToken: false,
+    hasWebhookSecret: false,
     isActive: true,
     embeddedSignupCompleted: false,
   });
@@ -88,74 +174,316 @@ export default function SettingsPage() {
     apiKey: "",
     instanceUrl: "",
     accessToken: "",
+    hasApiKey: false,
+    hasAccessToken: false,
     isActive: false,
     syncOnQualify: true,
     syncOnBooked: true,
     minScoreToSync: 70,
   });
+  const origin =
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://yourdomain.com";
+  const whatsappWebhookUrl = useMemo(
+    () => `${origin}/api/webhooks/whatsapp`,
+    [origin]
+  );
+  const aiModelOptions = useMemo(
+    () =>
+      mergeCurrentOption(
+        AI_MODEL_OPTIONS_BY_PROVIDER[aiForm.provider] || [],
+        aiForm.model
+      ),
+    [aiForm.model, aiForm.provider]
+  );
+  const metaPhoneNumberOptions = useMemo(
+    () =>
+      mergeCurrentOption(
+        [
+          { value: "", label: "Select a Meta phone number" },
+          ...metaPhoneNumbers.map((phoneNumber) => ({
+            value: phoneNumber.id,
+            label: buildMetaPhoneNumberLabel(phoneNumber),
+          })),
+        ],
+        whatsappForm.phoneNumberId
+      ),
+    [metaPhoneNumbers, whatsappForm.phoneNumberId]
+  );
+  const metaTemplateOptions = useMemo(
+    () => [
+      {
+        value: "",
+        label: metaTemplates.length
+          ? "Select a Meta template to inspect"
+          : "No Meta templates loaded",
+      },
+      ...metaTemplates.map((template) => ({
+        value: template.id,
+        label: buildMetaTemplateLabel(template),
+      })),
+    ],
+    [metaTemplates]
+  );
+  const selectedMetaPhoneNumber = useMemo(
+    () =>
+      metaPhoneNumbers.find(
+        (phoneNumber) => phoneNumber.id === whatsappForm.phoneNumberId
+      ) || null,
+    [metaPhoneNumbers, whatsappForm.phoneNumberId]
+  );
+  const selectedMetaTemplate = useMemo(
+    () =>
+      metaTemplates.find((template) => template.id === selectedMetaTemplateId) ||
+      null,
+    [metaTemplates, selectedMetaTemplateId]
+  );
 
-  useEffect(() => {
-    Promise.all([
-      fetch("/api/settings").then((r) => r.json() as Promise<SettingsResponse>),
-      fetch("/api/crm").then((r) => r.json() as Promise<CrmConfigResponse>),
-    ])
-      .then(([settings, crm]) => {
-        setWorkspaceName(settings.name || "");
-        setWorkspaceId(settings.id || "");
+  const loadPageData = useCallback(async () => {
+    setLoading(true);
+    setPageError("");
+    try {
+      const [settingsResponse, crmResponse] = await Promise.all([
+        fetch("/api/settings"),
+        fetch("/api/crm"),
+      ]);
+      const [settings, crm] = await Promise.all([
+        settingsResponse.json() as Promise<SettingsResponse & { error?: string }>,
+        crmResponse.json() as Promise<CrmConfigResponse & { error?: string }>,
+      ]);
 
-        if (settings.whatsapp) {
-          const whatsapp = settings.whatsapp;
-          setWhatsappForm((current) => ({
-            ...current,
-            phoneNumberId: whatsapp.phoneNumberId || "",
-            businessAccountId: whatsapp.businessAccountId || "",
-            displayPhoneNumber: whatsapp.displayPhoneNumber || "",
-            isActive: whatsapp.isActive ?? true,
-            embeddedSignupCompleted: whatsapp.embeddedSignupCompleted ?? false,
-          }));
-        }
+      if (!settingsResponse.ok) {
+        throw new Error(settings.error || "Failed to load settings");
+      }
+      if (!crmResponse.ok) {
+        throw new Error(crm.error || "Failed to load CRM settings");
+      }
 
-        if (settings.ai) {
-          setAiForm({
-            provider: settings.ai.provider || "OPENAI",
-            apiKey: "",
-            model: settings.ai.model || "gpt-4o",
-            chatSystemPrompt: settings.ai.chatSystemPrompt || "",
-            followUpPrompt: settings.ai.followUpPrompt || "",
-            qualificationCriteria:
-              typeof settings.ai.qualificationCriteria === "string"
-                ? settings.ai.qualificationCriteria
-                : JSON.stringify(settings.ai.qualificationCriteria || "", null, 2),
-            hasApiKey: !!settings.ai.hasApiKey,
-          });
-        }
+      setWorkspaceName(settings.name || "");
+      setWorkspaceDescription(settings.description || "");
+      setWorkspaceId(settings.id || "");
+      setBusinessProfile({
+        businessType: settings.businessProfile?.businessType || "",
+        targetAudience: settings.businessProfile?.targetAudience || "",
+        offerSummary: settings.businessProfile?.offerSummary || "",
+        valueProposition: settings.businessProfile?.valueProposition || "",
+        toneGuidelines: settings.businessProfile?.toneGuidelines || "",
+        bookingInstructions: settings.businessProfile?.bookingInstructions || "",
+        escalationInstructions:
+          settings.businessProfile?.escalationInstructions || "",
+        prohibitedClaims: Array.isArray(settings.businessProfile?.prohibitedClaims)
+          ? settings.businessProfile.prohibitedClaims.join("\n")
+          : "",
+        supportedLanguages: Array.isArray(settings.businessProfile?.supportedLanguages)
+          ? settings.businessProfile.supportedLanguages.join(", ")
+          : "",
+        timezone: settings.businessProfile?.timezone || "",
+      });
 
-        if (crm.config) {
-          const crmConfig = crm.config;
-          setCrmForm((current) => ({
-            ...current,
-            provider: crmConfig.provider || "HUBSPOT",
-            instanceUrl: crmConfig.instanceUrl || "",
-            isActive: crmConfig.isActive || false,
-            syncOnQualify: crmConfig.syncOnQualify ?? true,
-            syncOnBooked: crmConfig.syncOnBooked ?? true,
-            minScoreToSync: crmConfig.minScoreToSync ?? 70,
-          }));
-        }
-      })
-      .finally(() => setLoading(false));
+      setWhatsappForm((current) => ({
+        ...current,
+        phoneNumberId: settings.whatsapp?.phoneNumberId || "",
+        businessAccountId: settings.whatsapp?.businessAccountId || "",
+        displayPhoneNumber: settings.whatsapp?.displayPhoneNumber || "",
+        accessToken: "",
+        verifyToken: "",
+        webhookSecret: "",
+        hasAccessToken: settings.whatsapp?.hasAccessToken ?? false,
+        hasVerifyToken: settings.whatsapp?.hasVerifyToken ?? false,
+        hasWebhookSecret: settings.whatsapp?.hasWebhookSecret ?? false,
+        isActive: settings.whatsapp?.isActive ?? true,
+        embeddedSignupCompleted:
+          settings.whatsapp?.embeddedSignupCompleted ?? false,
+      }));
+
+      setAiForm({
+        provider: settings.ai?.provider || "OPENAI",
+        apiKey: "",
+        model: settings.ai?.model || "gpt-4o",
+        chatSystemPrompt: settings.ai?.chatSystemPrompt || "",
+        followUpPrompt: settings.ai?.followUpPrompt || "",
+        qualificationCriteria:
+          typeof settings.ai?.qualificationCriteria === "string"
+            ? settings.ai.qualificationCriteria
+            : JSON.stringify(settings.ai?.qualificationCriteria || "", null, 2),
+        hasApiKey: !!settings.ai?.hasApiKey,
+      });
+
+      if (crm.config) {
+        const crmConfig = crm.config;
+        setCrmForm((current) => ({
+          ...current,
+          provider: crmConfig.provider || "HUBSPOT",
+          apiKey: "",
+          instanceUrl: crmConfig.instanceUrl || "",
+          accessToken: "",
+          hasApiKey: crmConfig.hasApiKey ?? false,
+          hasAccessToken: crmConfig.hasAccessToken ?? false,
+          isActive: crmConfig.isActive || false,
+          syncOnQualify: crmConfig.syncOnQualify ?? true,
+          syncOnBooked: crmConfig.syncOnBooked ?? true,
+          minScoreToSync: crmConfig.minScoreToSync ?? 70,
+        }));
+      } else {
+        setCrmForm({
+          provider: "HUBSPOT",
+          apiKey: "",
+          instanceUrl: "",
+          accessToken: "",
+          hasApiKey: false,
+          hasAccessToken: false,
+          isActive: false,
+          syncOnQualify: true,
+          syncOnBooked: true,
+          minScoreToSync: 70,
+        });
+      }
+    } catch (loadError) {
+      setPageError(
+        loadError instanceof Error ? loadError.message : "Failed to load settings"
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    void loadPageData();
+  }, [loadPageData]);
+
+  const loadWhatsAppMetadata = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      setMetaLoading(true);
+      setMetaError("");
+      try {
+        const shouldUseDraftCredentials = Boolean(whatsappForm.accessToken.trim());
+        const response = await fetch("/api/integrations/whatsapp/metadata", {
+          method: shouldUseDraftCredentials ? "POST" : "GET",
+          headers: shouldUseDraftCredentials
+            ? { "Content-Type": "application/json" }
+            : undefined,
+          body: shouldUseDraftCredentials
+            ? JSON.stringify({
+                accessToken: whatsappForm.accessToken,
+                businessAccountId: whatsappForm.businessAccountId,
+              })
+            : undefined,
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || "Failed to load Meta metadata");
+        }
+
+        const nextPhoneNumbers = Array.isArray(result.phoneNumbers)
+          ? (result.phoneNumbers as MetaPhoneNumberOption[])
+          : [];
+        const nextTemplates = Array.isArray(result.templates)
+          ? (result.templates as MetaTemplateOption[])
+          : [];
+
+        setMetaPhoneNumbers(nextPhoneNumbers);
+        setMetaTemplates(nextTemplates);
+        setSelectedMetaTemplateId((current) => {
+          if (current && nextTemplates.some((template) => template.id === current)) {
+            return current;
+          }
+          return nextTemplates[0]?.id || "";
+        });
+        setWhatsappForm((current) => {
+          const matchingPhoneNumber = nextPhoneNumbers.find(
+            (phoneNumber) =>
+              phoneNumber.id ===
+              (current.phoneNumberId || result.currentPhoneNumberId || "")
+          );
+
+          return {
+            ...current,
+            phoneNumberId:
+              current.phoneNumberId || result.currentPhoneNumberId || "",
+            displayPhoneNumber:
+              matchingPhoneNumber?.displayPhoneNumber ||
+              current.displayPhoneNumber,
+          };
+        });
+        setMetaLoadedOnce(true);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Failed to load Meta metadata";
+        setMetaError(message);
+        setMetaLoadedOnce(true);
+        if (!silent) {
+          toast.error(message);
+        }
+      } finally {
+        setMetaLoading(false);
+      }
+    },
+    [
+      whatsappForm.accessToken,
+      whatsappForm.businessAccountId,
+    ]
+  );
+
+  useEffect(() => {
+    if (activeTab !== "whatsapp" || loading || metaLoading || metaLoadedOnce) {
+      return;
+    }
+
+    if (!whatsappForm.businessAccountId && !whatsappForm.phoneNumberId) {
+      return;
+    }
+
+    void loadWhatsAppMetadata({ silent: true });
+  }, [
+    activeTab,
+    loadWhatsAppMetadata,
+    loading,
+    metaLoadedOnce,
+    metaLoading,
+    whatsappForm.businessAccountId,
+    whatsappForm.phoneNumberId,
+  ]);
+
   async function saveWorkspace() {
-    await saveSettingsSection("workspace", { name: workspaceName });
+    await saveSettingsSection("workspace", {
+      name: workspaceName,
+      description: workspaceDescription,
+      businessProfile: {
+        businessType: businessProfile.businessType,
+        targetAudience: businessProfile.targetAudience,
+        offerSummary: businessProfile.offerSummary,
+        valueProposition: businessProfile.valueProposition,
+        toneGuidelines: businessProfile.toneGuidelines,
+        bookingInstructions: businessProfile.bookingInstructions,
+        escalationInstructions: businessProfile.escalationInstructions,
+        prohibitedClaims: parseLines(businessProfile.prohibitedClaims),
+        supportedLanguages: parseDelimitedList(businessProfile.supportedLanguages),
+        timezone: businessProfile.timezone,
+      },
+    });
   }
 
   async function saveWhatsApp() {
-    await saveSettingsSection("whatsapp", whatsappForm);
+    const saved = await saveSettingsSection("whatsapp", whatsappForm);
+    if (!saved) {
+      return;
+    }
+
+    setWhatsappForm((current) => ({
+      ...current,
+      accessToken: "",
+      verifyToken: "",
+      webhookSecret: "",
+      hasAccessToken: current.hasAccessToken || Boolean(current.accessToken.trim()),
+      hasVerifyToken: current.hasVerifyToken || Boolean(current.verifyToken.trim()),
+      hasWebhookSecret:
+        current.hasWebhookSecret || Boolean(current.webhookSecret.trim()),
+    }));
   }
 
   async function saveAI() {
-    await saveSettingsSection("ai", {
+    const saved = await saveSettingsSection("ai", {
       provider: aiForm.provider,
       apiKey: aiForm.apiKey,
       model: aiForm.model,
@@ -163,7 +491,9 @@ export default function SettingsPage() {
       followUpPrompt: aiForm.followUpPrompt,
       qualificationCriteria: parseQualificationCriteria(aiForm.qualificationCriteria),
     });
-    setAiForm((current) => ({ ...current, apiKey: "", hasApiKey: true }));
+    if (saved) {
+      setAiForm((current) => ({ ...current, apiKey: "", hasApiKey: true }));
+    }
   }
 
   async function saveSettingsSection(section: string, payload: Record<string, unknown>) {
@@ -184,8 +514,10 @@ export default function SettingsPage() {
       } else {
         toast.success("Settings saved");
       }
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to save");
+      return false;
     } finally {
       setSaving(null);
     }
@@ -203,6 +535,14 @@ export default function SettingsPage() {
       if (!response.ok) {
         throw new Error(result.error || "Failed to save CRM config");
       }
+      setCrmForm((current) => ({
+        ...current,
+        apiKey: "",
+        accessToken: "",
+        hasApiKey: current.hasApiKey || Boolean(current.apiKey.trim()),
+        hasAccessToken:
+          current.hasAccessToken || Boolean(current.accessToken.trim()),
+      }));
       toast.success("CRM settings saved");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to save CRM");
@@ -327,6 +667,10 @@ export default function SettingsPage() {
               businessAccountId: result.wabaId || current.businessAccountId,
               displayPhoneNumber:
                 result.displayPhoneNumber || current.displayPhoneNumber,
+              verifyToken: result.verifyToken || current.verifyToken,
+              hasAccessToken: true,
+              hasVerifyToken:
+                current.hasVerifyToken || Boolean(result.verifyToken),
               embeddedSignupCompleted: true,
             }));
           } catch (error) {
@@ -360,19 +704,156 @@ export default function SettingsPage() {
     return <div className="h-96 animate-pulse rounded-2xl bg-card" />;
   }
 
+  if (pageError) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold">Settings</h1>
+            <p className="text-sm text-muted-foreground">
+              Configure the internal orchestration tool for WhatsApp, Vapi, AI prompts, and CRM sync.
+            </p>
+          </div>
+          <button
+            onClick={() => void loadPageData()}
+            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Retry
+          </button>
+        </div>
+        <div className="rounded-2xl border bg-card p-8 text-center">
+          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-amber-500" />
+          <p className="font-medium">Settings could not be loaded</p>
+          <p className="mt-1 text-sm text-muted-foreground">{pageError}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const workspaceReady = Boolean(
+    workspaceName.trim() &&
+      businessProfile.businessType.trim() &&
+      businessProfile.timezone.trim()
+  );
+  const workspaceCanSave = Boolean(workspaceName.trim());
+  const whatsappHasAccessToken = Boolean(
+    whatsappForm.hasAccessToken || whatsappForm.accessToken.trim()
+  );
+  const whatsappHasVerification = Boolean(
+    whatsappForm.embeddedSignupCompleted ||
+      whatsappForm.hasVerifyToken ||
+      whatsappForm.verifyToken.trim()
+  );
+  const whatsappHasWebhookSecret = Boolean(
+    whatsappForm.hasWebhookSecret || whatsappForm.webhookSecret.trim()
+  );
+  const whatsappReady = Boolean(
+    !whatsappForm.isActive ||
+      (whatsappHasAccessToken &&
+        whatsappHasWebhookSecret &&
+        whatsappForm.phoneNumberId.trim() &&
+        whatsappForm.businessAccountId.trim() &&
+        whatsappHasVerification)
+  );
+  const whatsappCanSave = Boolean(
+    !whatsappForm.isActive ||
+      (whatsappHasAccessToken &&
+        whatsappHasWebhookSecret &&
+        whatsappForm.phoneNumberId.trim() &&
+        whatsappForm.businessAccountId.trim() &&
+        whatsappHasVerification)
+  );
+  const aiReady = Boolean(
+    aiForm.provider && aiForm.model && (aiForm.hasApiKey || aiForm.apiKey.trim())
+  );
+  const aiCanSave = Boolean(
+    aiForm.provider && aiForm.model && (aiForm.hasApiKey || aiForm.apiKey.trim())
+  );
+  const crmReady = Boolean(
+    !crmForm.isActive ||
+      (crmForm.provider.trim() &&
+        (crmForm.apiKey.trim() ||
+          crmForm.accessToken.trim() ||
+          crmForm.hasApiKey ||
+          crmForm.hasAccessToken))
+  );
+  const crmCanSave = Boolean(
+    !crmForm.isActive ||
+      (crmForm.provider.trim() &&
+        (crmForm.apiKey.trim() ||
+          crmForm.accessToken.trim() ||
+          crmForm.hasApiKey ||
+          crmForm.hasAccessToken))
+  );
+  const crmCanTest = Boolean(crmForm.provider.trim() && (crmForm.apiKey.trim() || crmForm.hasApiKey));
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Settings</h1>
-        <p className="text-sm text-muted-foreground">
-          Configure the internal orchestration tool for WhatsApp, Vapi, AI prompts, and CRM sync.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Settings</h1>
+          <p className="text-sm text-muted-foreground">
+            Configure the internal orchestration tool for WhatsApp, Vapi, AI prompts, and CRM sync.
+          </p>
+        </div>
+        <button
+          onClick={() => void loadPageData()}
+          className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Refresh
+        </button>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <StatusCard
+          label="Workspace Profile"
+          state={workspaceReady ? "ready" : "needs_attention"}
+          detail={
+            workspaceReady
+              ? "Profile basics are set."
+              : "Name, business type, or timezone is still missing."
+          }
+        />
+        <StatusCard
+          label="WhatsApp Channel"
+          state={whatsappReady ? "ready" : "needs_attention"}
+          detail={
+            whatsappForm.isActive
+              ? whatsappReady
+                ? "Core WhatsApp fields are configured."
+                : "Complete the number, WABA, token, secret, and verification setup."
+              : "Channel is currently inactive."
+          }
+        />
+        <StatusCard
+          label="AI Prompt Layer"
+          state={aiReady ? "ready" : "needs_attention"}
+          detail={
+            aiReady
+              ? "Provider, model, and key are available."
+              : "Primary LLM configuration is incomplete."
+          }
+        />
+        <StatusCard
+          label="CRM Sync"
+          state={crmReady ? "ready" : "needs_attention"}
+          detail={
+            crmForm.isActive
+              ? crmReady
+                ? "CRM sync can be tested and saved."
+                : "Add credentials before enabling CRM sync."
+              : "CRM sync is currently inactive."
+          }
+        />
       </div>
 
       <div className="flex gap-2 border-b">
         {[
           { id: "workspace", label: "Workspace" },
           { id: "whatsapp", label: "WhatsApp" },
+          { id: "architecture", label: "Architecture" },
           { id: "vapi", label: "Vapi AI" },
           { id: "ai", label: "AI Prompts" },
           { id: "crm", label: "CRM Sync" },
@@ -394,6 +875,12 @@ export default function SettingsPage() {
       <div className="rounded-2xl border bg-card p-6">
         {activeTab === "workspace" && (
           <div className="space-y-5">
+            {!workspaceReady ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                Complete the workspace name, business type, and timezone so the chat, follow-up, and Vapi layers all receive stable business context.
+              </div>
+            ) : null}
+
             <div>
               <label className="text-sm font-medium text-muted-foreground">
                 Workspace Name
@@ -405,9 +892,136 @@ export default function SettingsPage() {
               />
             </div>
 
+            <TextAreaField
+              label="Business Description"
+              value={workspaceDescription}
+              rows={4}
+              onChange={setWorkspaceDescription}
+              placeholder="Short description of the business, services, market, and how you help customers."
+            />
+
+            <RouteBlock
+              label="Workspace ID"
+              value={workspaceId}
+              helperText="Useful for debugging integrations, prompt preview, and support."
+            />
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field
+                label="Business Type"
+                value={businessProfile.businessType}
+                onChange={(value) =>
+                  setBusinessProfile((current) => ({ ...current, businessType: value }))
+                }
+              />
+              <SelectField
+                label="Timezone"
+                value={businessProfile.timezone}
+                options={mergeCurrentOption(
+                  WORKSPACE_TIMEZONE_OPTIONS,
+                  businessProfile.timezone
+                )}
+                onChange={(value) =>
+                  setBusinessProfile((current) => ({ ...current, timezone: value }))
+                }
+              />
+            </div>
+
+            <TextAreaField
+              label="Target Audience"
+              value={businessProfile.targetAudience}
+              rows={3}
+              onChange={(value) =>
+                setBusinessProfile((current) => ({ ...current, targetAudience: value }))
+              }
+              placeholder="Who the ideal customer is, what role they have, and what they care about."
+            />
+
+            <TextAreaField
+              label="Offer Summary"
+              value={businessProfile.offerSummary}
+              rows={3}
+              onChange={(value) =>
+                setBusinessProfile((current) => ({ ...current, offerSummary: value }))
+              }
+              placeholder="What products or services are being offered."
+            />
+
+            <TextAreaField
+              label="Value Proposition"
+              value={businessProfile.valueProposition}
+              rows={3}
+              onChange={(value) =>
+                setBusinessProfile((current) => ({ ...current, valueProposition: value }))
+              }
+              placeholder="Why customers choose this business and what outcomes it delivers."
+            />
+
+            <TextAreaField
+              label="Tone Guidelines"
+              value={businessProfile.toneGuidelines}
+              rows={3}
+              onChange={(value) =>
+                setBusinessProfile((current) => ({ ...current, toneGuidelines: value }))
+              }
+              placeholder="How the agents should sound in chat, follow-up, and calls."
+            />
+
+            <TextAreaField
+              label="Booking Instructions"
+              value={businessProfile.bookingInstructions}
+              rows={3}
+              onChange={(value) =>
+                setBusinessProfile((current) => ({
+                  ...current,
+                  bookingInstructions: value,
+                }))
+              }
+              placeholder="Rules for when and how the AI should try to book."
+            />
+
+            <TextAreaField
+              label="Escalation Instructions"
+              value={businessProfile.escalationInstructions}
+              rows={3}
+              onChange={(value) =>
+                setBusinessProfile((current) => ({
+                  ...current,
+                  escalationInstructions: value,
+                }))
+              }
+              placeholder="When to involve a human or stop autonomous handling."
+            />
+
+            <TextAreaField
+              label="Prohibited Claims"
+              value={businessProfile.prohibitedClaims}
+              rows={3}
+              onChange={(value) =>
+                setBusinessProfile((current) => ({
+                  ...current,
+                  prohibitedClaims: value,
+                }))
+              }
+              placeholder="One forbidden claim per line."
+            />
+
+            <TextAreaField
+              label="Supported Languages"
+              value={businessProfile.supportedLanguages}
+              rows={2}
+              onChange={(value) =>
+                setBusinessProfile((current) => ({
+                  ...current,
+                  supportedLanguages: value,
+                }))
+              }
+              placeholder="Comma-separated, for example: English, Hindi"
+            />
+
             <button
               onClick={saveWorkspace}
-              disabled={saving === "workspace"}
+              disabled={saving === "workspace" || !workspaceCanSave}
               className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving === "workspace" ? (
@@ -480,6 +1094,12 @@ export default function SettingsPage() {
               </button>
             </div>
 
+            {whatsappForm.isActive && !whatsappReady ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                Finish the phone number ID, WhatsApp Business Account ID, access token, webhook secret, and verification setup before leaving this channel active.
+              </div>
+            ) : null}
+
             <div className="grid gap-4 md:grid-cols-2">
               <Field
                 label="Phone Number ID"
@@ -498,25 +1118,57 @@ export default function SettingsPage() {
                   }))
                 }
               />
-              <Field
+              <SecretField
                 label="Access Token"
                 value={whatsappForm.accessToken}
+                placeholder={
+                  whatsappForm.hasAccessToken
+                    ? "Stored securely. Enter only to replace it."
+                    : "Enter the Meta access token"
+                }
+                shown={showWhatsAppAccessToken}
+                onToggle={() =>
+                  setShowWhatsAppAccessToken((current) => !current)
+                }
                 onChange={(value) =>
-                  setWhatsappForm((current) => ({ ...current, accessToken: value }))
+                  setWhatsappForm((current) => ({
+                    ...current,
+                    accessToken: value,
+                  }))
                 }
               />
               <Field
                 label="Verify Token"
                 value={whatsappForm.verifyToken}
+                placeholder={
+                  whatsappForm.hasVerifyToken
+                    ? "Stored securely. Enter only to replace it."
+                    : "Create the verify token you will also paste into Meta"
+                }
                 onChange={(value) =>
-                  setWhatsappForm((current) => ({ ...current, verifyToken: value }))
+                  setWhatsappForm((current) => ({
+                    ...current,
+                    verifyToken: value,
+                  }))
                 }
               />
-              <Field
+              <SecretField
                 label="Webhook Secret"
                 value={whatsappForm.webhookSecret}
+                placeholder={
+                  whatsappForm.hasWebhookSecret
+                    ? "Stored securely. Enter only to replace it."
+                    : "Paste the Meta app secret"
+                }
+                shown={showWhatsAppWebhookSecret}
+                onToggle={() =>
+                  setShowWhatsAppWebhookSecret((current) => !current)
+                }
                 onChange={(value) =>
-                  setWhatsappForm((current) => ({ ...current, webhookSecret: value }))
+                  setWhatsappForm((current) => ({
+                    ...current,
+                    webhookSecret: value,
+                  }))
                 }
               />
               <Field
@@ -529,6 +1181,163 @@ export default function SettingsPage() {
                   }))
                 }
               />
+            </div>
+
+            <div className="space-y-4 rounded-2xl border p-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <h4 className="font-medium">Meta Discovery</h4>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Pull phone numbers and approved templates from Meta, then select
+                    them here instead of copying IDs by hand.
+                  </p>
+                </div>
+                <button
+                  onClick={() => void loadWhatsAppMetadata()}
+                  disabled={metaLoading || !whatsappForm.businessAccountId.trim()}
+                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {metaLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )}
+                  Load Meta Numbers & Templates
+                </button>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <SelectField
+                  label="Meta Phone Number"
+                  value={whatsappForm.phoneNumberId}
+                  options={metaPhoneNumberOptions}
+                  onChange={(value) => {
+                    const phoneNumber = metaPhoneNumbers.find(
+                      (item) => item.id === value
+                    );
+                    setWhatsappForm((current) => ({
+                      ...current,
+                      phoneNumberId: value,
+                      displayPhoneNumber:
+                        phoneNumber?.displayPhoneNumber ||
+                        current.displayPhoneNumber,
+                    }));
+                  }}
+                />
+                <SelectField
+                  label="Meta Template"
+                  value={selectedMetaTemplateId}
+                  options={metaTemplateOptions}
+                  onChange={setSelectedMetaTemplateId}
+                />
+              </div>
+
+              {metaError ? (
+                <p className="text-sm text-destructive">{metaError}</p>
+              ) : null}
+
+              {selectedMetaPhoneNumber ? (
+                <div className="rounded-xl bg-accent/50 p-4 text-sm">
+                  <p className="font-medium">
+                    {selectedMetaPhoneNumber.displayPhoneNumber}
+                  </p>
+                  <p className="mt-1 text-muted-foreground">
+                    Verified name: {selectedMetaPhoneNumber.verifiedName || "Not available"}
+                  </p>
+                  <p className="text-muted-foreground">
+                    Quality: {selectedMetaPhoneNumber.qualityRating || "Unknown"} | Status:{" "}
+                    {selectedMetaPhoneNumber.status || "Unknown"}
+                  </p>
+                </div>
+              ) : null}
+
+              {selectedMetaTemplate ? (
+                <div className="space-y-3 rounded-xl bg-accent/50 p-4 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{selectedMetaTemplate.name}</span>
+                    <span className="rounded-full bg-background px-2 py-1 text-xs">
+                      {selectedMetaTemplate.status || "Unknown status"}
+                    </span>
+                    <span className="rounded-full bg-background px-2 py-1 text-xs">
+                      {selectedMetaTemplate.category || "No category"}
+                    </span>
+                    <span className="rounded-full bg-background px-2 py-1 text-xs">
+                      {selectedMetaTemplate.language || "No language"}
+                    </span>
+                    <span className="rounded-full bg-background px-2 py-1 text-xs">
+                      {selectedMetaTemplate.existsLocally
+                        ? "Saved in local template library"
+                        : "Remote only"}
+                    </span>
+                  </div>
+
+                  {selectedMetaTemplate.headerText ? (
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Header
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap">
+                        {selectedMetaTemplate.headerText}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {selectedMetaTemplate.bodyText ? (
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Body
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap">
+                        {selectedMetaTemplate.bodyText}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {selectedMetaTemplate.footerText ? (
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Footer
+                      </p>
+                      <p className="mt-1 whitespace-pre-wrap">
+                        {selectedMetaTemplate.footerText}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <p className="text-xs text-muted-foreground">
+                    Template variables:{" "}
+                    {selectedMetaTemplate.variableTokens.length
+                      ? selectedMetaTemplate.variableTokens.join(", ")
+                      : "None detected"}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="rounded-2xl border border-dashed bg-accent/40 p-4">
+              <p className="text-sm font-medium">Meta dashboard values</p>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                <RouteBlock
+                  label="Webhook URL"
+                  value={whatsappWebhookUrl}
+                  helperText="Paste this into Meta Developer webhook configuration."
+                />
+                <RouteBlock
+                  label="Verify Token"
+                  value="Use the same Verify Token you save below."
+                  helperText="Meta will only use this during the webhook verification handshake."
+                />
+                <RouteBlock
+                  label="Webhook Secret"
+                  value="Use your Meta app secret here and save the same value below."
+                  helperText="This should match your Meta app secret so webhook signatures can be verified."
+                />
+                <RouteBlock
+                  label="Phone Number + WABA IDs"
+                  value="Copy the Phone Number ID and Business Account ID from Meta into this form."
+                  helperText="You can also use Meta Discovery above once credentials are saved."
+                />
+              </div>
             </div>
 
             <label className="flex items-center gap-2 text-sm">
@@ -554,7 +1363,7 @@ export default function SettingsPage() {
 
             <button
               onClick={saveWhatsApp}
-              disabled={saving === "whatsapp"}
+              disabled={saving === "whatsapp" || !whatsappCanSave}
               className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving === "whatsapp" ? (
@@ -566,6 +1375,8 @@ export default function SettingsPage() {
             </button>
           </div>
         )}
+
+        {activeTab === "architecture" && <AgentArchitecturePanel />}
 
         {activeTab === "vapi" && <VapiSettingsPanel />}
 
@@ -579,22 +1390,36 @@ export default function SettingsPage() {
               Keep WhatsApp chatbot behavior separate from the Vapi voice agent prompt.
             </p>
 
+            {!aiReady ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                Choose the provider and model, then save a primary LLM API key before relying on the WhatsApp AI flows.
+              </div>
+            ) : null}
+
             <div className="grid gap-4 md:grid-cols-2">
-              <Field
+              <SelectField
                 label="Primary Provider"
                 value={aiForm.provider}
+                options={AI_PROVIDER_OPTIONS}
                 onChange={(value) =>
-                  setAiForm((current) => ({ ...current, provider: value }))
+                  setAiForm((current) => ({
+                    ...current,
+                    provider: value,
+                    model:
+                      AI_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]?.value ||
+                      current.model,
+                  }))
                 }
               />
-              <Field
+              <SelectField
                 label="Model"
                 value={aiForm.model}
+                options={aiModelOptions}
                 onChange={(value) =>
                   setAiForm((current) => ({ ...current, model: value }))
                 }
               />
-              <Field
+              <SecretField
                 label="LLM API Key"
                 value={aiForm.apiKey}
                 placeholder={
@@ -602,16 +1427,20 @@ export default function SettingsPage() {
                     ? "Stored securely. Enter only to replace it."
                     : "Enter the primary LLM API key"
                 }
+                shown={showAiApiKey}
+                onToggle={() => setShowAiApiKey((current) => !current)}
                 onChange={(value) =>
                   setAiForm((current) => ({ ...current, apiKey: value }))
                 }
               />
             </div>
 
-            <TextAreaField
+            <PromptEditorField
               label="WhatsApp Chat Prompt"
               value={aiForm.chatSystemPrompt}
               rows={8}
+              variableGroups={WHATSAPP_PROMPT_VARIABLE_GROUPS}
+              helperText="These workspace-level variables are rendered by the app before the prompt is sent to the LLM. Lead memory, timeline, assets, and knowledge base context are already attached automatically."
               onChange={(value) =>
                 setAiForm((current) => ({
                   ...current,
@@ -620,10 +1449,12 @@ export default function SettingsPage() {
               }
             />
 
-            <TextAreaField
+            <PromptEditorField
               label="WhatsApp Follow-up Prompt"
               value={aiForm.followUpPrompt}
               rows={6}
+              variableGroups={WHATSAPP_PROMPT_VARIABLE_GROUPS}
+              helperText="Use the picker for stable workspace placeholders like business type, offer summary, timezone, and current date."
               onChange={(value) =>
                 setAiForm((current) => ({
                   ...current,
@@ -650,7 +1481,7 @@ export default function SettingsPage() {
 
             <button
               onClick={saveAI}
-              disabled={saving === "ai"}
+              disabled={saving === "ai" || !aiCanSave}
               className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving === "ai" ? (
@@ -666,6 +1497,13 @@ export default function SettingsPage() {
         {activeTab === "crm" && (
           <div className="space-y-5">
             <h3 className="font-semibold">CRM Sync</h3>
+
+            {crmForm.isActive && !crmReady ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                Add the provider and at least one valid credential before keeping CRM sync active.
+              </div>
+            ) : null}
+
             <div className="grid gap-4 md:grid-cols-2">
               <Field
                 label="Provider"
@@ -674,9 +1512,16 @@ export default function SettingsPage() {
                   setCrmForm((current) => ({ ...current, provider: value }))
                 }
               />
-              <Field
+              <SecretField
                 label="API Key"
                 value={crmForm.apiKey}
+                placeholder={
+                  crmForm.hasApiKey
+                    ? "Stored securely. Enter only to replace it."
+                    : "Enter the CRM API key"
+                }
+                shown={showCrmApiKey}
+                onToggle={() => setShowCrmApiKey((current) => !current)}
                 onChange={(value) =>
                   setCrmForm((current) => ({ ...current, apiKey: value }))
                 }
@@ -691,9 +1536,16 @@ export default function SettingsPage() {
                   }))
                 }
               />
-              <Field
+              <SecretField
                 label="Access Token / Secret Key"
                 value={crmForm.accessToken}
+                placeholder={
+                  crmForm.hasAccessToken
+                    ? "Stored securely. Enter only to replace it."
+                    : "Optional access token or secret key"
+                }
+                shown={showCrmAccessToken}
+                onToggle={() => setShowCrmAccessToken((current) => !current)}
                 onChange={(value) =>
                   setCrmForm((current) => ({
                     ...current,
@@ -759,7 +1611,7 @@ export default function SettingsPage() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={testCrmConnection}
-                disabled={crmTesting || !crmForm.apiKey}
+                disabled={crmTesting || !crmCanTest}
                 className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
               >
                 {crmTesting ? (
@@ -785,7 +1637,7 @@ export default function SettingsPage() {
 
             <button
               onClick={saveCrm}
-              disabled={saving === "crm"}
+              disabled={saving === "crm" || !crmCanSave}
               className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving === "crm" ? (
@@ -829,16 +1681,56 @@ function Field({
   );
 }
 
+function SecretField({
+  label,
+  value,
+  onChange,
+  shown,
+  onToggle,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  shown: boolean;
+  onToggle: () => void;
+  placeholder?: string;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-sm font-medium text-muted-foreground">{label}</label>
+      <div className="relative">
+        <input
+          type={shown ? "text" : "password"}
+          value={value}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+          className="w-full rounded-xl border bg-background px-3 py-2 pr-10 text-sm"
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {shown ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function TextAreaField({
   label,
   value,
   rows,
   onChange,
+  placeholder,
 }: {
   label: string;
   value: string;
   rows: number;
   onChange: (value: string) => void;
+  placeholder?: string;
 }) {
   return (
     <div className="space-y-1">
@@ -846,9 +1738,113 @@ function TextAreaField({
       <textarea
         rows={rows}
         value={value}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className="w-full resize-none rounded-xl border bg-background px-3 py-2 text-sm"
       />
+    </div>
+  );
+}
+
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: SelectOption[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-sm font-medium text-muted-foreground">{label}</label>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function StatusCard({
+  label,
+  state,
+  detail,
+}: {
+  label: string;
+  state: "ready" | "needs_attention";
+  detail: string;
+}) {
+  const ready = state === "ready";
+
+  return (
+    <div className="rounded-2xl border bg-card p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium">{label}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+        </div>
+        <span
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${
+            ready
+              ? "bg-emerald-500/10 text-emerald-700"
+              : "bg-amber-500/10 text-amber-700"
+          }`}
+        >
+          {ready ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+          {ready ? "Ready" : "Needs attention"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function RouteBlock({
+  label,
+  value,
+  helperText,
+}: {
+  label: string;
+  value: string;
+  helperText?: string;
+}) {
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} copied`);
+    } catch {
+      toast.error(`Failed to copy ${label.toLowerCase()}`);
+    }
+  }
+
+  return (
+    <div className="rounded-xl bg-background p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
+          <code className="block break-all text-[11px]">{value}</code>
+          {helperText ? (
+            <p className="mt-2 text-xs text-muted-foreground">{helperText}</p>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleCopy()}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition-colors hover:bg-accent"
+        >
+          <Copy className="h-3.5 w-3.5" />
+          Copy
+        </button>
+      </div>
     </div>
   );
 }
@@ -863,4 +1859,53 @@ function parseQualificationCriteria(input: string) {
   } catch {
     return input;
   }
+}
+
+function parseLines(value: string) {
+  return value
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function parseDelimitedList(value: string) {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function mergeCurrentOption(options: SelectOption[], value: string) {
+  if (!value) {
+    return options;
+  }
+
+  if (options.some((option) => option.value === value)) {
+    return options;
+  }
+
+  return [{ value, label: `${value} (Current)` }, ...options];
+}
+
+function buildMetaPhoneNumberLabel(phoneNumber: MetaPhoneNumberOption) {
+  const detailParts = [
+    phoneNumber.verifiedName,
+    phoneNumber.status,
+    phoneNumber.qualityRating,
+  ].filter(Boolean);
+
+  if (!detailParts.length) {
+    return phoneNumber.displayPhoneNumber;
+  }
+
+  return `${phoneNumber.displayPhoneNumber} (${detailParts.join(" | ")})`;
+}
+
+function buildMetaTemplateLabel(template: MetaTemplateOption) {
+  const detailParts = [template.language, template.status].filter(Boolean);
+  if (!detailParts.length) {
+    return template.name;
+  }
+
+  return `${template.name} (${detailParts.join(" | ")})`;
 }

@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Users,
   UserCheck,
   CalendarCheck,
-  Activity,
   TrendingUp,
   ArrowRight,
+  RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -51,13 +52,32 @@ const statusColors: Record<string, string> = {
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/dashboard");
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Failed to load dashboard");
+      }
+      setData(result);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Failed to load dashboard"
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    fetch("/api/dashboard")
-      .then((r) => r.json())
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, []);
+    void loadDashboard();
+  }, [loadDashboard]);
 
   if (loading) {
     return (
@@ -67,6 +87,31 @@ export default function DashboardPage() {
           {[...Array(4)].map((_, i) => (
             <div key={i} className="h-28 bg-card border rounded-xl animate-pulse" />
           ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold">Dashboard</h1>
+          <p className="text-muted-foreground">
+            Overview of your lead qualification pipeline
+          </p>
+        </div>
+        <div className="rounded-2xl border bg-card p-8 text-center">
+          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-amber-500" />
+          <p className="font-medium">Dashboard data could not be loaded</p>
+          <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+          <button
+            onClick={() => void loadDashboard()}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Try Again
+          </button>
         </div>
       </div>
     );
@@ -107,11 +152,20 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      <div>
+      <div className="flex items-start justify-between gap-4">
+        <div>
         <h1 className="text-2xl font-bold">Dashboard</h1>
         <p className="text-muted-foreground">
           Overview of your lead qualification pipeline
         </p>
+        </div>
+        <button
+          onClick={() => void loadDashboard()}
+          className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Refresh
+        </button>
       </div>
 
       {/* Stat cards */}

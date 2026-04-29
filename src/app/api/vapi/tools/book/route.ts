@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { bookLeadUsingCalendar } from "@/lib/services/pipeline";
 import { verifyVapiRequest } from "@/lib/vapi";
+import { prisma } from "@/lib/db";
+import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
 
 type VapiToolCall = {
   id?: string;
@@ -34,6 +36,21 @@ export async function POST(req: NextRequest) {
       { error: "workspaceId or leadId missing from call metadata" },
       { status: 400 }
     );
+  }
+
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { metadata: true },
+  });
+  const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+  if (!architecture.vapiVoice.allowBookingTool) {
+    return NextResponse.json({
+      results: disabledToolResults(
+        message.toolCallList,
+        "bookCustomerAppointment",
+        "Booking tool is disabled for this workspace."
+      ),
+    });
   }
 
   const toolCalls: VapiToolCall[] = Array.isArray(message.toolCallList)
@@ -99,4 +116,22 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ results });
+}
+
+function disabledToolResults(
+  input: unknown,
+  toolName: string,
+  message: string
+) {
+  const toolCalls: VapiToolCall[] = Array.isArray(input) ? input : [];
+  return toolCalls
+    .filter((toolCall) => toolCall.name === toolName)
+    .map((toolCall) => ({
+      name: toolName,
+      toolCallId: toolCall.id,
+      result: {
+        success: false,
+        message,
+      },
+    }));
 }

@@ -4,14 +4,14 @@ import { Handle, Position, NodeProps } from "reactflow";
 import { MessageSquare, FileCheck, AlertTriangle } from "lucide-react";
 
 export default function SendMessageNode({ data, selected }: NodeProps) {
-  const hasTemplate = !!data.templateId;
+  const hasTemplate = Boolean(data.templateId);
   const templateStatus = data.templateStatus;
   const templateName = data.templateDisplayName;
 
   const preview = hasTemplate
     ? templateName || "Template selected"
     : data.message && data.message.length > 40
-      ? data.message.slice(0, 40) + "…"
+      ? data.message.slice(0, 40) + "..."
       : data.message || "No message set";
 
   const statusColor =
@@ -55,11 +55,15 @@ export default function SendMessageNode({ data, selected }: NodeProps) {
         {preview}
       </p>
       {hasTemplate && templateStatus && (
-        <div className={`flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded text-[9px] font-medium ${statusColor}`}>
+        <div
+          className={`flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded text-[9px] font-medium ${statusColor}`}
+        >
           {templateStatus === "APPROVED" && <FileCheck className="h-2.5 w-2.5" />}
-          {templateStatus === "REJECTED" && <AlertTriangle className="h-2.5 w-2.5" />}
+          {templateStatus === "REJECTED" && (
+            <AlertTriangle className="h-2.5 w-2.5" />
+          )}
           {templateStatus}
-          {data.within24hNote && <span className="ml-auto">24h✓</span>}
+          {data.within24hNote && <span className="ml-auto">24h ok</span>}
         </div>
       )}
       <Handle

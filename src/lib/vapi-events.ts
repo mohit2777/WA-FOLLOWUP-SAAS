@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logging";
 import { bookLeadUsingCalendar } from "@/lib/services/pipeline";
 import { getVapiCall } from "@/lib/vapi";
+import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
+
+const logger = createLogger({ component: "vapiEvents" });
 
 export type VapiServerMessage = {
   type: string;
@@ -25,11 +29,19 @@ export type VapiServerMessage = {
 };
 
 export async function processVapiServerMessage(message: VapiServerMessage) {
+  const maybeCallId = message?.call?.id;
+  const timer = logger.startTimer("processVapiServerMessage", {
+    callId: maybeCallId || null,
+    messageType: message?.type || null,
+    status: message?.status || null,
+    endedReason: message?.endedReason || null,
+  });
   if (!message?.call?.id) {
+    timer.success({ ignored: true, reason: "missing_call_id" });
     return { status: "ignored" as const };
   }
-
   const callId = message.call.id;
+
   const callLog = await prisma.callLog.findFirst({
     where: { providerCallId: callId },
     include: {
@@ -43,8 +55,17 @@ export async function processVapiServerMessage(message: VapiServerMessage) {
   });
 
   if (!callLog) {
+    timer.success({ status: "unknown_call" });
     return { status: "unknown_call" as const };
   }
+
+  const callLogger = logger.child({
+    callId,
+    callLogId: callLog.id,
+    leadId: callLog.lead.id,
+    workspaceId: callLog.lead.workspaceId,
+    messageType: message.type,
+  });
 
   switch (message.type) {
     case "status-update":
@@ -58,10 +79,14 @@ export async function processVapiServerMessage(message: VapiServerMessage) {
           },
         },
       });
+      callLogger.info("processVapiServerMessage.statusUpdated", {
+        mappedStatus: mapVapiStatus(message.status),
+        rawStatus: message.status || null,
+      });
       break;
 
     case "end-of-call-report":
-      await prisma.callLog.update({
+      const completedCallLog = await prisma.callLog.update({
         where: { id: callLog.id },
         data: {
           status: mapEndedReasonToStatus(message.endedReason),
@@ -76,6 +101,21 @@ export async function processVapiServerMessage(message: VapiServerMessage) {
         },
       });
 
+      await recordLeadTimelineEvent({
+        workspaceId: callLog.lead.workspaceId,
+        leadId: callLog.lead.id,
+        type: "CALL_COMPLETED",
+        source: "VAPI",
+        summary: `Vapi call completed with status ${mapEndedReasonToStatus(message.endedReason).toLowerCase()}.`,
+        callLogId: completedCallLog.id,
+        occurredAt: completedCallLog.endedAt || new Date(),
+        details: {
+          providerCallId: callId,
+          endedReason: message.endedReason || null,
+          status: completedCallLog.status,
+        },
+      });
+
       await enrichVapiAnalysis(
         callLog.id,
         callLog.lead.workspaceId,
@@ -83,12 +123,18 @@ export async function processVapiServerMessage(message: VapiServerMessage) {
         callId,
         message
       );
+      callLogger.info("processVapiServerMessage.endOfCallStored", {
+        status: completedCallLog.status,
+        endedReason: message.endedReason || null,
+      });
       break;
 
     default:
+      callLogger.debug("processVapiServerMessage.ignoredType");
       break;
   }
 
+  timer.success({ status: "ok" });
   return { status: "ok" as const };
 }
 
@@ -99,12 +145,20 @@ async function enrichVapiAnalysis(
   callId: string,
   message: VapiServerMessage
 ) {
+  const timer = logger.startTimer("enrichVapiAnalysis", {
+    callLogId,
+    workspaceId,
+    leadId,
+    callId,
+    hasInlineAnalysis: Boolean(message.analysis),
+  });
   const vapiConfig = await prisma.vapiConfig.findUnique({
     where: { workspaceId },
     select: { apiKey: true },
   });
 
   if (!vapiConfig?.apiKey) {
+    timer.success({ skipped: true, reason: "missing_vapi_api_key" });
     return;
   }
 
@@ -120,6 +174,15 @@ async function enrichVapiAnalysis(
       : await getVapiCall(vapiConfig.apiKey, callId);
     const structuredData = call?.analysis?.structuredData || {};
     const outcome = deriveOutcome(structuredData, message.endedReason);
+    logger.info("enrichVapiAnalysis.analysisResolved", {
+      callLogId,
+      workspaceId,
+      leadId,
+      callId,
+      outcome,
+      endedReason: message.endedReason || null,
+      structuredDataKeys: Object.keys(structuredData),
+    });
 
     await prisma.callLog.update({
       where: { id: callLogId },
@@ -142,11 +205,47 @@ async function enrichVapiAnalysis(
       },
     });
 
+    await recordLeadTimelineEvent({
+      workspaceId,
+      leadId,
+      type: "CALL_SUMMARIZED",
+      source: "VAPI",
+      summary: call?.analysis?.summary || "Vapi call analysis completed.",
+      callLogId,
+      occurredAt: new Date(),
+      details: {
+        providerCallId: callId,
+        outcome,
+        structuredData,
+      },
+    });
+
     const nextLeadStatus = outcome === "BOOKED" ? null : mapOutcomeToLeadStatus(outcome);
     if (nextLeadStatus) {
       await prisma.lead.update({
         where: { id: leadId },
         data: { status: nextLeadStatus },
+      });
+
+      await recordLeadTimelineEvent({
+        workspaceId,
+        leadId,
+        type: "LEAD_STATUS_UPDATED",
+        source: "VAPI",
+        summary: `Lead status updated to ${nextLeadStatus.toLowerCase()} from Vapi call outcome.`,
+        callLogId,
+        occurredAt: new Date(),
+        details: {
+          outcome,
+          status: nextLeadStatus,
+        },
+      });
+      logger.info("enrichVapiAnalysis.leadStatusUpdated", {
+        callLogId,
+        leadId,
+        workspaceId,
+        nextLeadStatus,
+        outcome,
       });
     }
 
@@ -245,9 +344,31 @@ async function enrichVapiAnalysis(
           data: { status: "ACTIVE" },
         });
       }
+
+      logger.info("enrichVapiAnalysis.bookingAttemptCompleted", {
+        callLogId,
+        leadId,
+        workspaceId,
+        bookingSuccess: bookingResult.success,
+        bookingReason: bookingResult.success
+          ? bookingResult.alreadyBooked
+            ? "already_booked"
+            : "created"
+          : bookingResult.reason || null,
+      });
     }
+
+    await refreshLeadMemory({
+      workspaceId,
+      leadId,
+      mode: "full",
+    });
+    timer.success({
+      outcome,
+      refreshedMemory: true,
+    });
   } catch (error) {
-    console.error("Failed to enrich Vapi analysis:", error);
+    timer.fail(error);
   }
 }
 

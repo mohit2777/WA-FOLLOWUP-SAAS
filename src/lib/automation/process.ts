@@ -1,6 +1,10 @@
 import type { AutomationJob } from "@prisma/client";
 
-import { syncTemplateStatus } from "@/lib/whatsapp-templates";
+import {
+  markProviderEventFailed,
+  markProviderEventProcessed,
+} from "@/lib/automation/jobs";
+import { createLogger } from "@/lib/logging";
 import {
   bookLeadUsingCalendar,
   executeSequenceNode,
@@ -9,68 +13,113 @@ import {
   triggerAICall,
 } from "@/lib/services/pipeline";
 import { processVapiServerMessage } from "@/lib/vapi-events";
+import { syncTemplateStatus } from "@/lib/whatsapp-templates";
+
+const logger = createLogger({ component: "automationProcess" });
 
 export async function processAutomationJob(job: AutomationJob) {
   const payload = (job.payload || {}) as Record<string, any>;
+  const timer = logger.startTimer("processAutomationJob", {
+    jobId: job.id,
+    workspaceId: job.workspaceId,
+    leadId: job.leadId,
+    type: job.type,
+    attempts: job.attempts,
+    maxAttempts: job.maxAttempts,
+  });
 
-  switch (job.type) {
-    case "PROCESS_INBOUND_MESSAGE":
-      return handleIncomingMessage(payload as {
-        workspaceId: string;
-        leadId: string;
-        conversationId: string;
-        messageContent: string;
-        contactPhone: string;
-        contactName?: string;
-      });
+  try {
+    let result: unknown = null;
 
-    case "ADVANCE_SEQUENCE":
-      return executeSequenceNode(payload as {
-        workspaceId: string;
-        enrollmentId: string;
-        nodeId: string;
-      });
+    switch (job.type) {
+      case "PROCESS_INBOUND_MESSAGE":
+        result = await handleIncomingMessage(payload as {
+          workspaceId: string;
+          leadId: string;
+          conversationId: string;
+          messageContent: string;
+          contactPhone: string;
+          contactName?: string;
+        });
+        break;
 
-    case "START_VAPI_CALL":
-      return triggerAICall(payload as {
-        workspaceId: string;
-        leadId: string;
-        enrollmentId?: string;
-      });
+      case "ADVANCE_SEQUENCE":
+        result = await executeSequenceNode(payload as {
+          workspaceId: string;
+          enrollmentId: string;
+          nodeId: string;
+        });
+        break;
 
-    case "PROCESS_VAPI_RESULT":
-      return processVapiServerMessage(payload.message);
+      case "START_VAPI_CALL":
+        result = await triggerAICall(payload as {
+          workspaceId: string;
+          leadId: string;
+          enrollmentId?: string;
+        });
+        break;
 
-    case "ATTEMPT_BOOKING":
-      return bookLeadUsingCalendar(payload as {
-        workspaceId: string;
-        leadId: string;
-        attendeeName?: string;
-        attendeeEmail?: string;
-        preferredDate?: string;
-        preferredTimeWindow?: string;
-        notes?: string;
-        title?: string;
-        source: "WHATSAPP" | "VAPI" | "MANUAL";
-      });
+      case "PROCESS_VAPI_RESULT": {
+        const providerEventId =
+          typeof payload.providerEventId === "string"
+            ? payload.providerEventId
+            : null;
 
-    case "SYNC_TEMPLATE_STATUS":
-      if (!payload.templateId) {
-        return null;
+        try {
+          result = await processVapiServerMessage(payload.message);
+          if (providerEventId) {
+            await markProviderEventProcessed(providerEventId);
+          }
+        } catch (error) {
+          if (providerEventId) {
+            await markProviderEventFailed(providerEventId, error);
+          }
+          throw error;
+        }
+        break;
       }
-      return syncTemplateStatus(String(payload.templateId));
 
-    case "CRM_SYNC":
-      return syncLeadToCrm(payload as {
-        workspaceId: string;
-        leadId: string;
-        trigger: "qualified" | "booked" | "manual";
-      });
+      case "ATTEMPT_BOOKING":
+        result = await bookLeadUsingCalendar(payload as {
+          workspaceId: string;
+          leadId: string;
+          attendeeName?: string;
+          attendeeEmail?: string;
+          preferredDate?: string;
+          preferredTimeWindow?: string;
+          notes?: string;
+          title?: string;
+          source: "WHATSAPP" | "VAPI" | "MANUAL";
+        });
+        break;
 
-    case "RECONCILE_WHATSAPP_MESSAGE":
-    case "RECONCILE_VAPI_CALL":
-    case "SEND_WHATSAPP_MESSAGE":
-    default:
-      return null;
+      case "SYNC_TEMPLATE_STATUS":
+        result = payload.templateId
+          ? await syncTemplateStatus(String(payload.templateId))
+          : null;
+        break;
+
+      case "CRM_SYNC":
+        result = await syncLeadToCrm(payload as {
+          workspaceId: string;
+          leadId: string;
+          trigger: "qualified" | "booked" | "manual";
+        });
+        break;
+
+      case "RECONCILE_WHATSAPP_MESSAGE":
+      case "RECONCILE_VAPI_CALL":
+      case "SEND_WHATSAPP_MESSAGE":
+      default:
+        result = null;
+    }
+
+    timer.success({
+      resultType: result === null ? "null" : typeof result,
+    });
+    return result;
+  } catch (error) {
+    timer.fail(error);
+    throw error;
   }
 }

@@ -4,11 +4,13 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   CheckCircle2,
   File,
   FileText,
   Loader2,
   Plus,
+  RefreshCw,
   Upload,
   X,
 } from "lucide-react";
@@ -74,54 +76,119 @@ function getSourceTypeForFile(file: File) {
 export default function KnowledgeBasePage() {
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pageError, setPageError] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [createName, setCreateName] = useState("");
   const [createDesc, setCreateDesc] = useState("");
+  const [creating, setCreating] = useState(false);
   const [showUpload, setShowUpload] = useState<string | null>(null);
   const [uploadMode, setUploadMode] = useState<"text" | "file">("text");
   const [docForm, setDocForm] = useState(initialDocForm);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  const fetchBases = useCallback(async () => {
-    const res = await fetch("/api/knowledge-base");
-    const data = await res.json();
-    setBases(Array.isArray(data) ? data : []);
-    setLoading(false);
-  }, []);
+  const fetchBases = useCallback(
+    async ({ background = false }: { background?: boolean } = {}) => {
+      if (background) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setPageError("");
+
+      try {
+        const res = await fetch("/api/knowledge-base");
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data?.error || "Failed to load knowledge bases");
+        }
+
+        setBases(Array.isArray(data) ? data : []);
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Failed to load knowledge bases";
+        setPageError(message);
+        if (background) {
+          toast.error(message);
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    fetchBases();
+    void fetchBases();
   }, [fetchBases]);
 
   const selectedBase = useMemo(
     () => bases.find((base) => base.id === showUpload) || null,
     [bases, showUpload]
   );
+  const totalDocuments = useMemo(
+    () => bases.reduce((count, base) => count + base.documents.length, 0),
+    [bases]
+  );
+  const readyDocuments = useMemo(
+    () =>
+      bases.reduce(
+        (count, base) =>
+          count + base.documents.filter((doc) => doc.status === "READY").length,
+        0
+      ),
+    [bases]
+  );
+  const processingDocuments = useMemo(
+    () =>
+      bases.reduce(
+        (count, base) =>
+          count +
+          base.documents.filter((doc) => doc.status === "PROCESSING").length,
+        0
+      ),
+    [bases]
+  );
 
   async function createKB() {
     if (!createName.trim()) return;
 
-    const res = await fetch("/api/knowledge-base", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: createName,
-        description: createDesc,
-      }),
-    });
+    setCreating(true);
+    try {
+      const res = await fetch("/api/knowledge-base", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: createName,
+          description: createDesc,
+        }),
+      });
 
-    if (!res.ok) {
-      const error = await res.json();
-      toast.error(error.error || "Failed to create knowledge base");
-      return;
+      if (!res.ok) {
+        throw new Error(
+          await readErrorMessage(res, "Failed to create knowledge base")
+        );
+      }
+
+      setShowCreate(false);
+      setCreateName("");
+      setCreateDesc("");
+      toast.success("Knowledge base created");
+      await fetchBases({ background: true });
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to create knowledge base"
+      );
+    } finally {
+      setCreating(false);
     }
-
-    setShowCreate(false);
-    setCreateName("");
-    setCreateDesc("");
-    toast.success("Knowledge base created");
-    fetchBases();
   }
 
   async function uploadText() {
@@ -153,7 +220,7 @@ export default function KnowledgeBasePage() {
           : "Document added and queued for embedding"
       );
       resetUploadForm();
-      fetchBases();
+      await fetchBases({ background: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to upload");
     } finally {
@@ -190,9 +257,11 @@ export default function KnowledgeBasePage() {
           : "File uploaded and queued for embedding"
       );
       resetUploadForm();
-      fetchBases();
+      await fetchBases({ background: true });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to upload file");
+      toast.error(
+        error instanceof Error ? error.message : "Failed to upload file"
+      );
     } finally {
       setUploading(false);
     }
@@ -212,6 +281,25 @@ export default function KnowledgeBasePage() {
     }));
   }
 
+  function handleFileSelection(file: File | null) {
+    if (!file) {
+      setUploadFile(null);
+      return;
+    }
+
+    if (!getSourceTypeForFile(file)) {
+      toast.error("Only PDF, CSV, and TXT files are supported.");
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("File size must be under 10MB.");
+      return;
+    }
+
+    setUploadFile(file);
+  }
+
   if (loading) {
     return (
       <div className="animate-pulse space-y-4">
@@ -222,50 +310,119 @@ export default function KnowledgeBasePage() {
     );
   }
 
+  if (pageError && bases.length === 0) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold">Knowledge Base</h1>
+            <p className="text-sm text-muted-foreground">
+              Upload PDFs, CSVs, TXT files, or raw text and guide the AI on
+              when to use each document.
+            </p>
+          </div>
+          <button
+            onClick={() => void fetchBases()}
+            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Retry
+          </button>
+        </div>
+
+        <div className="rounded-2xl border bg-card p-8 text-center">
+          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-amber-500" />
+          <p className="font-medium">Knowledge base could not be loaded</p>
+          <p className="mt-1 text-sm text-muted-foreground">{pageError}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Knowledge Base</h1>
           <p className="text-sm text-muted-foreground">
-            Upload PDFs, CSVs, TXT files, or raw text and give each document a label plus a usage guide for the AI.
+            Upload PDFs, CSVs, TXT files, or raw text and give each document a
+            label plus a usage guide for the AI.
           </p>
         </div>
-        <button
-          onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          New Knowledge Base
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => void fetchBases({ background: true })}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+          >
+            {refreshing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RefreshCw className="h-4 w-4" />
+            )}
+            Refresh
+          </button>
+          <button
+            onClick={() => setShowCreate(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" />
+            New Knowledge Base
+          </button>
+        </div>
       </div>
 
+      <div className="grid gap-3 md:grid-cols-3">
+        <StatCard
+          label="Knowledge Bases"
+          value={String(bases.length)}
+          detail="Separate business context into focused libraries."
+        />
+        <StatCard
+          label="Documents"
+          value={String(totalDocuments)}
+          detail={`${readyDocuments} ready for retrieval`}
+        />
+        <StatCard
+          label="Indexing Queue"
+          value={String(processingDocuments)}
+          detail={
+            processingDocuments
+              ? "Uploads still processing"
+              : "No pending document indexing"
+          }
+        />
+      </div>
+
+      {pageError ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          {pageError}
+        </div>
+      ) : null}
+
       {showCreate && (
-        <Modal
-          title="Create Knowledge Base"
-          onClose={() => setShowCreate(false)}
-        >
+        <Modal title="Create Knowledge Base" onClose={() => setShowCreate(false)}>
           <div className="space-y-3">
             <input
               type="text"
               placeholder="Name (e.g. Admissions SOP)"
               value={createName}
-              onChange={(e) => setCreateName(e.target.value)}
+              onChange={(event) => setCreateName(event.target.value)}
               className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
             />
             <textarea
               placeholder="Description (optional)"
               value={createDesc}
-              onChange={(e) => setCreateDesc(e.target.value)}
+              onChange={(event) => setCreateDesc(event.target.value)}
               rows={3}
-              className="w-full rounded-xl border bg-background px-3 py-2 text-sm resize-none"
+              className="w-full resize-none rounded-xl border bg-background px-3 py-2 text-sm"
             />
             <button
               onClick={createKB}
-              disabled={!createName.trim()}
+              disabled={creating || !createName.trim()}
               className="w-full rounded-xl bg-primary py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              Create
+              {creating ? "Creating..." : "Create"}
             </button>
           </div>
         </Modal>
@@ -278,19 +435,25 @@ export default function KnowledgeBasePage() {
           widthClassName="max-w-2xl"
         >
           <div className="space-y-4">
+            <div className="rounded-xl bg-accent/60 p-4 text-sm text-muted-foreground">
+              Documents are chunked and embedded immediately after upload. If
+              embeddings are not configured in Settings, the upload will fail
+              with a clear error.
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <input
                 type="text"
                 placeholder="Document title"
                 value={docForm.title}
-                onChange={(e) => updateDocForm("title", e.target.value)}
+                onChange={(event) => updateDocForm("title", event.target.value)}
                 className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
               />
               <input
                 type="text"
                 placeholder="Label (e.g. Policies)"
                 value={docForm.label}
-                onChange={(e) => updateDocForm("label", e.target.value)}
+                onChange={(event) => updateDocForm("label", event.target.value)}
                 className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
               />
             </div>
@@ -298,9 +461,9 @@ export default function KnowledgeBasePage() {
             <textarea
               placeholder='Guide (e.g. "Use this to answer visiting policy, pricing policy, and procedures.")'
               value={docForm.guide}
-              onChange={(e) => updateDocForm("guide", e.target.value)}
+              onChange={(event) => updateDocForm("guide", event.target.value)}
               rows={3}
-              className="w-full rounded-xl border bg-background px-3 py-2 text-sm resize-none"
+              className="w-full resize-none rounded-xl border bg-background px-3 py-2 text-sm"
             />
 
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-accent p-1">
@@ -331,13 +494,17 @@ export default function KnowledgeBasePage() {
                 <textarea
                   placeholder="Paste the source content here..."
                   value={docForm.content}
-                  onChange={(e) => updateDocForm("content", e.target.value)}
+                  onChange={(event) =>
+                    updateDocForm("content", event.target.value)
+                  }
                   rows={10}
-                  className="w-full rounded-xl border bg-background px-3 py-2 text-sm resize-none"
+                  className="w-full resize-none rounded-xl border bg-background px-3 py-2 text-sm"
                 />
                 <button
                   onClick={uploadText}
-                  disabled={uploading || !docForm.title.trim() || !docForm.content.trim()}
+                  disabled={
+                    uploading || !docForm.title.trim() || !docForm.content.trim()
+                  }
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
@@ -348,12 +515,15 @@ export default function KnowledgeBasePage() {
               <div className="space-y-3">
                 <label className="flex h-40 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed transition-colors hover:bg-accent/50">
                   {uploadFile ? (
-                    <div className="flex items-center gap-2 text-sm">
-                      <File className="h-5 w-5 text-primary" />
-                      <span className="font-medium">{uploadFile.name}</span>
-                      <span className="text-muted-foreground">
-                        ({(uploadFile.size / 1024).toFixed(0)} KB)
-                      </span>
+                    <div className="space-y-2 text-center text-sm">
+                      <div className="flex items-center justify-center gap-2">
+                        <File className="h-5 w-5 text-primary" />
+                        <span className="font-medium">{uploadFile.name}</span>
+                      </div>
+                      <p className="text-muted-foreground">
+                        {formatBytes(uploadFile.size)} |{" "}
+                        {getSourceTypeForFile(uploadFile)}
+                      </p>
                     </div>
                   ) : (
                     <div className="text-center">
@@ -361,15 +531,31 @@ export default function KnowledgeBasePage() {
                       <p className="text-sm text-muted-foreground">
                         Select a PDF, CSV, or TXT file
                       </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Maximum size: 10MB
+                      </p>
                     </div>
                   )}
                   <input
                     type="file"
                     accept=".pdf,.csv,.txt,text/plain,text/csv,application/pdf"
                     className="hidden"
-                    onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                    onChange={(event) =>
+                      handleFileSelection(event.target.files?.[0] || null)
+                    }
                   />
                 </label>
+
+                {uploadFile ? (
+                  <button
+                    type="button"
+                    onClick={() => setUploadFile(null)}
+                    className="inline-flex items-center justify-center rounded-xl border px-3 py-2 text-sm font-medium hover:bg-accent"
+                  >
+                    Remove selected file
+                  </button>
+                ) : null}
+
                 <button
                   onClick={uploadFileDocument}
                   disabled={uploading || !docForm.title.trim() || !uploadFile}
@@ -406,8 +592,16 @@ export default function KnowledgeBasePage() {
                 <div>
                   <h3 className="font-semibold">{kb.name}</h3>
                   {kb.description ? (
-                    <p className="text-sm text-muted-foreground">{kb.description}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {kb.description}
+                    </p>
                   ) : null}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {kb.documents.length} document
+                    {kb.documents.length === 1 ? "" : "s"} |{" "}
+                    {kb.documents.filter((doc) => doc.status === "READY").length}{" "}
+                    ready
+                  </p>
                 </div>
                 <button
                   onClick={() => setShowUpload(kb.id)}
@@ -434,34 +628,30 @@ export default function KnowledgeBasePage() {
                         <div className="space-y-1">
                           <p className="text-sm font-medium">{doc.title}</p>
                           <p className="text-[11px] text-muted-foreground">
-                            {doc.sourceType} · {doc.chunkCount} chunks ·{" "}
-                            {new Date(doc.createdAt).toLocaleDateString()}
+                            {doc.sourceType} | {doc.chunkCount} chunks |{" "}
+                            {new Date(doc.createdAt).toLocaleString()}
                           </p>
+                          {doc.fileName ? (
+                            <p className="text-xs text-muted-foreground">
+                              File: {doc.fileName}
+                            </p>
+                          ) : null}
                           {doc.label ? (
                             <p className="text-xs text-foreground/80">
-                              <span className="font-medium">Label:</span> {doc.label}
+                              <span className="font-medium">Label:</span>{" "}
+                              {doc.label}
                             </p>
                           ) : null}
                           {doc.guide ? (
-                            <p className="text-xs text-muted-foreground">{doc.guide}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {doc.guide}
+                            </p>
                           ) : null}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 self-start sm:self-center">
-                        {doc.status === "READY" ? (
-                          <span className="inline-flex items-center gap-1 text-xs text-green-600">
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Ready
-                          </span>
-                        ) : doc.status === "PROCESSING" ? (
-                          <span className="inline-flex items-center gap-1 text-xs text-orange-600">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            Processing
-                          </span>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">{doc.status}</span>
-                        )}
+                        <StatusBadge status={doc.status} />
                       </div>
                     </div>
                   ))}
@@ -473,6 +663,55 @@ export default function KnowledgeBasePage() {
       )}
     </div>
   );
+}
+
+function StatCard({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+}) {
+  return (
+    <div className="rounded-2xl border bg-card p-4">
+      <p className="text-sm font-medium">{label}</p>
+      <p className="mt-2 text-2xl font-semibold">{value}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  if (status === "READY") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-green-600">
+        <CheckCircle2 className="h-3.5 w-3.5" />
+        Ready
+      </span>
+    );
+  }
+
+  if (status === "PROCESSING") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-orange-600">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        Processing
+      </span>
+    );
+  }
+
+  if (status === "FAILED") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-destructive">
+        <AlertTriangle className="h-3.5 w-3.5" />
+        Failed
+      </span>
+    );
+  }
+
+  return <span className="text-xs text-muted-foreground">{status}</span>;
 }
 
 function Modal({
@@ -488,7 +727,9 @@ function Modal({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className={`w-full ${widthClassName} rounded-2xl bg-card p-6 shadow-xl`}>
+      <div
+        className={`w-full ${widthClassName} rounded-2xl bg-card p-6 shadow-xl`}
+      >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button onClick={onClose}>
@@ -499,4 +740,10 @@ function Modal({
       </div>
     </div>
   );
+}
+
+function formatBytes(size: number) {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }

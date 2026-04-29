@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { checkPlanLimit, getWorkspacePlan } from "@/lib/stripe";
+import { validateSequenceDefinition } from "@/lib/sequences/validation";
+import { validateSequenceActivationForWorkspace } from "@/lib/sequences/server-validation";
 
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
@@ -24,7 +26,27 @@ export async function GET(req: NextRequest) {
     orderBy: { updatedAt: "desc" },
   });
 
-  return NextResponse.json(sequences);
+  const sequencesWithValidation = await Promise.all(
+    sequences.map(async (sequence) => {
+      const validation = await validateSequenceActivationForWorkspace(
+        membership.workspaceId,
+        {
+          flowData: sequence.flowData as { nodes?: unknown; edges?: unknown },
+        }
+      );
+
+      return {
+        ...sequence,
+        validation: {
+          isReady: validation.isValid,
+          errorCount: validation.errors.length,
+          warningCount: validation.warnings.length,
+        },
+      };
+    })
+  );
+
+  return NextResponse.json(sequencesWithValidation);
 }
 
 export async function POST(req: NextRequest) {
@@ -45,6 +67,24 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
 
+  if (
+    flowData &&
+    ((!Array.isArray(flowData.nodes) && flowData.nodes !== undefined) ||
+      (!Array.isArray(flowData.edges) && flowData.edges !== undefined))
+  ) {
+    return NextResponse.json(
+      { error: "Sequence flow data must contain nodes[] and edges[] arrays." },
+      { status: 400 }
+    );
+  }
+
+  if (nodes !== undefined && !Array.isArray(nodes)) {
+    return NextResponse.json(
+      { error: "Sequence nodes payload must be an array." },
+      { status: 400 }
+    );
+  }
+
   // Check if workspace plan is expired
   const plan = await getWorkspacePlan(membership.workspaceId);
   if (plan === "expired") {
@@ -60,6 +100,8 @@ export async function POST(req: NextRequest) {
       { status: 403 }
     );
   }
+
+  const validation = validateSequenceDefinition({ flowData, nodes });
 
   const sequence = await prisma.$transaction(async (tx) => {
     const seq = await tx.sequence.create({
@@ -90,5 +132,5 @@ export async function POST(req: NextRequest) {
     return seq;
   });
 
-  return NextResponse.json(sequence, { status: 201 });
+  return NextResponse.json({ sequence, validation }, { status: 201 });
 }

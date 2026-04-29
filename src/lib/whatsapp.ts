@@ -85,6 +85,26 @@ export class WhatsAppClient {
     return response.data.messages[0].id;
   }
 
+  async sendImageMessage(
+    to: string,
+    imageUrl: string,
+    caption?: string
+  ): Promise<string> {
+    const response = await this.client.post(
+      `/${this.phoneNumberId}/messages`,
+      {
+        messaging_product: "whatsapp",
+        to,
+        type: "image",
+        image: {
+          link: imageUrl,
+          ...(caption ? { caption } : {}),
+        },
+      }
+    );
+    return response.data.messages[0].id;
+  }
+
   async markAsRead(messageId: string): Promise<void> {
     await this.client.post(`/${this.phoneNumberId}/messages`, {
       messaging_product: "whatsapp",
@@ -159,6 +179,7 @@ export function createWhatsAppClient(
     return {
       sendTextMessage: async () => `mock_wa_${Date.now()}`,
       sendTemplateMessage: async () => `mock_wa_tpl_${Date.now()}`,
+      sendImageMessage: async () => `mock_wa_img_${Date.now()}`,
       markAsRead: async () => undefined,
       getProfilePictureUrl: async () => null,
     };

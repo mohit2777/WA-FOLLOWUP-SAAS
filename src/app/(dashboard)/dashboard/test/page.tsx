@@ -1,24 +1,23 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import type { ComponentType, ReactNode } from "react";
+import { useCallback, useState } from "react";
 import {
-  Play,
-  MessageSquare,
-  Phone,
-  Search,
-  CheckCircle2,
-  XCircle,
-  Clock,
   AlertTriangle,
-  Loader2,
-  ChevronDown,
-  Send,
-  PhoneCall,
+  CheckCircle2,
   Eye,
+  Loader2,
+  MessageSquare,
+  PhoneCall,
+  Play,
   RefreshCw,
+  Search,
+  Send,
+  Workflow,
+  XCircle,
 } from "lucide-react";
 
-type SimResult = {
+type SimulationResult = {
   success: boolean;
   simulation?: string;
   data?: any;
@@ -31,112 +30,139 @@ type MessageEntry = {
   timestamp: string;
 };
 
+type TestTab = "conversation" | "single" | "call" | "sequence" | "status";
+type SequenceFlow = "send_message" | "scheduled_message" | "ai_call" | "all";
+
 const SCENARIOS = [
   {
     id: "qualified",
-    label: "Qualified Lead (Real Estate)",
-    description: "Sarah Johnson — interested lead who books a demo",
-    icon: "🎯",
+    label: "Qualified Lead",
+    description: "Interested lead who is ready to move toward booking.",
   },
   {
     id: "not_interested",
     label: "Not Interested",
-    description: "Mike Chen — already using HubSpot, politely declines",
-    icon: "👋",
+    description: "Lead is already using another system and opts out.",
   },
   {
     id: "tire_kicker",
-    label: "Tire Kicker",
-    description: "Alex Rivera — price-focused, wants free version",
-    icon: "🤔",
+    label: "Price Shopper",
+    description: "Lead focuses on free options and lower commitment.",
   },
   {
     id: "warm_lead",
-    label: "Warm Lead (E-commerce)",
-    description: "Emily Park — referred by friend, needs help scaling",
-    icon: "🔥",
+    label: "Warm Lead",
+    description: "Growing business with real follow-up pain and active interest.",
+  },
+];
+
+const SEQUENCE_FLOWS: Array<{
+  id: SequenceFlow;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: "send_message",
+    label: "Send Message",
+    description: "Runs a direct sequence follow-up message path.",
+  },
+  {
+    id: "scheduled_message",
+    label: "Scheduled Template",
+    description: "Stages a scheduled template send and pushes it through cron.",
+  },
+  {
+    id: "ai_call",
+    label: "AI Call",
+    description: "Triggers the Vapi calling layer and simulates end-of-call analysis.",
+  },
+  {
+    id: "all",
+    label: "Run All",
+    description: "Executes all three smoke tests back to back.",
   },
 ];
 
 export default function TestSimulatorPage() {
-  const [activeTab, setActiveTab] = useState<
-    "conversation" | "single" | "call" | "status"
-  >("conversation");
+  const [activeTab, setActiveTab] = useState<TestTab>("conversation");
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<SimResult | null>(null);
+  const [result, setResult] = useState<SimulationResult | null>(null);
   const [workspaceId, setWorkspaceId] = useState("");
   const [conversationLog, setConversationLog] = useState<MessageEntry[]>([]);
 
-  // Single message form
   const [singlePhone, setSinglePhone] = useState("+14155550199");
   const [singleName, setSingleName] = useState("Test User");
   const [singleMessage, setSingleMessage] = useState("");
 
-  // Demo conversation form
   const [selectedScenario, setSelectedScenario] = useState("qualified");
 
-  // Call simulation form
   const [callEvent, setCallEvent] = useState<
     "call_started" | "call_ended" | "call_analyzed"
   >("call_started");
   const [callLeadId, setCallLeadId] = useState("");
 
-  // Status check form
+  const [sequenceFlow, setSequenceFlow] = useState<SequenceFlow>("all");
+
   const [statusLeadId, setStatusLeadId] = useState("");
   const [statusData, setStatusData] = useState<any>(null);
 
-  const simulate = useCallback(
-    async (payload: any) => {
-      setLoading(true);
-      setResult(null);
-      try {
-        const res = await fetch("/api/test/simulate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        setResult(data);
-        return data;
-      } catch (err: any) {
-        const errResult = { success: false, error: err.message };
-        setResult(errResult);
-        return errResult;
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  const simulate = useCallback(async (payload: any): Promise<SimulationResult> => {
+    setLoading(true);
+    setResult(null);
+
+    try {
+      const response = await fetch("/api/test/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      setResult(data);
+      return data as SimulationResult;
+    } catch (error: any) {
+      const fallback: SimulationResult = {
+        success: false,
+        error: error?.message || "Simulation request failed",
+      };
+      setResult(fallback);
+      return fallback;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   const runDemoConversation = async () => {
     setConversationLog([]);
-    const res = await simulate({
+    const response = await simulate({
       type: "demo_conversation",
       workspaceId,
       scenario: selectedScenario,
     });
 
-    if (res?.success && res.data?.results) {
-      setConversationLog(
-        res.data.results.map((r: any) => ({
-          role: "user" as const,
-          content: r.message,
-          timestamp: new Date().toISOString(),
-        }))
-      );
+    if (!response.success || !response.data?.results) {
+      return;
+    }
 
-      // Auto-set leadId for status checking
-      if (res.data.leadId) {
-        setStatusLeadId(res.data.leadId);
-        setCallLeadId(res.data.leadId);
-      }
+    setConversationLog(
+      response.data.results.map((entry: any) => ({
+        role: "user" as const,
+        content: entry.message,
+        timestamp: new Date().toISOString(),
+      }))
+    );
+
+    if (response.data.leadId) {
+      setStatusLeadId(response.data.leadId);
+      setCallLeadId(response.data.leadId);
     }
   };
 
   const sendSingleMessage = async () => {
-    if (!singleMessage.trim()) return;
-    const res = await simulate({
+    if (!singleMessage.trim()) {
+      return;
+    }
+
+    const response = await simulate({
       type: "whatsapp_message",
       workspaceId,
       phone: singlePhone,
@@ -144,21 +170,23 @@ export default function TestSimulatorPage() {
       message: singleMessage,
     });
 
-    if (res?.success) {
-      setConversationLog((prev) => [
-        ...prev,
-        {
-          role: "user",
-          content: singleMessage,
-          timestamp: new Date().toISOString(),
-        },
-      ]);
-      setSingleMessage("");
+    if (!response.success) {
+      return;
+    }
 
-      if (res.data?.leadId) {
-        setStatusLeadId(res.data.leadId);
-        setCallLeadId(res.data.leadId);
-      }
+    setConversationLog((current) => [
+      ...current,
+      {
+        role: "user",
+        content: singleMessage,
+        timestamp: new Date().toISOString(),
+      },
+    ]);
+    setSingleMessage("");
+
+    if (response.data?.leadId) {
+      setStatusLeadId(response.data.leadId);
+      setCallLeadId(response.data.leadId);
     }
   };
 
@@ -171,75 +199,101 @@ export default function TestSimulatorPage() {
     });
   };
 
+  const runSequenceSmoke = async () => {
+    const response = await simulate({
+      type: "sequence_smoke_test",
+      workspaceId: workspaceId || undefined,
+      flow: sequenceFlow,
+    });
+
+    const firstLeadId = response.data?.flows?.[0]?.leadId;
+    if (firstLeadId) {
+      setStatusLeadId(firstLeadId);
+      setCallLeadId(firstLeadId);
+    }
+  };
+
   const checkStatus = async () => {
     setStatusData(null);
-    const res = await simulate({
+    const response = await simulate({
       type: "check_status",
       ...(statusLeadId ? { leadId: statusLeadId } : { workspaceId }),
     });
-    if (res?.success) {
-      setStatusData(res.data);
+
+    if (response.success) {
+      setStatusData(response.data);
     }
   };
 
   const refreshConversation = async () => {
-    if (!statusLeadId) return;
-    const res = await simulate({
+    if (!statusLeadId) {
+      return;
+    }
+
+    const response = await simulate({
       type: "check_status",
       leadId: statusLeadId,
     });
-    if (res?.success && res.data?.conversation?.messages) {
-      setConversationLog(
-        res.data.conversation.messages.map((m: any) => ({
-          role: m.role.toLowerCase(),
-          content: m.content,
-          timestamp: m.createdAt,
-        }))
-      );
+
+    if (!response.success || !response.data?.conversation?.messages) {
+      return;
     }
+
+    setConversationLog(
+      response.data.conversation.messages.map((message: any) => ({
+        role:
+          String(message.role || "").toLowerCase() === "assistant"
+            ? "assistant"
+            : String(message.role || "").toLowerCase() === "system"
+              ? "system"
+              : "user",
+        content: message.content,
+        timestamp: message.createdAt,
+      }))
+    );
+    setStatusData(response.data);
   };
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div>
         <h1 className="text-2xl font-bold">Test Simulator</h1>
-        <p className="text-muted-foreground mt-1">
-          Simulate WhatsApp conversations and AI calls to test your pipeline
-          without real API traffic.
+        <p className="mt-1 text-muted-foreground">
+          Run safe development-only WhatsApp, sequence, and Vapi simulations
+          before touching real client traffic.
         </p>
       </div>
 
-      {/* Workspace ID */}
-      <div className="bg-card rounded-xl border border-border p-4">
-        <label className="text-sm font-medium text-foreground mb-1.5 block">
+      <div className="rounded-xl border border-border bg-card p-4">
+        <label className="mb-1.5 block text-sm font-medium text-foreground">
           Workspace ID
         </label>
         <input
           type="text"
-          className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          placeholder="Paste your workspace ID here (from Settings or URL)"
+          className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+          placeholder="Paste your workspace ID from Settings or the dashboard URL"
           value={workspaceId}
-          onChange={(e) => setWorkspaceId(e.target.value)}
+          onChange={(event) => setWorkspaceId(event.target.value)}
         />
-        <p className="text-xs text-muted-foreground mt-1">
-          Find this in Settings → Workspace tab, or in the URL of your
-          dashboard.
+        <p className="mt-1 text-xs text-muted-foreground">
+          The sequence smoke tests can auto-pick the earliest workspace when
+          this is left blank, but using the exact workspace ID is safer.
         </p>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-1 p-1 bg-muted rounded-lg w-fit">
+      <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
         {[
           { id: "conversation", label: "Demo Conversation", icon: MessageSquare },
           { id: "single", label: "Single Message", icon: Send },
           { id: "call", label: "AI Call", icon: PhoneCall },
+          { id: "sequence", label: "Sequence Smoke Tests", icon: Workflow },
           { id: "status", label: "Check Status", icon: Eye },
         ].map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors ${
+            type="button"
+            onClick={() => setActiveTab(tab.id as TestTab)}
+            className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors ${
               activeTab === tab.id
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -251,379 +305,259 @@ export default function TestSimulatorPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left Panel — Controls */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="space-y-4">
-          {/* Demo Conversation Tab */}
           {activeTab === "conversation" && (
-            <div className="bg-card rounded-xl border border-border p-6 space-y-4">
-              <h2 className="font-semibold text-lg">Run Demo Conversation</h2>
-              <p className="text-sm text-muted-foreground">
-                Send a pre-built multi-message scenario. Each message triggers
-                the AI qualification pipeline.
-              </p>
-
+            <Panel
+              title="Run Demo Conversation"
+              description="Sends a multi-message lead scenario through the inbound WhatsApp qualification path."
+            >
               <div className="space-y-3">
-                {SCENARIOS.map((s) => (
+                {SCENARIOS.map((scenario) => (
                   <button
-                    key={s.id}
-                    onClick={() => setSelectedScenario(s.id)}
-                    className={`w-full text-left p-3 rounded-lg border transition-colors ${
-                      selectedScenario === s.id
+                    key={scenario.id}
+                    type="button"
+                    onClick={() => setSelectedScenario(scenario.id)}
+                    className={`w-full rounded-lg border p-3 text-left transition-colors ${
+                      selectedScenario === scenario.id
                         ? "border-primary bg-primary/5 ring-1 ring-primary/20"
                         : "border-border hover:border-muted-foreground/30"
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="text-xl">{s.icon}</span>
-                      <div>
-                        <div className="font-medium text-sm">{s.label}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {s.description}
-                        </div>
-                      </div>
+                    <div className="text-sm font-medium">{scenario.label}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {scenario.description}
                     </div>
                   </button>
                 ))}
               </div>
 
-              <button
+              <PrimaryButton
                 onClick={runDemoConversation}
                 disabled={loading || !workspaceId}
-                className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                loading={loading}
+                icon={Play}
               >
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
                 Run Scenario
-              </button>
-            </div>
+              </PrimaryButton>
+            </Panel>
           )}
 
-          {/* Single Message Tab */}
           {activeTab === "single" && (
-            <div className="bg-card rounded-xl border border-border p-6 space-y-4">
-              <h2 className="font-semibold text-lg">Send Single Message</h2>
-              <p className="text-sm text-muted-foreground">
-                Simulate a single incoming WhatsApp message from a lead.
-              </p>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-sm font-medium mb-1 block">
-                    Phone Number
-                  </label>
+            <Panel
+              title="Send Single Message"
+              description="Simulates one incoming WhatsApp message from a lead."
+            >
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <Field label="Phone Number">
                   <input
                     type="text"
                     className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                     value={singlePhone}
-                    onChange={(e) => setSinglePhone(e.target.value)}
+                    onChange={(event) => setSinglePhone(event.target.value)}
                   />
-                </div>
-                <div>
-                  <label className="text-sm font-medium mb-1 block">Name</label>
+                </Field>
+                <Field label="Name">
                   <input
                     type="text"
                     className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                     value={singleName}
-                    onChange={(e) => setSingleName(e.target.value)}
+                    onChange={(event) => setSingleName(event.target.value)}
                   />
-                </div>
+                </Field>
               </div>
 
-              <div>
-                <label className="text-sm font-medium mb-1 block">
-                  Message
-                </label>
+              <Field label="Message">
                 <textarea
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm min-h-[80px] resize-y"
-                  placeholder="Type a message as if you're a lead..."
+                  className="min-h-[90px] w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                  placeholder="Type the lead message here"
                   value={singleMessage}
-                  onChange={(e) => setSingleMessage(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
+                  onChange={(event) => setSingleMessage(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
                       sendSingleMessage();
                     }
                   }}
                 />
-              </div>
+              </Field>
 
-              <button
+              <PrimaryButton
                 onClick={sendSingleMessage}
                 disabled={loading || !workspaceId || !singleMessage.trim()}
-                className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                loading={loading}
+                icon={Send}
               >
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-4 w-4" />
-                )}
                 Send Message
-              </button>
-            </div>
+              </PrimaryButton>
+            </Panel>
           )}
 
-          {/* AI Call Tab */}
           {activeTab === "call" && (
-            <div className="bg-card rounded-xl border border-border p-6 space-y-4">
-              <h2 className="font-semibold text-lg">Simulate AI Call</h2>
-              <p className="text-sm text-muted-foreground">
-                Simulate Vapi AI call webhook events (call started → ended →
-                analyzed).
-              </p>
-
-              <div>
-                <label className="text-sm font-medium mb-1 block">
-                  Lead ID (optional)
-                </label>
+            <Panel
+              title="Simulate AI Call"
+              description="Fires Vapi webhook lifecycle events without creating live phone traffic."
+            >
+              <Field label="Lead ID">
                 <input
                   type="text"
                   className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
-                  placeholder="Leave empty to use most recent lead"
+                  placeholder="Leave blank to use the latest lead in the workspace"
                   value={callLeadId}
-                  onChange={(e) => setCallLeadId(e.target.value)}
+                  onChange={(event) => setCallLeadId(event.target.value)}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="text-sm font-medium mb-1 block">
-                  Call Event
-                </label>
-                <div className="flex gap-2">
+              <div className="space-y-2">
+                <div className="text-sm font-medium">Call Event</div>
+                <div className="flex flex-wrap gap-2">
                   {(
                     ["call_started", "call_ended", "call_analyzed"] as const
-                  ).map((evt) => (
+                  ).map((eventName) => (
                     <button
-                      key={evt}
-                      onClick={() => setCallEvent(evt)}
-                      className={`flex-1 text-center px-3 py-2 rounded-lg border text-sm font-medium transition-colors ${
-                        callEvent === evt
+                      key={eventName}
+                      type="button"
+                      onClick={() => setCallEvent(eventName)}
+                      className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
+                        callEvent === eventName
                           ? "border-primary bg-primary/5 text-primary"
-                          : "border-border text-muted-foreground hover:border-muted-foreground/30"
+                          : "border-border text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      {evt === "call_started" && "📞 Started"}
-                      {evt === "call_ended" && "📴 Ended"}
-                      {evt === "call_analyzed" && "📊 Analyzed"}
+                      {eventName.replace("call_", "").replace("_", " ")}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-muted/50 text-xs text-muted-foreground">
-                <strong>Flow:</strong> Run all 3 events in order (started →
-                ended → analyzed) to simulate a complete call lifecycle.
+              <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+                Run all three events in order if you want a manual full call
+                lifecycle test. The sequence smoke test below already covers the
+                AI-call orchestration path automatically.
               </div>
 
-              <button
+              <PrimaryButton
                 onClick={runCallSimulation}
                 disabled={loading || !workspaceId}
-                className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                loading={loading}
+                icon={PhoneCall}
               >
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <PhoneCall className="h-4 w-4" />
-                )}
                 Fire {callEvent.replace("call_", "").replace("_", " ")} Event
-              </button>
-            </div>
+              </PrimaryButton>
+            </Panel>
           )}
 
-          {/* Status Tab */}
-          {activeTab === "status" && (
-            <div className="bg-card rounded-xl border border-border p-6 space-y-4">
-              <h2 className="font-semibold text-lg">Check Pipeline Status</h2>
-              <p className="text-sm text-muted-foreground">
-                Inspect a lead&apos;s full pipeline state — qualification,
-                conversation, calls, bookings.
-              </p>
+          {activeTab === "sequence" && (
+            <Panel
+              title="Run Sequence Smoke Tests"
+              description="Verifies the three reliability gaps directly: send message, scheduled template send, and AI call."
+            >
+              <div className="space-y-3">
+                {SEQUENCE_FLOWS.map((flow) => (
+                  <button
+                    key={flow.id}
+                    type="button"
+                    onClick={() => setSequenceFlow(flow.id)}
+                    className={`w-full rounded-lg border p-3 text-left transition-colors ${
+                      sequenceFlow === flow.id
+                        ? "border-primary bg-primary/5 ring-1 ring-primary/20"
+                        : "border-border hover:border-muted-foreground/30"
+                    }`}
+                  >
+                    <div className="text-sm font-medium">{flow.label}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {flow.description}
+                    </div>
+                  </button>
+                ))}
+              </div>
 
-              <div>
-                <label className="text-sm font-medium mb-1 block">
-                  Lead ID
-                </label>
+              <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
+                These flows use mock WhatsApp, mock Vapi, mock calendar, and
+                mock CRM credentials seeded into the selected workspace. The
+                result panel will include sequence state, automation state,
+                outbound messages, memory, timeline, and provider events.
+              </div>
+
+              <PrimaryButton
+                onClick={runSequenceSmoke}
+                disabled={loading}
+                loading={loading}
+                icon={Workflow}
+              >
+                Run {sequenceFlow === "all" ? "All Smoke Tests" : "Smoke Test"}
+              </PrimaryButton>
+            </Panel>
+          )}
+
+          {activeTab === "status" && (
+            <Panel
+              title="Check Pipeline Status"
+              description="Inspect lead-level orchestration state or workspace-wide simulator activity."
+            >
+              <Field label="Lead ID">
                 <input
                   type="text"
                   className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
-                  placeholder="Paste lead ID (auto-filled after simulation)"
+                  placeholder="Paste a lead ID, or leave blank to inspect the whole workspace"
                   value={statusLeadId}
-                  onChange={(e) => setStatusLeadId(e.target.value)}
+                  onChange={(event) => setStatusLeadId(event.target.value)}
                 />
-              </div>
+              </Field>
 
-              <button
+              <PrimaryButton
                 onClick={checkStatus}
                 disabled={loading || (!statusLeadId && !workspaceId)}
-                className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+                loading={loading}
+                icon={Search}
               >
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Search className="h-4 w-4" />
-                )}
                 Check Status
-              </button>
+              </PrimaryButton>
 
-              {/* Status Results */}
-              {statusData && (
-                <div className="space-y-3 mt-4">
-                  {statusData.lead && (
-                    <div className="p-4 rounded-lg border border-border bg-background">
-                      <h3 className="font-medium text-sm mb-2">Lead</h3>
-                      <div className="grid grid-cols-2 gap-2 text-sm">
-                        <div>
-                          <span className="text-muted-foreground">Name:</span>{" "}
-                          {statusData.lead.name || "—"}
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Phone:</span>{" "}
-                          {statusData.lead.phone}
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Score:</span>{" "}
-                          <span className="font-mono font-bold">
-                            {statusData.lead.score}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Status:</span>{" "}
-                          <StatusBadge status={statusData.lead.status} />
-                        </div>
-                        {statusData.lead.email && (
-                          <div className="col-span-2">
-                            <span className="text-muted-foreground">Email:</span>{" "}
-                            {statusData.lead.email}
-                          </div>
-                        )}
-                        {statusData.lead.company && (
-                          <div className="col-span-2">
-                            <span className="text-muted-foreground">
-                              Company:
-                            </span>{" "}
-                            {statusData.lead.company}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {statusData.calls?.length > 0 && (
-                    <div className="p-4 rounded-lg border border-border bg-background">
-                      <h3 className="font-medium text-sm mb-2">Calls</h3>
-                      {statusData.calls.map((c: any) => (
-                        <div
-                          key={c.id}
-                          className="flex justify-between items-center text-sm py-1"
-                        >
-                          <span className="font-mono text-xs text-muted-foreground">
-                            {c.providerCallId?.slice(0, 16)}...
-                          </span>
-                          <StatusBadge status={c.status} />
-                          {c.duration && (
-                            <span className="text-muted-foreground">
-                              {c.duration}s
-                            </span>
-                          )}
-                          {c.outcome && <StatusBadge status={c.outcome} />}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {statusData.sequences?.length > 0 && (
-                    <div className="p-4 rounded-lg border border-border bg-background">
-                      <h3 className="font-medium text-sm mb-2">Sequences</h3>
-                      {statusData.sequences.map((s: any, i: number) => (
-                        <div key={i} className="text-sm">
-                          {s.sequenceName} — <StatusBadge status={s.status} />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {statusData.summary && (
-                    <div className="p-4 rounded-lg border border-border bg-background">
-                      <h3 className="font-medium text-sm mb-2">
-                        Workspace Summary
-                      </h3>
-                      <div className="grid grid-cols-2 gap-2 text-sm">
-                        <div>
-                          Leads:{" "}
-                          <span className="font-bold">
-                            {statusData.summary.leadCount}
-                          </span>
-                        </div>
-                        <div>
-                          Conversations:{" "}
-                          <span className="font-bold">
-                            {statusData.summary.conversationCount}
-                          </span>
-                        </div>
-                        <div>
-                          Messages:{" "}
-                          <span className="font-bold">
-                            {statusData.summary.messageCount}
-                          </span>
-                        </div>
-                        <div>
-                          Calls:{" "}
-                          <span className="font-bold">
-                            {statusData.summary.callCount}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+              {statusData && <StatusSummary data={statusData} />}
+            </Panel>
           )}
         </div>
 
-        {/* Right Panel — Results */}
         <div className="space-y-4">
-          {/* Conversation View */}
           {conversationLog.length > 0 && (
-            <div className="bg-card rounded-xl border border-border overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                <h3 className="font-semibold text-sm flex items-center gap-2">
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold">
                   <MessageSquare className="h-4 w-4" />
                   Conversation Preview
                 </h3>
                 <button
+                  type="button"
                   onClick={refreshConversation}
                   disabled={!statusLeadId}
-                  className="text-xs flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                  className="flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
                 >
                   <RefreshCw className="h-3 w-3" />
-                  Refresh (load AI replies)
+                  Refresh
                 </button>
               </div>
-              <div className="p-4 space-y-3 max-h-[500px] overflow-y-auto">
-                {conversationLog.map((msg, i) => (
+              <div className="max-h-[520px] space-y-3 overflow-y-auto p-4">
+                {conversationLog.map((message, index) => (
                   <div
-                    key={i}
+                    key={`${message.timestamp}-${index}`}
                     className={`flex ${
-                      msg.role === "user" ? "justify-end" : "justify-start"
+                      message.role === "user" ? "justify-end" : "justify-start"
                     }`}
                   >
                     <div
-                      className={`max-w-[80%] px-3 py-2 rounded-xl text-sm ${
-                        msg.role === "user"
-                          ? "bg-primary text-primary-foreground rounded-br-sm"
-                          : "bg-muted text-foreground rounded-bl-sm"
+                      className={`max-w-[80%] rounded-xl px-3 py-2 text-sm ${
+                        message.role === "user"
+                          ? "rounded-br-sm bg-primary text-primary-foreground"
+                          : "rounded-bl-sm bg-muted text-foreground"
                       }`}
                     >
-                      {msg.role !== "user" && (
-                        <div className="text-xs font-medium mb-1 opacity-70">
-                          AI Assistant
+                      {message.role !== "user" && (
+                        <div className="mb-1 text-xs font-medium opacity-70">
+                          {message.role === "assistant" ? "AI Assistant" : "System"}
                         </div>
                       )}
-                      {msg.content}
+                      {message.content}
                     </div>
                   </div>
                 ))}
@@ -631,43 +565,39 @@ export default function TestSimulatorPage() {
             </div>
           )}
 
-          {/* Raw Result */}
           {result && (
-            <div className="bg-card rounded-xl border border-border overflow-hidden">
-              <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
+            <div className="overflow-hidden rounded-xl border border-border bg-card">
+              <div className="flex items-center gap-2 border-b border-border px-4 py-3">
                 {result.success ? (
                   <CheckCircle2 className="h-4 w-4 text-green-500" />
                 ) : (
                   <XCircle className="h-4 w-4 text-red-500" />
                 )}
-                <h3 className="font-semibold text-sm">
-                  {result.success ? "Simulation Result" : "Error"}
+                <h3 className="text-sm font-semibold">
+                  {result.success ? "Simulation Result" : "Simulation Error"}
                 </h3>
               </div>
-              <pre className="p-4 text-xs overflow-auto max-h-[400px] bg-muted/30 font-mono whitespace-pre-wrap">
+              <pre className="max-h-[520px] overflow-auto whitespace-pre-wrap bg-muted/30 p-4 text-xs font-mono">
                 {JSON.stringify(result, null, 2)}
               </pre>
             </div>
           )}
 
-          {/* Empty State */}
           {!result && conversationLog.length === 0 && (
-            <div className="bg-card rounded-xl border border-border p-8 text-center">
-              <AlertTriangle className="h-8 w-8 text-muted-foreground/50 mx-auto mb-3" />
+            <div className="rounded-xl border border-border bg-card p-8 text-center">
+              <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-muted-foreground/50" />
               <h3 className="font-medium text-muted-foreground">
                 No simulation run yet
               </h3>
-              <p className="text-sm text-muted-foreground/70 mt-1 max-w-sm mx-auto">
-                Enter your workspace ID above and run a demo scenario to test
-                your WhatsApp → AI qualification → response pipeline.
+              <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground/70">
+                Start with a demo conversation or run the sequence smoke tests to
+                verify the system without touching real providers.
               </p>
-              <div className="mt-4 text-xs text-muted-foreground/50 space-y-1">
-                <p>Prerequisites:</p>
-                <ul className="list-disc list-inside">
-                  <li>Database migrated (npx prisma db push)</li>
-                  <li>At least one workspace created</li>
-                  <li>AI config with API key (for full pipeline)</li>
-                </ul>
+              <div className="mt-4 space-y-1 text-xs text-muted-foreground/60">
+                <p>Recommended order:</p>
+                <p>1. Demo conversation</p>
+                <p>2. Sequence smoke tests</p>
+                <p>3. Lead status inspection</p>
               </div>
             </div>
           )}
@@ -677,8 +607,343 @@ export default function TestSimulatorPage() {
   );
 }
 
+function Panel({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-4 rounded-xl border border-border bg-card p-6">
+      <div>
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-sm font-medium">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function PrimaryButton({
+  onClick,
+  disabled,
+  loading,
+  icon: Icon,
+  children,
+}: {
+  onClick: () => void;
+  disabled: boolean;
+  loading: boolean;
+  icon: ComponentType<{ className?: string }>;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Icon className="h-4 w-4" />}
+      {children}
+    </button>
+  );
+}
+
+function StatusSummary({ data }: { data: any }) {
+  return (
+    <div className="space-y-3">
+      {data.lead && (
+        <StatusCard title="Lead">
+          <TwoColumnRow label="Name" value={data.lead.name || "-"} />
+          <TwoColumnRow label="Phone" value={data.lead.phone || "-"} />
+          <TwoColumnRow
+            label="Status"
+            value={<StatusBadge status={data.lead.status} />}
+          />
+          <TwoColumnRow
+            label="Score"
+            value={typeof data.lead.score === "number" ? data.lead.score : "-"}
+          />
+          {data.lead.email && <TwoColumnRow label="Email" value={data.lead.email} />}
+          {data.lead.company && (
+            <TwoColumnRow label="Company" value={data.lead.company} />
+          )}
+        </StatusCard>
+      )}
+
+      {data.automationState && (
+        <StatusCard title="Automation State">
+          <TwoColumnRow
+            label="Status"
+            value={<StatusBadge status={data.automationState.status} />}
+          />
+          <TwoColumnRow
+            label="Current Step"
+            value={data.automationState.currentStepKey || "-"}
+          />
+          <TwoColumnRow
+            label="Handoff Reason"
+            value={data.automationState.handoffReason || "-"}
+          />
+          <TwoColumnRow
+            label="Reply Required"
+            value={data.automationState.replyRequired ? "Yes" : "No"}
+          />
+        </StatusCard>
+      )}
+
+      {data.memory && (
+        <StatusCard title="Lead Memory">
+          <TwoColumnRow
+            label="Latest Intent"
+            value={data.memory.latestUserIntent || "-"}
+          />
+          <TwoColumnRow
+            label="Next Best Action"
+            value={data.memory.nextBestAction || "-"}
+          />
+          <TwoColumnRow
+            label="Last Channel"
+            value={data.memory.lastChannel || "-"}
+          />
+          <div className="text-xs text-muted-foreground">
+            {data.memory.summary || "No summary stored yet."}
+          </div>
+        </StatusCard>
+      )}
+
+      {Array.isArray(data.outboundMessages) && data.outboundMessages.length > 0 && (
+        <StatusCard title="Outbound Messages">
+          <div className="space-y-2 text-sm">
+            {data.outboundMessages.slice(0, 5).map((message: any) => (
+              <div key={message.id} className="rounded-lg bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium">{message.sendMode}</span>
+                  <StatusBadge status={message.status} />
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {message.content}
+                </div>
+              </div>
+            ))}
+          </div>
+        </StatusCard>
+      )}
+
+      {Array.isArray(data.calls) && data.calls.length > 0 && (
+        <StatusCard title="Calls">
+          <div className="space-y-2 text-sm">
+            {data.calls.map((call: any) => (
+              <div key={call.id} className="rounded-lg bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-xs">{call.providerCallId}</span>
+                  <StatusBadge status={call.status} />
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  Outcome: {call.outcome || "-"}
+                </div>
+                {call.summary && (
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    {call.summary}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </StatusCard>
+      )}
+
+      {Array.isArray(data.sequences) && data.sequences.length > 0 && (
+        <StatusCard title="Sequences">
+          <div className="space-y-2 text-sm">
+            {data.sequences.map((sequence: any) => (
+              <div key={`${sequence.sequenceId}-${sequence.startedAt}`} className="rounded-lg bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium">{sequence.sequenceName}</span>
+                  <StatusBadge status={sequence.status} />
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  Current node: {sequence.currentNodeId || "-"}
+                </div>
+              </div>
+            ))}
+          </div>
+        </StatusCard>
+      )}
+
+      {Array.isArray(data.timeline) && data.timeline.length > 0 && (
+        <StatusCard title="Timeline">
+          <div className="space-y-2 text-sm">
+            {data.timeline.slice(0, 6).map((event: any) => (
+              <div key={event.id} className="rounded-lg bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium">{event.type}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {new Date(event.occurredAt).toLocaleString()}
+                  </span>
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {event.summary}
+                </div>
+              </div>
+            ))}
+          </div>
+        </StatusCard>
+      )}
+
+      {Array.isArray(data.automationJobs) && data.automationJobs.length > 0 && (
+        <StatusCard title="Automation Jobs">
+          <div className="space-y-2 text-sm">
+            {data.automationJobs.slice(0, 6).map((job: any) => (
+              <div key={job.id} className="rounded-lg bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium">{job.type}</span>
+                  <StatusBadge status={job.status} />
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  Attempts: {job.attempts} / {job.maxAttempts}
+                </div>
+              </div>
+            ))}
+          </div>
+        </StatusCard>
+      )}
+
+      {Array.isArray(data.providerEvents) && data.providerEvents.length > 0 && (
+        <StatusCard title="Provider Events">
+          <div className="space-y-2 text-sm">
+            {data.providerEvents.slice(0, 6).map((event: any) => (
+              <div key={event.id} className="rounded-lg bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium">
+                    {event.provider} / {event.eventType}
+                  </span>
+                  <StatusBadge status={event.processStatus} />
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {event.externalEventId}
+                </div>
+              </div>
+            ))}
+          </div>
+        </StatusCard>
+      )}
+
+      {data.summary && (
+        <StatusCard title="Workspace Summary">
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <StatItem label="Leads" value={data.summary.leadCount} />
+            <StatItem label="Conversations" value={data.summary.conversationCount} />
+            <StatItem label="Messages" value={data.summary.messageCount} />
+            <StatItem label="Calls" value={data.summary.callCount} />
+            <StatItem label="Outbound" value={data.summary.outboundMessageCount} />
+            <StatItem label="Handoffs" value={data.summary.handoffCount} />
+          </div>
+        </StatusCard>
+      )}
+
+      {Array.isArray(data.recentJobs) && data.recentJobs.length > 0 && (
+        <StatusCard title="Recent Workspace Jobs">
+          <div className="space-y-2 text-sm">
+            {data.recentJobs.slice(0, 6).map((job: any) => (
+              <div key={job.id} className="rounded-lg bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-medium">{job.type}</span>
+                  <StatusBadge status={job.status} />
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  Attempts: {job.attempts} / {job.maxAttempts}
+                </div>
+              </div>
+            ))}
+          </div>
+        </StatusCard>
+      )}
+
+      {Array.isArray(data.recentProviderEvents) &&
+        data.recentProviderEvents.length > 0 && (
+          <StatusCard title="Recent Workspace Provider Events">
+            <div className="space-y-2 text-sm">
+              {data.recentProviderEvents.slice(0, 6).map((event: any) => (
+                <div key={event.id} className="rounded-lg bg-muted/40 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-medium">
+                      {event.provider} / {event.eventType}
+                    </span>
+                    <StatusBadge status={event.processStatus} />
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    {event.externalEventId}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </StatusCard>
+        )}
+    </div>
+  );
+}
+
+function StatusCard({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border border-border bg-background p-4">
+      <h3 className="mb-2 text-sm font-medium">{title}</h3>
+      <div className="space-y-2">{children}</div>
+    </div>
+  );
+}
+
+function TwoColumnRow({
+  label,
+  value,
+}: {
+  label: string;
+  value: ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="text-right">{value}</span>
+    </div>
+  );
+}
+
+function StatItem({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-lg bg-muted/40 p-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 text-lg font-semibold">{value}</div>
+    </div>
+  );
+}
+
 function StatusBadge({ status }: { status: string }) {
-  const colors: Record<string, string> = {
+  const palette: Record<string, string> = {
     NEW: "bg-blue-100 text-blue-700",
     QUALIFYING: "bg-yellow-100 text-yellow-700",
     QUALIFIED: "bg-green-100 text-green-700",
@@ -686,19 +951,24 @@ function StatusBadge({ status }: { status: string }) {
     NOT_INTERESTED: "bg-gray-100 text-gray-600",
     BOOKED: "bg-purple-100 text-purple-700",
     CONVERTED: "bg-green-200 text-green-800",
-    LOST: "bg-red-100 text-red-700",
     ACTIVE: "bg-green-100 text-green-700",
+    WAITING_FOR_REPLY: "bg-amber-100 text-amber-700",
+    WAITING_FOR_CALL_RESULT: "bg-orange-100 text-orange-700",
+    HANDOFF_REQUIRED: "bg-red-100 text-red-700",
     COMPLETED: "bg-blue-100 text-blue-700",
     PAUSED: "bg-yellow-100 text-yellow-700",
     INITIATED: "bg-gray-100 text-gray-600",
     IN_PROGRESS: "bg-yellow-100 text-yellow-700",
     FAILED: "bg-red-100 text-red-700",
+    SENT: "bg-blue-100 text-blue-700",
+    DELIVERED: "bg-green-100 text-green-700",
+    READ: "bg-emerald-100 text-emerald-700",
   };
 
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-        colors[status] || "bg-gray-100 text-gray-600"
+      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+        palette[status] || "bg-gray-100 text-gray-600"
       }`}
     >
       {status}

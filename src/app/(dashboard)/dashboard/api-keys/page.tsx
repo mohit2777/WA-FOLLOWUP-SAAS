@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import {
+  AlertCircle,
   Key,
   Plus,
   Trash2,
@@ -30,21 +32,24 @@ export default function ApiKeysPage() {
   const [creating, setCreating] = useState(false);
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    loadKeys();
+    void loadKeys();
   }, []);
 
   async function loadKeys() {
     setLoading(true);
+    setError("");
     try {
       const res = await fetch("/api/api-keys");
-      if (res.ok) {
-        const data = await res.json();
-        setKeys(data.keys || []);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to load API keys");
       }
+      setKeys(data.keys || []);
     } catch (e) {
-      console.error("Failed to load API keys", e);
+      setError(e instanceof Error ? e.message : "Failed to load API keys");
     } finally {
       setLoading(false);
     }
@@ -68,12 +73,13 @@ export default function ApiKeysPage() {
         setKeys((k) => [data.key, ...k]);
         setNewKeyName("");
         setShowCreate(false);
+        toast.success("API key created");
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to create key");
+        throw new Error(err.error || "Failed to create key");
       }
     } catch (e) {
-      console.error("Failed to create API key", e);
+      toast.error(e instanceof Error ? e.message : "Failed to create API key");
     } finally {
       setCreating(false);
     }
@@ -85,9 +91,13 @@ export default function ApiKeysPage() {
       const res = await fetch(`/api/api-keys?id=${keyId}`, { method: "DELETE" });
       if (res.ok) {
         setKeys((k) => k.filter((x) => x.id !== keyId));
+        toast.success("API key revoked");
+      } else {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to revoke API key");
       }
     } catch (e) {
-      console.error("Failed to delete API key", e);
+      toast.error(e instanceof Error ? e.message : "Failed to delete API key");
     }
   }
 
@@ -95,6 +105,7 @@ export default function ApiKeysPage() {
     if (newlyCreatedKey) {
       navigator.clipboard.writeText(newlyCreatedKey);
       setCopied(true);
+      toast.success("API key copied");
       setTimeout(() => setCopied(false), 2000);
     }
   }
@@ -114,13 +125,32 @@ export default function ApiKeysPage() {
           <h1 className="text-2xl font-bold">API Keys</h1>
           <p className="text-gray-500 mt-1">Manage API keys for programmatic access</p>
         </div>
-        <button
-          onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-black text-white rounded-lg hover:bg-gray-800 text-sm font-medium"
-        >
-          <Plus className="h-4 w-4" /> Create Key
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => void loadKeys()}
+            className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium hover:bg-accent"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Refresh
+          </button>
+          <button
+            onClick={() => setShowCreate(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-black text-white rounded-lg hover:bg-gray-800 text-sm font-medium"
+          >
+            <Plus className="h-4 w-4" /> Create Key
+          </button>
+        </div>
       </div>
+
+      {error ? (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-medium">API keys could not be loaded</p>
+            <p>{error}</p>
+          </div>
+        </div>
+      ) : null}
 
       {/* Newly Created Key Banner */}
       {newlyCreatedKey && (

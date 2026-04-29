@@ -15,9 +15,10 @@ export interface QualificationResult {
   };
   nextAction: "BOOK_CALL" | "FOLLOW_UP" | "DISQUALIFY" | "ASK_MORE";
   suggestedResponse: string;
+  assetId?: string | null;
 }
 
-const QUALIFICATION_SYSTEM_PROMPT = `You are an expert lead qualification assistant for a business. Your job is to:
+export const DEFAULT_QUALIFICATION_SYSTEM_PROMPT = `You are an expert lead qualification assistant for a business. Your job is to:
 1. Engage naturally with potential leads who message via WhatsApp
 2. Qualify them based on their needs, budget, timeline, and fit
 3. Extract key information during the conversation
@@ -30,6 +31,7 @@ CONVERSATION RULES:
 - Ask one question at a time
 - Use the knowledge base context to answer product/service questions accurately
 - If asked something not in the knowledge base, be honest and offer to connect them with a team member
+- If an image would help the lead understand the offer or build trust, choose one assetId from the provided asset catalog. Otherwise return null.
 
 After each user message, analyze the conversation and provide your assessment as JSON.
 
@@ -48,7 +50,8 @@ RESPONSE FORMAT (always respond with valid JSON):
     "objections": ["<list of objections>"]
   },
   "nextAction": "BOOK_CALL" | "FOLLOW_UP" | "DISQUALIFY" | "ASK_MORE",
-  "suggestedResponse": "<the WhatsApp message to send to the lead>"
+  "suggestedResponse": "<the WhatsApp message to send to the lead>",
+  "assetId": "<one asset id from catalog or null>"
 }`;
 
 export async function qualifyLead(
@@ -59,7 +62,7 @@ export async function qualifyLead(
   knowledgeContext: string,
   customPrompt?: string
 ): Promise<QualificationResult> {
-  const systemPrompt = `${customPrompt || QUALIFICATION_SYSTEM_PROMPT}
+  const systemPrompt = `${customPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT}
 
 KNOWLEDGE BASE CONTEXT:
 ${knowledgeContext || "No knowledge base configured yet. Answer based on general business context."}`;
@@ -93,6 +96,7 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
       extractedInfo: {},
       nextAction: "ASK_MORE",
       suggestedResponse: response.content,
+      assetId: null,
     };
   }
 }

@@ -4,6 +4,8 @@ import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { formatKnowledgeMatches, searchKnowledgeBaseDetailed } from "@/lib/ai/rag";
 import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
 import { verifyVapiRequest } from "@/lib/vapi";
+import { prisma } from "@/lib/db";
+import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
 
 type VapiToolCall = {
   id?: string;
@@ -62,6 +64,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "workspaceId missing from call metadata" }, { status: 400 });
   }
 
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { metadata: true },
+  });
+  const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+  if (!architecture.vapiVoice.allowKnowledgeBaseTool) {
+    return NextResponse.json({
+      results: toolCallsToDisabledResults(message.toolCallList, "lookupKnowledgeBase", "Knowledge lookup tool is disabled for this workspace."),
+    });
+  }
+
   const embeddingApiKey = await resolveEmbeddingApiKey(workspaceId);
   const toolCalls: VapiToolCall[] = Array.isArray(message.toolCallList)
     ? message.toolCallList
@@ -103,4 +116,23 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ results });
+}
+
+function toolCallsToDisabledResults(
+  input: unknown,
+  toolName: string,
+  message: string
+) {
+  const toolCalls: VapiToolCall[] = Array.isArray(input) ? input : [];
+  return toolCalls
+    .filter((toolCall) => toolCall.name === toolName)
+    .map((toolCall) => ({
+      name: toolName,
+      toolCallId: toolCall.id,
+      result: {
+        matches: [],
+        context: "",
+        error: message,
+      },
+    }));
 }

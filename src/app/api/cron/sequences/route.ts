@@ -4,8 +4,9 @@ import { Prisma } from "@prisma/client";
 import { executeSequenceNode } from "@/lib/services/pipeline";
 import { createWhatsAppClient } from "@/lib/whatsapp";
 import { buildUnifiedContext } from "@/lib/ai/context";
-import { generateFollowUp } from "@/lib/ai/follow-up";
+import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
 import type { LLMProvider } from "@/lib/ai/llm";
+import { sendBusinessAssetMessage } from "@/lib/business-assets";
 import {
   isWithin24HourWindow,
   generateTemplateVariables,
@@ -14,6 +15,12 @@ import {
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { completeAutomationJob, failAutomationJob, leaseDueAutomationJobs, touchLeadAutomationState } from "@/lib/automation/jobs";
 import { processAutomationJob } from "@/lib/automation/process";
+import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
+import { createCorrelationId, createLogger } from "@/lib/logging";
+import {
+  getWorkspaceAgentArchitecture,
+  getWorkspaceBusinessProfile,
+} from "@/lib/workspace-profile";
 
 /**
  * Cron endpoint to process scheduled sequence nodes (WAIT delays).
@@ -25,6 +32,11 @@ import { processAutomationJob } from "@/lib/automation/process";
  * Authorization: Bearer CRON_SECRET
  */
 export async function GET(req: NextRequest) {
+  const requestId = createCorrelationId("sequence_cron");
+  const logger = createLogger({
+    component: "sequenceCron",
+    requestId,
+  });
   // Verify cron secret via Authorization header (falls back to query param for backwards compat)
   const authHeader = req.headers.get("authorization");
   const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
@@ -32,22 +44,74 @@ export async function GET(req: NextRequest) {
   const secret = bearerToken || queryKey;
 
   if (secret !== process.env.CRON_SECRET) {
+    logger.warn("cron.sequences.unauthorized");
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const timer = logger.startTimer("cron.sequences.run");
   try {
-    // Find all active enrollments with a scheduled node that's due
     const now = new Date();
-
-    const enrollments = await prisma.sequenceEnrollment.findMany({
-      where: {
-        status: "ACTIVE",
-        metadata: { not: Prisma.DbNull },
-      },
-      include: {
-        lead: { select: { id: true, workspaceId: true, status: true, whatsappPhone: true, name: true, whatsappName: true, company: true } },
-      },
+    const sequenceBatchSize = Number(
+      process.env.SEQUENCE_CRON_BATCH_SIZE || "25"
+    );
+    const automationJobBatchSize = Number(
+      process.env.AUTOMATION_JOB_BATCH_SIZE || "50"
+    );
+    logger.info("cron.sequences.started", {
+      now,
+      sequenceBatchSize,
+      automationJobBatchSize,
     });
+
+    const dueEnrollmentRows = await prisma.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`
+        SELECT id
+        FROM "SequenceEnrollment"
+        WHERE status = 'ACTIVE'
+          AND metadata IS NOT NULL
+          AND jsonb_typeof(metadata) = 'object'
+          AND NULLIF(metadata->>'scheduledNodeId', '') IS NOT NULL
+          AND NULLIF(metadata->>'executeAt', '') IS NOT NULL
+          AND (metadata->>'executeAt')::timestamptz <= NOW()
+        ORDER BY (metadata->>'executeAt')::timestamptz ASC
+        LIMIT ${sequenceBatchSize}
+      `
+    );
+
+    const dueEnrollmentIds = dueEnrollmentRows.map((row) => row.id);
+    logger.info("cron.sequences.dueEnrollmentsFetched", {
+      dueEnrollmentCount: dueEnrollmentIds.length,
+      dueEnrollmentIds,
+    });
+    const enrollments = dueEnrollmentIds.length
+      ? await prisma.sequenceEnrollment.findMany({
+          where: {
+            id: { in: dueEnrollmentIds },
+          },
+          include: {
+            lead: {
+              select: {
+                id: true,
+                workspaceId: true,
+                status: true,
+                whatsappPhone: true,
+                name: true,
+                whatsappName: true,
+                company: true,
+              },
+            },
+          },
+        })
+      : [];
+
+    const enrollmentOrder = new Map(
+      dueEnrollmentIds.map((id, index) => [id, index] as const)
+    );
+    enrollments.sort(
+      (left, right) =>
+        (enrollmentOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+        (enrollmentOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+    );
 
     let processed = 0;
 
@@ -81,6 +145,9 @@ export async function GET(req: NextRequest) {
       }
 
       // Handle scheduled message nodes — send the message before advancing
+      let deliveryFailedReason: string | null = null;
+      let deliverySucceeded = false;
+
       if (meta.scheduledMessage || meta.scheduledTemplateId) {
         try {
           const waConfig = await prisma.whatsAppConfig.findUnique({
@@ -88,7 +155,10 @@ export async function GET(req: NextRequest) {
           });
           if (waConfig) {
             const aiConfig = await prisma.aIConfig.findUnique({ where: { workspaceId: lead.workspaceId } });
-            const workspace = await prisma.workspace.findUnique({ where: { id: lead.workspaceId }, select: { name: true } });
+            const workspace = await prisma.workspace.findUnique({
+              where: { id: lead.workspaceId },
+              select: { name: true, metadata: true },
+            });
 
             // --- Template-based sending ---
             if (meta.scheduledTemplateId) {
@@ -129,17 +199,19 @@ export async function GET(req: NextRequest) {
                   where: { leadId: lead.id, workspaceId: lead.workspaceId },
                   orderBy: { updatedAt: "desc" },
                 });
-                await createOutboundMessageRecord({
-                  workspaceId: lead.workspaceId,
-                  leadId: lead.id,
-                  conversationId: conversation?.id,
-                  externalMessageId: result.messageId,
-                  templateId: template.id,
-                  templateName: template.name,
-                  sendMode: "scheduled_template",
-                  content: result.sentText || template.bodyText,
-                  variableData: variables,
-                });
+                if (result.success) {
+                  await createOutboundMessageRecord({
+                    workspaceId: lead.workspaceId,
+                    leadId: lead.id,
+                    conversationId: conversation?.id,
+                    externalMessageId: result.messageId,
+                    templateId: template.id,
+                    templateName: template.name,
+                    sendMode: "scheduled_template",
+                    content: result.sentText || template.bodyText,
+                    variableData: variables,
+                  });
+                }
                 if (conversation && result.success) {
                   await prisma.message.create({
                     data: {
@@ -164,9 +236,26 @@ export async function GET(req: NextRequest) {
                       replyRequired: true,
                     },
                   });
+                  deliverySucceeded = true;
                 } else if (!result.success) {
-                  console.error(`Scheduled template send failed for enrollment ${enrollment.id}: ${result.error}`);
+                  logger.error(
+                    "cron.sequences.templateSendFailed",
+                    undefined,
+                    {
+                      enrollmentId: enrollment.id,
+                      leadId: lead.id,
+                      workspaceId: lead.workspaceId,
+                      templateId: template.id,
+                      templateName: template.name,
+                      errorMessage: result.error || null,
+                    }
+                  );
+                  deliveryFailedReason =
+                    result.error || "The scheduled WhatsApp template could not be sent.";
                 }
+              } else {
+                deliveryFailedReason =
+                  "The selected scheduled WhatsApp template no longer exists.";
               }
             } else {
               // --- Legacy free-text sending ---
@@ -174,9 +263,17 @@ export async function GET(req: NextRequest) {
               const within24h = await isWithin24HourWindow(lead.workspaceId, lead.id);
 
               if (!within24h) {
-                console.warn(`Skipping scheduled free-text for enrollment ${enrollment.id}: outside 24h window and no template configured`);
+                logger.warn("cron.sequences.freeTextBlockedOutside24h", {
+                  enrollmentId: enrollment.id,
+                  leadId: lead.id,
+                  workspaceId: lead.workspaceId,
+                });
+                deliveryFailedReason =
+                  "Scheduled free-text cannot be sent outside the 24-hour WhatsApp window without an approved template.";
               } else {
                 let message = meta.scheduledMessage;
+                let assetId: string | null = null;
+                const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
                 if (aiConfig?.apiKey) {
                   try {
                     const ctx = await buildUnifiedContext(lead.workspaceId, lead.id, undefined, aiConfig.apiKey);
@@ -185,9 +282,24 @@ export async function GET(req: NextRequest) {
                       aiConfig.apiKey,
                       aiConfig.model,
                       ctx,
-                      { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 }
+                      { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 },
+                      workspace
+                        ? composeChannelSystemPrompt({
+                            channel: "WHATSAPP_FOLLOW_UP",
+                            basePrompt:
+                              aiConfig.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+                            workspaceName: workspace.name,
+                            businessProfile: getWorkspaceBusinessProfile(
+                              workspace.metadata
+                            ),
+                            agentArchitecture: architecture,
+                          })
+                        : aiConfig.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT
                     );
                     message = followUp.message;
+                    assetId = architecture.whatsappFollowUp.allowAssetSelection
+                      ? followUp.assetId || null
+                      : null;
                   } catch {
                     // fallback to stored message
                   }
@@ -197,30 +309,46 @@ export async function GET(req: NextRequest) {
                   .replace("{{name}}", lead.name || lead.whatsappName || "there")
                   .replace("{{company}}", lead.company || "your company");
 
-                const msgId = await client.sendTextMessage(lead.whatsappPhone, message);
                 const conversation = await prisma.conversation.findFirst({
                   where: { leadId: lead.id, workspaceId: lead.workspaceId },
                   orderBy: { updatedAt: "desc" },
                 });
-                await createOutboundMessageRecord({
-                  workspaceId: lead.workspaceId,
-                  leadId: lead.id,
-                  conversationId: conversation?.id,
-                  externalMessageId: msgId,
-                  sendMode: "scheduled_free_text",
-                  content: message,
-                });
-
-                if (conversation) {
-                  await prisma.message.create({
-                    data: {
-                      conversationId: conversation.id,
-                      role: "ASSISTANT",
-                      content: message,
-                      whatsappMsgId: msgId,
-                      metadata: { source: "scheduled_message", nodeId: meta.waitNodeId },
-                    },
+                if (assetId) {
+                  await sendBusinessAssetMessage({
+                    workspaceId: lead.workspaceId,
+                    leadId: lead.id,
+                    conversationId: conversation?.id,
+                    assetId,
+                    to: lead.whatsappPhone,
+                    client,
+                    caption: message,
+                    sendMode: "scheduled_asset",
                   });
+                } else {
+                  const msgId = await client.sendTextMessage(
+                    lead.whatsappPhone,
+                    message
+                  );
+                  await createOutboundMessageRecord({
+                    workspaceId: lead.workspaceId,
+                    leadId: lead.id,
+                    conversationId: conversation?.id,
+                    externalMessageId: msgId,
+                    sendMode: "scheduled_free_text",
+                    content: message,
+                  });
+
+                  if (conversation) {
+                    await prisma.message.create({
+                      data: {
+                        conversationId: conversation.id,
+                        role: "ASSISTANT",
+                        content: message,
+                        whatsappMsgId: msgId,
+                        metadata: { source: "scheduled_message", nodeId: meta.waitNodeId },
+                      },
+                    });
+                  }
                 }
                 await touchLeadAutomationState({
                   workspaceId: lead.workspaceId,
@@ -231,12 +359,57 @@ export async function GET(req: NextRequest) {
                     replyRequired: true,
                   },
                 });
+                deliverySucceeded = true;
               }
             }
+          } else {
+            deliveryFailedReason =
+              "WhatsApp is not configured for this workspace, so the scheduled step could not send.";
           }
         } catch (e) {
-          console.error(`Scheduled message error for enrollment ${enrollment.id}:`, e);
+          logger.error("cron.sequences.scheduledMessageError", e, {
+            enrollmentId: enrollment.id,
+            leadId: lead.id,
+            workspaceId: lead.workspaceId,
+            scheduledNodeId: meta?.scheduledNodeId || null,
+          });
+          deliveryFailedReason =
+            e instanceof Error
+              ? e.message
+              : "The scheduled sequence step failed before the message could be sent.";
         }
+      }
+
+      if ((meta.scheduledMessage || meta.scheduledTemplateId) && !deliverySucceeded) {
+        await prisma.sequenceEnrollment.update({
+          where: { id: enrollment.id },
+          data: {
+            metadata: {
+              ...(meta || {}),
+              scheduledNodeId: null,
+              executeAt: null,
+              scheduledMessage: null,
+              scheduledTemplateId: null,
+              scheduledTemplateName: null,
+              lastError:
+                deliveryFailedReason ||
+                "The scheduled sequence step did not complete successfully.",
+              lastErrorAt: new Date().toISOString(),
+              failedNodeId: meta.waitNodeId || meta.scheduledNodeId || null,
+            },
+          },
+        });
+        await touchLeadAutomationState({
+          workspaceId: lead.workspaceId,
+          leadId: lead.id,
+          status: "HANDOFF_REQUIRED",
+          patch: {
+            handoffReason: "TEMPLATE_NOT_APPROVED",
+            replyRequired: false,
+          },
+        });
+        processed++;
+        continue;
       }
 
       // Clear the scheduled metadata before executing
@@ -260,14 +433,23 @@ export async function GET(req: NextRequest) {
         enrollmentId: enrollment.id,
         nodeId: meta.scheduledNodeId,
       }).catch((e) =>
-        console.error(`Sequence node execution error for enrollment ${enrollment.id}:`, e)
+        logger.error("cron.sequences.nextNodeExecutionError", e, {
+          enrollmentId: enrollment.id,
+          leadId: enrollment.lead.id,
+          workspaceId: enrollment.lead.workspaceId,
+          nextNodeId: meta.scheduledNodeId,
+        })
       );
 
       processed++;
     }
 
-    const leasedJobs = await leaseDueAutomationJobs(10);
+    const leasedJobs = await leaseDueAutomationJobs(automationJobBatchSize);
     let automationProcessed = 0;
+    logger.info("cron.sequences.automationJobsLeased", {
+      leasedJobCount: leasedJobs.length,
+      leasedJobIds: leasedJobs.map((job) => job.id),
+    });
 
     for (const job of leasedJobs) {
       try {
@@ -275,11 +457,22 @@ export async function GET(req: NextRequest) {
         await completeAutomationJob(job.id);
         automationProcessed++;
       } catch (error) {
-        console.error(`Automation job failed (${job.type} ${job.id}):`, error);
+        logger.error("cron.sequences.automationJobFailed", error, {
+          jobId: job.id,
+          jobType: job.type,
+          workspaceId: job.workspaceId,
+          leadId: job.leadId,
+        });
         await failAutomationJob(job, error);
       }
     }
 
+    timer.success({
+      processed,
+      total: enrollments.length,
+      automationProcessed,
+      automationLeased: leasedJobs.length,
+    });
     return NextResponse.json({
       processed,
       total: enrollments.length,
@@ -287,7 +480,7 @@ export async function GET(req: NextRequest) {
       automationLeased: leasedJobs.length,
     });
   } catch (error) {
-    console.error("Cron sequence processing error:", error);
+    timer.fail(error);
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
 }

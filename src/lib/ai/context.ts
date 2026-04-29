@@ -2,12 +2,48 @@ import { prisma } from "@/lib/db";
 import { searchKnowledgeBase } from "@/lib/ai/rag";
 import type { ChatMessage } from "@/lib/ai/llm";
 import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
+import { buildAssetCatalogText } from "@/lib/business-assets";
+import {
+  getWorkspaceAgentArchitecture,
+  getWorkspaceBusinessProfile,
+} from "@/lib/workspace-profile";
 
 export interface UnifiedContext {
   /** Chat messages formatted for LLM consumption */
   chatHistory: ChatMessage[];
   /** Summarized call outcomes (transcripts + results) */
   callContext: string;
+  /** Durable lead memory built from prior interactions */
+  leadMemory: {
+    summary: string;
+    latestUserIntent?: string;
+    relationshipStage?: string;
+    nextBestAction?: string;
+    openQuestions: string[];
+    lastInboundAt?: string;
+    lastOutboundAt?: string;
+    lastCallAt?: string;
+    lastCallOutcome?: string;
+  } | null;
+  temporalContext: {
+    currentDateTime: string;
+    currentDate: string;
+    timezone: string;
+    lastInboundAt?: string;
+    lastOutboundAt?: string;
+    lastCallAt?: string;
+    lastCallOutcome?: string;
+    daysSinceLastInbound?: number;
+    daysSinceLastOutbound?: number;
+    daysSinceLastCall?: number;
+  };
+  businessAssets: Array<{
+    id: string;
+    title: string;
+    description: string | null;
+    usageGuide: string | null;
+    tags: string[];
+  }>;
   /** RAG knowledge base context relevant to the conversation */
   knowledgeContext: string;
   /** Lead profile info */
@@ -33,15 +69,18 @@ export async function buildUnifiedContext(
   currentMessage?: string,
   embeddingApiKey?: string
 ): Promise<UnifiedContext> {
-  // Fetch lead, conversations+messages, call logs in parallel
-  const [lead, conversations, callLogs, aiConfig] = await Promise.all([
-    prisma.lead.findUnique({ where: { id: leadId } }),
-    prisma.conversation.findMany({
-      where: { workspaceId, leadId },
-      include: {
-        messages: { orderBy: { createdAt: "asc" }, take: 50 },
+  // Fetch lead, recent messages, call logs, and workspace context in parallel.
+  const [lead, recentMessages, callLogs, aiConfig, workspace, businessAssets] = await Promise.all([
+    prisma.lead.findUnique({
+      where: { id: leadId },
+      include: { memory: true },
+    }),
+    prisma.message.findMany({
+      where: {
+        conversation: { workspaceId, leadId },
       },
-      orderBy: { updatedAt: "desc" },
+      orderBy: { createdAt: "desc" },
+      take: 80,
     }),
     prisma.callLog.findMany({
       where: { leadId, status: "COMPLETED" },
@@ -51,17 +90,39 @@ export async function buildUnifiedContext(
     embeddingApiKey
       ? null
       : prisma.aIConfig.findUnique({ where: { workspaceId } }),
+    prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { metadata: true },
+    }),
+    prisma.businessAsset.findMany({
+      where: {
+        workspaceId,
+        isActive: true,
+        assetType: "IMAGE",
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        usageGuide: true,
+        tags: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 8,
+    }),
   ]);
 
   if (!lead) throw new Error("Lead not found");
+  const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
 
-  // 1. Build chat history from all conversations
-  const allMessages = conversations
-    .flatMap((c) => c.messages)
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  // 1. Build chat history from the most recent messages only.
+  const allMessages = [...recentMessages].reverse();
 
   let apiKey: string | null = null;
-  if (queryRequiresKnowledgeLookup(allMessages, currentMessage)) {
+  if (
+    architecture.orchestration.useKnowledgeBase &&
+    queryRequiresKnowledgeLookup(allMessages, currentMessage)
+  ) {
     try {
       apiKey = await resolveEmbeddingApiKey(workspaceId, aiConfig);
     } catch {
@@ -96,7 +157,7 @@ export async function buildUnifiedContext(
 
   // 3. Search knowledge base for context relevant to the latest message
   let knowledgeContext = "";
-  if (apiKey) {
+  if (apiKey && architecture.orchestration.useKnowledgeBase) {
     const query =
       currentMessage ||
       allMessages
@@ -130,7 +191,64 @@ export async function buildUnifiedContext(
     email: lead.email || metadata.email || undefined,
   };
 
-  return { chatHistory, callContext, knowledgeContext, leadProfile };
+  const leadMemory = architecture.orchestration.useLeadMemory && lead.memory
+    ? {
+        summary: lead.memory.summary || "",
+        latestUserIntent: lead.memory.latestUserIntent || undefined,
+        relationshipStage: lead.memory.relationshipStage || undefined,
+        nextBestAction: lead.memory.nextBestAction || undefined,
+        openQuestions: lead.memory.openQuestions || [],
+        lastInboundAt: lead.memory.lastInboundAt?.toISOString(),
+        lastOutboundAt: lead.memory.lastOutboundAt?.toISOString(),
+        lastCallAt: lead.memory.lastCallAt?.toISOString(),
+        lastCallOutcome: lead.memory.lastCallOutcome || undefined,
+      }
+    : null;
+
+  const timezone =
+    getWorkspaceBusinessProfile(workspace?.metadata).timezone || "UTC";
+  const now = new Date();
+  const temporalContext = {
+    currentDateTime: formatDateTimeForZone(now, timezone),
+    currentDate: formatDateForZone(now, timezone),
+    timezone,
+    lastInboundAt: architecture.orchestration.useTemporalContext
+      ? lead.memory?.lastInboundAt?.toISOString()
+      : undefined,
+    lastOutboundAt: architecture.orchestration.useTemporalContext
+      ? lead.memory?.lastOutboundAt?.toISOString()
+      : undefined,
+    lastCallAt: architecture.orchestration.useTemporalContext
+      ? lead.memory?.lastCallAt?.toISOString()
+      : undefined,
+    lastCallOutcome: architecture.orchestration.useTemporalContext
+      ? lead.memory?.lastCallOutcome || undefined
+      : undefined,
+    daysSinceLastInbound:
+      architecture.orchestration.useTemporalContext && lead.memory?.lastInboundAt
+        ? diffInWholeDays(now, lead.memory.lastInboundAt)
+        : undefined,
+    daysSinceLastOutbound:
+      architecture.orchestration.useTemporalContext && lead.memory?.lastOutboundAt
+        ? diffInWholeDays(now, lead.memory.lastOutboundAt)
+        : undefined,
+    daysSinceLastCall:
+      architecture.orchestration.useTemporalContext && lead.memory?.lastCallAt
+        ? diffInWholeDays(now, lead.memory.lastCallAt)
+        : undefined,
+  };
+
+  return {
+    chatHistory,
+    callContext,
+    leadMemory,
+    temporalContext,
+    businessAssets: architecture.orchestration.useBusinessAssets
+      ? businessAssets
+      : [],
+    knowledgeContext,
+    leadProfile,
+  };
 }
 
 function queryRequiresKnowledgeLookup(
@@ -159,9 +277,94 @@ export function formatContextForPrompt(ctx: UnifiedContext): string {
     sections.push(`PREVIOUS CALL OUTCOMES:\n${ctx.callContext}`);
   }
 
+  if (ctx.leadMemory?.summary) {
+    const memoryLines = [
+      `Summary: ${ctx.leadMemory.summary}`,
+      ctx.leadMemory.latestUserIntent
+        ? `Latest intent: ${ctx.leadMemory.latestUserIntent}`
+        : "",
+      ctx.leadMemory.relationshipStage
+        ? `Relationship stage: ${ctx.leadMemory.relationshipStage}`
+        : "",
+      ctx.leadMemory.nextBestAction
+        ? `Suggested next step: ${ctx.leadMemory.nextBestAction}`
+        : "",
+      ctx.leadMemory.openQuestions.length > 0
+        ? `Open questions: ${ctx.leadMemory.openQuestions.join(" | ")}`
+        : "",
+    ].filter(Boolean);
+
+    sections.push(`LEAD MEMORY:\n${memoryLines.join("\n")}`);
+  }
+
+  sections.push(
+    `TEMPORAL CONTEXT:\n- Current datetime: ${ctx.temporalContext.currentDateTime}\n- Current date: ${ctx.temporalContext.currentDate}${
+      ctx.temporalContext.lastInboundAt
+        ? `\n- Last inbound at: ${ctx.temporalContext.lastInboundAt}`
+        : ""
+    }${
+      ctx.temporalContext.lastOutboundAt
+        ? `\n- Last outbound at: ${ctx.temporalContext.lastOutboundAt}`
+        : ""
+    }${
+      ctx.temporalContext.lastCallAt
+        ? `\n- Last AI call at: ${ctx.temporalContext.lastCallAt}`
+        : ""
+    }${
+      ctx.temporalContext.lastCallOutcome
+        ? `\n- Last AI call outcome: ${ctx.temporalContext.lastCallOutcome}`
+        : ""
+    }${
+      ctx.temporalContext.daysSinceLastInbound !== undefined
+        ? `\n- Days since last inbound: ${ctx.temporalContext.daysSinceLastInbound}`
+        : ""
+    }${
+      ctx.temporalContext.daysSinceLastOutbound !== undefined
+        ? `\n- Days since last outbound: ${ctx.temporalContext.daysSinceLastOutbound}`
+        : ""
+    }${
+      ctx.temporalContext.daysSinceLastCall !== undefined
+        ? `\n- Days since last call: ${ctx.temporalContext.daysSinceLastCall}`
+        : ""
+    }`
+  );
+
+  if (ctx.businessAssets.length > 0) {
+    sections.push(`AVAILABLE BUSINESS ASSETS:\n${buildAssetCatalogText(ctx.businessAssets)}`);
+  }
+
   if (ctx.knowledgeContext) {
     sections.push(`KNOWLEDGE BASE:\n${ctx.knowledgeContext}`);
   }
 
   return sections.join("\n\n---\n\n");
+}
+
+function diffInWholeDays(now: Date, previous: Date) {
+  return Math.max(
+    0,
+    Math.floor((now.getTime() - previous.getTime()) / (1000 * 60 * 60 * 24))
+  );
+}
+
+function formatDateTimeForZone(date: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function formatDateForZone(date: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
 }

@@ -4,10 +4,14 @@
  */
 
 import { prisma } from "@/lib/db";
-import { qualifyLead, buildConversationMessages } from "@/lib/ai/qualify";
+import {
+  qualifyLead,
+  buildConversationMessages,
+  DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
+} from "@/lib/ai/qualify";
 import type { LLMProvider } from "@/lib/ai/llm";
 import { buildUnifiedContext } from "@/lib/ai/context";
-import { generateFollowUp } from "@/lib/ai/follow-up";
+import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
 import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
 import { readKnowledgeBaseFile } from "@/lib/knowledge-storage";
 import { createWhatsAppClient } from "@/lib/whatsapp";
@@ -31,8 +35,23 @@ import {
   processCSVDocument,
   processTXTDocument,
 } from "@/lib/ai/rag";
+import {
+  buildAssetCatalogText,
+  sendBusinessAssetMessage,
+} from "@/lib/business-assets";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
+import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
+import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
+import {
+  getWorkspaceAgentArchitecture,
+  getWorkspaceBusinessProfile,
+  getWorkspaceVapiManagementMode,
+} from "@/lib/workspace-profile";
+import { validateSequenceDefinition } from "@/lib/sequences/validation";
+import { createLogger } from "@/lib/logging";
+
+const logger = createLogger({ component: "pipeline" });
 
 function getAppBaseUrl() {
   return (
@@ -52,13 +71,58 @@ export async function handleIncomingMessage(data: {
   contactName?: string;
 }) {
   const { workspaceId, leadId, conversationId, messageContent, contactPhone } = data;
+  const timer = logger.startTimer("handleIncomingMessage", {
+    workspaceId,
+    leadId,
+    conversationId,
+    contactPhone,
+    messageLength: messageContent.length,
+  });
 
   // 1. Get workspace config
-  const [aiConfig, waConfig] = await Promise.all([
+  const [aiConfig, waConfig, workspace] = await Promise.all([
     prisma.aIConfig.findUnique({ where: { workspaceId } }),
     prisma.whatsAppConfig.findUnique({ where: { workspaceId } }),
+    prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { name: true, metadata: true },
+    }),
   ]);
-  if (!aiConfig || !waConfig) throw new Error("Workspace not configured");
+  if (!aiConfig || !waConfig || !workspace) {
+    const error = new Error("Workspace not configured");
+    timer.fail(error);
+    throw error;
+  }
+  const architecture = getWorkspaceAgentArchitecture(workspace.metadata);
+  logger.info("handleIncomingMessage.contextLoaded", {
+    workspaceId,
+    leadId,
+    conversationId,
+    aiProvider: aiConfig.provider,
+    aiModel: aiConfig.model,
+    whatsappQualificationEnabled: architecture.whatsappQualification.enabled,
+  });
+
+  if (!architecture.whatsappQualification.enabled) {
+    await touchLeadAutomationState({
+      workspaceId,
+      leadId,
+      status: "HANDOFF_REQUIRED",
+      patch: {
+        handoffReason: architecture.whatsappQualification.allowHumanHandoff
+          ? "CUSTOMER_REQUESTED_HUMAN"
+          : null,
+        replyRequired: false,
+        lastAiDecision: {
+          source: "architecture",
+          layer: "whatsappQualification",
+          action: "disabled",
+        },
+      },
+    });
+    timer.success({ skipped: true, reason: "whatsapp_qualification_disabled" });
+    return { skipped: true };
+  }
 
   // 2. Build unified context (chat history + call outcomes + KB)
   const unifiedCtx = await buildUnifiedContext(
@@ -67,6 +131,14 @@ export async function handleIncomingMessage(data: {
     messageContent,
     aiConfig.apiKey
   );
+  logger.info("handleIncomingMessage.unifiedContextBuilt", {
+    workspaceId,
+    leadId,
+    chatHistoryCount: unifiedCtx.chatHistory.length,
+    hasKnowledgeContext: Boolean(unifiedCtx.knowledgeContext),
+    hasCallContext: Boolean(unifiedCtx.callContext),
+    assetCount: unifiedCtx.businessAssets.length,
+  });
 
   // 3. Qualify the lead using full context
   const chatMessages = buildConversationMessages(
@@ -81,6 +153,19 @@ export async function handleIncomingMessage(data: {
   if (unifiedCtx.callContext) {
     enrichedKB += `\n\nPREVIOUS CALL OUTCOMES:\n${unifiedCtx.callContext}`;
   }
+  if (unifiedCtx.businessAssets.length > 0) {
+    enrichedKB += `\n\nBUSINESS IMAGE ASSET CATALOG:\n${buildAssetCatalogText(
+      unifiedCtx.businessAssets
+    )}`;
+  }
+
+  const qualificationPrompt = composeChannelSystemPrompt({
+    channel: "WHATSAPP_QUALIFICATION",
+    basePrompt: aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
+    workspaceName: workspace.name,
+    businessProfile: getWorkspaceBusinessProfile(workspace.metadata),
+    agentArchitecture: architecture,
+  });
 
   const qualification = await qualifyLead(
     aiConfig.provider as LLMProvider,
@@ -88,8 +173,17 @@ export async function handleIncomingMessage(data: {
     aiConfig.model,
     chatMessages,
     enrichedKB,
-    aiConfig.chatSystemPrompt || undefined
+    qualificationPrompt
   );
+  logger.info("handleIncomingMessage.qualificationCompleted", {
+    workspaceId,
+    leadId,
+    conversationId,
+    status: qualification.status,
+    score: qualification.score,
+    nextAction: qualification.nextAction,
+    hasAssetSuggestion: Boolean(qualification.assetId),
+  });
 
   // 4. Update lead with qualification data
   const updateData: Record<string, any> = {
@@ -109,37 +203,105 @@ export async function handleIncomingMessage(data: {
   }
 
   await prisma.lead.update({ where: { id: leadId }, data: updateData });
+  logger.info("handleIncomingMessage.leadUpdated", {
+    workspaceId,
+    leadId,
+    updatedStatus: updateData.status || null,
+    updatedFields: Object.keys(updateData),
+  });
+
+  if (updateData.status) {
+    await recordLeadTimelineEvent({
+      workspaceId,
+      leadId,
+      type: "LEAD_STATUS_UPDATED",
+      source: "WHATSAPP_AI",
+      summary: `Lead status updated to ${String(updateData.status).toLowerCase()} after inbound WhatsApp processing.`,
+      conversationId,
+      details: {
+        score: qualification.score,
+        nextAction: qualification.nextAction,
+        extractedInfo: qualification.extractedInfo,
+      },
+    });
+  }
 
   // 5. CRM sync if lead is qualified
-  if (qualification.status === "QUALIFIED") {
+  if (
+    qualification.status === "QUALIFIED" &&
+    architecture.whatsappQualification.allowCrmSyncOnQualified
+  ) {
+    logger.info("handleIncomingMessage.crmSyncQueued", {
+      workspaceId,
+      leadId,
+      trigger: "qualified",
+    });
     syncLeadToCrm({ workspaceId, leadId, trigger: "qualified" }).catch((e) =>
-      console.error("CRM sync error:", e)
+      logger.error("handleIncomingMessage.crmSyncFailed", e, {
+        workspaceId,
+        leadId,
+        trigger: "qualified",
+      })
     );
   }
 
   // 6. Send response via WhatsApp
   const waClient = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
-
-  const msgId = await waClient.sendTextMessage(contactPhone, qualification.suggestedResponse);
-  await prisma.message.create({
-    data: {
+  if (
+    qualification.assetId &&
+    architecture.whatsappQualification.allowAssetSelection
+  ) {
+    await sendBusinessAssetMessage({
+      workspaceId,
+      leadId,
       conversationId,
-      role: "ASSISTANT",
+      assetId: qualification.assetId,
+      to: contactPhone,
+      client: waClient,
+      caption: qualification.suggestedResponse,
+      sendMode: "chatbot_asset",
+    });
+    logger.info("handleIncomingMessage.assetReplySent", {
+      workspaceId,
+      leadId,
+      conversationId,
+      assetId: qualification.assetId,
+    });
+  } else {
+    const msgId = await waClient.sendTextMessage(
+      contactPhone,
+      qualification.suggestedResponse
+    );
+    await prisma.message.create({
+      data: {
+        conversationId,
+        role: "ASSISTANT",
+        content: qualification.suggestedResponse,
+        whatsappMsgId: msgId,
+      },
+    });
+    await createOutboundMessageRecord({
+      workspaceId,
+      leadId,
+      conversationId,
+      externalMessageId: msgId,
+      sendMode: "chatbot_free_text",
       content: qualification.suggestedResponse,
-      whatsappMsgId: msgId,
-    },
-  });
-  await createOutboundMessageRecord({
-    workspaceId,
-    leadId,
-    conversationId,
-    externalMessageId: msgId,
-    sendMode: "chatbot_free_text",
-    content: qualification.suggestedResponse,
-  });
+    });
+    logger.info("handleIncomingMessage.textReplySent", {
+      workspaceId,
+      leadId,
+      conversationId,
+      outboundMessageId: msgId,
+      responseLength: qualification.suggestedResponse.length,
+    });
+  }
 
   // 7. Handle next action
-  if (qualification.nextAction === "BOOK_CALL") {
+  if (
+    qualification.nextAction === "BOOK_CALL" &&
+    architecture.whatsappQualification.allowAutoBooking
+  ) {
     await handleAutoBook(workspaceId, leadId, contactPhone, qualification, waClient);
     await touchLeadAutomationState({
       workspaceId,
@@ -150,8 +312,47 @@ export async function handleIncomingMessage(data: {
         lastAiDecision: qualification,
       },
     });
-  } else if (qualification.nextAction === "FOLLOW_UP") {
+    logger.info("handleIncomingMessage.autoBooked", {
+      workspaceId,
+      leadId,
+      conversationId,
+    });
+  } else if (
+    qualification.nextAction === "BOOK_CALL" &&
+    !architecture.whatsappQualification.allowAutoBooking
+  ) {
+    await touchLeadAutomationState({
+      workspaceId,
+      leadId,
+      status: architecture.whatsappQualification.allowHumanHandoff
+        ? "HANDOFF_REQUIRED"
+        : "ACTIVE",
+      patch: {
+        lastOutboundAt: new Date(),
+        handoffReason: architecture.whatsappQualification.allowHumanHandoff
+          ? "HIGH_VALUE_LEAD"
+          : null,
+        lastAiDecision: qualification,
+      },
+    });
+    logger.info("handleIncomingMessage.bookingEscalated", {
+      workspaceId,
+      leadId,
+      conversationId,
+      handoffEnabled: architecture.whatsappQualification.allowHumanHandoff,
+    });
+  } else if (
+    qualification.nextAction === "FOLLOW_UP" &&
+    architecture.whatsappQualification.allowSequenceEnrollment
+  ) {
     const enrollment = await enrollInDefaultSequence(workspaceId, leadId);
+    logger.info("handleIncomingMessage.sequenceEnrollmentEvaluated", {
+      workspaceId,
+      leadId,
+      conversationId,
+      sequenceId: enrollment?.sequenceId || null,
+      enrollmentId: enrollment?.enrollmentId || null,
+    });
     await touchLeadAutomationState({
       workspaceId,
       leadId,
@@ -175,6 +376,16 @@ export async function handleIncomingMessage(data: {
     });
   }
 
+  await refreshLeadMemory({
+    workspaceId,
+    leadId,
+    mode: "light",
+  });
+
+  timer.success({
+    status: qualification.status,
+    nextAction: qualification.nextAction,
+  });
   return { qualification };
 }
 
@@ -227,6 +438,13 @@ export async function bookLeadUsingCalendar(input: {
   title?: string;
   source: "WHATSAPP" | "VAPI" | "MANUAL";
 }) {
+  const timer = logger.startTimer("bookLeadUsingCalendar", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    source: input.source,
+    preferredDate: input.preferredDate || null,
+    preferredTimeWindow: input.preferredTimeWindow || null,
+  });
   const [lead, calConfig, existingBooking] = await Promise.all([
     prisma.lead.findUnique({ where: { id: input.leadId } }),
     prisma.calendarConfig.findFirst({
@@ -243,6 +461,11 @@ export async function bookLeadUsingCalendar(input: {
   ]);
 
   if (existingBooking) {
+    timer.success({
+      success: true,
+      alreadyBooked: true,
+      bookingId: existingBooking.id,
+    });
     return {
       success: true,
       booking: existingBooking,
@@ -251,6 +474,10 @@ export async function bookLeadUsingCalendar(input: {
   }
 
   if (!lead || !calConfig) {
+    timer.success({
+      success: false,
+      reason: !lead ? "lead_not_found" : "calendar_not_configured",
+    });
     return {
       success: false,
       reason: !lead ? "Lead not found" : "Calendar is not configured",
@@ -270,6 +497,10 @@ export async function bookLeadUsingCalendar(input: {
   });
 
   if (!slot) {
+    timer.success({
+      success: false,
+      reason: "no_slots_available",
+    });
     return {
       success: false,
       reason: "No suitable slots were available in the next 7 days",
@@ -317,6 +548,38 @@ export async function bookLeadUsingCalendar(input: {
     data: { status: "BOOKED" },
   });
 
+  await recordLeadTimelineEvent({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    type: "BOOKING_CREATED",
+    source: input.source,
+    summary: `Booking created for ${slot.start.toISOString()} via ${input.source.toLowerCase()}.`,
+    bookingId: booking.id,
+    occurredAt: booking.createdAt,
+    details: {
+      bookingId: booking.id,
+      startTime: booking.startTime.toISOString(),
+      endTime: booking.endTime.toISOString(),
+      meetingLink: booking.meetingLink,
+      source: input.source,
+      attendeeEmail: input.attendeeEmail || lead.email || null,
+    },
+  });
+
+  await recordLeadTimelineEvent({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    type: "LEAD_STATUS_UPDATED",
+    source: input.source,
+    summary: "Lead status updated to booked after successful booking creation.",
+    bookingId: booking.id,
+    occurredAt: booking.createdAt,
+    details: {
+      status: "BOOKED",
+      bookingId: booking.id,
+    },
+  });
+
   await prisma.sequenceEnrollment.updateMany({
     where: {
       leadId: input.leadId,
@@ -332,8 +595,26 @@ export async function bookLeadUsingCalendar(input: {
     workspaceId: input.workspaceId,
     leadId: input.leadId,
     trigger: "booked",
-  }).catch((error) => console.error("CRM sync error:", error));
+  }).catch((error) =>
+    logger.error("bookLeadUsingCalendar.crmSyncFailed", error, {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      trigger: "booked",
+    })
+  );
 
+  await refreshLeadMemory({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    mode: "full",
+  });
+
+  timer.success({
+    success: true,
+    alreadyBooked: false,
+    bookingId: booking.id,
+    startTime: booking.startTime,
+  });
   return {
     success: true,
     booking,
@@ -410,15 +691,28 @@ function formatBookingConfirmation(startTime: Date, meetingLink?: string | null)
 
 // ─── ENROLL IN DEFAULT FOLLOW-UP SEQUENCE ─────────────────────
 async function enrollInDefaultSequence(workspaceId: string, leadId: string) {
+  const timer = logger.startTimer("enrollInDefaultSequence", {
+    workspaceId,
+    leadId,
+  });
   const defaultSequence = await prisma.sequence.findFirst({
     where: { workspaceId, isDefault: true, isActive: true },
   });
-  if (!defaultSequence) return null;
+  if (!defaultSequence) {
+    timer.success({ enrolled: false, reason: "no_default_sequence" });
+    return null;
+  }
 
   const existing = await prisma.sequenceEnrollment.findFirst({
     where: { leadId, sequenceId: defaultSequence.id, status: "ACTIVE" },
   });
   if (existing) {
+    timer.success({
+      enrolled: true,
+      reusedEnrollment: true,
+      sequenceId: defaultSequence.id,
+      enrollmentId: existing.id,
+    });
     return { sequenceId: defaultSequence.id, enrollmentId: existing.id };
   }
 
@@ -438,9 +732,20 @@ async function enrollInDefaultSequence(workspaceId: string, leadId: string) {
       enrollmentId: enrollment.id,
     });
   } catch (error) {
-    console.error("Sequence start error:", error);
+    logger.error("enrollInDefaultSequence.startFailed", error, {
+      workspaceId,
+      leadId,
+      sequenceId: defaultSequence.id,
+      enrollmentId: enrollment.id,
+    });
   }
 
+  timer.success({
+    enrolled: true,
+    reusedEnrollment: false,
+    sequenceId: defaultSequence.id,
+    enrollmentId: enrollment.id,
+  });
   return { sequenceId: defaultSequence.id, enrollmentId: enrollment.id };
 }
 
@@ -451,24 +756,57 @@ export async function startSequence(data: {
   enrollmentId: string;
 }) {
   const { workspaceId, sequenceId, enrollmentId } = data;
+  const timer = logger.startTimer("startSequence", {
+    workspaceId,
+    sequenceId,
+    enrollmentId,
+  });
 
   const startNode = await prisma.sequenceNode.findFirst({
     where: { sequenceId, type: "TRIGGER" },
   });
-  if (!startNode) throw new Error("Sequence has no trigger node");
+  if (!startNode) {
+    const error = new Error("Sequence has no trigger node");
+    timer.fail(error);
+    throw error;
+  }
 
   const sequence = await prisma.sequence.findUnique({ where: { id: sequenceId } });
+  const validation = validateSequenceDefinition({
+    flowData: sequence?.flowData as { nodes?: unknown; edges?: unknown },
+  });
+  if (!validation.isValid) {
+    const error = new Error(
+      `Sequence is not activation-ready: ${validation.errors
+        .slice(0, 3)
+        .map((issue) => issue.message)
+        .join(" ")}`
+    );
+    timer.fail(error, {
+      validationErrors: validation.errors.map((issue) => issue.message),
+    });
+    throw error;
+  }
+
   const flowData = sequence!.flowData as any;
   const edges = flowData.edges || [];
   const firstEdge = edges.find((e: any) => e.source === startNode.nodeId);
 
-  if (firstEdge) {
-    await executeSequenceNode({
-      workspaceId,
-      enrollmentId,
-      nodeId: firstEdge.target,
-    });
+  if (!firstEdge?.target) {
+    const error = new Error("Trigger node is missing its first connected step.");
+    timer.fail(error);
+    throw error;
   }
+
+  await executeSequenceNode({
+    workspaceId,
+    enrollmentId,
+    nodeId: firstEdge.target,
+  });
+  timer.success({
+    startNodeId: startNode.nodeId,
+    nextNodeId: firstEdge.target,
+  });
 }
 
 // ─── SEQUENCE NODE EXECUTOR ──────────────────────────────────
@@ -478,17 +816,32 @@ export async function executeSequenceNode(data: {
   nodeId: string;
 }) {
   const { workspaceId, enrollmentId, nodeId } = data;
+  const timer = logger.startTimer("executeSequenceNode", {
+    workspaceId,
+    enrollmentId,
+    nodeId,
+  });
 
   const enrollment = await prisma.sequenceEnrollment.findUnique({
     where: { id: enrollmentId },
     include: { lead: true },
   });
-  if (!enrollment || enrollment.status !== "ACTIVE") return;
+  if (!enrollment || enrollment.status !== "ACTIVE") {
+    timer.success({
+      skipped: true,
+      reason: !enrollment ? "missing_enrollment" : "inactive_enrollment",
+    });
+    return;
+  }
 
   const node = await prisma.sequenceNode.findFirst({
     where: { sequenceId: enrollment.sequenceId, nodeId },
   });
-  if (!node) throw new Error("Node not found");
+  if (!node) {
+    const error = new Error("Node not found");
+    timer.fail(error, { sequenceId: enrollment.sequenceId });
+    throw error;
+  }
 
   const sequence = await prisma.sequence.findUnique({
     where: { id: enrollment.sequenceId },
@@ -513,6 +866,16 @@ export async function executeSequenceNode(data: {
 
   const config = (node.config || {}) as Record<string, any>;
   const flowData = sequence!.flowData as any;
+  let shouldAdvance = false;
+  logger.info("executeSequenceNode.loaded", {
+    workspaceId,
+    enrollmentId,
+    leadId: lead.id,
+    sequenceId: enrollment.sequenceId,
+    nodeId,
+    nodeType: node.type,
+    leadStatus: lead.status,
+  });
 
   // Skip follow-up nodes if lead is already qualified/booked/converted
   const skipStatuses = ["QUALIFIED", "BOOKED", "CONVERTED"];
@@ -529,8 +892,49 @@ export async function executeSequenceNode(data: {
         },
       },
     });
+    timer.success({
+      skipped: true,
+      reason: `lead_already_${lead.status.toLowerCase()}`,
+      nodeType: node.type,
+    });
     return;
   }
+
+  const markSequenceFailure = async (
+    reason: string,
+    handoffReason: "LOW_CONFIDENCE" | "TEMPLATE_NOT_APPROVED" | null = "LOW_CONFIDENCE"
+  ) => {
+    logger.warn("executeSequenceNode.markSequenceFailure", {
+      workspaceId,
+      enrollmentId,
+      leadId: lead.id,
+      nodeId,
+      nodeType: node.type,
+      reason,
+      handoffReason,
+    });
+    await prisma.sequenceEnrollment.update({
+      where: { id: enrollmentId },
+      data: {
+        metadata: {
+          ...(enrollment.metadata as any || {}),
+          lastError: reason,
+          lastErrorAt: new Date().toISOString(),
+          failedNodeId: nodeId,
+        },
+      },
+    });
+
+    await touchLeadAutomationState({
+      workspaceId,
+      leadId: lead.id,
+      status: handoffReason ? "HANDOFF_REQUIRED" : "ACTIVE",
+      patch: {
+        handoffReason,
+        replyRequired: false,
+      },
+    });
+  };
 
   switch (node.type) {
     case "WAIT": {
@@ -556,19 +960,30 @@ export async function executeSequenceNode(data: {
       // Find next node after wait
       const edges = flowData.edges || [];
       const nextEdge = edges.find((e: any) => e.source === nodeId);
-      if (nextEdge) {
-        await prisma.sequenceEnrollment.update({
-          where: { id: enrollmentId },
-          data: {
-            metadata: {
-              scheduledNodeId: nextEdge.target,
-              executeAt: executeAt.toISOString(),
-              waitNodeId: nodeId,
-            },
-          },
-        });
+      if (!nextEdge?.target) {
+        await markSequenceFailure(
+          "This wait step is missing its next connected node.",
+          "LOW_CONFIDENCE"
+        );
+        return;
       }
+
+      await prisma.sequenceEnrollment.update({
+        where: { id: enrollmentId },
+        data: {
+          metadata: {
+            scheduledNodeId: nextEdge.target,
+            executeAt: executeAt.toISOString(),
+            waitNodeId: nodeId,
+          },
+        },
+      });
       // The sequence-processor cron API route will pick this up
+      timer.success({
+        nodeType: node.type,
+        scheduledFor: executeAt,
+        nextNodeId: nextEdge.target,
+      });
       return;
     }
 
@@ -576,13 +991,46 @@ export async function executeSequenceNode(data: {
       const waConfig = await prisma.whatsAppConfig.findUnique({
         where: { workspaceId },
       });
-      if (!waConfig) break;
+      if (!waConfig) {
+        await markSequenceFailure(
+          "WhatsApp is not configured for this workspace, so this sequence cannot send messages.",
+          "LOW_CONFIDENCE"
+        );
+        return;
+      }
 
       const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
       const aiConfig = await prisma.aIConfig.findUnique({ where: { workspaceId } });
+      const workspace = await prisma.workspace.findUnique({
+        where: { id: workspaceId },
+        select: { name: true, metadata: true },
+      });
+      const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+
+      if (!architecture.whatsappFollowUp.enabled) {
+        await markSequenceFailure(
+          "WhatsApp follow-up is disabled in the current workspace settings.",
+          architecture.whatsappFollowUp.allowHumanHandoff
+            ? "LOW_CONFIDENCE"
+            : null
+        );
+        return;
+      }
 
       // Check 24-hour window
       const within24h = await isWithin24HourWindow(workspaceId, lead.id);
+      if (
+        !within24h &&
+        !architecture.whatsappFollowUp.allowTemplateSendOutside24h
+      ) {
+        await markSequenceFailure(
+          "This step needs an approved WhatsApp template because the lead is outside the 24-hour window.",
+          architecture.whatsappFollowUp.allowHumanHandoff
+            ? "TEMPLATE_NOT_APPROVED"
+            : null
+        );
+        return;
+      }
 
       // If a templateId is configured on this node, use template-based sending
       if (config.templateId) {
@@ -590,155 +1038,166 @@ export async function executeSequenceNode(data: {
           where: { id: config.templateId },
         });
 
-        if (template) {
-          // Generate AI-powered variable values
-          let variableValues: Record<string, string> = {};
+        if (!template) {
+          await markSequenceFailure(
+            "The selected WhatsApp template no longer exists.",
+            "TEMPLATE_NOT_APPROVED"
+          );
+          return;
+        }
 
-          if (aiConfig?.apiKey) {
-            try {
-              const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id, undefined, aiConfig.apiKey);
-              const allNodes = await prisma.sequenceNode.findMany({
-                where: { sequenceId: enrollment.sequenceId },
-              });
-              const sendNodes = allNodes.filter((n) => n.type === "SEND_MESSAGE");
-              const currentIndex = sendNodes.findIndex((n) => n.nodeId === nodeId);
-              const lastMsg = await prisma.message.findFirst({
-                where: { conversation: { leadId: lead.id, workspaceId }, role: "ASSISTANT" },
-                orderBy: { createdAt: "desc" },
-              });
-              const daysSinceLastContact = lastMsg
-                ? Math.floor((Date.now() - lastMsg.createdAt.getTime()) / 86400000)
-                : 0;
+        // Generate AI-powered variable values
+        let variableValues: Record<string, string> = {};
 
-              variableValues = await generateTemplateVariables(
-                aiConfig.provider as LLMProvider,
-                aiConfig.apiKey,
-                aiConfig.model,
-                {
-                  bodyText: template.bodyText,
-                  variables: (template.variables || []) as Array<{ name: string; description: string; example: string }>,
-                },
-                unifiedCtx,
-                { step: currentIndex + 1, totalSteps: sendNodes.length, daysSinceLastContact }
-              );
-            } catch (e) {
-              console.error("AI variable generation failed, using examples:", e);
-            }
-          }
-
-          // Always set first_name from lead data
-          variableValues.first_name = lead.name || lead.whatsappName || "there";
-          if ("business_name" in variableValues) {
-            const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { name: true } });
-            variableValues.business_name = ws?.name || variableValues.business_name;
-          }
-
-          const result = await sendTemplateMessage({
-            workspaceId,
-            leadId: lead.id,
-            templateId: template.id,
-            variableOverrides: variableValues,
-          });
-
-          if (result.success && result.sentText) {
-            const conversation = await prisma.conversation.findFirst({
-              where: { leadId: lead.id, workspaceId },
-              orderBy: { updatedAt: "desc" },
+        if (
+          aiConfig?.apiKey &&
+          architecture.whatsappFollowUp.allowTemplateVariableGeneration
+        ) {
+          try {
+            const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id, undefined, aiConfig.apiKey);
+            const allNodes = await prisma.sequenceNode.findMany({
+              where: { sequenceId: enrollment.sequenceId },
             });
-            await createOutboundMessageRecord({
+            const sendNodes = allNodes.filter((n) => n.type === "SEND_MESSAGE");
+            const currentIndex = sendNodes.findIndex((n) => n.nodeId === nodeId);
+            const lastMsg = await prisma.message.findFirst({
+              where: { conversation: { leadId: lead.id, workspaceId }, role: "ASSISTANT" },
+              orderBy: { createdAt: "desc" },
+            });
+            const daysSinceLastContact = lastMsg
+              ? Math.floor((Date.now() - lastMsg.createdAt.getTime()) / 86400000)
+              : 0;
+
+            variableValues = await generateTemplateVariables(
+              aiConfig.provider as LLMProvider,
+              aiConfig.apiKey,
+              aiConfig.model,
+              {
+                bodyText: template.bodyText,
+                variables: (template.variables || []) as Array<{ name: string; description: string; example: string }>,
+              },
+              unifiedCtx,
+              { step: currentIndex + 1, totalSteps: sendNodes.length, daysSinceLastContact }
+            );
+          } catch (e) {
+            logger.error("executeSequenceNode.aiVariableGenerationFailed", e, {
               workspaceId,
+              enrollmentId,
               leadId: lead.id,
-              conversationId: conversation?.id,
-              externalMessageId: result.messageId,
+              nodeId,
               templateId: template.id,
               templateName: template.name,
-              sendMode: within24h ? "template_as_free_text" : "template",
-              content: result.sentText,
-              variableData: variableValues,
             });
-            if (conversation) {
-              await prisma.message.create({
-                data: {
-                  conversationId: conversation.id,
-                  role: "ASSISTANT",
-                  content: result.sentText,
-                  whatsappMsgId: result.messageId,
-                  metadata: {
-                    source: "sequence",
-                    nodeId,
-                    templateId: template.id,
-                    templateName: template.name,
-                    within24hWindow: within24h,
-                    sentVia: within24h ? "free_text" : "template",
-                  },
-                },
-              });
-            }
-            await touchLeadAutomationState({
-              workspaceId,
-              leadId: lead.id,
-              status: "WAITING_FOR_REPLY",
-              patch: {
-                lastOutboundAt: new Date(),
-                replyRequired: true,
-              },
-            });
-          } else {
-            console.error(`Template send failed for enrollment ${enrollmentId}:`, result.error);
-            // Store failure info in enrollment metadata
-            await prisma.sequenceEnrollment.update({
-              where: { id: enrollmentId },
+          }
+        }
+
+        // Always set first_name from lead data
+        variableValues.first_name = lead.name || lead.whatsappName || "there";
+        if ("business_name" in variableValues) {
+          const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { name: true } });
+          variableValues.business_name = ws?.name || variableValues.business_name;
+        }
+
+        const result = await sendTemplateMessage({
+          workspaceId,
+          leadId: lead.id,
+          templateId: template.id,
+          variableOverrides: variableValues,
+        });
+
+        if (result.success && result.sentText) {
+          const conversation = await prisma.conversation.findFirst({
+            where: { leadId: lead.id, workspaceId },
+            orderBy: { updatedAt: "desc" },
+          });
+          await createOutboundMessageRecord({
+            workspaceId,
+            leadId: lead.id,
+            conversationId: conversation?.id,
+            externalMessageId: result.messageId,
+            templateId: template.id,
+            templateName: template.name,
+            sendMode: within24h ? "template_as_free_text" : "template",
+            content: result.sentText,
+            variableData: variableValues,
+          });
+          if (conversation) {
+            await prisma.message.create({
               data: {
+                conversationId: conversation.id,
+                role: "ASSISTANT",
+                content: result.sentText,
+                whatsappMsgId: result.messageId,
                 metadata: {
-                  ...(enrollment.metadata as any || {}),
-                  lastError: result.error,
-                  lastErrorAt: new Date().toISOString(),
-                  failedNodeId: nodeId,
+                  source: "sequence",
+                  nodeId,
+                  templateId: template.id,
+                  templateName: template.name,
+                  within24hWindow: within24h,
+                  sentVia: within24h ? "free_text" : "template",
                 },
-              },
-            });
-            await touchLeadAutomationState({
-              workspaceId,
-              leadId: lead.id,
-              status: "HANDOFF_REQUIRED",
-              patch: {
-                handoffReason: "TEMPLATE_NOT_APPROVED",
               },
             });
           }
-          break;
+          await touchLeadAutomationState({
+            workspaceId,
+            leadId: lead.id,
+            status: "WAITING_FOR_REPLY",
+            patch: {
+              lastOutboundAt: new Date(),
+              replyRequired: true,
+            },
+          });
+          shouldAdvance = true;
+          logger.info("executeSequenceNode.templateSent", {
+            workspaceId,
+            enrollmentId,
+            leadId: lead.id,
+            nodeId,
+            templateId: template.id,
+            templateName: template.name,
+          });
+        } else {
+          logger.error("executeSequenceNode.templateSendFailed", undefined, {
+            workspaceId,
+            enrollmentId,
+            leadId: lead.id,
+            nodeId,
+            templateId: template.id,
+            templateName: template.name,
+            errorMessage: result.error || null,
+          });
+          await markSequenceFailure(
+            result.error || "The WhatsApp template could not be sent.",
+            "TEMPLATE_NOT_APPROVED"
+          );
         }
+        break;
       }
 
       // Fallback: No template configured — use AI-generated free text or static message
       // This only works within the 24h window
-      if (!within24h) {
-        console.warn(`Cannot send free-text message outside 24h window for lead ${lead.id}. Configure a template.`);
-        await prisma.sequenceEnrollment.update({
-          where: { id: enrollmentId },
-          data: {
-            metadata: {
-              ...(enrollment.metadata as any || {}),
-              lastError: "Cannot send message outside 24h window without an approved template",
-              lastErrorAt: new Date().toISOString(),
-              failedNodeId: nodeId,
-            },
-          },
-        });
-        await touchLeadAutomationState({
+      if (
+        !within24h &&
+        architecture.orchestration.requireApprovedTemplateOutside24h
+      ) {
+        logger.warn("executeSequenceNode.freeTextBlockedOutside24h", {
           workspaceId,
+          enrollmentId,
           leadId: lead.id,
-          status: "HANDOFF_REQUIRED",
-          patch: {
-            handoffReason: "TEMPLATE_NOT_APPROVED",
-          },
+          nodeId,
         });
-        break;
+        await markSequenceFailure(
+          "Cannot send a free-text follow-up outside the 24-hour WhatsApp window without an approved template.",
+          "TEMPLATE_NOT_APPROVED"
+        );
+        return;
       }
 
       let message: string;
+      let assetId: string | null = null;
 
-      if (aiConfig?.apiKey) {
+      if (aiConfig?.apiKey && architecture.whatsappFollowUp.allowAiGeneratedFreeText) {
         try {
           const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id, undefined, aiConfig.apiKey);
 
@@ -766,11 +1225,28 @@ export async function executeSequenceNode(data: {
               totalSteps: sendNodes.length,
               daysSinceLastContact,
             },
-            aiConfig.followUpPrompt || undefined
+            workspace
+              ? composeChannelSystemPrompt({
+                  channel: "WHATSAPP_FOLLOW_UP",
+                  basePrompt:
+                    aiConfig.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+                  workspaceName: workspace.name,
+                  businessProfile: getWorkspaceBusinessProfile(
+                    workspace.metadata
+                  ),
+                  agentArchitecture: architecture,
+                })
+              : aiConfig.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT
           );
           message = followUp.message;
+          assetId = followUp.assetId || null;
         } catch (e) {
-          console.error("AI follow-up generation failed, using template:", e);
+          logger.error("executeSequenceNode.aiFollowUpGenerationFailed", e, {
+            workspaceId,
+            enrollmentId,
+            leadId: lead.id,
+            nodeId,
+          });
           message = config.message || "";
           message = message
             .replace("{{name}}", lead.name || lead.whatsappName || "there")
@@ -783,31 +1259,58 @@ export async function executeSequenceNode(data: {
           .replace("{{company}}", lead.company || "your company");
       }
 
-      const msgId = await client.sendTextMessage(lead.whatsappPhone, message);
+      if (!message.trim()) {
+        await markSequenceFailure(
+          "The follow-up message is empty, so the sequence stopped instead of sending a blank message.",
+          architecture.whatsappFollowUp.allowHumanHandoff
+            ? "LOW_CONFIDENCE"
+            : null
+        );
+        return;
+      }
 
       const conversation = await prisma.conversation.findFirst({
         where: { leadId: lead.id, workspaceId },
         orderBy: { updatedAt: "desc" },
       });
-      await createOutboundMessageRecord({
-        workspaceId,
-        leadId: lead.id,
-        conversationId: conversation?.id,
-        externalMessageId: msgId,
-        sendMode: "sequence_free_text",
-        content: message,
-      });
-
-      if (conversation) {
-        await prisma.message.create({
-          data: {
-            conversationId: conversation.id,
-            role: "ASSISTANT",
-            content: message,
-            whatsappMsgId: msgId,
-            metadata: { source: "sequence", nodeId, within24hWindow: true, sentVia: "free_text" },
-          },
+      if (assetId && architecture.whatsappFollowUp.allowAssetSelection) {
+        await sendBusinessAssetMessage({
+          workspaceId,
+          leadId: lead.id,
+          conversationId: conversation?.id,
+          assetId,
+          to: lead.whatsappPhone,
+          client,
+          caption: message,
+          sendMode: "sequence_asset",
         });
+      } else {
+        const msgId = await client.sendTextMessage(lead.whatsappPhone, message);
+        await createOutboundMessageRecord({
+          workspaceId,
+          leadId: lead.id,
+          conversationId: conversation?.id,
+          externalMessageId: msgId,
+          sendMode: "sequence_free_text",
+          content: message,
+        });
+
+        if (conversation) {
+          await prisma.message.create({
+            data: {
+              conversationId: conversation.id,
+              role: "ASSISTANT",
+              content: message,
+              whatsappMsgId: msgId,
+              metadata: {
+                source: "sequence",
+                nodeId,
+                within24hWindow: true,
+                sentVia: "free_text",
+              },
+            },
+          });
+        }
       }
       await touchLeadAutomationState({
         workspaceId,
@@ -818,6 +1321,15 @@ export async function executeSequenceNode(data: {
           replyRequired: true,
         },
       });
+      shouldAdvance = true;
+      logger.info("executeSequenceNode.messageSent", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+        usedAsset:
+          Boolean(assetId) && architecture.whatsappFollowUp.allowAssetSelection,
+      });
       break;
     }
 
@@ -827,7 +1339,23 @@ export async function executeSequenceNode(data: {
         leadId: lead.id,
         enrollmentId,
       });
-      break;
+      await prisma.sequenceEnrollment.update({
+        where: { id: enrollmentId },
+        data: {
+          status: "COMPLETED",
+          completedAt: new Date(),
+          metadata: {
+            ...(enrollment.metadata as any || {}),
+            completedByNodeId: nodeId,
+            completionReason: "ai_call_triggered",
+          },
+        },
+      });
+      timer.success({
+        nodeType: node.type,
+        action: "ai_call_triggered",
+      });
+      return;
     }
 
     case "SCHEDULED_MESSAGE": {
@@ -850,11 +1378,19 @@ export async function executeSequenceNode(data: {
       const schedEdges = flowData.edges || [];
       const schedNextEdge = schedEdges.find((e: any) => e.source === nodeId);
 
+      if (!schedNextEdge?.target) {
+        await markSequenceFailure(
+          "This scheduled message step is missing its next connected node.",
+          "LOW_CONFIDENCE"
+        );
+        return;
+      }
+
       await prisma.sequenceEnrollment.update({
         where: { id: enrollmentId },
         data: {
           metadata: {
-            scheduledNodeId: schedNextEdge?.target || null,
+            scheduledNodeId: schedNextEdge.target,
             executeAt: executeAt.toISOString(),
             waitNodeId: nodeId,
             scheduledMessage: config.message || "",
@@ -866,6 +1402,12 @@ export async function executeSequenceNode(data: {
         },
       });
       // The cron processor will pick this up, check if lead is qualified, and send
+      timer.success({
+        nodeType: node.type,
+        scheduledFor: executeAt,
+        nextNodeId: schedNextEdge.target,
+        hasTemplate: Boolean(config.templateId),
+      });
       return;
     }
 
@@ -874,11 +1416,23 @@ export async function executeSequenceNode(data: {
         where: { id: enrollmentId },
         data: { status: "COMPLETED", completedAt: new Date() },
       });
+      timer.success({
+        nodeType: node.type,
+        action: "sequence_completed",
+      });
       return;
     }
   }
 
   // Find next node (END, WAIT, and SCHEDULED_MESSAGE are terminal — other nodes follow the first edge)
+  if (!shouldAdvance) {
+    timer.success({
+      nodeType: node.type,
+      shouldAdvance: false,
+    });
+    return;
+  }
+
   const terminalTypes = ["END", "WAIT", "SCHEDULED_MESSAGE"];
   if (!terminalTypes.includes(node.type)) {
     const edges = flowData.edges || [];
@@ -886,10 +1440,18 @@ export async function executeSequenceNode(data: {
 
     if (nextEdge) {
       await executeSequenceNode({ workspaceId, enrollmentId, nodeId: nextEdge.target });
+      timer.success({
+        nodeType: node.type,
+        nextNodeId: nextEdge.target,
+      });
     } else {
       await prisma.sequenceEnrollment.update({
         where: { id: enrollmentId },
         data: { status: "COMPLETED", completedAt: new Date() },
+      });
+      timer.success({
+        nodeType: node.type,
+        action: "sequence_completed_no_next_edge",
       });
     }
   }
@@ -902,27 +1464,70 @@ export async function triggerAICall(data: {
   enrollmentId?: string;
 }) {
   const { workspaceId, leadId } = data;
+  const timer = logger.startTimer("triggerAICall", {
+    workspaceId,
+    leadId,
+    enrollmentId: data.enrollmentId || null,
+  });
 
   const [workspace, vapiConfig, lead] = await Promise.all([
     prisma.workspace.findUnique({
       where: { id: workspaceId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, metadata: true },
     }),
     prisma.vapiConfig.findUnique({ where: { workspaceId } }),
     prisma.lead.findUnique({ where: { id: leadId } }),
   ]);
 
-  if (!workspace) throw new Error("Workspace not found");
-  if (!lead) throw new Error("Lead not found");
+  if (!workspace) {
+    const error = new Error("Workspace not found");
+    timer.fail(error);
+    throw error;
+  }
+  if (!lead) {
+    const error = new Error("Lead not found");
+    timer.fail(error);
+    throw error;
+  }
+  const architecture = getWorkspaceAgentArchitecture(workspace.metadata);
   if (!vapiConfig?.isActive) {
-    throw new Error("No active Vapi voice configuration found");
+    const error = new Error("No active Vapi voice configuration found");
+    timer.fail(error);
+    throw error;
   }
+  if (!architecture.vapiVoice.enabled) {
+    const error = new Error(
+      "Vapi voice layer is disabled in the agent architecture."
+    );
+    timer.fail(error);
+    throw error;
+  }
+
+  const vapiManagementMode = getWorkspaceVapiManagementMode(workspace.metadata);
   if (!vapiConfig.phoneNumberId) {
-    throw new Error("Vapi phone number is not configured");
+    const error = new Error("Vapi phone number is not configured");
+    timer.fail(error);
+    throw error;
   }
+  logger.info("triggerAICall.configurationLoaded", {
+    workspaceId,
+    leadId,
+    enrollmentId: data.enrollmentId || null,
+    vapiManagementMode,
+    hasAssistantId: Boolean(vapiConfig.assistantId),
+    phoneNumberId: vapiConfig.phoneNumberId,
+  });
 
   let assistantId = vapiConfig.assistantId || "";
   if (!assistantId) {
+    if (vapiManagementMode === "managed_in_vapi") {
+      const error = new Error(
+        "Vapi manual mode is enabled, so a saved Assistant ID is required."
+      );
+      timer.fail(error);
+      throw error;
+    }
+
     const provisioned = await provisionWorkspaceVapiAssistant({
       workspaceId,
       workspaceName: workspace.name,
@@ -941,6 +1546,11 @@ export async function triggerAICall(data: {
         assistantSyncError: null,
       },
     });
+    logger.info("triggerAICall.assistantProvisioned", {
+      workspaceId,
+      leadId,
+      assistantId,
+    });
   }
 
   const unifiedCtx = await buildUnifiedContext(workspaceId, leadId);
@@ -949,6 +1559,13 @@ export async function triggerAICall(data: {
     workspaceName: workspace.name,
     lead,
     unifiedContext: unifiedCtx,
+  });
+  logger.info("triggerAICall.assistantOverridesBuilt", {
+    workspaceId,
+    leadId,
+    hasKnowledgeContext: Boolean(unifiedCtx.knowledgeContext),
+    hasCallContext: Boolean(unifiedCtx.callContext),
+    chatHistoryCount: unifiedCtx.chatHistory.length,
   });
 
   const call = await createVapiCall({
@@ -967,7 +1584,7 @@ export async function triggerAICall(data: {
     },
   });
 
-  await prisma.callLog.create({
+  const callLog = await prisma.callLog.create({
     data: {
       leadId,
       providerCallId: call.id,
@@ -985,6 +1602,21 @@ export async function triggerAICall(data: {
       },
     },
   });
+
+  await recordLeadTimelineEvent({
+    workspaceId,
+    leadId,
+    type: "CALL_INITIATED",
+    source: "VAPI",
+    summary: "AI follow-up call initiated through Vapi.",
+    callLogId: callLog.id,
+    occurredAt: callLog.createdAt,
+    details: {
+      providerCallId: call.id,
+      enrollmentId: data.enrollmentId || null,
+      assistantId,
+    },
+  });
   await touchLeadAutomationState({
     workspaceId,
     leadId,
@@ -995,6 +1627,17 @@ export async function triggerAICall(data: {
     },
   });
 
+  await refreshLeadMemory({
+    workspaceId,
+    leadId,
+    mode: "light",
+  });
+
+  timer.success({
+    callId: call.id,
+    callLogId: callLog.id,
+    assistantId,
+  });
   return call;
 }
 
@@ -1065,18 +1708,44 @@ export async function syncLeadToCrm(data: {
   trigger: string;
 }) {
   const { workspaceId, leadId, trigger } = data;
+  const timer = logger.startTimer("syncLeadToCrm", {
+    workspaceId,
+    leadId,
+    trigger,
+  });
 
   const [crmConfig, lead] = await Promise.all([
     prisma.crmConfig.findUnique({ where: { workspaceId } }),
     prisma.lead.findUnique({ where: { id: leadId } }),
   ]);
 
-  if (!crmConfig?.isActive) return;
-  if (!lead) throw new Error("Lead not found");
+  if (!crmConfig?.isActive) {
+    timer.success({ skipped: true, reason: "crm_inactive" });
+    return;
+  }
+  if (!lead) {
+    const error = new Error("Lead not found");
+    timer.fail(error);
+    throw error;
+  }
 
-  if (trigger === "qualified" && !crmConfig.syncOnQualify) return;
-  if (trigger === "booked" && !crmConfig.syncOnBooked) return;
-  if (trigger === "qualified" && lead.score < crmConfig.minScoreToSync) return;
+  if (trigger === "qualified" && !crmConfig.syncOnQualify) {
+    timer.success({ skipped: true, reason: "sync_on_qualify_disabled" });
+    return;
+  }
+  if (trigger === "booked" && !crmConfig.syncOnBooked) {
+    timer.success({ skipped: true, reason: "sync_on_booked_disabled" });
+    return;
+  }
+  if (trigger === "qualified" && lead.score < crmConfig.minScoreToSync) {
+    timer.success({
+      skipped: true,
+      reason: "score_below_threshold",
+      score: lead.score,
+      minScoreToSync: crmConfig.minScoreToSync,
+    });
+    return;
+  }
 
   // Check existing sync
   const existingSync = await prisma.crmSyncLog.findFirst({
@@ -1130,32 +1799,36 @@ export async function syncLeadToCrm(data: {
   });
 
   if (!result.success) {
-    throw new Error(`CRM sync failed: ${result.error}`);
+    const error = new Error(`CRM sync failed: ${result.error}`);
+    timer.fail(error, {
+      action,
+      provider: crmConfig.provider,
+    });
+    throw error;
   }
 
+  timer.success({
+    action,
+    provider: crmConfig.provider,
+    crmRecordId: result.crmRecordId,
+  });
   return { action, crmRecordId: result.crmRecordId };
 }
 
 // ─── CANCEL ACTIVE SEQUENCES ON LEAD REPLY ────────────────────
 export async function cancelSequencesOnReply(workspaceId: string, leadId: string) {
-  const activeEnrollments = await prisma.sequenceEnrollment.findMany({
-    where: { leadId, status: "ACTIVE" },
+  const timer = logger.startTimer("cancelSequencesOnReply", {
+    workspaceId,
+    leadId,
   });
-
-  for (const enrollment of activeEnrollments) {
-    await prisma.sequenceEnrollment.update({
-      where: { id: enrollment.id },
-      data: {
-        status: "CANCELLED",
-        completedAt: new Date(),
-        metadata: {
-          ...(enrollment.metadata as any || {}),
-          cancelReason: "lead_replied",
-          cancelledAt: new Date().toISOString(),
-        },
-      },
-    });
-  }
+  const cancelledAt = new Date();
+  const result = await prisma.sequenceEnrollment.updateMany({
+    where: { leadId, status: "ACTIVE" },
+    data: {
+      status: "CANCELLED",
+      completedAt: cancelledAt,
+    },
+  });
 
   await touchLeadAutomationState({
     workspaceId,
@@ -1169,5 +1842,8 @@ export async function cancelSequencesOnReply(workspaceId: string, leadId: string
     },
   });
 
-  return activeEnrollments.length;
+  timer.success({
+    cancelledCount: result.count,
+  });
+  return result.count;
 }
