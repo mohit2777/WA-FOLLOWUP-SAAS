@@ -7,7 +7,9 @@ export default async function HomePage() {
   const session = await auth();
 
   if (session?.user?.id) {
-    redirect((session.user as any).isSuperAdmin ? "/admin/overview" : "/dashboard");
+    // Route super-admins through the admin login page so it can safely
+    // re-validate DB access before sending them into the admin shell.
+    redirect((session.user as any).isSuperAdmin ? "/admin" : "/dashboard");
   }
 
   return (
