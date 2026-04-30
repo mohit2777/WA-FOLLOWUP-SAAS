@@ -8,7 +8,6 @@ import authConfig from "@/lib/auth.config";
 import {
   ensureAdminUser,
   getAdminDisplayName,
-  getAdminLoginId,
   getNormalizedAdminLoginId,
   getAdminPassword,
 } from "@/lib/admin-user";
@@ -34,17 +33,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           throw new Error("Login ID and password are required");
         }
 
-        const configuredLoginId = getAdminLoginId();
         const normalizedAdminLoginId = getNormalizedAdminLoginId();
         const configuredPassword = getAdminPassword();
         const portal =
           (credentials as Record<string, unknown>).portal === "admin"
             ? "admin"
             : "client";
-
-        if (portal === "admin" && (!configuredLoginId || !configuredPassword)) {
-          throw new Error("Admin login is not configured on this deployment");
-        }
 
         const submittedLoginId = String(credentials.loginId).trim();
         const submittedPassword = String(credentials.password);
@@ -61,20 +55,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           submittedPassword === configuredPassword;
 
         if (portal === "admin") {
-          if (!isAdminCredentialMatch) {
-            await recordFailedLogin(normalizedLoginId);
-            throw new Error("This page is only for the platform admin.");
+          if (isAdminCredentialMatch) {
+            const adminUser = await ensureAdminUser();
+            await clearLoginAttempts(normalizedLoginId);
+
+            return {
+              id: adminUser.id,
+              email: adminUser.email,
+              name: adminUser.name || getAdminDisplayName(),
+              isSuperAdmin: true,
+            };
           }
-
-          const adminUser = await ensureAdminUser();
-          await clearLoginAttempts(normalizedLoginId);
-
-          return {
-            id: adminUser.id,
-            email: adminUser.email,
-            name: adminUser.name || getAdminDisplayName(),
-            isSuperAdmin: true,
-          };
         }
 
         if (normalizedLoginId === normalizedAdminLoginId) {
@@ -111,6 +102,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!isValidPassword) {
           await recordFailedLogin(normalizedLoginId);
           throw new Error("Invalid credentials");
+        }
+
+        if (portal === "admin" && !dbUser.isSuperAdmin) {
+          await recordFailedLogin(normalizedLoginId);
+          throw new Error("This page is only for super-admin access.");
         }
 
         await clearLoginAttempts(normalizedLoginId);

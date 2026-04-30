@@ -14,7 +14,7 @@ export default async function AdminLoginPage() {
     <PortalLoginCard
       portal="admin"
       title="LeadFlow AI"
-      subtitle="Platform admin sign-in"
+      subtitle="Super-admin sign-in"
     />
   );
 }

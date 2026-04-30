@@ -122,7 +122,7 @@ function PortalLoginCardContent({
             </div>
           ) : (
             <p className="text-sm text-gray-500">
-              This sign-in is reserved for the platform admin only.
+              This sign-in is reserved for super-admin access.
             </p>
           )}
 

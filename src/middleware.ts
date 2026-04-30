@@ -16,6 +16,17 @@ const exactPublicPaths = new Set([
 ]);
 const publicPrefixes = ["/invite", "/api/webhooks", "/api/cron"];
 
+function getCanonicalOrigin() {
+  const configuredOrigin = process.env.APP_URL || process.env.NEXTAUTH_URL;
+  if (!configuredOrigin) return null;
+
+  try {
+    return new URL(configuredOrigin);
+  } catch {
+    return null;
+  }
+}
+
 function applySecurityHeaders(response: NextResponse, isDev: boolean) {
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("X-Content-Type-Options", "nosniff");
@@ -56,6 +67,29 @@ function continueRequest(request: NextRequest, isDev: boolean) {
 export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isDev = process.env.NODE_ENV !== "production";
+  const canonicalOrigin = getCanonicalOrigin();
+
+  if (!isDev && canonicalOrigin && !pathname.startsWith("/api")) {
+    const currentHost =
+      request.headers.get("x-forwarded-host") ||
+      request.headers.get("host") ||
+      request.nextUrl.host;
+    const currentProtocol =
+      request.headers.get("x-forwarded-proto") ||
+      request.nextUrl.protocol.replace(":", "");
+    const expectedProtocol = canonicalOrigin.protocol.replace(":", "");
+
+    if (
+      currentHost &&
+      (currentHost.toLowerCase() !== canonicalOrigin.host.toLowerCase() ||
+        currentProtocol.toLowerCase() !== expectedProtocol.toLowerCase())
+    ) {
+      const redirectUrl = new URL(request.url);
+      redirectUrl.protocol = canonicalOrigin.protocol;
+      redirectUrl.host = canonicalOrigin.host;
+      return applySecurityHeaders(NextResponse.redirect(redirectUrl, 308), isDev);
+    }
+  }
 
   // Allow public paths and static files
   if (
