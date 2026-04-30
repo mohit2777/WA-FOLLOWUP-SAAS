@@ -27,6 +27,10 @@ function getCanonicalOrigin() {
   }
 }
 
+function isVercelAppHost(host: string) {
+  return host.toLowerCase().endsWith(".vercel.app");
+}
+
 function applySecurityHeaders(response: NextResponse, isDev: boolean) {
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("X-Content-Type-Options", "nosniff");
@@ -74,16 +78,14 @@ export default async function middleware(request: NextRequest) {
       request.headers.get("x-forwarded-host") ||
       request.headers.get("host") ||
       request.nextUrl.host;
-    const currentProtocol =
-      request.headers.get("x-forwarded-proto") ||
-      request.nextUrl.protocol.replace(":", "");
-    const expectedProtocol = canonicalOrigin.protocol.replace(":", "");
+    const normalizedCurrentHost = currentHost?.toLowerCase() || "";
+    const normalizedCanonicalHost = canonicalOrigin.host.toLowerCase();
+    const shouldRedirectToCanonicalHost =
+      Boolean(normalizedCurrentHost) &&
+      isVercelAppHost(normalizedCurrentHost) &&
+      normalizedCurrentHost !== normalizedCanonicalHost;
 
-    if (
-      currentHost &&
-      (currentHost.toLowerCase() !== canonicalOrigin.host.toLowerCase() ||
-        currentProtocol.toLowerCase() !== expectedProtocol.toLowerCase())
-    ) {
+    if (shouldRedirectToCanonicalHost) {
       const redirectUrl = new URL(request.url);
       redirectUrl.protocol = canonicalOrigin.protocol;
       redirectUrl.host = canonicalOrigin.host;
