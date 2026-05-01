@@ -1,8 +1,45 @@
-import axios, { AxiosInstance } from "axios";
+import axios, { AxiosError, AxiosInstance } from "axios";
 import crypto from "crypto";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
 const WHATSAPP_API_URL = "https://graph.facebook.com/v21.0";
+
+type WhatsAppApiErrorPayload = {
+  error?: {
+    message?: string;
+    type?: string;
+    code?: number | string;
+    error_subcode?: number | string;
+    error_user_title?: string;
+    error_user_msg?: string;
+    fbtrace_id?: string;
+  };
+};
+
+function formatWhatsAppApiError(error: unknown) {
+  if (error instanceof AxiosError) {
+    const response = error.response;
+    const payload = response?.data as WhatsAppApiErrorPayload | undefined;
+    const providerError = payload?.error;
+
+    return [
+      providerError?.message || error.message || "WhatsApp API request failed",
+      response?.status ? `(status ${response.status})` : "",
+      providerError?.code ? `code ${providerError.code}` : "",
+      providerError?.error_subcode
+        ? `subcode ${providerError.error_subcode}`
+        : "",
+      providerError?.type ? `type ${providerError.type}` : "",
+      providerError?.error_user_title || "",
+      providerError?.error_user_msg || "",
+      providerError?.fbtrace_id ? `trace ${providerError.fbtrace_id}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+  }
+
+  return error instanceof Error ? error.message : String(error);
+}
 
 export interface WhatsAppMessage {
   from: string;
@@ -126,16 +163,20 @@ export class WhatsAppClient {
   }
 
   async sendTextMessage(to: string, text: string): Promise<string> {
-    const response = await this.client.post(
-      `/${this.phoneNumberId}/messages`,
-      {
-        messaging_product: "whatsapp",
-        to,
-        type: "text",
-        text: { body: text },
-      }
-    );
-    return response.data.messages[0].id;
+    try {
+      const response = await this.client.post(
+        `/${this.phoneNumberId}/messages`,
+        {
+          messaging_product: "whatsapp",
+          to,
+          type: "text",
+          text: { body: text },
+        }
+      );
+      return response.data.messages[0].id;
+    } catch (error) {
+      throw new Error(`WhatsApp text send failed: ${formatWhatsAppApiError(error)}`);
+    }
   }
 
   async sendTemplateMessage(
@@ -144,20 +185,26 @@ export class WhatsAppClient {
     languageCode: string = "en",
     components?: any[]
   ): Promise<string> {
-    const response = await this.client.post(
-      `/${this.phoneNumberId}/messages`,
-      {
-        messaging_product: "whatsapp",
-        to,
-        type: "template",
-        template: {
-          name: templateName,
-          language: { code: languageCode },
-          ...(components && { components }),
-        },
-      }
-    );
-    return response.data.messages[0].id;
+    try {
+      const response = await this.client.post(
+        `/${this.phoneNumberId}/messages`,
+        {
+          messaging_product: "whatsapp",
+          to,
+          type: "template",
+          template: {
+            name: templateName,
+            language: { code: languageCode },
+            ...(components && { components }),
+          },
+        }
+      );
+      return response.data.messages[0].id;
+    } catch (error) {
+      throw new Error(
+        `WhatsApp template send failed: ${formatWhatsAppApiError(error)}`
+      );
+    }
   }
 
   async sendImageMessage(
@@ -165,19 +212,25 @@ export class WhatsAppClient {
     imageUrl: string,
     caption?: string
   ): Promise<string> {
-    const response = await this.client.post(
-      `/${this.phoneNumberId}/messages`,
-      {
-        messaging_product: "whatsapp",
-        to,
-        type: "image",
-        image: {
-          link: imageUrl,
-          ...(caption ? { caption } : {}),
-        },
-      }
-    );
-    return response.data.messages[0].id;
+    try {
+      const response = await this.client.post(
+        `/${this.phoneNumberId}/messages`,
+        {
+          messaging_product: "whatsapp",
+          to,
+          type: "image",
+          image: {
+            link: imageUrl,
+            ...(caption ? { caption } : {}),
+          },
+        }
+      );
+      return response.data.messages[0].id;
+    } catch (error) {
+      throw new Error(
+        `WhatsApp image send failed: ${formatWhatsAppApiError(error)}`
+      );
+    }
   }
 
   async markAsRead(messageId: string): Promise<void> {

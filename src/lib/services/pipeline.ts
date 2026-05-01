@@ -168,14 +168,31 @@ export async function handleIncomingMessage(data: {
   });
   const runtimeAiConfig = await resolveChatConfig(workspaceId, aiConfig);
 
-  const qualification = await qualifyLead(
-    runtimeAiConfig.provider as LLMProvider,
-    runtimeAiConfig.apiKey,
-    runtimeAiConfig.model,
-    chatMessages,
-    enrichedKB,
-    qualificationPrompt
-  );
+  let qualification: Awaited<ReturnType<typeof qualifyLead>>;
+  try {
+    qualification = await qualifyLead(
+      runtimeAiConfig.provider as LLMProvider,
+      runtimeAiConfig.apiKey,
+      runtimeAiConfig.model,
+      chatMessages,
+      enrichedKB,
+      qualificationPrompt
+    );
+  } catch (error) {
+    logger.error("handleIncomingMessage.qualificationFailed", error, {
+      workspaceId,
+      leadId,
+      conversationId,
+      provider: runtimeAiConfig.provider,
+      model: runtimeAiConfig.model,
+    });
+    timer.fail(error, { stage: "qualification" });
+    throw new Error(
+      `Qualification failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
   logger.info("handleIncomingMessage.qualificationCompleted", {
     workspaceId,
     leadId,
@@ -248,54 +265,70 @@ export async function handleIncomingMessage(data: {
 
   // 6. Send response via WhatsApp
   const waClient = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
-  if (
-    qualification.assetId &&
-    architecture.whatsappQualification.allowAssetSelection
-  ) {
-    await sendBusinessAssetMessage({
-      workspaceId,
-      leadId,
-      conversationId,
-      assetId: qualification.assetId,
-      to: contactPhone,
-      client: waClient,
-      caption: qualification.suggestedResponse,
-      sendMode: "chatbot_asset",
-    });
-    logger.info("handleIncomingMessage.assetReplySent", {
-      workspaceId,
-      leadId,
-      conversationId,
-      assetId: qualification.assetId,
-    });
-  } else {
-    const msgId = await waClient.sendTextMessage(
-      contactPhone,
-      qualification.suggestedResponse
-    );
-    await prisma.message.create({
-      data: {
+  try {
+    if (
+      qualification.assetId &&
+      architecture.whatsappQualification.allowAssetSelection
+    ) {
+      await sendBusinessAssetMessage({
+        workspaceId,
+        leadId,
         conversationId,
-        role: "ASSISTANT",
+        assetId: qualification.assetId,
+        to: contactPhone,
+        client: waClient,
+        caption: qualification.suggestedResponse,
+        sendMode: "chatbot_asset",
+      });
+      logger.info("handleIncomingMessage.assetReplySent", {
+        workspaceId,
+        leadId,
+        conversationId,
+        assetId: qualification.assetId,
+      });
+    } else {
+      const msgId = await waClient.sendTextMessage(
+        contactPhone,
+        qualification.suggestedResponse
+      );
+      await prisma.message.create({
+        data: {
+          conversationId,
+          role: "ASSISTANT",
+          content: qualification.suggestedResponse,
+          whatsappMsgId: msgId,
+        },
+      });
+      await createOutboundMessageRecord({
+        workspaceId,
+        leadId,
+        conversationId,
+        externalMessageId: msgId,
+        sendMode: "chatbot_free_text",
         content: qualification.suggestedResponse,
-        whatsappMsgId: msgId,
-      },
-    });
-    await createOutboundMessageRecord({
+      });
+      logger.info("handleIncomingMessage.textReplySent", {
+        workspaceId,
+        leadId,
+        conversationId,
+        outboundMessageId: msgId,
+        responseLength: qualification.suggestedResponse.length,
+      });
+    }
+  } catch (error) {
+    logger.error("handleIncomingMessage.replySendFailed", error, {
       workspaceId,
       leadId,
       conversationId,
-      externalMessageId: msgId,
-      sendMode: "chatbot_free_text",
-      content: qualification.suggestedResponse,
+      assetId: qualification.assetId || null,
+      phoneNumberId: waConfig.phoneNumberId,
     });
-    logger.info("handleIncomingMessage.textReplySent", {
-      workspaceId,
-      leadId,
-      conversationId,
-      outboundMessageId: msgId,
-      responseLength: qualification.suggestedResponse.length,
-    });
+    timer.fail(error, { stage: "whatsapp_reply_send" });
+    throw new Error(
+      `WhatsApp reply send failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
   }
 
   // 7. Handle next action
