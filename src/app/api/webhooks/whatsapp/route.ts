@@ -7,6 +7,7 @@ import {
   WhatsAppClient,
   WhatsAppWebhookPayload,
 } from "@/lib/whatsapp";
+import { normalizeInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
 import {
   cancelSequencesOnReply,
   handleIncomingMessage,
@@ -61,33 +62,6 @@ function mapWhatsAppDeliveryStatus(status: string) {
       return "FAILED" as const;
     default:
       return "SENT" as const;
-  }
-}
-
-function describeInboundWhatsAppMessageType(type: string | undefined) {
-  switch ((type || "").toLowerCase()) {
-    case "image":
-      return "[WhatsApp image message]";
-    case "audio":
-      return "[WhatsApp audio message]";
-    case "video":
-      return "[WhatsApp video message]";
-    case "document":
-      return "[WhatsApp document message]";
-    case "sticker":
-      return "[WhatsApp sticker message]";
-    case "location":
-      return "[WhatsApp location message]";
-    case "contacts":
-      return "[WhatsApp contact card message]";
-    case "interactive":
-      return "[WhatsApp interactive reply]";
-    case "button":
-      return "[WhatsApp button reply]";
-    case "reaction":
-      return "[WhatsApp reaction message]";
-    default:
-      return `[WhatsApp ${(type || "unknown").toLowerCase()} message]`;
   }
 }
 
@@ -279,10 +253,8 @@ export async function POST(req: NextRequest) {
 
       const workspaceId = waConfig.workspaceId;
       const contactPhone = parsed.contactPhone!;
-      const isTextMessage = parsed.message.type === "text";
-      const messageText = isTextMessage
-        ? parsed.message.text?.body || ""
-        : describeInboundWhatsAppMessageType(parsed.message.type);
+      const normalizedMessage = normalizeInboundWhatsAppMessage(parsed.message);
+      const isTextMessage = normalizedMessage.messageType === "text";
       const providerEvent = await recordProviderEvent({
         workspaceId,
         provider: "WHATSAPP",
@@ -348,15 +320,16 @@ export async function POST(req: NextRequest) {
           data: {
             conversationId: conversation.id,
             role: "USER",
-            content: messageText,
+            content: normalizedMessage.displayText,
             whatsappMsgId: parsed.message.id,
             metadata: isTextMessage
               ? undefined
               : {
-                  source: "whatsapp_webhook",
-                  messageType: parsed.message.type || "unknown",
-                  unsupportedByAi: true,
+                  ...(normalizedMessage.metadata || {}),
                   rawMessage: JSON.parse(JSON.stringify(parsed.message)),
+                  originalMessageType: parsed.message.type || "unknown",
+                  aiDispatchEligible: normalizedMessage.shouldDispatchToAi,
+                  aiProcessingMode: normalizedMessage.aiProcessingMode,
                 },
           },
         });
@@ -365,7 +338,9 @@ export async function POST(req: NextRequest) {
           leadId: lead.id,
           conversationId: conversation.id,
           savedMessageId: savedMessage.id,
-          contentLength: messageText.length,
+          contentLength: normalizedMessage.displayText.length,
+          aiDispatchEligible: normalizedMessage.shouldDispatchToAi,
+          aiProcessingMode: normalizedMessage.aiProcessingMode,
         });
 
         await recordLeadTimelineEvent({
@@ -383,9 +358,11 @@ export async function POST(req: NextRequest) {
           occurredAt: savedMessage.createdAt,
           details: {
             whatsappMsgId: parsed.message.id,
-            contentPreview: messageText.slice(0, 280),
+            contentPreview: normalizedMessage.displayText.slice(0, 280),
             contactPhone,
             messageType: parsed.message.type || "unknown",
+            aiDispatchEligible: normalizedMessage.shouldDispatchToAi,
+            aiProcessingMode: normalizedMessage.aiProcessingMode,
           },
         });
       }
@@ -419,45 +396,66 @@ export async function POST(req: NextRequest) {
         messageType: parsed.message.type || "unknown",
       });
 
-      if (!isTextMessage) {
+      if (conversation.isAiEnabled) {
+        if (normalizedMessage.shouldDispatchToAi) {
+          try {
+            messageLogger.info("webhooks.whatsapp.aiDispatching", {
+              leadId: lead.id,
+              conversationId: conversation.id,
+              messageType: normalizedMessage.messageType,
+              aiProcessingMode: normalizedMessage.aiProcessingMode,
+            });
+            await handleIncomingMessage({
+              workspaceId,
+              leadId: lead.id,
+              conversationId: conversation.id,
+              messageContent: normalizedMessage.aiText,
+              contactPhone,
+              contactName: parsed.contactName,
+            });
+            messageLogger.info("webhooks.whatsapp.aiCompleted", {
+              leadId: lead.id,
+              conversationId: conversation.id,
+              messageType: normalizedMessage.messageType,
+            });
+          } catch (error) {
+            if (providerEvent.event?.id) {
+              await markProviderEventFailed(providerEvent.event.id, error);
+            }
+            messageTimer.fail(error, {
+              leadId: lead.id,
+              conversationId: conversation.id,
+              messageType: normalizedMessage.messageType,
+            });
+            continue;
+          }
+        } else {
+          await refreshLeadMemory({
+            workspaceId,
+            leadId: lead.id,
+            mode: "light",
+          });
+          messageLogger.info("webhooks.whatsapp.inboundStoredWithoutAiDispatch", {
+            leadId: lead.id,
+            conversationId: conversation.id,
+            messageType: normalizedMessage.messageType,
+            aiDispatchEligible: normalizedMessage.shouldDispatchToAi,
+            aiProcessingMode: normalizedMessage.aiProcessingMode,
+          });
+        }
+      } else if (!isTextMessage) {
         await refreshLeadMemory({
           workspaceId,
           leadId: lead.id,
           mode: "light",
         });
-        messageLogger.warn("webhooks.whatsapp.unsupportedInboundType", {
+        messageLogger.info("webhooks.whatsapp.nonTextInboundStored", {
           leadId: lead.id,
           conversationId: conversation.id,
-          messageType: parsed.message.type || "unknown",
+          messageType: normalizedMessage.messageType,
+          aiDispatchEligible: normalizedMessage.shouldDispatchToAi,
+          aiProcessingMode: normalizedMessage.aiProcessingMode,
         });
-      } else if (conversation.isAiEnabled) {
-        try {
-          messageLogger.info("webhooks.whatsapp.aiDispatching", {
-            leadId: lead.id,
-            conversationId: conversation.id,
-          });
-          await handleIncomingMessage({
-            workspaceId,
-            leadId: lead.id,
-            conversationId: conversation.id,
-            messageContent: messageText,
-            contactPhone,
-            contactName: parsed.contactName,
-          });
-          messageLogger.info("webhooks.whatsapp.aiCompleted", {
-            leadId: lead.id,
-            conversationId: conversation.id,
-          });
-        } catch (error) {
-          if (providerEvent.event?.id) {
-            await markProviderEventFailed(providerEvent.event.id, error);
-          }
-          messageTimer.fail(error, {
-            leadId: lead.id,
-            conversationId: conversation.id,
-          });
-          continue;
-        }
       } else {
         await refreshLeadMemory({
           workspaceId,

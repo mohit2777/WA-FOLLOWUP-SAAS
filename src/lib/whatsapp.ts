@@ -10,7 +10,82 @@ export interface WhatsAppMessage {
   timestamp: string;
   type: string;
   text?: { body: string };
-  contacts?: Array<{ profile: { name: string }; wa_id: string }>;
+  image?: WhatsAppMediaPayload;
+  audio?: WhatsAppMediaPayload;
+  video?: WhatsAppMediaPayload;
+  document?: WhatsAppMediaPayload;
+  sticker?: WhatsAppMediaPayload;
+  location?: WhatsAppLocationPayload;
+  contacts?: WhatsAppContactCard[];
+  interactive?: WhatsAppInteractivePayload;
+  button?: WhatsAppButtonPayload;
+  reaction?: WhatsAppReactionPayload;
+}
+
+export interface WhatsAppMediaPayload {
+  id?: string;
+  mime_type?: string;
+  sha256?: string;
+  caption?: string;
+  filename?: string;
+  voice?: boolean;
+}
+
+export interface WhatsAppLocationPayload {
+  latitude?: number;
+  longitude?: number;
+  name?: string;
+  address?: string;
+  url?: string;
+}
+
+export interface WhatsAppContactCard {
+  name?: {
+    formatted_name?: string;
+    first_name?: string;
+    last_name?: string;
+  };
+  phones?: Array<{
+    phone?: string;
+    wa_id?: string;
+    type?: string;
+  }>;
+  emails?: Array<{
+    email?: string;
+    type?: string;
+  }>;
+  org?: {
+    company?: string;
+    department?: string;
+    title?: string;
+  };
+  urls?: Array<{
+    url?: string;
+    type?: string;
+  }>;
+}
+
+export interface WhatsAppInteractivePayload {
+  type?: string;
+  button_reply?: {
+    id?: string;
+    title?: string;
+  };
+  list_reply?: {
+    id?: string;
+    title?: string;
+    description?: string;
+  };
+}
+
+export interface WhatsAppButtonPayload {
+  text?: string;
+  payload?: string;
+}
+
+export interface WhatsAppReactionPayload {
+  message_id?: string;
+  emoji?: string;
 }
 
 export interface WhatsAppWebhookPayload {
