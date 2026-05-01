@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { handleIncomingMessage, startSequence } from "@/lib/services/pipeline";
 import { processTextDocument } from "@/lib/ai/rag";
-import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
+import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { POST as vapiRagToolPost } from "@/app/api/vapi/tools/rag/route";
 import { POST as vapiBookToolPost } from "@/app/api/vapi/tools/book/route";
 import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
@@ -936,7 +936,7 @@ async function ensureSimulationFixture(workspaceId: string) {
       },
     }));
 
-  const embeddingApiKey = await resolveEmbeddingApiKey(workspaceId);
+  const embeddingConfig = await resolveEmbeddingConfig(workspaceId);
   const documents = [
     {
       title: "Visiting Policy",
@@ -984,10 +984,10 @@ async function ensureSimulationFixture(workspaceId: string) {
         },
       }));
 
-    await processTextDocument(existing.id, doc.content, embeddingApiKey, {
-      title: doc.title,
-      label: doc.label,
-      guide: doc.guide,
+    await processTextDocument(existing.id, doc.content, embeddingConfig, {
+        title: doc.title,
+        label: doc.label,
+        guide: doc.guide,
       sourceType: "TEXT",
     });
 

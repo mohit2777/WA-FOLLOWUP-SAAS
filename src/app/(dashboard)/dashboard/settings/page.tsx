@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -24,6 +24,8 @@ import { readJsonResponse } from "@/lib/http";
 import {
   AI_MODEL_OPTIONS_BY_PROVIDER,
   AI_PROVIDER_OPTIONS,
+  EMBEDDING_MODEL_OPTIONS_BY_PROVIDER,
+  EMBEDDING_PROVIDER_OPTIONS,
   WHATSAPP_PROMPT_VARIABLE_GROUPS,
   WORKSPACE_TIMEZONE_OPTIONS,
   type SelectOption,
@@ -58,10 +60,13 @@ type SettingsResponse = {
   ai: {
     provider: string;
     model: string;
+    embeddingProvider: string;
+    embeddingModel: string;
     chatSystemPrompt?: string | null;
     followUpPrompt?: string | null;
     qualificationCriteria?: unknown;
     hasApiKey?: boolean;
+    hasEmbeddingApiKey?: boolean;
   } | null;
 };
 
@@ -100,6 +105,14 @@ type CrmConfigResponse = {
   } | null;
 };
 
+type AIModelMetadataResponse = {
+  chatModels?: Array<{ id: string; label: string; provider: string }>;
+  embeddingModels?: Array<{ id: string; label: string; provider: string }>;
+  chatSource?: "live" | "fallback";
+  embeddingSource?: "live" | "fallback";
+  warnings?: string[];
+};
+
 type Tab =
   | "workspace"
   | "whatsapp"
@@ -130,8 +143,23 @@ export default function SettingsPage() {
   const [showWhatsAppAccessToken, setShowWhatsAppAccessToken] = useState(false);
   const [showWhatsAppWebhookSecret, setShowWhatsAppWebhookSecret] = useState(false);
   const [showAiApiKey, setShowAiApiKey] = useState(false);
+  const [showEmbeddingApiKey, setShowEmbeddingApiKey] = useState(false);
   const [showCrmApiKey, setShowCrmApiKey] = useState(false);
   const [showCrmAccessToken, setShowCrmAccessToken] = useState(false);
+  const [aiMetadataLoading, setAiMetadataLoading] = useState(false);
+  const [aiMetadataError, setAiMetadataError] = useState("");
+  const [aiMetadataNotice, setAiMetadataNotice] = useState("");
+  const [aiMetadataLoadedFor, setAiMetadataLoadedFor] = useState("");
+  const [aiModelSuggestions, setAiModelSuggestions] = useState<string[]>([]);
+  const [embeddingModelSuggestions, setEmbeddingModelSuggestions] = useState<
+    string[]
+  >([]);
+  const [aiModelSource, setAiModelSource] = useState<"live" | "fallback">(
+    "fallback"
+  );
+  const [embeddingModelSource, setEmbeddingModelSource] = useState<
+    "live" | "fallback"
+  >("fallback");
 
   const [workspaceName, setWorkspaceName] = useState("");
   const [workspaceDescription, setWorkspaceDescription] = useState("");
@@ -165,10 +193,14 @@ export default function SettingsPage() {
     provider: "OPENAI",
     apiKey: "",
     model: "gpt-4o",
+    embeddingProvider: "OPENAI",
+    embeddingApiKey: "",
+    embeddingModel: "text-embedding-ada-002",
     chatSystemPrompt: "",
     followUpPrompt: "",
     qualificationCriteria: "",
     hasApiKey: false,
+    hasEmbeddingApiKey: false,
   });
   const [crmForm, setCrmForm] = useState({
     provider: "HUBSPOT",
@@ -190,13 +222,77 @@ export default function SettingsPage() {
     () => `${origin}/api/webhooks/whatsapp`,
     [origin]
   );
-  const aiModelOptions = useMemo(
+  const aiMetadataFingerprint = useMemo(
     () =>
-      mergeCurrentOption(
-        AI_MODEL_OPTIONS_BY_PROVIDER[aiForm.provider] || [],
-        aiForm.model
+      buildAiMetadataFingerprint({
+        provider: aiForm.provider,
+        apiKey: aiForm.apiKey,
+        hasApiKey: aiForm.hasApiKey,
+        embeddingProvider: aiForm.embeddingProvider,
+        embeddingApiKey: aiForm.embeddingApiKey,
+        hasEmbeddingApiKey: aiForm.hasEmbeddingApiKey,
+      }),
+    [
+      aiForm.apiKey,
+      aiForm.embeddingApiKey,
+      aiForm.embeddingProvider,
+      aiForm.hasApiKey,
+      aiForm.hasEmbeddingApiKey,
+      aiForm.provider,
+    ]
+  );
+  const aiFallbackSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        (AI_MODEL_OPTIONS_BY_PROVIDER[aiForm.provider] || []).map(
+          (option) => option.value
+        ),
+        [aiForm.model]
       ),
     [aiForm.model, aiForm.provider]
+  );
+  const embeddingFallbackSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        (
+          EMBEDDING_MODEL_OPTIONS_BY_PROVIDER[aiForm.embeddingProvider] || []
+        ).map((option) => option.value),
+        [aiForm.embeddingModel]
+      ),
+    [aiForm.embeddingModel, aiForm.embeddingProvider]
+  );
+  const effectiveAiModelSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        aiMetadataLoadedFor === aiMetadataFingerprint && aiModelSuggestions.length
+          ? aiModelSuggestions
+          : aiFallbackSuggestions,
+        [aiForm.model]
+      ),
+    [
+      aiFallbackSuggestions,
+      aiForm.model,
+      aiMetadataFingerprint,
+      aiMetadataLoadedFor,
+      aiModelSuggestions,
+    ]
+  );
+  const effectiveEmbeddingModelSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        aiMetadataLoadedFor === aiMetadataFingerprint &&
+          embeddingModelSuggestions.length
+          ? embeddingModelSuggestions
+          : embeddingFallbackSuggestions,
+        [aiForm.embeddingModel]
+      ),
+    [
+      aiForm.embeddingModel,
+      aiMetadataFingerprint,
+      aiMetadataLoadedFor,
+      embeddingFallbackSuggestions,
+      embeddingModelSuggestions,
+    ]
   );
   const metaPhoneNumberOptions = useMemo(
     () =>
@@ -301,6 +397,10 @@ export default function SettingsPage() {
         provider: settings.ai?.provider || "OPENAI",
         apiKey: "",
         model: settings.ai?.model || "gpt-4o",
+        embeddingProvider: settings.ai?.embeddingProvider || "OPENAI",
+        embeddingApiKey: "",
+        embeddingModel:
+          settings.ai?.embeddingModel || "text-embedding-ada-002",
         chatSystemPrompt: settings.ai?.chatSystemPrompt || "",
         followUpPrompt: settings.ai?.followUpPrompt || "",
         qualificationCriteria:
@@ -308,6 +408,7 @@ export default function SettingsPage() {
             ? settings.ai.qualificationCriteria
             : JSON.stringify(settings.ai?.qualificationCriteria || "", null, 2),
         hasApiKey: !!settings.ai?.hasApiKey,
+        hasEmbeddingApiKey: !!settings.ai?.hasEmbeddingApiKey,
       });
 
       if (crm.config) {
@@ -445,6 +546,89 @@ export default function SettingsPage() {
     whatsappForm.phoneNumberId,
   ]);
 
+  const loadAiMetadata = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      setAiMetadataLoading(true);
+      setAiMetadataError("");
+      try {
+        const response = await fetch("/api/integrations/ai/metadata", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: aiForm.provider,
+            apiKey: aiForm.apiKey,
+            embeddingProvider: aiForm.embeddingProvider,
+            embeddingApiKey: aiForm.embeddingApiKey,
+          }),
+        });
+        const result = await readJsonResponse<AIModelMetadataResponse>(
+          response,
+          "Failed to load AI model metadata"
+        );
+
+        const nextAiSuggestions = Array.isArray(result.chatModels)
+          ? result.chatModels
+              .map((model) => model.id?.trim())
+              .filter(Boolean)
+          : [];
+        const nextEmbeddingSuggestions = Array.isArray(result.embeddingModels)
+          ? result.embeddingModels
+              .map((model) => model.id?.trim())
+              .filter(Boolean)
+          : [];
+
+        setAiModelSuggestions(nextAiSuggestions);
+        setEmbeddingModelSuggestions(nextEmbeddingSuggestions);
+        setAiModelSource(result.chatSource || "fallback");
+        setEmbeddingModelSource(result.embeddingSource || "fallback");
+        setAiMetadataNotice(
+          Array.isArray(result.warnings) && result.warnings.length
+            ? result.warnings.join(" ")
+            : ""
+        );
+        setAiMetadataLoadedFor(aiMetadataFingerprint);
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Failed to load AI model metadata";
+        setAiMetadataError(message);
+        setAiMetadataLoadedFor(aiMetadataFingerprint);
+        if (!silent) {
+          toast.error(message);
+        }
+      } finally {
+        setAiMetadataLoading(false);
+      }
+    },
+    [
+      aiForm.apiKey,
+      aiForm.embeddingApiKey,
+      aiForm.embeddingProvider,
+      aiForm.provider,
+      aiMetadataFingerprint,
+    ]
+  );
+
+  useEffect(() => {
+    if (activeTab !== "ai" || loading || aiMetadataLoading) {
+      return;
+    }
+
+    if (aiMetadataLoadedFor === aiMetadataFingerprint) {
+      return;
+    }
+
+    void loadAiMetadata({ silent: true });
+  }, [
+    activeTab,
+    aiMetadataFingerprint,
+    aiMetadataLoadedFor,
+    aiMetadataLoading,
+    loadAiMetadata,
+    loading,
+  ]);
+
   async function saveWorkspace() {
     await saveSettingsSection("workspace", {
       name: workspaceName,
@@ -487,12 +671,23 @@ export default function SettingsPage() {
       provider: aiForm.provider,
       apiKey: aiForm.apiKey,
       model: aiForm.model,
+      embeddingProvider: aiForm.embeddingProvider,
+      embeddingApiKey: aiForm.embeddingApiKey,
+      embeddingModel: aiForm.embeddingModel,
       chatSystemPrompt: aiForm.chatSystemPrompt,
       followUpPrompt: aiForm.followUpPrompt,
       qualificationCriteria: parseQualificationCriteria(aiForm.qualificationCriteria),
     });
     if (saved) {
-      setAiForm((current) => ({ ...current, apiKey: "", hasApiKey: true }));
+      setAiForm((current) => ({
+        ...current,
+        apiKey: "",
+        embeddingApiKey: "",
+        hasApiKey: true,
+        hasEmbeddingApiKey:
+          current.hasEmbeddingApiKey || Boolean(current.embeddingApiKey.trim()),
+      }));
+      setAiMetadataLoadedFor("");
     }
   }
 
@@ -504,13 +699,15 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ section, ...payload }),
       });
-      const result = await readJsonResponse<{ warning?: string }>(
+      const result = await readJsonResponse<{ warning?: string; message?: string }>(
         response,
         "Failed to save settings"
       );
 
       if (result.warning) {
         toast.warning(result.warning);
+      } else if (result.message) {
+        toast.success(result.message);
       } else {
         toast.success("Settings saved");
       }
@@ -1402,6 +1599,60 @@ export default function SettingsPage() {
               </div>
             ) : null}
 
+            <div className="rounded-2xl border bg-card/60 p-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <h4 className="text-sm font-semibold">Live Provider Metadata</h4>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    The provider pickers stay scoped to the chat and embedding runtimes this app already supports, but the model fields below can now load live options and still accept any exact model ID manually.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadAiMetadata()}
+                  disabled={aiMetadataLoading}
+                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {aiMetadataLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )}
+                  Load Live Models
+                </button>
+              </div>
+
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                <div className="rounded-xl bg-background p-3">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Chat model source
+                  </p>
+                  <p className="mt-1 text-sm font-medium">
+                    {aiModelSource === "live" ? "Live provider API" : "Built-in fallback"}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-background p-3">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Embedding model source
+                  </p>
+                  <p className="mt-1 text-sm font-medium">
+                    {embeddingModelSource === "live"
+                      ? "Live provider API"
+                      : "Built-in fallback"}
+                  </p>
+                </div>
+              </div>
+
+              {aiMetadataNotice ? (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {aiMetadataNotice}
+                </p>
+              ) : null}
+              {aiMetadataError ? (
+                <p className="mt-3 text-sm text-destructive">{aiMetadataError}</p>
+              ) : null}
+            </div>
+
             <div className="grid gap-4 md:grid-cols-2">
               <SelectField
                 label="Primary Provider"
@@ -1414,13 +1665,15 @@ export default function SettingsPage() {
                     model:
                       AI_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]?.value ||
                       current.model,
-                  }))
+                    }))
                 }
               />
-              <SelectField
+              <SuggestionField
                 label="Model"
                 value={aiForm.model}
-                options={aiModelOptions}
+                placeholder="gpt-4o"
+                suggestions={effectiveAiModelSuggestions}
+                helperText="Not locked to the fallback list. Paste any supported model ID if your provider already exposes it."
                 onChange={(value) =>
                   setAiForm((current) => ({ ...current, model: value }))
                 }
@@ -1439,6 +1692,71 @@ export default function SettingsPage() {
                   setAiForm((current) => ({ ...current, apiKey: value }))
                 }
               />
+            </div>
+
+            <div className="rounded-2xl border bg-card/60 p-4">
+              <div className="flex items-center gap-2">
+                <Cpu className="h-4 w-4 text-primary" />
+                <h4 className="text-sm font-semibold">Knowledge Base Embeddings</h4>
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                These settings control document indexing and RAG retrieval. Changing the embedding provider or model will reindex existing knowledge-base documents for this workspace.
+              </p>
+
+              <div className="mt-4 grid gap-4 md:grid-cols-3">
+                <SelectField
+                  label="Embedding Provider"
+                  value={aiForm.embeddingProvider}
+                  options={EMBEDDING_PROVIDER_OPTIONS}
+                  onChange={(value) =>
+                    setAiForm((current) => ({
+                      ...current,
+                      embeddingProvider: value,
+                      embeddingModel:
+                        EMBEDDING_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]?.value ||
+                        current.embeddingModel,
+                    }))
+                  }
+                />
+                <SuggestionField
+                  label="Embedding Model"
+                  value={aiForm.embeddingModel}
+                  placeholder="text-embedding-3-small"
+                  suggestions={effectiveEmbeddingModelSuggestions}
+                  helperText="OpenRouter and OpenAI embedding models can both be entered directly if they are newer than the fallback list."
+                  onChange={(value) =>
+                    setAiForm((current) => ({
+                      ...current,
+                      embeddingModel: value,
+                    }))
+                  }
+                />
+                <SecretField
+                  label="Embedding API Key"
+                  value={aiForm.embeddingApiKey}
+                  placeholder={
+                    aiForm.hasEmbeddingApiKey
+                      ? "Stored securely. Enter only to replace it."
+                      : aiForm.embeddingProvider === "OPENROUTER"
+                        ? "Enter the OpenRouter API key"
+                        : "Enter the embedding API key"
+                  }
+                  shown={showEmbeddingApiKey}
+                  onToggle={() =>
+                    setShowEmbeddingApiKey((current) => !current)
+                  }
+                  onChange={(value) =>
+                    setAiForm((current) => ({
+                      ...current,
+                      embeddingApiKey: value,
+                    }))
+                  }
+                />
+              </div>
+
+              <p className="mt-3 text-xs text-muted-foreground">
+                For your current demo target, set provider to OpenRouter and model to <code>nvidia/llama-nemotron-embed-vl-1b-v2:free</code>.
+              </p>
             </div>
 
             <PromptEditorField
@@ -1480,10 +1798,6 @@ export default function SettingsPage() {
                 }))
               }
             />
-
-            <p className="text-xs text-muted-foreground">
-              OpenAI embeddings are still required for document indexing and RAG retrieval, even if chat uses another provider.
-            </p>
 
             <button
               onClick={saveAI}
@@ -1781,6 +2095,48 @@ function SelectField({
   );
 }
 
+function SuggestionField({
+  label,
+  value,
+  onChange,
+  suggestions,
+  placeholder,
+  helperText,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  suggestions: string[];
+  placeholder?: string;
+  helperText?: string;
+}) {
+  const listId = useId();
+
+  return (
+    <div className="space-y-1">
+      <label className="text-sm font-medium text-muted-foreground">{label}</label>
+      <input
+        type="text"
+        list={suggestions.length ? listId : undefined}
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
+      />
+      {suggestions.length ? (
+        <datalist id={listId}>
+          {suggestions.map((suggestion) => (
+            <option key={suggestion} value={suggestion} />
+          ))}
+        </datalist>
+      ) : null}
+      {helperText ? (
+        <p className="text-xs text-muted-foreground">{helperText}</p>
+      ) : null}
+    </div>
+  );
+}
+
 function StatusCard({
   label,
   state,
@@ -1891,6 +2247,38 @@ function mergeCurrentOption(options: SelectOption[], value: string) {
   }
 
   return [{ value, label: `${value} (Current)` }, ...options];
+}
+
+function buildSuggestionValues(primary: string[], currentValues: string[] = []) {
+  const seen = new Set<string>();
+  return [...currentValues, ...primary]
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .filter((value) => {
+      if (seen.has(value)) {
+        return false;
+      }
+      seen.add(value);
+      return true;
+    });
+}
+
+function buildAiMetadataFingerprint(input: {
+  provider: string;
+  apiKey: string;
+  hasApiKey: boolean;
+  embeddingProvider: string;
+  embeddingApiKey: string;
+  hasEmbeddingApiKey: boolean;
+}) {
+  return [
+    input.provider,
+    input.apiKey.trim(),
+    input.hasApiKey ? "stored-chat-key" : "no-stored-chat-key",
+    input.embeddingProvider,
+    input.embeddingApiKey.trim(),
+    input.hasEmbeddingApiKey ? "stored-embedding-key" : "no-stored-embedding-key",
+  ].join("|");
 }
 
 function buildMetaPhoneNumberLabel(phoneNumber: MetaPhoneNumberOption) {

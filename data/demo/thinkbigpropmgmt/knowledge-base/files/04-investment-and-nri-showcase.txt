@@ -1,0 +1,45 @@
+TITLE: ThinkBig Investment and NRI Showcase
+
+Public investment-side story on the site:
+
+- Hyderabad is presented as one of India's fastest-growing real-estate markets.
+- The site highlights price-appreciation logic, infrastructure growth, and demand from large tech campuses.
+- The investment narrative is consultative, not only transactional.
+
+Public investment highlights seen on the site:
+
+- pre-launch advantage
+- strategic land-banking themes
+- rental-yield maximization in strong demand corridors
+- focus on verified opportunities and long-term growth positioning
+
+Public Hyderabad growth talking points found in the front-end:
+
+- strong commercial pull from major tech companies
+- ORR and broader infrastructure story
+- Neopolis and surrounding western corridor relevance
+- demand from high-income professional population
+
+NRI showcase notes found publicly:
+
+- dedicated NRI microsite flow
+- private-showcase style language
+- brochure download for Trilight
+- US event/showcase cities listed in the site bundle:
+  - Santa Clara, CA
+  - Seattle, WA
+  - Raleigh, NC
+  - Frisco, TX
+
+How the AI should use this:
+
+- If the lead is an NRI, acknowledge remote decision friction and offer structured help.
+- If the lead is asking about appreciation, speak in directional terms only.
+- Do not guarantee returns or future price movement.
+- Offer shortlist review or consultation instead of making hard financial promises.
+
+Safe AI phrasing examples:
+
+- "If you are looking at premium end-use or investor-oriented options in West Hyderabad, I can help narrow the shortlist."
+- "For exact current inventory, price negotiations, and legal diligence, I can arrange a specialist callback."
+- "If you are evaluating Kokapet or Neopolis from an NRI angle, we can help compare size, positioning, and likely use-case fit."

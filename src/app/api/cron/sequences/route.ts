@@ -170,7 +170,7 @@ export async function GET(req: NextRequest) {
                 let variables: Record<string, string> = {};
                 if (aiConfig?.apiKey && template.variables) {
                   try {
-                    const ctx = await buildUnifiedContext(lead.workspaceId, lead.id, undefined, aiConfig.apiKey);
+                    const ctx = await buildUnifiedContext(lead.workspaceId, lead.id);
                     variables = await generateTemplateVariables(
                       aiConfig.provider as LLMProvider,
                       aiConfig.apiKey,
@@ -276,7 +276,7 @@ export async function GET(req: NextRequest) {
                 const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
                 if (aiConfig?.apiKey) {
                   try {
-                    const ctx = await buildUnifiedContext(lead.workspaceId, lead.id, undefined, aiConfig.apiKey);
+                    const ctx = await buildUnifiedContext(lead.workspaceId, lead.id);
                     const followUp = await generateFollowUp(
                       aiConfig.provider as LLMProvider,
                       aiConfig.apiKey,

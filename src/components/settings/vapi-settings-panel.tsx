@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Eye,
@@ -24,6 +24,7 @@ import {
   VAPI_PROMPT_VARIABLE_GROUPS,
   VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER,
   VAPI_TRANSCRIBER_PROVIDER_OPTIONS,
+  VAPI_VOICE_ID_SUGGESTIONS_BY_PROVIDER,
   VAPI_VOICE_PROVIDER_OPTIONS,
   type SelectOption,
 } from "@/lib/prompt-config";
@@ -61,6 +62,43 @@ type VapiPhoneNumberOption = {
   assistantId?: string;
 };
 
+type VapiToolOption = {
+  id: string;
+  name?: string;
+  type?: string;
+  url?: string;
+  serverUrl?: string;
+};
+
+type VapiVoiceToolSettings = {
+  enabled: boolean;
+  allowKnowledgeBaseTool: boolean;
+  allowBookingTool: boolean;
+  allowHumanHandoffTool: boolean;
+  allowLeadStatusTool: boolean;
+  allowEndCallTool: boolean;
+};
+
+type SettingsResponse = {
+  name?: string;
+  vapi?: Partial<VapiFormState> & {
+    assistantLastSyncedAt?: string | null;
+    assistantSyncError?: string | null;
+  };
+  architecture?: {
+    vapiVoice?: Partial<VapiVoiceToolSettings>;
+  } | null;
+};
+
+const defaultToolSettings: VapiVoiceToolSettings = {
+  enabled: true,
+  allowKnowledgeBaseTool: true,
+  allowBookingTool: true,
+  allowHumanHandoffTool: true,
+  allowLeadStatusTool: true,
+  allowEndCallTool: true,
+};
+
 const defaultState: VapiFormState = {
   managementMode: "managed_in_app",
   apiKey: "",
@@ -87,6 +125,8 @@ const defaultState: VapiFormState = {
 
 export function VapiSettingsPanel() {
   const [form, setForm] = useState<VapiFormState>(defaultState);
+  const [toolSettings, setToolSettings] =
+    useState<VapiVoiceToolSettings>(defaultToolSettings);
   const [workspaceName, setWorkspaceName] = useState("Workspace");
   const [assistantLastSyncedAt, setAssistantLastSyncedAt] = useState<string | null>(null);
   const [assistantSyncError, setAssistantSyncError] = useState<string | null>(null);
@@ -99,6 +139,7 @@ export function VapiSettingsPanel() {
   const [providerPhoneNumbers, setProviderPhoneNumbers] = useState<
     VapiPhoneNumberOption[]
   >([]);
+  const [providerTools, setProviderTools] = useState<VapiToolOption[]>([]);
   const [leadId, setLeadId] = useState("");
   const [calling, setCalling] = useState(false);
   const [browserStatus, setBrowserStatus] = useState("Idle");
@@ -111,11 +152,15 @@ export function VapiSettingsPanel() {
     async function load() {
       try {
         const response = await fetch("/api/settings");
-        const data = await readJsonResponse<any>(
+        const data = await readJsonResponse<SettingsResponse>(
           response,
           "Failed to load Vapi settings"
         );
         setWorkspaceName(data.name || "Workspace");
+        setToolSettings({
+          ...defaultToolSettings,
+          ...data.architecture?.vapiVoice,
+        });
         if (data.vapi) {
           setAssistantLastSyncedAt(data.vapi.assistantLastSyncedAt || null);
           setAssistantSyncError(data.vapi.assistantSyncError || null);
@@ -160,6 +205,18 @@ export function VapiSettingsPanel() {
   async function save() {
     setSaving(true);
     try {
+      const architectureResponse = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          section: "architecture",
+          architecture: {
+            vapiVoice: toolSettings,
+          },
+        }),
+      });
+      await readJsonResponse(architectureResponse, "Failed to save voice tools");
+
       const response = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -305,22 +362,65 @@ export function VapiSettingsPanel() {
     [origin]
   );
   const webhookUrl = useMemo(() => `${origin}/api/webhooks/vapi`, [origin]);
-  const modelOptions = useMemo(
+  const modelProviderSuggestions = useMemo(
     () =>
-      mergeCurrentOption(
-        VAPI_MODEL_OPTIONS_BY_PROVIDER[form.modelProvider] || [],
-        form.modelName
+      buildSuggestionValues(
+        VAPI_MODEL_PROVIDER_OPTIONS.map((option) => option.value),
+        [form.modelProvider]
+      ),
+    [form.modelProvider]
+  );
+  const modelSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        (VAPI_MODEL_OPTIONS_BY_PROVIDER[form.modelProvider] || []).map(
+          (option) => option.value
+        ),
+        [form.modelName]
       ),
     [form.modelName, form.modelProvider]
   );
-  const transcriberModelOptions = useMemo(
+  const voiceProviderSuggestions = useMemo(
     () =>
-      mergeCurrentOption(
-        VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER[form.transcriberProvider] ||
-          [],
-        form.transcriberModel
+      buildSuggestionValues(
+        VAPI_VOICE_PROVIDER_OPTIONS.map((option) => option.value),
+        [form.voiceProvider]
+      ),
+    [form.voiceProvider]
+  );
+  const voiceIdSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        VAPI_VOICE_ID_SUGGESTIONS_BY_PROVIDER[form.voiceProvider] || [],
+        [form.voiceId]
+      ),
+    [form.voiceId, form.voiceProvider]
+  );
+  const transcriberProviderSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        VAPI_TRANSCRIBER_PROVIDER_OPTIONS.map((option) => option.value),
+        [form.transcriberProvider]
+      ),
+    [form.transcriberProvider]
+  );
+  const transcriberModelSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        (
+          VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER[form.transcriberProvider] || []
+        ).map((option) => option.value),
+        [form.transcriberModel]
       ),
     [form.transcriberModel, form.transcriberProvider]
+  );
+  const languageSuggestions = useMemo(
+    () =>
+      buildSuggestionValues(
+        VAPI_LANGUAGE_OPTIONS.map((option) => option.value),
+        [form.language]
+      ),
+    [form.language]
   );
   const providerPhoneNumberOptions = useMemo(
     () =>
@@ -367,7 +467,11 @@ export function VapiSettingsPanel() {
         const nextPhoneNumbers = Array.isArray(result.phoneNumbers)
           ? (result.phoneNumbers as VapiPhoneNumberOption[])
           : [];
+        const nextTools = Array.isArray(result.tools)
+          ? (result.tools as VapiToolOption[])
+          : [];
         setProviderPhoneNumbers(nextPhoneNumbers);
+        setProviderTools(nextTools);
         setForm((current) => ({
           ...current,
           phoneNumberId:
@@ -480,20 +584,18 @@ export function VapiSettingsPanel() {
                     : "Save the Vapi credentials once, then pull live phone numbers and select the outbound line from a dropdown."}
                 </p>
               </div>
-              {!isManagedInVapi ? (
-                <button
-                  onClick={() => void loadProviderMetadata()}
-                  disabled={providerLoading || (!form.apiKey.trim() && !form.hasApiKey)}
-                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
-                >
-                  {providerLoading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-4 w-4" />
-                  )}
-                  Load Vapi Numbers
-                </button>
-              ) : null}
+              <button
+                onClick={() => void loadProviderMetadata()}
+                disabled={providerLoading || (!form.apiKey.trim() && !form.hasApiKey)}
+                className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+              >
+                {providerLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                Load Vapi Metadata
+              </button>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -575,72 +677,180 @@ export function VapiSettingsPanel() {
             ) : null}
           </section>
 
+          <section className="space-y-4 rounded-2xl border p-4">
+            <div>
+              <h4 className="font-medium">Voice Tools & RAG Access</h4>
+              <p className="mt-1 text-sm text-muted-foreground">
+                These toggles control the secure inline tools this app attaches to the saved Vapi assistant for knowledge lookup, booking, human handoff, lead-status updates, and clean call endings.
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-accent/60 p-4 text-sm text-muted-foreground">
+              {isManagedInVapi
+                ? "Manual Vapi mode keeps assistant tool authoring inside the Vapi dashboard. Save these toggles here if you want the app-managed assistant to use them later, but your current Vapi-managed assistant will not be overwritten."
+                : "App-managed mode provisions these tools directly into the saved assistant on every sync. Turn on Knowledge Base to let the voice agent hit your RAG endpoint automatically."}
+            </div>
+
+            <div className="space-y-3">
+              <ToggleRow
+                label="Enable Vapi voice layer"
+                description="Master switch for the voice tool policy stored on this workspace."
+                checked={toolSettings.enabled}
+                onChange={(checked) =>
+                  setToolSettings((current) => ({
+                    ...current,
+                    enabled: checked,
+                  }))
+                }
+              />
+              <ToggleRow
+                label="Allow RAG knowledge lookup"
+                description="Lets the voice assistant call the app's secure knowledge-base endpoint before answering factual questions."
+                checked={toolSettings.allowKnowledgeBaseTool}
+                onChange={(checked) =>
+                  setToolSettings((current) => ({
+                    ...current,
+                    allowKnowledgeBaseTool: checked,
+                  }))
+                }
+              />
+              <ToggleRow
+                label="Allow meeting booking"
+                description="Lets the assistant create calendar bookings from the live call when the lead agrees."
+                checked={toolSettings.allowBookingTool}
+                onChange={(checked) =>
+                  setToolSettings((current) => ({
+                    ...current,
+                    allowBookingTool: checked,
+                  }))
+                }
+              />
+              <ToggleRow
+                label="Allow human handoff"
+                description="Lets the assistant request a handoff when the caller needs a person or falls outside the bot's scope."
+                checked={toolSettings.allowHumanHandoffTool}
+                onChange={(checked) =>
+                  setToolSettings((current) => ({
+                    ...current,
+                    allowHumanHandoffTool: checked,
+                  }))
+                }
+              />
+              <ToggleRow
+                label="Allow lead-status updates"
+                description="Lets the assistant push structured disposition updates back into the lead record."
+                checked={toolSettings.allowLeadStatusTool}
+                onChange={(checked) =>
+                  setToolSettings((current) => ({
+                    ...current,
+                    allowLeadStatusTool: checked,
+                  }))
+                }
+              />
+              <ToggleRow
+                label="Allow explicit end-call tool"
+                description="Lets the assistant end the call deliberately once the next step is confirmed."
+                checked={toolSettings.allowEndCallTool}
+                onChange={(checked) =>
+                  setToolSettings((current) => ({
+                    ...current,
+                    allowEndCallTool: checked,
+                  }))
+                }
+              />
+            </div>
+
+            <div className="rounded-xl border border-dashed p-4">
+              <p className="text-sm font-medium">Reusable tools already in your Vapi org</p>
+              {providerTools.length ? (
+                <div className="mt-3 space-y-2">
+                  {providerTools.map((tool) => (
+                    <div key={tool.id} className="rounded-xl bg-accent/60 p-3 text-sm">
+                      <p className="font-medium">{tool.name || tool.id}</p>
+                      <p className="mt-1 text-muted-foreground">
+                        Type: {tool.type || "Unknown"}
+                      </p>
+                      {tool.serverUrl || tool.url ? (
+                        <p className="break-all text-xs text-muted-foreground">
+                          {tool.serverUrl || tool.url}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  No reusable Vapi tools were returned. That is okay if you stay in app-managed mode because this app provisions inline tools directly during assistant sync.
+                </p>
+              )}
+            </div>
+          </section>
+
           {!isManagedInVapi ? (
             <>
               <section className="space-y-3 rounded-2xl border p-4">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <SelectField
+                  <SuggestionField
                     label="Model Provider"
                     value={form.modelProvider}
-                    options={VAPI_MODEL_PROVIDER_OPTIONS}
+                    placeholder="openai"
+                    suggestions={modelProviderSuggestions}
+                    helperText="Not restricted. Paste the exact provider key Vapi accepts if it is newer than the fallback suggestions."
                     onChange={(value) =>
                       setForm((current) => ({
                         ...current,
                         modelProvider: value,
-                        modelName:
-                          VAPI_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]?.value ||
-                          current.modelName,
                       }))
                     }
                   />
-                  <SelectField
+                  <SuggestionField
                     label="Model Name"
                     value={form.modelName}
-                    options={modelOptions}
+                    placeholder="gpt-4o"
+                    suggestions={modelSuggestions}
+                    helperText="This field is freeform so new or legacy model IDs can be used immediately."
                     onChange={(value) =>
                       setForm((current) => ({ ...current, modelName: value }))
                     }
                   />
-                  <SelectField
+                  <SuggestionField
                     label="Voice Provider"
                     value={form.voiceProvider}
-                    options={mergeCurrentOption(
-                      VAPI_VOICE_PROVIDER_OPTIONS,
-                      form.voiceProvider
-                    )}
+                    placeholder="vapi"
+                    suggestions={voiceProviderSuggestions}
+                    helperText="Use any provider name Vapi supports after you validate that provider inside Vapi."
                     onChange={(value) =>
                       setForm((current) => ({ ...current, voiceProvider: value }))
                     }
                   />
-                  <Field
+                  <SuggestionField
                     label="Voice ID"
                     value={form.voiceId}
                     placeholder="Elliot"
+                    suggestions={voiceIdSuggestions}
+                    helperText="For non-Vapi voice providers, paste the exact voice ID from that provider or from the Vapi dashboard."
                     onChange={(value) =>
                       setForm((current) => ({ ...current, voiceId: value }))
                     }
                   />
-                  <SelectField
+                  <SuggestionField
                     label="Transcriber Provider"
                     value={form.transcriberProvider}
-                    options={mergeCurrentOption(
-                      VAPI_TRANSCRIBER_PROVIDER_OPTIONS,
-                      form.transcriberProvider
-                    )}
+                    placeholder="deepgram"
+                    suggestions={transcriberProviderSuggestions}
+                    helperText="The field accepts exact provider IDs even when the Vapi UI changes before this app does."
                     onChange={(value) =>
                       setForm((current) => ({
                         ...current,
                         transcriberProvider: value,
-                        transcriberModel:
-                          VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]
-                            ?.value || current.transcriberModel,
                       }))
                     }
                   />
-                  <SelectField
+                  <SuggestionField
                     label="Transcriber Model"
                     value={form.transcriberModel}
-                    options={transcriberModelOptions}
+                    placeholder="nova-3"
+                    suggestions={transcriberModelSuggestions}
                     onChange={(value) =>
                       setForm((current) => ({
                         ...current,
@@ -648,10 +858,12 @@ export function VapiSettingsPanel() {
                       }))
                     }
                   />
-                  <SelectField
+                  <SuggestionField
                     label="Language"
                     value={form.language}
-                    options={mergeCurrentOption(VAPI_LANGUAGE_OPTIONS, form.language)}
+                    placeholder="en"
+                    suggestions={languageSuggestions}
+                    helperText="Enter the exact locale or multilingual code your transcriber/provider expects."
                     onChange={(value) =>
                       setForm((current) => ({ ...current, language: value }))
                     }
@@ -942,6 +1154,75 @@ function SelectField({
   );
 }
 
+function SuggestionField({
+  label,
+  value,
+  placeholder,
+  suggestions,
+  helperText,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  suggestions: string[];
+  helperText?: string;
+  onChange: (value: string) => void;
+}) {
+  const listId = useId();
+
+  return (
+    <div className="space-y-1">
+      <label className="text-sm font-medium text-muted-foreground">{label}</label>
+      <input
+        type="text"
+        list={suggestions.length ? listId : undefined}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
+      />
+      {suggestions.length ? (
+        <datalist id={listId}>
+          {suggestions.map((suggestion) => (
+            <option key={suggestion} value={suggestion} />
+          ))}
+        </datalist>
+      ) : null}
+      {helperText ? (
+        <p className="text-xs text-muted-foreground">{helperText}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function ToggleRow({
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-start justify-between gap-4 rounded-xl border p-3">
+      <div>
+        <p className="text-sm font-medium">{label}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
+      </div>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-1 rounded"
+      />
+    </label>
+  );
+}
+
 function RouteBlock({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl bg-accent/60 p-3">
@@ -983,6 +1264,22 @@ function mergeCurrentOption(options: SelectOption[], value: string) {
   }
 
   return [{ value, label: `${value} (Current)` }, ...options];
+}
+
+function buildSuggestionValues(primary: string[], currentValues: string[] = []) {
+  const seen = new Set<string>();
+  const values = [...currentValues, ...primary]
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .filter((value) => {
+      if (seen.has(value)) {
+        return false;
+      }
+      seen.add(value);
+      return true;
+    });
+
+  return values;
 }
 
 function buildVapiPhoneNumberLabel(phoneNumber: VapiPhoneNumberOption) {

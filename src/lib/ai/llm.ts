@@ -4,6 +4,7 @@ import { GoogleGenerativeAI } from "@google/generative-ai";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
 export type LLMProvider = 'OPENAI' | 'ANTHROPIC' | 'GEMINI';
+export type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -13,6 +14,12 @@ export interface ChatMessage {
 export interface LLMResponse {
   content: string;
   usage?: { promptTokens: number; completionTokens: number };
+}
+
+export interface EmbeddingRequestConfig {
+  provider: EmbeddingProvider;
+  apiKey: string;
+  model: string;
 }
 
 export async function chatCompletion(
@@ -129,18 +136,23 @@ async function geminiChat(
   };
 }
 
-// Embedding generation (always uses OpenAI ada-002 for pgvector compatibility)
+// Embedding generation supports both direct OpenAI and OpenRouter's embeddings API.
 export async function generateEmbedding(
-  apiKey: string,
+  config: EmbeddingRequestConfig,
   text: string
 ): Promise<number[]> {
-  if (shouldUseMockService(apiKey)) {
+  if (shouldUseMockService(config.apiKey)) {
     return generateMockEmbedding(text);
   }
 
-  const client = new OpenAI({ apiKey });
+  const client = new OpenAI({
+    apiKey: config.apiKey,
+    ...(config.provider === "OPENROUTER"
+      ? { baseURL: "https://openrouter.ai/api/v1" }
+      : {}),
+  });
   const response = await client.embeddings.create({
-    model: "text-embedding-ada-002",
+    model: config.model,
     input: text,
   });
   return response.data[0].embedding;

@@ -1,0 +1,49 @@
+TITLE: ThinkBig Buying Process and Services
+
+Public buying-process steps extracted from the site:
+
+1. Discover and shortlist
+- Filter options by budget logic, location relevance, and real market demand.
+
+2. Guided site visits
+- Help the buyer inspect layout practicality, construction quality, surroundings, and on-ground realities.
+
+3. Financial planning support
+- Support around loan-eligibility checks, bank comparisons, and repayment clarity.
+
+4. Legal and risk review
+- Help the buyer understand approvals, documentation, delivery commitments, and risk factors before moving forward.
+
+5. Confident booking
+- Coordinate negotiations, booking timelines, and allotment flow.
+
+Public service-support themes on the site:
+
+- tailored shortlists
+- guided site visits
+- home-loan or lender guidance
+- documentation support
+- clubhouse and amenity exploration
+- professional coordination
+
+Public differentiators seen in site language:
+
+- read the market first
+- look beyond the brochure
+- know the risks upfront
+- buy with clarity
+
+How the AI should use this:
+
+- If the lead is early-stage, focus on budget, area, and configuration.
+- If the lead is comparison-shopping, offer 2 or 3 suitable projects, not a long list.
+- If the lead asks "what happens next", explain the 5-step flow.
+- If the lead sounds serious, push toward consultation or site-visit booking.
+
+Property-management themes also seen publicly:
+
+- rental-property management
+- commercial property-management support
+- stable-tenant and peace-of-mind positioning
+
+This means the AI can safely speak about both buyer-side and owner-side service paths, but should avoid promising legal or tax outcomes.

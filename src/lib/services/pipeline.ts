@@ -12,7 +12,7 @@ import {
 import type { LLMProvider } from "@/lib/ai/llm";
 import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
-import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
+import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { readKnowledgeBaseFile } from "@/lib/knowledge-storage";
 import { createWhatsAppClient } from "@/lib/whatsapp";
 import {
@@ -128,8 +128,7 @@ export async function handleIncomingMessage(data: {
   const unifiedCtx = await buildUnifiedContext(
     workspaceId,
     leadId,
-    messageContent,
-    aiConfig.apiKey
+    messageContent
   );
   logger.info("handleIncomingMessage.unifiedContextBuilt", {
     workspaceId,
@@ -1054,7 +1053,7 @@ export async function executeSequenceNode(data: {
           architecture.whatsappFollowUp.allowTemplateVariableGeneration
         ) {
           try {
-            const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id, undefined, aiConfig.apiKey);
+            const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id);
             const allNodes = await prisma.sequenceNode.findMany({
               where: { sequenceId: enrollment.sequenceId },
             });
@@ -1199,7 +1198,7 @@ export async function executeSequenceNode(data: {
 
       if (aiConfig?.apiKey && architecture.whatsappFollowUp.allowAiGeneratedFreeText) {
         try {
-          const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id, undefined, aiConfig.apiKey);
+          const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id);
 
           const allNodes = await prisma.sequenceNode.findMany({
             where: { sequenceId: enrollment.sequenceId },
@@ -1655,10 +1654,16 @@ export async function processKnowledgeDocument(data: {
 
     const aiConfig = await prisma.aIConfig.findUnique({
       where: { workspaceId: data.workspaceId },
-      select: { provider: true, apiKey: true },
+      select: {
+        provider: true,
+        apiKey: true,
+        embeddingProvider: true,
+        embeddingApiKey: true,
+        embeddingModel: true,
+      },
     });
 
-    const embeddingApiKey = await resolveEmbeddingApiKey(data.workspaceId, aiConfig);
+    const embeddingConfig = await resolveEmbeddingConfig(data.workspaceId, aiConfig);
     const processOptions = {
       title: doc.title,
       label: doc.label,
@@ -1669,25 +1674,25 @@ export async function processKnowledgeDocument(data: {
     };
 
     if (doc.sourceType === "TEXT" && doc.content) {
-      await processTextDocument(doc.id, doc.content, embeddingApiKey, processOptions);
+      await processTextDocument(doc.id, doc.content, embeddingConfig, processOptions);
       return;
     }
 
     if (doc.sourceType === "PDF" && doc.fileUrl) {
       const buffer = await readKnowledgeBaseFile(doc.fileUrl);
-      await processPDFDocument(doc.id, buffer, embeddingApiKey, processOptions);
+      await processPDFDocument(doc.id, buffer, embeddingConfig, processOptions);
       return;
     }
 
     if (doc.sourceType === "CSV" && doc.fileUrl) {
       const buffer = await readKnowledgeBaseFile(doc.fileUrl);
-      await processCSVDocument(doc.id, buffer, embeddingApiKey, processOptions);
+      await processCSVDocument(doc.id, buffer, embeddingConfig, processOptions);
       return;
     }
 
     if (doc.sourceType === "TXT" && doc.fileUrl) {
       const buffer = await readKnowledgeBaseFile(doc.fileUrl);
-      await processTXTDocument(doc.id, buffer, embeddingApiKey, processOptions);
+      await processTXTDocument(doc.id, buffer, embeddingConfig, processOptions);
       return;
     }
 

@@ -105,13 +105,11 @@ export async function GET(req: NextRequest) {
     },
   };
 
-  if (lead) {
-    const unifiedContext = await buildUnifiedContext(
-      membership.workspaceId,
-      lead.id,
-      undefined,
-      aiConfig?.apiKey || undefined
-    );
+    if (lead) {
+      const unifiedContext = await buildUnifiedContext(
+        membership.workspaceId,
+        lead.id
+      );
 
     responsePayload.context = {
       unifiedContext: formatContextForPrompt(unifiedContext),

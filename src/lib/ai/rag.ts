@@ -3,6 +3,7 @@ import pdf from "pdf-parse";
 
 import { prisma } from "@/lib/db";
 import { generateEmbedding } from "@/lib/ai/llm";
+import type { ResolvedEmbeddingConfig } from "@/lib/ai/embeddings";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
 const CHUNK_SIZE = 700;
@@ -30,7 +31,7 @@ export interface KnowledgeMatch {
 export async function processTextDocument(
   documentId: string,
   text: string,
-  embeddingApiKey: string,
+  embeddingConfig: ResolvedEmbeddingConfig,
   options: DocumentProcessingOptions = {}
 ) {
   try {
@@ -42,7 +43,7 @@ export async function processTextDocument(
     });
 
     for (let i = 0; i < chunks.length; i += 1) {
-      const embedding = await generateEmbedding(embeddingApiKey, chunks[i]);
+      const embedding = await generateEmbedding(embeddingConfig, chunks[i]);
       const vectorLiteral = toVectorLiteral(embedding);
 
       await prisma.$executeRaw`
@@ -77,11 +78,11 @@ export async function processTextDocument(
 export async function processPDFDocument(
   documentId: string,
   pdfBuffer: Buffer,
-  embeddingApiKey: string,
+  embeddingConfig: ResolvedEmbeddingConfig,
   options: DocumentProcessingOptions = {}
 ) {
   const data = await pdf(pdfBuffer);
-  await processTextDocument(documentId, data.text, embeddingApiKey, {
+  await processTextDocument(documentId, data.text, embeddingConfig, {
     ...options,
     sourceType: options.sourceType || "PDF",
   });
@@ -90,7 +91,7 @@ export async function processPDFDocument(
 export async function processCSVDocument(
   documentId: string,
   csvBuffer: Buffer,
-  embeddingApiKey: string,
+  embeddingConfig: ResolvedEmbeddingConfig,
   options: DocumentProcessingOptions = {}
 ) {
   const csvText = csvBuffer.toString("utf8");
@@ -104,7 +105,7 @@ export async function processCSVDocument(
   await processTextDocument(
     documentId,
     normalizedRows.join("\n"),
-    embeddingApiKey,
+    embeddingConfig,
     {
       ...options,
       sourceType: options.sourceType || "CSV",
@@ -115,10 +116,10 @@ export async function processCSVDocument(
 export async function processTXTDocument(
   documentId: string,
   textBuffer: Buffer,
-  embeddingApiKey: string,
+  embeddingConfig: ResolvedEmbeddingConfig,
   options: DocumentProcessingOptions = {}
 ) {
-  await processTextDocument(documentId, textBuffer.toString("utf8"), embeddingApiKey, {
+  await processTextDocument(documentId, textBuffer.toString("utf8"), embeddingConfig, {
     ...options,
     sourceType: options.sourceType || "TXT",
   });
@@ -127,18 +128,18 @@ export async function processTXTDocument(
 export async function searchKnowledgeBaseDetailed(
   workspaceId: string,
   query: string,
-  embeddingApiKey: string,
+  embeddingConfig: ResolvedEmbeddingConfig,
   options: {
     topK?: number;
     minSimilarity?: number;
     labels?: string[];
   } = {}
 ): Promise<KnowledgeMatch[]> {
-  if (shouldUseMockService(embeddingApiKey)) {
+  if (shouldUseMockService(embeddingConfig.apiKey)) {
     return searchKnowledgeBaseLexical(workspaceId, query, options);
   }
 
-  const queryEmbedding = await generateEmbedding(embeddingApiKey, query);
+  const queryEmbedding = await generateEmbedding(embeddingConfig, query);
   const vectorLiteral = toVectorLiteral(queryEmbedding);
   const labels = normalizeLabels(options.labels);
   const topK = options.topK || 6;
@@ -265,10 +266,10 @@ async function searchKnowledgeBaseLexical(
 export async function searchKnowledgeBase(
   workspaceId: string,
   query: string,
-  embeddingApiKey: string,
+  embeddingConfig: ResolvedEmbeddingConfig,
   topK: number = 5
 ): Promise<string> {
-  const matches = await searchKnowledgeBaseDetailed(workspaceId, query, embeddingApiKey, {
+  const matches = await searchKnowledgeBaseDetailed(workspaceId, query, embeddingConfig, {
     topK,
   });
 

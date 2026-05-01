@@ -3,7 +3,10 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { searchKnowledgeBase } from "@/lib/ai/rag";
 import type { ChatMessage } from "@/lib/ai/llm";
-import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
+import {
+  resolveEmbeddingConfig,
+  type ResolvedEmbeddingConfig,
+} from "@/lib/ai/embeddings";
 import { buildAssetCatalogText } from "@/lib/business-assets";
 import { createLogger } from "@/lib/logging";
 import { isMissingTableError } from "@/lib/prisma-errors";
@@ -99,7 +102,7 @@ export async function buildUnifiedContext(
   workspaceId: string,
   leadId: string,
   currentMessage?: string,
-  embeddingApiKey?: string
+  embeddingConfigOverride?: ResolvedEmbeddingConfig
 ): Promise<UnifiedContext> {
   // Fetch lead, recent messages, call logs, and workspace context in parallel.
   const [lead, recentMessages, callLogs, aiConfig, workspace, businessAssets] = await Promise.all([
@@ -116,7 +119,7 @@ export async function buildUnifiedContext(
       orderBy: { createdAt: "desc" },
       take: 5,
     }),
-    embeddingApiKey
+    embeddingConfigOverride
       ? null
       : prisma.aIConfig.findUnique({ where: { workspaceId } }),
     prisma.workspace.findUnique({
@@ -132,15 +135,17 @@ export async function buildUnifiedContext(
   // 1. Build chat history from the most recent messages only.
   const allMessages = [...recentMessages].reverse();
 
-  let apiKey: string | null = null;
+  let embeddingConfig: ResolvedEmbeddingConfig | null = null;
   if (
     architecture.orchestration.useKnowledgeBase &&
     queryRequiresKnowledgeLookup(allMessages, currentMessage)
   ) {
     try {
-      apiKey = await resolveEmbeddingApiKey(workspaceId, aiConfig);
+      embeddingConfig =
+        embeddingConfigOverride ||
+        (await resolveEmbeddingConfig(workspaceId, aiConfig));
     } catch {
-      apiKey = null;
+      embeddingConfig = null;
     }
   }
 
@@ -171,7 +176,7 @@ export async function buildUnifiedContext(
 
   // 3. Search knowledge base for context relevant to the latest message
   let knowledgeContext = "";
-  if (apiKey && architecture.orchestration.useKnowledgeBase) {
+  if (embeddingConfig && architecture.orchestration.useKnowledgeBase) {
     const query =
       currentMessage ||
       allMessages
@@ -185,7 +190,7 @@ export async function buildUnifiedContext(
         knowledgeContext = await searchKnowledgeBase(
           workspaceId,
           query,
-          apiKey
+          embeddingConfig
         );
       } catch {
         // KB search failure is non-fatal

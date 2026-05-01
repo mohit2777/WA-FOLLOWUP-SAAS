@@ -48,6 +48,22 @@ export type VapiPhoneNumberSummary = {
   assistantId?: string;
 };
 
+export type VapiToolSummary = {
+  id: string;
+  name?: string;
+  type?: string;
+  url?: string;
+  serverUrl?: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type AIModelSummary = {
+  id: string;
+  label: string;
+  provider: string;
+};
+
 export async function listMetaPhoneNumbers(input: {
   accessToken: string;
   businessAccountId: string;
@@ -143,6 +159,256 @@ export async function listVapiPhoneNumbers(apiKey: string) {
   })) satisfies VapiPhoneNumberSummary[];
 }
 
+export async function listVapiTools(apiKey: string) {
+  const result = await vapiFetchJson<Array<Record<string, unknown>> | { results?: Array<Record<string, unknown>> }>(
+    "/tool?limit=100",
+    apiKey
+  );
+  const tools = Array.isArray(result) ? result : result.results || [];
+
+  return tools.map((item) => ({
+    id: String(item.id || ""),
+    name: item.name ? String(item.name) : undefined,
+    type: item.type ? String(item.type) : undefined,
+    url: item.url ? String(item.url) : undefined,
+    serverUrl:
+      item.server && typeof item.server === "object" && item.server !== null
+        ? readOptionalString((item.server as Record<string, unknown>).url) ||
+          undefined
+        : undefined,
+    createdAt: item.createdAt ? String(item.createdAt) : undefined,
+    updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
+  })) satisfies VapiToolSummary[];
+}
+
+export async function listOpenAiModels(
+  apiKey: string,
+  kind: "chat" | "embedding"
+) {
+  const response = await fetch("https://api.openai.com/v1/models", {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    cache: "no-store",
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    const message =
+      result?.error?.message || `OpenAI request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  const data: Array<Record<string, unknown>> = Array.isArray(result?.data)
+    ? result.data
+    : [];
+
+  return data
+    .map((item: Record<string, unknown>) => ({
+      id: readOptionalString(item?.id),
+      created: typeof item?.created === "number" ? item.created : 0,
+    }))
+    .filter(
+      (item): item is { id: string; created: number } =>
+        typeof item.id === "string" &&
+        (kind === "embedding"
+          ? isProbablyOpenAiEmbeddingModel(item.id)
+          : isProbablyOpenAiChatModel(item.id))
+    )
+    .sort((left, right) => {
+      if (right.created !== left.created) {
+        return right.created - left.created;
+      }
+      return left.id.localeCompare(right.id);
+    })
+    .map((item: { id: string; created: number }) => ({
+      id: item.id,
+      label: item.id,
+      provider: "OPENAI",
+    })) satisfies AIModelSummary[];
+}
+
+export async function listAnthropicModels(apiKey: string) {
+  const models: AIModelSummary[] = [];
+  let afterId: string | null = null;
+
+  do {
+    const url = new URL("https://api.anthropic.com/v1/models");
+    url.searchParams.set("limit", "1000");
+    if (afterId) {
+      url.searchParams.set("after_id", afterId);
+    }
+
+    const response = await fetch(url, {
+      headers: {
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      cache: "no-store",
+    });
+
+    const result = await response.json();
+    if (!response.ok) {
+      const message =
+        result?.error?.message ||
+        result?.message ||
+        `Anthropic request failed (${response.status})`;
+      throw new Error(message);
+    }
+
+    const data: Array<Record<string, unknown>> = Array.isArray(result?.data)
+      ? result.data
+      : [];
+    for (const item of data) {
+      const id = readOptionalString(item?.id);
+      if (!id) {
+        continue;
+      }
+      models.push({
+        id,
+        label: readOptionalString(item?.display_name) || id,
+        provider: "ANTHROPIC",
+      });
+    }
+
+    afterId =
+      result?.has_more && typeof result?.last_id === "string"
+        ? result.last_id
+        : null;
+  } while (afterId);
+
+  return dedupeModels(models);
+}
+
+export async function listGeminiModels(
+  apiKey: string,
+  supportedAction: "generateContent" | "embedContent"
+) {
+  const models: AIModelSummary[] = [];
+  let pageToken: string | null = null;
+
+  do {
+    const url = new URL("https://generativelanguage.googleapis.com/v1beta/models");
+    url.searchParams.set("key", apiKey);
+    url.searchParams.set("pageSize", "1000");
+    if (pageToken) {
+      url.searchParams.set("pageToken", pageToken);
+    }
+
+    const response = await fetch(url, {
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+    });
+
+    const result = await response.json();
+    if (!response.ok) {
+      const message =
+        result?.error?.message || `Gemini request failed (${response.status})`;
+      throw new Error(message);
+    }
+
+    const data: Array<Record<string, unknown>> = Array.isArray(result?.models)
+      ? result.models
+      : [];
+    for (const item of data) {
+      const actions = readStringArray(
+        item?.supportedGenerationMethods || item?.supportedActions
+      );
+      if (!actions.includes(supportedAction)) {
+        continue;
+      }
+
+      const id =
+        readOptionalString(item?.baseModelId) ||
+        readOptionalString(item?.name)?.replace(/^models\//, "");
+      if (!id) {
+        continue;
+      }
+
+      models.push({
+        id,
+        label: readOptionalString(item?.displayName) || id,
+        provider: "GEMINI",
+      });
+    }
+
+    pageToken = readOptionalString(result?.nextPageToken);
+  } while (pageToken);
+
+  return dedupeModels(models);
+}
+
+export async function listOpenRouterModels(input?: {
+  apiKey?: string | null;
+  kind?: "chat" | "embedding";
+}) {
+  const response = await fetch("https://openrouter.ai/api/v1/models", {
+    headers: {
+      ...(input?.apiKey ? { Authorization: `Bearer ${input.apiKey}` } : {}),
+    },
+    cache: "no-store",
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    const message =
+      result?.error?.message ||
+      result?.message ||
+      `OpenRouter request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  const data: Array<Record<string, unknown>> = Array.isArray(result?.data)
+    ? result.data
+    : [];
+
+  return data
+    .map((item: Record<string, unknown>) => ({
+      id: readOptionalString(item?.id),
+      label: readOptionalString(item?.name),
+      modality:
+        item?.architecture && typeof item.architecture === "object"
+          ? readOptionalString(
+              (item.architecture as Record<string, unknown>).modality
+            )
+          : null,
+      outputModalities:
+        item?.architecture && typeof item.architecture === "object"
+          ? readStringArray(
+              (item.architecture as Record<string, unknown>).output_modalities
+            )
+          : [],
+    }))
+    .filter(
+      (item): item is {
+        id: string;
+        label: string | null;
+        modality: string | null;
+        outputModalities: string[];
+      } =>
+        typeof item.id === "string" &&
+        (input?.kind === "embedding"
+          ? isProbablyOpenRouterEmbeddingModel(
+              item.id,
+              item.modality,
+              item.outputModalities
+            )
+          : true)
+    )
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .map((item: {
+      id: string;
+      label: string | null;
+      modality: string | null;
+      outputModalities: string[];
+    }) => ({
+      id: item.id,
+      label: item.label || item.id,
+      provider: "OPENROUTER",
+    })) satisfies AIModelSummary[];
+}
+
 async function metaFetchJson<T>(url: string, accessToken: string) {
   const response = await fetch(url, {
     headers: {
@@ -189,4 +455,74 @@ function extractTemplateTokens(text: string) {
   );
 
   return Array.from(new Set(matches));
+}
+
+function dedupeModels(models: AIModelSummary[]) {
+  const seen = new Set<string>();
+  return models.filter((model) => {
+    if (seen.has(model.id)) {
+      return false;
+    }
+    seen.add(model.id);
+    return true;
+  });
+}
+
+function readOptionalString(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function readStringArray(value: unknown) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .map((entry) => (typeof entry === "string" ? entry.trim() : ""))
+    .filter(Boolean);
+}
+
+function isProbablyOpenAiChatModel(modelId: string) {
+  const value = modelId.toLowerCase();
+  if (
+    value.startsWith("ft:") ||
+    value.includes("embedding") ||
+    value.includes("realtime") ||
+    value.includes("audio") ||
+    value.includes("transcribe") ||
+    value.includes("tts") ||
+    value.includes("image") ||
+    value.includes("moderation") ||
+    value.includes("whisper")
+  ) {
+    return false;
+  }
+
+  return (
+    value.startsWith("gpt") ||
+    value.startsWith("chatgpt") ||
+    value.startsWith("o1") ||
+    value.startsWith("o3") ||
+    value.startsWith("o4") ||
+    value.startsWith("computer-use-preview")
+  );
+}
+
+function isProbablyOpenAiEmbeddingModel(modelId: string) {
+  const value = modelId.toLowerCase();
+  return value.includes("embedding");
+}
+
+function isProbablyOpenRouterEmbeddingModel(
+  modelId: string,
+  modality: string | null,
+  outputModalities: string[]
+) {
+  const value = modelId.toLowerCase();
+  return (
+    value.includes("embed") ||
+    value.includes("embedding") ||
+    (typeof modality === "string" && modality.toLowerCase().includes("embedding")) ||
+    outputModalities.some((entry) => entry.toLowerCase().includes("embedding"))
+  );
 }

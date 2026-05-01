@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
+import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { prisma } from "@/lib/db";
 import {
   hasSupabaseStorageConfig,
@@ -79,11 +79,17 @@ export async function POST(req: NextRequest) {
 
     const aiConfig = await prisma.aIConfig.findUnique({
       where: { workspaceId: membership.workspaceId },
-      select: { provider: true, apiKey: true },
+      select: {
+        provider: true,
+        apiKey: true,
+        embeddingProvider: true,
+        embeddingApiKey: true,
+        embeddingModel: true,
+      },
     });
 
     try {
-      await resolveEmbeddingApiKey(membership.workspaceId, aiConfig);
+      await resolveEmbeddingConfig(membership.workspaceId, aiConfig);
     } catch (error) {
       return NextResponse.json(
         {

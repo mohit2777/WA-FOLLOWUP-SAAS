@@ -36,20 +36,50 @@ export const AI_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "GEMINI", label: "Gemini" },
 ];
 
+export const EMBEDDING_PROVIDER_OPTIONS: SelectOption[] = [
+  { value: "OPENAI", label: "OpenAI" },
+  { value: "OPENROUTER", label: "OpenRouter" },
+];
+
 export const AI_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]> = {
   OPENAI: [
+    { value: "gpt-5.2", label: "gpt-5.2" },
+    { value: "gpt-5", label: "gpt-5" },
     { value: "gpt-4o", label: "gpt-4o" },
+    { value: "gpt-4o-mini", label: "gpt-4o-mini" },
     { value: "gpt-4.1", label: "gpt-4.1" },
     { value: "gpt-4.1-mini", label: "gpt-4.1-mini" },
   ],
   ANTHROPIC: [
+    { value: "claude-opus-4-7", label: "claude-opus-4-7" },
+    { value: "claude-sonnet-4-6", label: "claude-sonnet-4-6" },
+    { value: "claude-haiku-4-5", label: "claude-haiku-4-5" },
     { value: "claude-sonnet-4-20250514", label: "claude-sonnet-4-20250514" },
     { value: "claude-3-5-sonnet-latest", label: "claude-3-5-sonnet-latest" },
   ],
   GEMINI: [
+    { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+    { value: "gemini-2.5-flash", label: "gemini-2.5-flash" },
+    { value: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite" },
     { value: "gemini-2.0-flash", label: "gemini-2.0-flash" },
     { value: "gemini-1.5-pro", label: "gemini-1.5-pro" },
     { value: "gemini-pro", label: "gemini-pro" },
+  ],
+};
+
+export const EMBEDDING_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]> = {
+  OPENAI: [
+    { value: "text-embedding-ada-002", label: "text-embedding-ada-002" },
+    { value: "text-embedding-3-small", label: "text-embedding-3-small" },
+    { value: "text-embedding-3-large", label: "text-embedding-3-large" },
+  ],
+  OPENROUTER: [
+    {
+      value: "nvidia/llama-nemotron-embed-vl-1b-v2:free",
+      label: "nvidia/llama-nemotron-embed-vl-1b-v2:free",
+    },
+    { value: "openai/text-embedding-3-small", label: "openai/text-embedding-3-small" },
+    { value: "openai/text-embedding-3-large", label: "openai/text-embedding-3-large" },
   ],
 };
 
@@ -63,15 +93,24 @@ export const VAPI_MODEL_PROVIDER_OPTIONS: SelectOption[] = [
 
 export const VAPI_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]> = {
   openai: [
+    { value: "gpt-5.2", label: "gpt-5.2" },
+    { value: "gpt-5", label: "gpt-5" },
     { value: "gpt-4o", label: "gpt-4o" },
+    { value: "gpt-4o-mini", label: "gpt-4o-mini" },
     { value: "gpt-4.1", label: "gpt-4.1" },
     { value: "gpt-4.1-mini", label: "gpt-4.1-mini" },
   ],
   anthropic: [
+    { value: "claude-opus-4-7", label: "claude-opus-4-7" },
+    { value: "claude-sonnet-4-6", label: "claude-sonnet-4-6" },
+    { value: "claude-haiku-4-5", label: "claude-haiku-4-5" },
     { value: "claude-sonnet-4-20250514", label: "claude-sonnet-4-20250514" },
     { value: "claude-3-5-sonnet-latest", label: "claude-3-5-sonnet-latest" },
   ],
   google: [
+    { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+    { value: "gemini-2.5-flash", label: "gemini-2.5-flash" },
+    { value: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite" },
     { value: "gemini-2.0-flash", label: "gemini-2.0-flash" },
     { value: "gemini-1.5-pro", label: "gemini-1.5-pro" },
   ],
@@ -93,6 +132,29 @@ export const VAPI_VOICE_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "playht", label: "PlayHT" },
   { value: "deepgram", label: "Deepgram" },
 ];
+
+export const VAPI_VOICE_ID_SUGGESTIONS_BY_PROVIDER: Record<string, string[]> = {
+  vapi: [
+    "Elliot",
+    "Savannah",
+    "Rohan",
+    "Emma New",
+    "Clara New",
+    "Nico New",
+    "Kai New",
+    "Sagar New",
+    "Godfrey New",
+    "Neil New",
+    "Leo",
+    "Zoe",
+    "Mia",
+    "Jess",
+    "Zac",
+    "Dan",
+    "Leah",
+    "Tara",
+  ],
+};
 
 export const VAPI_TRANSCRIBER_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "deepgram", label: "Deepgram" },

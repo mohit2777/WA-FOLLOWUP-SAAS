@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireSuperAdmin } from "@/lib/admin";
+import {
+  getDefaultEmbeddingModel,
+  getEffectiveEmbeddingTarget,
+  resolveEmbeddingConfig,
+} from "@/lib/ai/embeddings";
+import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
 
@@ -218,6 +224,38 @@ export async function PUT(
         );
       }
 
+      const nextEmbeddingProvider =
+        body.embeddingProvider === "OPENROUTER" ? "OPENROUTER" : "OPENAI";
+      const nextEmbeddingModel =
+        trimOrNull(body.embeddingModel) ||
+        getDefaultEmbeddingModel(nextEmbeddingProvider);
+      const nextEmbeddingApiKey =
+        !isMaskedSecret(body.embeddingApiKey) && trimOrNull(body.embeddingApiKey)
+          ? body.embeddingApiKey.trim()
+          : existing?.embeddingApiKey || null;
+
+      try {
+        await resolveEmbeddingConfig(workspaceId, {
+          provider: body.provider || existing?.provider || "OPENAI",
+          apiKey,
+          embeddingProvider: nextEmbeddingProvider,
+          embeddingApiKey: nextEmbeddingApiKey,
+          embeddingModel: nextEmbeddingModel,
+        });
+      } catch (error) {
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : "Embedding configuration is invalid.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const previousEmbeddingTarget = getEffectiveEmbeddingTarget(existing);
+
       await prisma.aIConfig.upsert({
         where: { workspaceId },
         create: {
@@ -225,6 +263,9 @@ export async function PUT(
           provider: body.provider || "OPENAI",
           apiKey,
           model: trimOrNull(body.model) || "gpt-4o",
+          embeddingProvider: nextEmbeddingProvider,
+          embeddingApiKey: nextEmbeddingApiKey,
+          embeddingModel: nextEmbeddingModel,
           chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
           followUpPrompt: trimOrNull(body.followUpPrompt),
           qualificationCriteria: body.qualificationCriteria || null,
@@ -233,11 +274,33 @@ export async function PUT(
           provider: body.provider || "OPENAI",
           apiKey,
           model: trimOrNull(body.model) || "gpt-4o",
+          embeddingProvider: nextEmbeddingProvider,
+          embeddingApiKey: nextEmbeddingApiKey,
+          embeddingModel: nextEmbeddingModel,
           chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
           followUpPrompt: trimOrNull(body.followUpPrompt),
           qualificationCriteria: body.qualificationCriteria || null,
         },
       });
+
+      if (
+        previousEmbeddingTarget.provider !== nextEmbeddingProvider ||
+        previousEmbeddingTarget.model !== nextEmbeddingModel
+      ) {
+        const reindexResult = await reindexWorkspaceKnowledgeBase(workspaceId);
+
+        if (reindexResult.failed > 0) {
+          responsePayload = {
+            ...responsePayload,
+            warning: `Embedding target changed and ${reindexResult.succeeded}/${reindexResult.total} knowledge documents were reindexed. ${reindexResult.failed} document(s) need attention.`,
+          };
+        } else if (reindexResult.total > 0) {
+          responsePayload = {
+            ...responsePayload,
+            message: `Embedding target changed and ${reindexResult.total} knowledge document(s) were reindexed.`,
+          };
+        }
+      }
       break;
     }
     default:
@@ -266,6 +329,9 @@ export async function GET(
           provider: true,
           apiKey: true,
           model: true,
+          embeddingProvider: true,
+          embeddingApiKey: true,
+          embeddingModel: true,
           chatSystemPrompt: true,
           followUpPrompt: true,
           qualificationCriteria: true,
@@ -324,6 +390,9 @@ export async function GET(
         provider: workspace.aiConfig.provider,
         model: workspace.aiConfig.model,
         apiKey: mask(workspace.aiConfig.apiKey),
+        embeddingProvider: workspace.aiConfig.embeddingProvider,
+        embeddingModel: workspace.aiConfig.embeddingModel,
+        embeddingApiKey: mask(workspace.aiConfig.embeddingApiKey),
         chatSystemPrompt: workspace.aiConfig.chatSystemPrompt,
         followUpPrompt: workspace.aiConfig.followUpPrompt,
         qualificationCriteria: workspace.aiConfig.qualificationCriteria,

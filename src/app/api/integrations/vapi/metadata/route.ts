@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { prisma } from "@/lib/db";
-import { listVapiPhoneNumbers } from "@/lib/integration-metadata";
+import { listVapiPhoneNumbers, listVapiTools } from "@/lib/integration-metadata";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 
@@ -42,9 +42,13 @@ export async function GET() {
   }
 
   try {
-    const phoneNumbers = await listVapiPhoneNumbers(config.apiKey);
+    const [phoneNumbers, tools] = await Promise.all([
+      listVapiPhoneNumbers(config.apiKey),
+      listVapiTools(config.apiKey),
+    ]);
     return NextResponse.json({
       phoneNumbers,
+      tools,
       currentPhoneNumberId: config.phoneNumberId || null,
       currentAssistantId: config.assistantId || null,
     });
@@ -95,8 +99,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const phoneNumbers = await listVapiPhoneNumbers(apiKey);
-    return NextResponse.json({ phoneNumbers });
+    const [phoneNumbers, tools] = await Promise.all([
+      listVapiPhoneNumbers(apiKey),
+      listVapiTools(apiKey),
+    ]);
+    return NextResponse.json({ phoneNumbers, tools });
   } catch (error) {
     return NextResponse.json(
       {

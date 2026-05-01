@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { formatKnowledgeMatches, searchKnowledgeBaseDetailed } from "@/lib/ai/rag";
-import { resolveEmbeddingApiKey } from "@/lib/ai/embeddings";
+import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { verifyVapiRequest } from "@/lib/vapi";
 import { prisma } from "@/lib/db";
 import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
@@ -33,11 +33,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No workspace" }, { status: 404 });
     }
 
-    const embeddingApiKey = await resolveEmbeddingApiKey(membership.workspaceId);
+    const embeddingConfig = await resolveEmbeddingConfig(membership.workspaceId);
     const matches = await searchKnowledgeBaseDetailed(
       membership.workspaceId,
       String(body.query),
-      embeddingApiKey,
+      embeddingConfig,
       {
         labels: Array.isArray(body.labelHints) ? body.labelHints : [],
         topK: Number(body.maxResults) || 5,
@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const embeddingApiKey = await resolveEmbeddingApiKey(workspaceId);
+  const embeddingConfig = await resolveEmbeddingConfig(workspaceId);
   const toolCalls: VapiToolCall[] = Array.isArray(message.toolCallList)
     ? message.toolCallList
     : [];
@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
     const maxResults = Number(args.maxResults) || 4;
 
     const matches = query
-      ? await searchKnowledgeBaseDetailed(workspaceId, query, embeddingApiKey, {
+      ? await searchKnowledgeBaseDetailed(workspaceId, query, embeddingConfig, {
           labels: labelHints,
           topK: maxResults,
         })
