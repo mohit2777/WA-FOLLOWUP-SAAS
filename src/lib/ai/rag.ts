@@ -265,8 +265,23 @@ export async function searchKnowledgeBaseDetailed(
     labels?: string[];
   } = {}
 ): Promise<KnowledgeMatch[]> {
+  const searchMode = shouldUseMockService(embeddingConfig.apiKey)
+    ? "lexical_mock"
+    : "vector";
+
   if (shouldUseMockService(embeddingConfig.apiKey)) {
-    return searchKnowledgeBaseLexical(workspaceId, query, options);
+    const matches = await searchKnowledgeBaseLexical(workspaceId, query, options);
+    logger.info("searchKnowledgeBaseDetailed.completed", {
+      workspaceId,
+      query,
+      searchMode,
+      topK: options.topK || 6,
+      minSimilarity: options.minSimilarity ?? DEFAULT_MIN_SIMILARITY,
+      matchCount: matches.length,
+      matchTitles: matches.map((match) => match.title).slice(0, 6),
+      matchLabels: matches.map((match) => match.label || null).slice(0, 6),
+    });
+    return matches;
   }
 
   const queryEmbedding = await generateEmbedding(embeddingConfig, query);
@@ -311,16 +326,33 @@ export async function searchKnowledgeBaseDetailed(
   `;
 
   const filtered = rows.filter((row) => row.similarity >= minSimilarity);
-  return (filtered.length > 0 ? filtered : rows.slice(0, Math.min(3, rows.length))).map(
-    (row) => ({
-      title: row.title,
-      label: row.label,
-      guide: row.guide,
-      sourceType: row.sourceType,
-      content: row.content,
-      similarity: row.similarity,
-    })
-  );
+  const matches = (filtered.length > 0
+    ? filtered
+    : rows.slice(0, Math.min(3, rows.length))
+  ).map((row) => ({
+    title: row.title,
+    label: row.label,
+    guide: row.guide,
+    sourceType: row.sourceType,
+    content: row.content,
+    similarity: row.similarity,
+  }));
+
+  logger.info("searchKnowledgeBaseDetailed.completed", {
+    workspaceId,
+    query,
+    searchMode,
+    topK,
+    minSimilarity,
+    rawRowCount: rows.length,
+    filteredRowCount: filtered.length,
+    matchCount: matches.length,
+    matchTitles: matches.map((match) => match.title).slice(0, 6),
+    matchLabels: matches.map((match) => match.label || null).slice(0, 6),
+    matchSimilarities: matches.map((match) => Number(match.similarity.toFixed(4))).slice(0, 6),
+  });
+
+  return matches;
 }
 
 async function searchKnowledgeBaseLexical(

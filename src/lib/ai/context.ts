@@ -1,7 +1,11 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
-import { searchKnowledgeBase } from "@/lib/ai/rag";
+import {
+  formatKnowledgeMatches,
+  searchKnowledgeBaseDetailed,
+  type KnowledgeMatch,
+} from "@/lib/ai/rag";
 import type { ChatMessage } from "@/lib/ai/llm";
 import {
   resolveEmbeddingConfig,
@@ -81,6 +85,7 @@ export interface UnifiedContext {
   }>;
   /** RAG knowledge base context relevant to the conversation */
   knowledgeContext: string;
+  knowledgeMatches: KnowledgeMatch[];
   /** Lead profile info */
   leadProfile: {
     name: string;
@@ -176,6 +181,7 @@ export async function buildUnifiedContext(
 
   // 3. Search knowledge base for context relevant to the latest message
   let knowledgeContext = "";
+  let knowledgeMatches: KnowledgeMatch[] = [];
   if (embeddingConfig && architecture.orchestration.useKnowledgeBase) {
     const query =
       currentMessage ||
@@ -187,11 +193,21 @@ export async function buildUnifiedContext(
 
     if (query) {
       try {
-        knowledgeContext = await searchKnowledgeBase(
+        knowledgeMatches = await searchKnowledgeBaseDetailed(
           workspaceId,
           query,
-          embeddingConfig
+          embeddingConfig,
+          { topK: 5 }
         );
+        knowledgeContext = formatKnowledgeMatches(knowledgeMatches);
+        logger.info("buildUnifiedContext.knowledgeRetrieved", {
+          workspaceId,
+          leadId,
+          query,
+          knowledgeMatchCount: knowledgeMatches.length,
+          knowledgeMatchTitles: knowledgeMatches.map((match) => match.title),
+          knowledgeMatchLabels: knowledgeMatches.map((match) => match.label || null),
+        });
       } catch {
         // KB search failure is non-fatal
       }
@@ -266,6 +282,7 @@ export async function buildUnifiedContext(
       ? businessAssets
       : [],
     knowledgeContext,
+    knowledgeMatches,
     leadProfile,
   };
 }

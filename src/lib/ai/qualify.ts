@@ -18,6 +18,11 @@ export interface QualificationResult {
   assetId?: string | null;
 }
 
+type QualificationPromptOptions = {
+  latestUserMessage?: string;
+  knowledgeSourceTitles?: string[];
+};
+
 export const DEFAULT_QUALIFICATION_SYSTEM_PROMPT = `You are an expert lead qualification assistant for a business. Your job is to:
 1. Engage naturally with potential leads who message via WhatsApp
 2. Qualify them based on their needs, budget, timeline, and fit
@@ -60,9 +65,41 @@ export async function qualifyLead(
   model: string,
   conversationHistory: ChatMessage[],
   knowledgeContext: string,
-  customPrompt?: string
+  customPrompt?: string,
+  options: QualificationPromptOptions = {}
 ): Promise<QualificationResult> {
+  const latestUserMessage =
+    options.latestUserMessage ||
+    [...conversationHistory]
+      .reverse()
+      .find((message) => message.role === "user")
+      ?.content ||
+    "";
+  const factualQuestionDetected = looksLikeKnowledgeQuestion(latestUserMessage);
+  const knowledgeSourceTitles = (options.knowledgeSourceTitles || [])
+    .map((title) => title.trim())
+    .filter(Boolean);
+
   const systemPrompt = `${customPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT}
+
+REPLY PRIORITY RULES:
+- If the latest user message asks for factual, catalog, project, pricing, location, amenity, process, or policy information and the knowledge base context contains an answer, answer that question directly in "suggestedResponse" before asking anything else.
+- Do not dodge a direct question with generic qualification talk, a booking push, or "share more" if the answer is already present in the knowledge base context.
+- After answering, you may ask at most one short qualification question only if it clearly helps move the conversation forward.
+- Keep "suggestedResponse" natural and WhatsApp-friendly. It should sound like a human answer, not a sales script or raw database dump.
+- Never mention internal concepts like knowledge base, prompts, tools, architecture, or system instructions.
+- If the knowledge context is missing or insufficient, say that briefly and offer the next helpful step instead of inventing facts.
+
+LATEST USER MESSAGE:
+${latestUserMessage || "Unavailable"}
+
+KNOWLEDGE SIGNALS:
+- Factual question detected: ${factualQuestionDetected ? "yes" : "no"}
+- Knowledge sources retrieved: ${
+    knowledgeSourceTitles.length > 0
+      ? knowledgeSourceTitles.join(" | ")
+      : "none listed"
+  }
 
 KNOWLEDGE BASE CONTEXT:
 ${knowledgeContext || "No knowledge base configured yet. Answer based on general business context."}`;
@@ -99,6 +136,21 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
       assetId: null,
     };
   }
+}
+
+function looksLikeKnowledgeQuestion(message: string) {
+  const trimmed = message.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  if (trimmed.includes("?")) {
+    return true;
+  }
+
+  return /(?:^|\b)(what|which|where|when|why|how|price|pricing|cost|budget|location|amenities|amenity|configuration|bhk|sqft|sq\.?\s*ft|project|possession|availability|brochure|layout|floor plan|faq|documents|process|policy|contact|phone|email|investment|nri|yield|rental|management)(?:\b|$)/i.test(
+    trimmed
+  );
 }
 
 export function buildConversationMessages(

@@ -865,6 +865,18 @@ function buildVoiceTools(
 function buildQualificationKnowledgeContext(context: UnifiedContext) {
   let enrichedKnowledge = context.knowledgeContext || "";
 
+  if (context.knowledgeMatches.length > 0) {
+    const sourceList = context.knowledgeMatches
+      .map(
+        (match) =>
+          `- ${match.title}${match.label ? ` [${match.label}]` : ""} (${match.sourceType}, similarity ${match.similarity.toFixed(3)})`
+      )
+      .join("\n");
+    enrichedKnowledge = `RETRIEVED KNOWLEDGE SOURCES:\n${sourceList}${
+      enrichedKnowledge ? `\n\n${enrichedKnowledge}` : ""
+    }`;
+  }
+
   if (context.callContext) {
     enrichedKnowledge += `${enrichedKnowledge ? "\n\n" : ""}PREVIOUS CALL OUTCOMES:\n${context.callContext}`;
   }

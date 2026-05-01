@@ -136,6 +136,8 @@ export async function handleIncomingMessage(data: {
     leadId,
     chatHistoryCount: unifiedCtx.chatHistory.length,
     hasKnowledgeContext: Boolean(unifiedCtx.knowledgeContext),
+    knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+    knowledgeMatchTitles: unifiedCtx.knowledgeMatches.map((match) => match.title),
     hasCallContext: Boolean(unifiedCtx.callContext),
     assetCount: unifiedCtx.businessAssets.length,
   });
@@ -176,7 +178,11 @@ export async function handleIncomingMessage(data: {
       runtimeAiConfig.model,
       chatMessages,
       enrichedKB,
-      qualificationPrompt
+      qualificationPrompt,
+      {
+        latestUserMessage: messageContent,
+        knowledgeSourceTitles: unifiedCtx.knowledgeMatches.map((match) => match.title),
+      }
     );
   } catch (error) {
     logger.error("handleIncomingMessage.qualificationFailed", error, {
@@ -202,6 +208,27 @@ export async function handleIncomingMessage(data: {
     nextAction: qualification.nextAction,
     hasAssetSuggestion: Boolean(qualification.assetId),
   });
+
+  const groundedReply = applyKnowledgeGroundingFallback({
+    latestUserMessage: messageContent,
+    suggestedResponse: qualification.suggestedResponse,
+    knowledgeMatches: unifiedCtx.knowledgeMatches,
+  });
+  if (groundedReply.applied) {
+    qualification.suggestedResponse = groundedReply.response;
+    qualification.reasoning = qualification.reasoning
+      ? `${qualification.reasoning} | KB fallback applied`
+      : "KB fallback applied";
+    logger.info("handleIncomingMessage.knowledgeGroundingApplied", {
+      workspaceId,
+      leadId,
+      conversationId,
+      reason: groundedReply.reason,
+      knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+      knowledgeMatchTitles: unifiedCtx.knowledgeMatches.map((match) => match.title),
+      responsePreview: groundedReply.response,
+    });
+  }
 
   // 4. Update lead with qualification data
   const updateData: Record<string, any> = {
@@ -421,6 +448,164 @@ export async function handleIncomingMessage(data: {
     nextAction: qualification.nextAction,
   });
   return { qualification };
+}
+
+function applyKnowledgeGroundingFallback(input: {
+  latestUserMessage: string;
+  suggestedResponse: string;
+  knowledgeMatches: Array<{
+    title: string;
+    label: string | null;
+    sourceType: string;
+    content: string;
+    similarity: number;
+  }>;
+}) {
+  if (!looksLikeKnowledgeQuestion(input.latestUserMessage)) {
+    return {
+      applied: false,
+      response: input.suggestedResponse,
+      reason: "not_a_factual_question",
+    };
+  }
+
+  if (input.knowledgeMatches.length === 0) {
+    return {
+      applied: false,
+      response: input.suggestedResponse,
+      reason: "no_knowledge_matches",
+    };
+  }
+
+  if (!isGenericKnowledgeMiss(input.suggestedResponse)) {
+    return {
+      applied: false,
+      response: input.suggestedResponse,
+      reason: "model_response_already_specific",
+    };
+  }
+
+  const groundedReply = buildGroundedKnowledgeReply(input.knowledgeMatches);
+  if (!groundedReply) {
+    return {
+      applied: false,
+      response: input.suggestedResponse,
+      reason: "no_grounded_snippet_available",
+    };
+  }
+
+  return {
+    applied: true,
+    response: groundedReply,
+    reason: "generic_response_replaced_with_kb_grounding",
+  };
+}
+
+function looksLikeKnowledgeQuestion(message: string) {
+  const trimmed = message.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  if (trimmed.includes("?")) {
+    return true;
+  }
+
+  return /(?:^|\b)(what|which|where|when|why|how|price|pricing|cost|budget|location|amenities|amenity|configuration|bhk|sqft|sq\.?\s*ft|project|possession|availability|brochure|layout|floor plan|faq|documents|process|policy|contact|phone|email|investment|nri|yield|rental|management)(?:\b|$)/i.test(
+    trimmed
+  );
+}
+
+function isGenericKnowledgeMiss(response: string) {
+  const normalized = response.toLowerCase().replace(/\s+/g, " ").trim();
+  const genericPatterns = [
+    "share a bit more",
+    "share a little more",
+    "could you share more",
+    "tell me a bit more",
+    "help you properly",
+    "quick call",
+    "walk through the details",
+    "walk you through the details",
+    "good fit",
+    "happy to help",
+    "i can follow up with a quick call",
+    "what you're trying to solve",
+    "arrange a quick call",
+    "guide you properly",
+  ];
+
+  if (normalized.length < 70) {
+    return true;
+  }
+
+  return genericPatterns.some((pattern) => normalized.includes(pattern));
+}
+
+function buildGroundedKnowledgeReply(
+  matches: Array<{
+    sourceType: string;
+    content: string;
+  }>
+) {
+  const snippets = Array.from(
+    new Set(
+      matches
+        .map((match) => extractKnowledgeSnippet(match.sourceType, match.content))
+        .filter(Boolean)
+    )
+  ).slice(0, 2);
+
+  if (snippets.length === 0) {
+    return "";
+  }
+
+  const joined =
+    snippets.length === 1
+      ? snippets[0]
+      : `Here’s what I found: ${snippets.join(" ")}`;
+
+  return `${joined} If you want, I can narrow this down further based on budget, location, or configuration.`
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractKnowledgeSnippet(sourceType: string, content: string) {
+  const cleaned = content.replace(/\r\n/g, "\n").trim();
+  if (!cleaned) {
+    return "";
+  }
+
+  if (sourceType === "CSV") {
+    const rows = cleaned
+      .split(/\n+/)
+      .map((line) => line.replace(/^Row\s+\d+:\s*/i, "").trim())
+      .filter(Boolean)
+      .slice(0, 2);
+
+    return trimSnippet(rows.join(" "));
+  }
+
+  const sentences = cleaned
+    .replace(/\s+/g, " ")
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+
+  return trimSnippet(sentences.slice(0, 2).join(" "));
+}
+
+function trimSnippet(value: string, maxLength = 320) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return "";
+  }
+
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, maxLength).trimEnd()}...`;
 }
 
 // ─── AUTO-BOOK A CALL ─────────────────────────────────────────
