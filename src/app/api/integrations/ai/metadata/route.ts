@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { getDefaultEmbeddingModel, resolveEmbeddingConfig } from "@/lib/ai/embeddings";
+import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { prisma } from "@/lib/db";
 import {
   listAnthropicModels,
@@ -22,7 +24,7 @@ type ChatProvider =
   | "GEMINI"
   | "GITHUB"
   | "OPENROUTER";
-type EmbeddingProvider = "OPENAI" | "OPENROUTER";
+type EmbeddingProvider = "OPENAI" | "OPENROUTER" | "GITHUB";
 
 type MetadataResponse = {
   chatModels: AIModelSummary[];
@@ -68,6 +70,13 @@ async function handleRequest(body: Record<string, unknown>) {
       apiKey: true,
       embeddingProvider: true,
       embeddingApiKey: true,
+      embeddingModel: true,
+      model: true,
+      githubModelsAccessToken: true,
+      githubModelsRefreshTokenCiphertext: true,
+      githubModelsUserLogin: true,
+      githubModelsTokenExpiresAt: true,
+      githubModelsRefreshTokenExpiresAt: true,
     },
   });
 
@@ -78,12 +87,39 @@ async function handleRequest(body: Record<string, unknown>) {
   const providerChanged = config?.provider && config.provider !== provider;
   const embeddingProviderChanged =
     config?.embeddingProvider && config.embeddingProvider !== embeddingProvider;
-  const apiKey =
-    trim(body.apiKey) ||
-    (providerChanged ? null : trim(config?.apiKey));
-  const embeddingApiKey =
+  let apiKey = trim(body.apiKey) || (providerChanged ? null : trim(config?.apiKey));
+  if (provider === "GITHUB" && !trim(body.apiKey)) {
+    apiKey =
+      (await resolveChatConfig(membership.workspaceId, {
+        ...config,
+        provider: "GITHUB",
+        apiKey: providerChanged ? null : config?.apiKey,
+        model: trim(body.model) || config?.model || "openai/gpt-5-mini",
+      })
+        .then((resolved) => resolved.apiKey)
+        .catch(() => apiKey)) || null;
+  }
+
+  let embeddingApiKey =
     trim(body.embeddingApiKey) ||
     (embeddingProviderChanged ? null : trim(config?.embeddingApiKey));
+  if (embeddingProvider === "GITHUB" && !trim(body.embeddingApiKey)) {
+    embeddingApiKey =
+      (await resolveEmbeddingConfig(membership.workspaceId, {
+        ...config,
+        provider,
+        apiKey,
+        embeddingProvider,
+        embeddingApiKey:
+          embeddingProviderChanged ? null : config?.embeddingApiKey,
+        embeddingModel:
+          trim(body.embeddingModel) ||
+          config?.embeddingModel ||
+          getDefaultEmbeddingModel(embeddingProvider),
+      })
+        .then((resolved) => resolved.apiKey)
+        .catch(() => embeddingApiKey)) || null;
+  }
 
   const warnings: string[] = [];
   const [chatResult, embeddingResult] = await Promise.all([
@@ -183,6 +219,15 @@ async function resolveEmbeddingModels(
         });
         return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
       }
+      case "GITHUB": {
+        if (!apiKey) {
+          warnings.push("GitHub Models needs a GitHub token with access to the Models API, so embedding suggestions are using the built-in fallback list.");
+          return { models: fallback, source: "fallback" as const };
+        }
+
+        const models = await listGitHubModels(apiKey, "embedding");
+        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
+      }
     }
   } catch (error) {
     warnings.push(
@@ -205,7 +250,7 @@ function normalizeChatProvider(value: unknown): ChatProvider {
 }
 
 function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
-  return value === "OPENROUTER" ? "OPENROUTER" : "OPENAI";
+  return value === "OPENROUTER" || value === "GITHUB" ? value : "OPENAI";
 }
 
 function fallbackModels(provider: string, options: Array<{ value: string; label: string }>) {

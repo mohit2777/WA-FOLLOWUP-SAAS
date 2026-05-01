@@ -6,8 +6,13 @@ import {
   getEffectiveEmbeddingTarget,
   resolveEmbeddingConfig,
 } from "@/lib/ai/embeddings";
+import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
+import {
+  getGitHubModelsCallbackUrl,
+  isGitHubModelsAppConfigured,
+} from "@/lib/github-models-auth";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
@@ -28,6 +33,19 @@ function trimOrNull(value: unknown) {
 
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
+}
+
+function normalizeChatProvider(value: unknown) {
+  if (
+    value === "ANTHROPIC" ||
+    value === "GEMINI" ||
+    value === "GITHUB" ||
+    value === "OPENROUTER"
+  ) {
+    return value;
+  }
+
+  return "OPENAI";
 }
 
 function getAppBaseUrl() {
@@ -108,6 +126,10 @@ export async function GET() {
           embeddingProvider: true,
           embeddingApiKey: true,
           embeddingModel: true,
+          githubModelsAccessToken: true,
+          githubModelsUserLogin: true,
+          githubModelsTokenExpiresAt: true,
+          githubModelsRefreshTokenCiphertext: true,
           chatSystemPrompt: true,
           followUpPrompt: true,
           qualificationCriteria: true,
@@ -157,12 +179,37 @@ export async function GET() {
       : null,
     ai: aiConfig
       ? {
-          ...aiConfig,
-          apiKey: undefined,
-          hasApiKey: Boolean(aiConfig.apiKey),
-          hasEmbeddingApiKey: Boolean(aiConfig.embeddingApiKey),
+          id: aiConfig.id,
+          provider: aiConfig.provider,
+          model: aiConfig.model,
+          embeddingProvider: aiConfig.embeddingProvider,
+          embeddingModel: aiConfig.embeddingModel,
+          chatSystemPrompt: aiConfig.chatSystemPrompt,
+          followUpPrompt: aiConfig.followUpPrompt,
+          qualificationCriteria: aiConfig.qualificationCriteria,
+          hasApiKey: Boolean(
+            aiConfig.apiKey ||
+              (aiConfig.provider === "GITHUB" &&
+                aiConfig.githubModelsAccessToken)
+          ),
+          hasEmbeddingApiKey: Boolean(
+            aiConfig.embeddingApiKey ||
+              (aiConfig.embeddingProvider === "GITHUB" &&
+                aiConfig.githubModelsAccessToken)
+          ),
         }
       : null,
+    aiConnection: {
+      githubAppConfigured: isGitHubModelsAppConfigured(),
+      githubCallbackUrl: getGitHubModelsCallbackUrl(),
+      githubModelsUserLogin: aiConfig?.githubModelsUserLogin || null,
+      githubModelsTokenExpiresAt:
+        aiConfig?.githubModelsTokenExpiresAt?.toISOString() || null,
+      hasGitHubConnection: Boolean(
+        aiConfig?.githubModelsAccessToken ||
+          aiConfig?.githubModelsRefreshTokenCiphertext
+      ),
+    },
   });
 }
 
@@ -374,12 +421,43 @@ export async function PUT(req: NextRequest) {
     case "ai": {
       const existing = await prisma.aIConfig.findUnique({
         where: { workspaceId },
+        select: {
+          provider: true,
+          apiKey: true,
+          model: true,
+          embeddingProvider: true,
+          embeddingApiKey: true,
+          embeddingModel: true,
+          githubModelsAccessToken: true,
+          githubModelsRefreshTokenCiphertext: true,
+          githubModelsUserLogin: true,
+          githubModelsTokenExpiresAt: true,
+          githubModelsRefreshTokenExpiresAt: true,
+        },
       });
-
+      const nextProvider = normalizeChatProvider(body.provider);
+      const providerChanged = Boolean(
+        existing?.provider && existing.provider !== nextProvider
+      );
+      const githubRuntimeConfig =
+        nextProvider === "GITHUB"
+          ? {
+              ...existing,
+              provider: "GITHUB",
+              apiKey: existing?.provider === "GITHUB" ? existing.apiKey : null,
+              model: trimOrNull(body.model) || existing?.model || "openai/gpt-5-mini",
+            }
+          : existing;
+      const connectedGitHubApiKey =
+        nextProvider === "GITHUB" && !trimOrNull(body.apiKey)
+          ? await resolveChatConfig(workspaceId, githubRuntimeConfig).then(
+              (config) => config.apiKey
+            ).catch(() => null)
+          : null;
       const apiKey =
         trimOrNull(body.apiKey) ||
-        existing?.apiKey ||
-        null;
+        connectedGitHubApiKey ||
+        (!providerChanged ? existing?.apiKey || null : null);
 
       if (!apiKey) {
         return NextResponse.json(
@@ -389,20 +467,34 @@ export async function PUT(req: NextRequest) {
       }
 
       const nextEmbeddingProvider =
-        body.embeddingProvider === "OPENROUTER" ? "OPENROUTER" : "OPENAI";
+        body.embeddingProvider === "OPENROUTER" || body.embeddingProvider === "GITHUB"
+          ? body.embeddingProvider
+          : "OPENAI";
+      const embeddingProviderChanged = Boolean(
+        existing?.embeddingProvider &&
+          existing.embeddingProvider !== nextEmbeddingProvider
+      );
       const nextEmbeddingModel =
         trimOrNull(body.embeddingModel) ||
         getDefaultEmbeddingModel(nextEmbeddingProvider);
       const nextEmbeddingApiKey =
-        trimOrNull(body.embeddingApiKey) || existing?.embeddingApiKey || null;
+        trimOrNull(body.embeddingApiKey) ||
+        (!embeddingProviderChanged ? existing?.embeddingApiKey || null : null);
 
       try {
         await resolveEmbeddingConfig(workspaceId, {
-          provider: body.provider || existing?.provider || "OPENAI",
+          provider: nextProvider,
           apiKey,
           embeddingProvider: nextEmbeddingProvider,
           embeddingApiKey: nextEmbeddingApiKey,
           embeddingModel: nextEmbeddingModel,
+          githubModelsAccessToken: existing?.githubModelsAccessToken,
+          githubModelsRefreshTokenCiphertext:
+            existing?.githubModelsRefreshTokenCiphertext,
+          githubModelsUserLogin: existing?.githubModelsUserLogin,
+          githubModelsTokenExpiresAt: existing?.githubModelsTokenExpiresAt,
+          githubModelsRefreshTokenExpiresAt:
+            existing?.githubModelsRefreshTokenExpiresAt,
         });
       } catch (error) {
         return NextResponse.json(
@@ -422,7 +514,7 @@ export async function PUT(req: NextRequest) {
         where: { workspaceId },
         create: {
           workspaceId,
-          provider: body.provider,
+          provider: nextProvider,
           apiKey,
           model: trimOrNull(body.model) || "gpt-4o",
           embeddingProvider: nextEmbeddingProvider,
@@ -433,7 +525,7 @@ export async function PUT(req: NextRequest) {
           qualificationCriteria: body.qualificationCriteria || null,
         },
         update: {
-          provider: body.provider,
+          provider: nextProvider,
           apiKey,
           model: trimOrNull(body.model) || "gpt-4o",
           embeddingProvider: nextEmbeddingProvider,

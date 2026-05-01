@@ -14,7 +14,7 @@ CREATE TYPE "CalendarProvider" AS ENUM ('GOOGLE', 'OUTLOOK', 'CALENDLY');
 CREATE TYPE "LLMProvider" AS ENUM ('OPENAI', 'ANTHROPIC', 'GEMINI', 'GITHUB', 'OPENROUTER');
 
 -- CreateEnum
-CREATE TYPE "EmbeddingProvider" AS ENUM ('OPENAI', 'OPENROUTER');
+CREATE TYPE "EmbeddingProvider" AS ENUM ('OPENAI', 'OPENROUTER', 'GITHUB');
 
 -- CreateEnum
 CREATE TYPE "LeadStatus" AS ENUM ('NEW', 'QUALIFYING', 'QUALIFIED', 'INTERESTED', 'NOT_INTERESTED', 'BOOKED', 'CONVERTED', 'LOST');
@@ -282,6 +282,11 @@ CREATE TABLE "AIConfig" (
     "embeddingProvider" "EmbeddingProvider" NOT NULL DEFAULT 'OPENAI',
     "embeddingApiKey" TEXT,
     "embeddingModel" TEXT NOT NULL DEFAULT 'text-embedding-ada-002',
+    "githubModelsAccessToken" TEXT,
+    "githubModelsRefreshTokenCiphertext" TEXT,
+    "githubModelsUserLogin" TEXT,
+    "githubModelsTokenExpiresAt" TIMESTAMP(3),
+    "githubModelsRefreshTokenExpiresAt" TIMESTAMP(3),
     "chatSystemPrompt" TEXT,
     "followUpPrompt" TEXT,
     "qualificationCriteria" JSONB,

@@ -13,6 +13,7 @@ import type { LLMProvider } from "@/lib/ai/llm";
 import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
 import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
+import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { readKnowledgeBaseFile } from "@/lib/knowledge-storage";
 import { createWhatsAppClient } from "@/lib/whatsapp";
 import {
@@ -165,11 +166,12 @@ export async function handleIncomingMessage(data: {
     businessProfile: getWorkspaceBusinessProfile(workspace.metadata),
     agentArchitecture: architecture,
   });
+  const runtimeAiConfig = await resolveChatConfig(workspaceId, aiConfig);
 
   const qualification = await qualifyLead(
-    aiConfig.provider as LLMProvider,
-    aiConfig.apiKey,
-    aiConfig.model,
+    runtimeAiConfig.provider as LLMProvider,
+    runtimeAiConfig.apiKey,
+    runtimeAiConfig.model,
     chatMessages,
     enrichedKB,
     qualificationPrompt
@@ -1005,6 +1007,9 @@ export async function executeSequenceNode(data: {
         select: { name: true, metadata: true },
       });
       const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+      const runtimeAiConfig = aiConfig
+        ? await resolveChatConfig(workspaceId, aiConfig).catch(() => null)
+        : null;
 
       if (!architecture.whatsappFollowUp.enabled) {
         await markSequenceFailure(
@@ -1049,7 +1054,7 @@ export async function executeSequenceNode(data: {
         let variableValues: Record<string, string> = {};
 
         if (
-          aiConfig?.apiKey &&
+          runtimeAiConfig?.apiKey &&
           architecture.whatsappFollowUp.allowTemplateVariableGeneration
         ) {
           try {
@@ -1068,9 +1073,9 @@ export async function executeSequenceNode(data: {
               : 0;
 
             variableValues = await generateTemplateVariables(
-              aiConfig.provider as LLMProvider,
-              aiConfig.apiKey,
-              aiConfig.model,
+              runtimeAiConfig.provider as LLMProvider,
+              runtimeAiConfig.apiKey,
+              runtimeAiConfig.model,
               {
                 bodyText: template.bodyText,
                 variables: (template.variables || []) as Array<{ name: string; description: string; example: string }>,
@@ -1196,7 +1201,7 @@ export async function executeSequenceNode(data: {
       let message: string;
       let assetId: string | null = null;
 
-      if (aiConfig?.apiKey && architecture.whatsappFollowUp.allowAiGeneratedFreeText) {
+      if (runtimeAiConfig?.apiKey && architecture.whatsappFollowUp.allowAiGeneratedFreeText) {
         try {
           const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id);
 
@@ -1215,9 +1220,9 @@ export async function executeSequenceNode(data: {
             : 0;
 
           const followUp = await generateFollowUp(
-            aiConfig.provider as LLMProvider,
-            aiConfig.apiKey,
-            aiConfig.model,
+            runtimeAiConfig.provider as LLMProvider,
+            runtimeAiConfig.apiKey,
+            runtimeAiConfig.model,
             unifiedCtx,
             {
               step: currentIndex + 1,
@@ -1225,17 +1230,17 @@ export async function executeSequenceNode(data: {
               daysSinceLastContact,
             },
             workspace
-              ? composeChannelSystemPrompt({
-                  channel: "WHATSAPP_FOLLOW_UP",
-                  basePrompt:
-                    aiConfig.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
-                  workspaceName: workspace.name,
-                  businessProfile: getWorkspaceBusinessProfile(
-                    workspace.metadata
+                ? composeChannelSystemPrompt({
+                    channel: "WHATSAPP_FOLLOW_UP",
+                    basePrompt:
+                    aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+                    workspaceName: workspace.name,
+                    businessProfile: getWorkspaceBusinessProfile(
+                      workspace.metadata
                   ),
                   agentArchitecture: architecture,
                 })
-              : aiConfig.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT
+              : aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT
           );
           message = followUp.message;
           assetId = followUp.assetId || null;

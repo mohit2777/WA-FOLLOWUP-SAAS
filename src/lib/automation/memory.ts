@@ -4,6 +4,7 @@ import {
 } from "@prisma/client";
 
 import { chatCompletion, type ChatMessage, type LLMProvider } from "@/lib/ai/llm";
+import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { isMissingTableError } from "@/lib/prisma-errors";
@@ -154,7 +155,16 @@ export async function refreshLeadMemory(input: {
       mode === "full"
         ? prisma.aIConfig.findUnique({
             where: { workspaceId: input.workspaceId },
-            select: { provider: true, apiKey: true, model: true },
+            select: {
+              provider: true,
+              apiKey: true,
+              model: true,
+              githubModelsAccessToken: true,
+              githubModelsRefreshTokenCiphertext: true,
+              githubModelsUserLogin: true,
+              githubModelsTokenExpiresAt: true,
+              githubModelsRefreshTokenExpiresAt: true,
+            },
           })
         : null,
     ]);
@@ -186,11 +196,16 @@ export async function refreshLeadMemory(input: {
   });
 
   let generated: LeadMemorySnapshot | null = null;
-  if (mode === "full" && aiConfig?.apiKey) {
+  const runtimeAiConfig =
+    mode === "full" && aiConfig
+      ? await resolveChatConfig(input.workspaceId, aiConfig).catch(() => null)
+      : null;
+
+  if (mode === "full" && runtimeAiConfig?.apiKey) {
     generated = await generateLeadMemorySnapshot({
-      provider: aiConfig.provider as LLMProvider,
-      apiKey: aiConfig.apiKey,
-      model: aiConfig.model,
+      provider: runtimeAiConfig.provider as LLMProvider,
+      apiKey: runtimeAiConfig.apiKey,
+      model: runtimeAiConfig.model,
       lead,
       orderedMessages,
       recentCalls,

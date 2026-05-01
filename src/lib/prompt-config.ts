@@ -41,6 +41,7 @@ export const AI_PROVIDER_OPTIONS: SelectOption[] = [
 export const EMBEDDING_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "OPENAI", label: "OpenAI" },
   { value: "OPENROUTER", label: "OpenRouter" },
+  { value: "GITHUB", label: "GitHub Models" },
 ];
 
 export const AI_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]> = {
@@ -106,6 +107,10 @@ export const EMBEDDING_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]>
       value: "nvidia/llama-nemotron-embed-vl-1b-v2:free",
       label: "nvidia/llama-nemotron-embed-vl-1b-v2:free",
     },
+    { value: "openai/text-embedding-3-small", label: "openai/text-embedding-3-small" },
+    { value: "openai/text-embedding-3-large", label: "openai/text-embedding-3-large" },
+  ],
+  GITHUB: [
     { value: "openai/text-embedding-3-small", label: "openai/text-embedding-3-small" },
     { value: "openai/text-embedding-3-large", label: "openai/text-embedding-3-large" },
   ],

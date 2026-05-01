@@ -6,6 +6,7 @@ import { createWhatsAppClient } from "@/lib/whatsapp";
 import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
 import type { LLMProvider } from "@/lib/ai/llm";
+import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { sendBusinessAssetMessage } from "@/lib/business-assets";
 import {
   isWithin24HourWindow,
@@ -159,6 +160,11 @@ export async function GET(req: NextRequest) {
               where: { id: lead.workspaceId },
               select: { name: true, metadata: true },
             });
+            const runtimeAiConfig = aiConfig
+              ? await resolveChatConfig(lead.workspaceId, aiConfig).catch(
+                  () => null
+                )
+              : null;
 
             // --- Template-based sending ---
             if (meta.scheduledTemplateId) {
@@ -168,13 +174,13 @@ export async function GET(req: NextRequest) {
 
               if (template) {
                 let variables: Record<string, string> = {};
-                if (aiConfig?.apiKey && template.variables) {
+                if (runtimeAiConfig?.apiKey && template.variables) {
                   try {
                     const ctx = await buildUnifiedContext(lead.workspaceId, lead.id);
                     variables = await generateTemplateVariables(
-                      aiConfig.provider as LLMProvider,
-                      aiConfig.apiKey,
-                      aiConfig.model,
+                      runtimeAiConfig.provider as LLMProvider,
+                      runtimeAiConfig.apiKey,
+                      runtimeAiConfig.model,
                       template as any,
                       ctx,
                       { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 }
@@ -274,27 +280,27 @@ export async function GET(req: NextRequest) {
                 let message = meta.scheduledMessage;
                 let assetId: string | null = null;
                 const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
-                if (aiConfig?.apiKey) {
+                if (runtimeAiConfig?.apiKey) {
                   try {
                     const ctx = await buildUnifiedContext(lead.workspaceId, lead.id);
                     const followUp = await generateFollowUp(
-                      aiConfig.provider as LLMProvider,
-                      aiConfig.apiKey,
-                      aiConfig.model,
+                      runtimeAiConfig.provider as LLMProvider,
+                      runtimeAiConfig.apiKey,
+                      runtimeAiConfig.model,
                       ctx,
                       { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 },
                       workspace
                         ? composeChannelSystemPrompt({
                             channel: "WHATSAPP_FOLLOW_UP",
                             basePrompt:
-                              aiConfig.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+                              aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
                             workspaceName: workspace.name,
                             businessProfile: getWorkspaceBusinessProfile(
                               workspace.metadata
                             ),
                             agentArchitecture: architecture,
                           })
-                        : aiConfig.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT
+                        : aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT
                     );
                     message = followUp.message;
                     assetId = architecture.whatsappFollowUp.allowAssetSelection

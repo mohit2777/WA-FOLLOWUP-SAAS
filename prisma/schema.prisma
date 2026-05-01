@@ -252,6 +252,11 @@ model AIConfig {
   embeddingProvider EmbeddingProvider @default(OPENAI)
   embeddingApiKey   String?           @db.Text
   embeddingModel    String            @default("text-embedding-ada-002")
+  githubModelsAccessToken               String?   @db.Text
+  githubModelsRefreshTokenCiphertext    String?   @db.Text
+  githubModelsUserLogin                 String?   @db.Text
+  githubModelsTokenExpiresAt            DateTime?
+  githubModelsRefreshTokenExpiresAt     DateTime?
 
   // WhatsApp chatbot prompts
   chatSystemPrompt      String? @db.Text
@@ -272,6 +277,7 @@ enum LLMProvider {
 enum EmbeddingProvider {
   OPENAI
   OPENROUTER
+  GITHUB
 }
 
 // ─── LEADS ────────────────────────────────────────────────────

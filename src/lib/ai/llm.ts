@@ -9,7 +9,7 @@ export type LLMProvider =
   | "GEMINI"
   | "GITHUB"
   | "OPENROUTER";
-export type EmbeddingProvider = "OPENAI" | "OPENROUTER";
+export type EmbeddingProvider = "OPENAI" | "OPENROUTER" | "GITHUB";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -166,7 +166,7 @@ async function githubModelsChat(
   apiKey: string,
   model: string,
   messages: ChatMessage[],
-  temperature: number
+  _temperature: number
 ): Promise<LLMResponse> {
   const response = await fetch("https://models.github.ai/inference/chat/completions", {
     method: "POST",
@@ -179,7 +179,6 @@ async function githubModelsChat(
     body: JSON.stringify({
       model: model || "openai/gpt-5-mini",
       messages,
-      temperature,
     }),
     cache: "no-store",
   });
@@ -208,6 +207,10 @@ export async function generateEmbedding(
     return generateMockEmbedding(text);
   }
 
+  if (config.provider === "GITHUB") {
+    return githubEmbedding(config.apiKey, config.model, text);
+  }
+
   const client = new OpenAI({
     apiKey: config.apiKey,
     ...(config.provider === "OPENROUTER"
@@ -219,6 +222,44 @@ export async function generateEmbedding(
     input: text,
   });
   return response.data[0].embedding;
+}
+
+async function githubEmbedding(
+  apiKey: string,
+  model: string,
+  text: string
+): Promise<number[]> {
+  const response = await fetch("https://models.github.ai/inference/embeddings", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+      "X-GitHub-Api-Version": "2026-03-10",
+    },
+    body: JSON.stringify({
+      model: model || "openai/text-embedding-3-small",
+      input: text,
+      encoding_format: "float",
+    }),
+    cache: "no-store",
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    const message =
+      result?.error?.message ||
+      result?.message ||
+      `GitHub Models embeddings request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  const embedding = result?.data?.[0]?.embedding;
+  if (!Array.isArray(embedding)) {
+    throw new Error("GitHub Models embeddings response did not include an embedding.");
+  }
+
+  return embedding;
 }
 
 function readChatMessageContent(content: unknown): string {

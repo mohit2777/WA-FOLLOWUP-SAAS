@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { isNonProduction } from "@/lib/mock-mode";
+import { loadAIConfigForRuntime, resolveGitHubModelsAccessToken } from "@/lib/ai/runtime-config";
 
 import type {
   EmbeddingProvider,
@@ -13,11 +14,17 @@ type AIConfigShape = {
   embeddingProvider?: string | null;
   embeddingApiKey?: string | null;
   embeddingModel?: string | null;
+  githubModelsAccessToken?: string | null;
+  githubModelsRefreshTokenCiphertext?: string | null;
+  githubModelsUserLogin?: string | null;
+  githubModelsTokenExpiresAt?: Date | null;
+  githubModelsRefreshTokenExpiresAt?: Date | null;
 } | null;
 
 const DEFAULT_EMBEDDING_MODEL_BY_PROVIDER: Record<EmbeddingProvider, string> = {
   OPENAI: "text-embedding-ada-002",
   OPENROUTER: "nvidia/llama-nemotron-embed-vl-1b-v2:free",
+  GITHUB: "openai/text-embedding-3-small",
 };
 
 export type ResolvedEmbeddingConfig = EmbeddingRequestConfig;
@@ -32,7 +39,7 @@ function trimOrNull(value: unknown) {
 }
 
 function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
-  return value === "OPENROUTER" ? "OPENROUTER" : "OPENAI";
+  return value === "OPENROUTER" || value === "GITHUB" ? value : "OPENAI";
 }
 
 function normalizeChatProvider(value: unknown): LLMProvider {
@@ -53,10 +60,31 @@ function hasExplicitEmbeddingFields(config: AIConfigShape) {
     return false;
   }
 
-  return (
+  const hasEmbeddingFields =
     Object.prototype.hasOwnProperty.call(config, "embeddingProvider") ||
     Object.prototype.hasOwnProperty.call(config, "embeddingApiKey") ||
-    Object.prototype.hasOwnProperty.call(config, "embeddingModel")
+    Object.prototype.hasOwnProperty.call(config, "embeddingModel");
+
+  if (!hasEmbeddingFields) {
+    return false;
+  }
+
+  const provider = normalizeEmbeddingProvider(config.embeddingProvider);
+  if (provider !== "GITHUB") {
+    return true;
+  }
+
+  return (
+    Object.prototype.hasOwnProperty.call(config, "githubModelsAccessToken") ||
+    Object.prototype.hasOwnProperty.call(
+      config,
+      "githubModelsRefreshTokenCiphertext"
+    ) ||
+    Object.prototype.hasOwnProperty.call(config, "githubModelsTokenExpiresAt") ||
+    Object.prototype.hasOwnProperty.call(
+      config,
+      "githubModelsRefreshTokenExpiresAt"
+    )
   );
 }
 
@@ -68,16 +96,7 @@ async function loadAIConfigWithEmbeddings(
     return aiConfig;
   }
 
-  return prisma.aIConfig.findUnique({
-    where: { workspaceId },
-    select: {
-      provider: true,
-      apiKey: true,
-      embeddingProvider: true,
-      embeddingApiKey: true,
-      embeddingModel: true,
-    },
-  });
+  return loadAIConfigForRuntime(workspaceId, aiConfig);
 }
 
 export function getDefaultEmbeddingModel(provider: EmbeddingProvider) {
@@ -111,20 +130,44 @@ export async function resolveEmbeddingConfig(
     provider === "OPENAI" && chatProvider === "OPENAI"
       ? trimOrNull(config?.apiKey)
       : null;
+  const legacyGitHubKey =
+    provider === "GITHUB" && chatProvider === "GITHUB"
+      ? trimOrNull(config?.apiKey)
+      : null;
   const envKey =
     provider === "OPENAI"
       ? trimOrNull(process.env.OPENAI_API_KEY)
-      : trimOrNull(process.env.OPENROUTER_API_KEY);
+      : provider === "OPENROUTER"
+        ? trimOrNull(process.env.OPENROUTER_API_KEY)
+        : trimOrNull(process.env.GITHUB_MODELS_TOKEN) ||
+          trimOrNull(process.env.COPILOT_GITHUB_TOKEN);
+  const githubConnectedKey =
+    provider === "GITHUB"
+      ? await resolveGitHubModelsAccessToken(workspaceId, config, "embedding").catch(
+          () => null
+        )
+      : null;
   const apiKey =
+    githubConnectedKey ||
     workspaceEmbeddingKey ||
     legacyOpenAIKey ||
+    legacyGitHubKey ||
     envKey ||
     (isNonProduction() ? `mock_${provider.toLowerCase()}` : null);
 
   if (!apiKey) {
-    const providerLabel = provider === "OPENROUTER" ? "OpenRouter" : "OpenAI";
+    const providerLabel =
+      provider === "OPENROUTER"
+        ? "OpenRouter"
+        : provider === "GITHUB"
+          ? "GitHub Models"
+          : "OpenAI";
     const envLabel =
-      provider === "OPENROUTER" ? "OPENROUTER_API_KEY" : "OPENAI_API_KEY";
+      provider === "OPENROUTER"
+        ? "OPENROUTER_API_KEY"
+        : provider === "GITHUB"
+          ? "GITHUB_MODELS_TOKEN or COPILOT_GITHUB_TOKEN"
+          : "OPENAI_API_KEY";
 
     throw new Error(
       `${providerLabel} embedding credentials are required for document indexing and RAG. Save an embedding API key in Settings or set ${envLabel}.`

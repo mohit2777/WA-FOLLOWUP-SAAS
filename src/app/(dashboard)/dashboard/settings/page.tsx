@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -68,6 +69,13 @@ type SettingsResponse = {
     hasApiKey?: boolean;
     hasEmbeddingApiKey?: boolean;
   } | null;
+  aiConnection: {
+    githubAppConfigured: boolean;
+    githubCallbackUrl: string;
+    githubModelsUserLogin?: string | null;
+    githubModelsTokenExpiresAt?: string | null;
+    hasGitHubConnection: boolean;
+  };
 };
 
 type MetaPhoneNumberOption = {
@@ -121,7 +129,17 @@ type Tab =
   | "ai"
   | "crm";
 
+const VALID_TABS: Tab[] = [
+  "workspace",
+  "whatsapp",
+  "architecture",
+  "vapi",
+  "ai",
+  "crm",
+];
+
 export default function SettingsPage() {
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<Tab>("workspace");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
@@ -150,6 +168,7 @@ export default function SettingsPage() {
   const [aiMetadataError, setAiMetadataError] = useState("");
   const [aiMetadataNotice, setAiMetadataNotice] = useState("");
   const [aiMetadataLoadedFor, setAiMetadataLoadedFor] = useState("");
+  const [githubConnectLoading, setGithubConnectLoading] = useState(false);
   const [aiModelSuggestions, setAiModelSuggestions] = useState<string[]>([]);
   const [embeddingModelSuggestions, setEmbeddingModelSuggestions] = useState<
     string[]
@@ -163,6 +182,12 @@ export default function SettingsPage() {
 
   const [workspaceName, setWorkspaceName] = useState("");
   const [workspaceDescription, setWorkspaceDescription] = useState("");
+  const [savedAiProvider, setSavedAiProvider] = useState("OPENAI");
+  const [savedEmbeddingProvider, setSavedEmbeddingProvider] =
+    useState("OPENAI");
+  const [savedAiHasCredential, setSavedAiHasCredential] = useState(false);
+  const [savedEmbeddingHasCredential, setSavedEmbeddingHasCredential] =
+    useState(false);
   const [businessProfile, setBusinessProfile] = useState({
     businessType: "",
     targetAudience: "",
@@ -201,6 +226,11 @@ export default function SettingsPage() {
     qualificationCriteria: "",
     hasApiKey: false,
     hasEmbeddingApiKey: false,
+    githubAppConfigured: false,
+    githubCallbackUrl: "",
+    githubModelsUserLogin: "",
+    githubModelsTokenExpiresAt: "",
+    hasGitHubConnection: false,
   });
   const [crmForm, setCrmForm] = useState({
     provider: "HUBSPOT",
@@ -409,7 +439,19 @@ export default function SettingsPage() {
             : JSON.stringify(settings.ai?.qualificationCriteria || "", null, 2),
         hasApiKey: !!settings.ai?.hasApiKey,
         hasEmbeddingApiKey: !!settings.ai?.hasEmbeddingApiKey,
+        githubAppConfigured: settings.aiConnection?.githubAppConfigured ?? false,
+        githubCallbackUrl: settings.aiConnection?.githubCallbackUrl || "",
+        githubModelsUserLogin:
+          settings.aiConnection?.githubModelsUserLogin || "",
+        githubModelsTokenExpiresAt:
+          settings.aiConnection?.githubModelsTokenExpiresAt || "",
+        hasGitHubConnection:
+          settings.aiConnection?.hasGitHubConnection ?? false,
       });
+      setSavedAiProvider(settings.ai?.provider || "OPENAI");
+      setSavedEmbeddingProvider(settings.ai?.embeddingProvider || "OPENAI");
+      setSavedAiHasCredential(!!settings.ai?.hasApiKey);
+      setSavedEmbeddingHasCredential(!!settings.ai?.hasEmbeddingApiKey);
 
       if (crm.config) {
         const crmConfig = crm.config;
@@ -452,6 +494,48 @@ export default function SettingsPage() {
   useEffect(() => {
     void loadPageData();
   }, [loadPageData]);
+
+  useEffect(() => {
+    const requestedTab = searchParams.get("tab");
+    if (
+      requestedTab &&
+      VALID_TABS.includes(requestedTab as Tab) &&
+      requestedTab !== activeTab
+    ) {
+      setActiveTab(requestedTab as Tab);
+    }
+  }, [activeTab, searchParams]);
+
+  useEffect(() => {
+    const githubStatus = searchParams.get("github");
+    if (!githubStatus) {
+      return;
+    }
+
+    const githubMessage = searchParams.get("github_message");
+    if (githubStatus === "connected") {
+      toast.success(githubMessage || "GitHub Models connected.");
+    } else {
+      toast.error(githubMessage || "GitHub connection could not be completed.");
+    }
+
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("github");
+      url.searchParams.delete("github_message");
+      window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+    }
+  }, [searchParams]);
+
+  const selectTab = useCallback((tab: Tab) => {
+    setActiveTab(tab);
+
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", tab);
+      window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+    }
+  }, []);
 
   const loadWhatsAppMetadata = useCallback(
     async ({ silent = false }: { silent?: boolean } = {}) => {
@@ -557,8 +641,10 @@ export default function SettingsPage() {
           body: JSON.stringify({
             provider: aiForm.provider,
             apiKey: aiForm.apiKey,
+            model: aiForm.model,
             embeddingProvider: aiForm.embeddingProvider,
             embeddingApiKey: aiForm.embeddingApiKey,
+            embeddingModel: aiForm.embeddingModel,
           }),
         });
         const result = await readJsonResponse<AIModelMetadataResponse>(
@@ -603,12 +689,28 @@ export default function SettingsPage() {
     },
     [
       aiForm.apiKey,
+      aiForm.embeddingModel,
       aiForm.embeddingApiKey,
       aiForm.embeddingProvider,
+      aiForm.model,
       aiForm.provider,
       aiMetadataFingerprint,
     ]
   );
+
+  const handleGitHubConnect = useCallback(() => {
+    if (!aiForm.githubAppConfigured) {
+      toast.error(
+        "GitHub App credentials are not configured on this deployment yet."
+      );
+      return;
+    }
+
+    setGithubConnectLoading(true);
+    const returnTo = "/dashboard/settings?tab=ai";
+    const params = new URLSearchParams({ returnTo });
+    window.location.assign(`/api/integrations/github/connect?${params.toString()}`);
+  }, [aiForm.githubAppConfigured]);
 
   useEffect(() => {
     if (activeTab !== "ai" || loading || aiMetadataLoading) {
@@ -683,10 +785,29 @@ export default function SettingsPage() {
         ...current,
         apiKey: "",
         embeddingApiKey: "",
-        hasApiKey: true,
+        hasApiKey:
+          current.provider === "GITHUB"
+            ? current.hasGitHubConnection || Boolean(current.apiKey.trim())
+            : true,
         hasEmbeddingApiKey:
-          current.hasEmbeddingApiKey || Boolean(current.embeddingApiKey.trim()),
+          current.embeddingProvider === "GITHUB"
+            ? current.hasGitHubConnection ||
+              Boolean(current.embeddingApiKey.trim())
+            : current.hasEmbeddingApiKey ||
+              Boolean(current.embeddingApiKey.trim()),
       }));
+      setSavedAiProvider(aiForm.provider);
+      setSavedEmbeddingProvider(aiForm.embeddingProvider);
+      setSavedAiHasCredential(
+        aiForm.provider === "GITHUB"
+          ? aiForm.hasGitHubConnection || Boolean(aiForm.apiKey.trim())
+          : true
+      );
+      setSavedEmbeddingHasCredential(
+        aiForm.embeddingProvider === "GITHUB"
+          ? aiForm.hasGitHubConnection || Boolean(aiForm.embeddingApiKey.trim())
+          : aiForm.hasEmbeddingApiKey || Boolean(aiForm.embeddingApiKey.trim())
+      );
       setAiMetadataLoadedFor("");
     }
   }
@@ -1063,7 +1184,7 @@ export default function SettingsPage() {
         ].map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id as Tab)}
+            onClick={() => selectTab(tab.id as Tab)}
             className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
               activeTab === tab.id
                 ? "border-primary text-primary"
@@ -1653,6 +1774,76 @@ export default function SettingsPage() {
               ) : null}
             </div>
 
+            <div className="rounded-2xl border bg-card/60 p-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <h4 className="text-sm font-semibold">GitHub Models Login</h4>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Connect GitHub once from the dashboard when you want to use GitHub Models for chat, embeddings, or both without pasting a short-lived token by hand.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGitHubConnect}
+                  disabled={!aiForm.githubAppConfigured || githubConnectLoading}
+                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {githubConnectLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ExternalLink className="h-4 w-4" />
+                  )}
+                  {aiForm.hasGitHubConnection ? "Reconnect GitHub" : "Connect GitHub"}
+                </button>
+              </div>
+
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                <div className="rounded-xl bg-background p-3">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Connection
+                  </p>
+                  <p className="mt-1 text-sm font-medium">
+                    {aiForm.hasGitHubConnection
+                      ? aiForm.githubModelsUserLogin
+                        ? `Connected as ${aiForm.githubModelsUserLogin}`
+                        : "Connected"
+                      : "Not connected yet"}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-background p-3">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Access token
+                  </p>
+                  <p className="mt-1 text-sm font-medium">
+                    {aiForm.githubModelsTokenExpiresAt
+                      ? `Expires ${formatDateTimeLabel(
+                          aiForm.githubModelsTokenExpiresAt
+                        )}`
+                      : aiForm.hasGitHubConnection
+                        ? "Managed by the saved GitHub connection"
+                        : "No GitHub connection saved"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <RouteBlock
+                  label="GitHub callback URL"
+                  value={
+                    aiForm.githubCallbackUrl ||
+                    `${origin}/api/integrations/github/callback`
+                  }
+                  helperText="Add this exact callback URL to your GitHub App registration. Account permission needed: Models -> Read-only."
+                />
+              </div>
+
+              {!aiForm.githubAppConfigured ? (
+                <p className="mt-3 text-sm text-amber-700">
+                  Add `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` on the deployment before using direct GitHub login.
+                </p>
+              ) : null}
+            </div>
+
             <div className="grid gap-4 md:grid-cols-2">
               <SelectField
                 label="Primary Provider"
@@ -1662,6 +1853,14 @@ export default function SettingsPage() {
                   setAiForm((current) => ({
                     ...current,
                     provider: value,
+                    hasApiKey:
+                      value === savedAiProvider
+                        ? value === "GITHUB"
+                          ? current.hasGitHubConnection || savedAiHasCredential
+                          : savedAiHasCredential
+                        : value === "GITHUB"
+                          ? current.hasGitHubConnection
+                          : false,
                     model:
                       AI_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]?.value ||
                       current.model,
@@ -1709,6 +1908,15 @@ export default function SettingsPage() {
                     setAiForm((current) => ({
                       ...current,
                       embeddingProvider: value,
+                      hasEmbeddingApiKey:
+                        value === savedEmbeddingProvider
+                          ? value === "GITHUB"
+                            ? current.hasGitHubConnection ||
+                              savedEmbeddingHasCredential
+                            : savedEmbeddingHasCredential
+                          : value === "GITHUB"
+                            ? current.hasGitHubConnection
+                            : false,
                       embeddingModel:
                         EMBEDDING_MODEL_OPTIONS_BY_PROVIDER[value]?.[0]?.value ||
                         current.embeddingModel,
@@ -1720,7 +1928,7 @@ export default function SettingsPage() {
                   value={aiForm.embeddingModel}
                   placeholder="text-embedding-3-small"
                   suggestions={effectiveEmbeddingModelSuggestions}
-                  helperText="OpenRouter and OpenAI embedding models can both be entered directly if they are newer than the fallback list."
+                  helperText="OpenAI, OpenRouter, and GitHub Models embedding IDs can all be entered directly if they are newer than the fallback list."
                   onChange={(value) =>
                     setAiForm((current) => ({
                       ...current,
@@ -1734,6 +1942,8 @@ export default function SettingsPage() {
                   placeholder={
                     aiForm.hasEmbeddingApiKey
                       ? "Stored securely. Enter only to replace it."
+                      : aiForm.embeddingProvider === "GITHUB"
+                        ? "Enter the GitHub Models token"
                       : aiForm.embeddingProvider === "OPENROUTER"
                         ? "Enter the OpenRouter API key"
                         : "Enter the embedding API key"
@@ -1752,7 +1962,7 @@ export default function SettingsPage() {
               </div>
 
               <p className="mt-3 text-xs text-muted-foreground">
-                For your current demo target, set provider to OpenRouter and model to <code>nvidia/llama-nemotron-embed-vl-1b-v2:free</code>.
+                OpenRouter is still available for models like <code>nvidia/llama-nemotron-embed-vl-1b-v2:free</code>, and GitHub Models can now cover both chat and embeddings when you want a single-token setup.
               </p>
             </div>
 
@@ -2059,7 +2269,7 @@ function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
 
 function getAiApiKeyHelperText(provider: string) {
   if (provider === "GITHUB") {
-    return "Use a GitHub token that can access GitHub Models. Then choose model IDs like openai/gpt-5-mini or other catalog entries from the live list.";
+    return "You can either paste a GitHub token with Models access or use the direct GitHub connect flow above. Then choose model IDs like openai/gpt-5-mini or other catalog entries from the live list.";
   }
 
   if (provider === "OPENROUTER") {
@@ -2067,6 +2277,18 @@ function getAiApiKeyHelperText(provider: string) {
   }
 
   return "";
+}
+
+function formatDateTimeLabel(value: string) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return "soon";
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(parsed);
 }
 
 function TextAreaField({
