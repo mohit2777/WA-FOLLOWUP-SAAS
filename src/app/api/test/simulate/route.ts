@@ -9,6 +9,7 @@ import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
 import { GET as sequenceCronGet } from "@/app/api/cron/sequences/route";
 import { getCurrentUser } from "@/lib/session";
 import { hasWorkspaceRole } from "@/lib/permissions";
+import { isMockValue } from "@/lib/mock-mode";
 
 /**
  * Test simulation API — bypasses WhatsApp/Vapi external APIs and injects
@@ -229,6 +230,53 @@ export async function POST(req: NextRequest) {
 }
 
 // ─── SIMULATE WHATSAPP INCOMING MESSAGE ──────────────────────
+async function getSimulatorDeliveryReadiness(workspaceId: string) {
+  const [aiConfig, waConfig] = await Promise.all([
+    prisma.aIConfig.findUnique({
+      where: { workspaceId },
+      select: { apiKey: true },
+    }),
+    prisma.whatsAppConfig.findUnique({
+      where: { workspaceId },
+      select: {
+        isActive: true,
+        accessToken: true,
+        phoneNumberId: true,
+      },
+    }),
+  ]);
+
+  const hasAIConfig = Boolean(
+    aiConfig?.apiKey && !aiConfig.apiKey.includes("PLACEHOLDER")
+  );
+  const hasWhatsAppConfig = Boolean(
+    waConfig?.isActive && waConfig.accessToken && waConfig.phoneNumberId
+  );
+  const usingMockWhatsAppConfig = Boolean(
+    waConfig &&
+      (isMockValue(waConfig.accessToken) || isMockValue(waConfig.phoneNumberId))
+  );
+
+  let pipelineError: string | null = null;
+  if (!hasAIConfig) {
+    pipelineError =
+      "No AI config found. Configure an LLM provider in Settings -> AI / LLM.";
+  } else if (!hasWhatsAppConfig) {
+    pipelineError =
+      "No active WhatsApp configuration found for this workspace.";
+  } else if (isProduction() && usingMockWhatsAppConfig) {
+    pipelineError =
+      "This workspace is still using mock WhatsApp credentials, so production test sends cannot reach a real phone.";
+  }
+
+  return {
+    hasAIConfig,
+    hasWhatsAppConfig,
+    usingMockWhatsAppConfig,
+    pipelineError,
+  };
+}
+
 async function handleWhatsAppSimulation(body: {
   workspaceId: string;
   phone: string;
@@ -295,15 +343,16 @@ async function handleWhatsAppSimulation(body: {
     },
   });
 
-  // Check if AI config exists (needed for qualification)
-  const aiConfig = await prisma.aIConfig.findUnique({
-    where: { workspaceId },
-  });
-
-  const hasAIConfig = !!aiConfig?.apiKey && !aiConfig.apiKey.includes("PLACEHOLDER");
+  const {
+    hasAIConfig,
+    hasWhatsAppConfig,
+    usingMockWhatsAppConfig,
+    pipelineError: readinessError,
+  } = await getSimulatorDeliveryReadiness(workspaceId);
   let pipelineTriggered = false;
+  let pipelineError = readinessError;
 
-  if (hasAIConfig) {
+  if (hasAIConfig && !pipelineError) {
     // Trigger the AI pipeline directly
     try {
       await handleIncomingMessage({
@@ -316,7 +365,8 @@ async function handleWhatsAppSimulation(body: {
       });
       pipelineTriggered = true;
     } catch (e: any) {
-      console.warn("Pipeline trigger failed:", e.message);
+      pipelineError = e?.message || "Pipeline trigger failed.";
+      console.warn("Pipeline trigger failed:", pipelineError);
     }
   }
 
@@ -329,8 +379,14 @@ async function handleWhatsAppSimulation(body: {
       messageId: savedMessage.id,
       pipelineTriggered,
       hasAIConfig,
-      note: hasAIConfig
-        ? "Message saved & AI pipeline triggered. The AI will qualify the lead and send a response."
+      hasWhatsAppConfig,
+      usingMockWhatsAppConfig,
+      pipelineError,
+      deliveryNote: pipelineTriggered
+        ? "Message saved and the outbound WhatsApp reply was triggered."
+        : pipelineError || "Message saved, but the AI pipeline did not complete.",
+      note: pipelineTriggered
+        ? "Message saved and the outbound WhatsApp reply was triggered."
         : "Message saved but NO AI config found. Configure an LLM provider in Settings → AI / LLM to enable auto-qualification.",
     },
   });
@@ -563,9 +619,12 @@ async function handleDemoConversation(body: {
     );
   }
 
-  const aiConfig = await prisma.aIConfig.findUnique({
-    where: { workspaceId },
-  });
+  const {
+    hasAIConfig,
+    hasWhatsAppConfig,
+    usingMockWhatsAppConfig,
+    pipelineError: readinessError,
+  } = await getSimulatorDeliveryReadiness(workspaceId);
 
   const results: Array<{
     messageIndex: number;
@@ -574,6 +633,7 @@ async function handleDemoConversation(body: {
     conversationId: string;
     messageId: string;
     pipelineTriggered: boolean;
+    pipelineError: string | null;
   }> = [];
 
   // Upsert lead
@@ -626,8 +686,9 @@ async function handleDemoConversation(body: {
     });
 
     let pipelineTriggered = false;
+    let pipelineError = readinessError;
 
-    if (aiConfig?.apiKey && !aiConfig.apiKey.includes("PLACEHOLDER")) {
+    if (hasAIConfig && !pipelineError) {
       try {
         await handleIncomingMessage({
           workspaceId,
@@ -639,7 +700,8 @@ async function handleDemoConversation(body: {
         });
         pipelineTriggered = true;
       } catch (e: any) {
-        console.warn("Pipeline trigger failed:", e.message);
+        pipelineError = e?.message || "Pipeline trigger failed.";
+        console.warn("Pipeline trigger failed:", pipelineError);
       }
     }
 
@@ -650,6 +712,7 @@ async function handleDemoConversation(body: {
       conversationId: conversation.id,
       messageId: savedMessage.id,
       pipelineTriggered,
+      pipelineError,
     });
   }
 
@@ -663,15 +726,23 @@ async function handleDemoConversation(body: {
       phone: demo.phone,
       conversationId: conversation.id,
       messagesProcessed: results.length,
-      hasAIConfig: !!aiConfig?.apiKey,
+      hasAIConfig,
+      hasWhatsAppConfig,
+      usingMockWhatsAppConfig,
       results,
-      note: aiConfig?.apiKey
+      deliveryNote: results.every((entry) => entry.pipelineTriggered)
+        ? `All ${results.length} messages saved and their outbound WhatsApp replies were triggered.`
+        : results
+            .map((entry) => entry.pipelineError)
+            .find((value): value is string => Boolean(value)) ||
+          "One or more outbound WhatsApp replies did not run.",
+      note: hasAIConfig
         ? `All ${results.length} messages saved & AI pipeline triggered. The AI will process each message and respond.`
         : `Messages saved but NO AI config found. Configure an LLM provider in Settings → AI / LLM to enable auto-qualification. Messages are visible in the Conversations page.`,
       nextSteps: [
         "Visit /dashboard/conversations to see the conversation",
         "Visit /dashboard/leads to see lead qualification updates",
-        aiConfig?.apiKey
+        hasAIConfig
           ? "AI pipeline is processing messages in the background"
           : "Configure AI settings first, then re-run simulation",
       ],
