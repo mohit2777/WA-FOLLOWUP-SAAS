@@ -4,11 +4,13 @@ import pdf from "pdf-parse";
 import { prisma } from "@/lib/db";
 import { generateEmbedding, generateEmbeddings } from "@/lib/ai/llm";
 import type { ResolvedEmbeddingConfig } from "@/lib/ai/embeddings";
+import { createLogger } from "@/lib/logging";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
 const CHUNK_SIZE = 700;
 const CHUNK_OVERLAP = 100;
 const DEFAULT_MIN_SIMILARITY = 0.58;
+const logger = createLogger({ component: "knowledgeRag" });
 
 export interface DocumentProcessingOptions {
   title?: string;
@@ -34,9 +36,26 @@ export async function processTextDocument(
   embeddingConfig: ResolvedEmbeddingConfig,
   options: DocumentProcessingOptions = {}
 ) {
+  const timer = logger.startTimer("processTextDocument", {
+    documentId,
+    sourceType: options.sourceType || "TEXT",
+    title: options.title || null,
+    label: options.label || null,
+    inputCharacters: text.length,
+    embeddingProvider: embeddingConfig.provider,
+    embeddingModel: embeddingConfig.model,
+  });
   try {
     const normalized = normalizeText(text);
     const chunks = splitIntoChunks(normalized, CHUNK_SIZE, CHUNK_OVERLAP);
+    logger.info("processTextDocument.chunkPlan", {
+      documentId,
+      sourceType: options.sourceType || "TEXT",
+      normalizedCharacters: normalized.length,
+      chunkCount: chunks.length,
+      firstChunkCharacters: chunks[0]?.length || 0,
+      lastChunkCharacters: chunks[chunks.length - 1]?.length || 0,
+    });
     const embeddings = await generateEmbeddings(embeddingConfig, chunks);
 
     if (embeddings.length !== chunks.length) {
@@ -44,6 +63,13 @@ export async function processTextDocument(
         `Embedding count mismatch while processing document ${documentId}.`
       );
     }
+    logger.info("processTextDocument.embeddingsGenerated", {
+      documentId,
+      sourceType: options.sourceType || "TEXT",
+      chunkCount: chunks.length,
+      embeddingCount: embeddings.length,
+      embeddingDimensions: embeddings[0]?.length || 0,
+    });
 
     await prisma.documentChunk.deleteMany({
       where: { documentId },
@@ -72,10 +98,25 @@ export async function processTextDocument(
         chunkCount: chunks.length,
       },
     });
+    timer.success({
+      documentId,
+      sourceType: options.sourceType || "TEXT",
+      chunkCount: chunks.length,
+      embeddingDimensions: embeddings[0]?.length || 0,
+    });
   } catch (error) {
     await prisma.knowledgeDocument.update({
       where: { id: documentId },
       data: { status: "FAILED" },
+    });
+    logger.error("processTextDocument.failed", error, {
+      documentId,
+      sourceType: options.sourceType || "TEXT",
+      title: options.title || null,
+    });
+    timer.fail(error, {
+      documentId,
+      sourceType: options.sourceType || "TEXT",
     });
     throw error;
   }
@@ -87,16 +128,54 @@ export async function processPDFDocument(
   embeddingConfig: ResolvedEmbeddingConfig,
   options: DocumentProcessingOptions = {}
 ) {
+  const timer = logger.startTimer("processPDFDocument", {
+    documentId,
+    title: options.title || null,
+    fileName: options.fileName || null,
+    mimeType: options.mimeType || null,
+    bufferBytes: pdfBuffer.byteLength,
+  });
   const data = await pdf(pdfBuffer);
+  logger.info("processPDFDocument.extracted", {
+    documentId,
+    pages: data.numpages,
+    infoPages: data.info?.Pages || null,
+    textCharacters: data.text.length,
+    preview: data.text.slice(0, 180),
+  });
   if (!data.text || !data.text.trim()) {
-    throw new Error(
+    const error = new Error(
       "PDF text extraction returned no readable text. Try a text-based PDF instead of an image-only scan."
     );
+    logger.error("processPDFDocument.noReadableText", error, {
+      documentId,
+      fileName: options.fileName || null,
+      bufferBytes: pdfBuffer.byteLength,
+    });
+    timer.fail(error, {
+      documentId,
+      fileName: options.fileName || null,
+    });
+    throw error;
   }
-  await processTextDocument(documentId, data.text, embeddingConfig, {
-    ...options,
-    sourceType: options.sourceType || "PDF",
-  });
+  try {
+    await processTextDocument(documentId, data.text, embeddingConfig, {
+      ...options,
+      sourceType: options.sourceType || "PDF",
+    });
+    timer.success({
+      documentId,
+      pages: data.numpages,
+      textCharacters: data.text.length,
+    });
+  } catch (error) {
+    timer.fail(error, {
+      documentId,
+      pages: data.numpages,
+      textCharacters: data.text.length,
+    });
+    throw error;
+  }
 }
 
 export async function processCSVDocument(
@@ -105,6 +184,12 @@ export async function processCSVDocument(
   embeddingConfig: ResolvedEmbeddingConfig,
   options: DocumentProcessingOptions = {}
 ) {
+  const timer = logger.startTimer("processCSVDocument", {
+    documentId,
+    fileName: options.fileName || null,
+    mimeType: options.mimeType || null,
+    bufferBytes: csvBuffer.byteLength,
+  });
   const csvText = csvBuffer.toString("utf8");
   const rows = csvText
     .split(/\r?\n/)
@@ -112,16 +197,33 @@ export async function processCSVDocument(
     .filter(Boolean);
 
   const normalizedRows = rows.map((row, index) => `Row ${index + 1}: ${row}`);
-
-  await processTextDocument(
+  logger.info("processCSVDocument.rowsPrepared", {
     documentId,
-    normalizedRows.join("\n"),
-    embeddingConfig,
-    {
-      ...options,
-      sourceType: options.sourceType || "CSV",
-    }
-  );
+    rowCount: rows.length,
+    textCharacters: csvText.length,
+  });
+
+  try {
+    await processTextDocument(
+      documentId,
+      normalizedRows.join("\n"),
+      embeddingConfig,
+      {
+        ...options,
+        sourceType: options.sourceType || "CSV",
+      }
+    );
+    timer.success({
+      documentId,
+      rowCount: rows.length,
+    });
+  } catch (error) {
+    timer.fail(error, {
+      documentId,
+      rowCount: rows.length,
+    });
+    throw error;
+  }
 }
 
 export async function processTXTDocument(
@@ -130,10 +232,27 @@ export async function processTXTDocument(
   embeddingConfig: ResolvedEmbeddingConfig,
   options: DocumentProcessingOptions = {}
 ) {
-  await processTextDocument(documentId, textBuffer.toString("utf8"), embeddingConfig, {
-    ...options,
-    sourceType: options.sourceType || "TXT",
+  const timer = logger.startTimer("processTXTDocument", {
+    documentId,
+    fileName: options.fileName || null,
+    bufferBytes: textBuffer.byteLength,
   });
+  try {
+    await processTextDocument(documentId, textBuffer.toString("utf8"), embeddingConfig, {
+      ...options,
+      sourceType: options.sourceType || "TXT",
+    });
+    timer.success({
+      documentId,
+      textCharacters: textBuffer.toString("utf8").length,
+    });
+  } catch (error) {
+    timer.fail(error, {
+      documentId,
+      bufferBytes: textBuffer.byteLength,
+    });
+    throw error;
+  }
 }
 
 export async function searchKnowledgeBaseDetailed(
