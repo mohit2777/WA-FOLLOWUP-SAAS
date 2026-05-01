@@ -265,6 +265,8 @@ enum LLMProvider {
   OPENAI
   ANTHROPIC
   GEMINI
+  GITHUB
+  OPENROUTER
 }
 
 enum EmbeddingProvider {

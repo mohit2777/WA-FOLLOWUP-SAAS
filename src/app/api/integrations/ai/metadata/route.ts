@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import {
   listAnthropicModels,
   listGeminiModels,
+  listGitHubModels,
   listOpenAiModels,
   listOpenRouterModels,
   type AIModelSummary,
@@ -15,7 +16,12 @@ import {
 } from "@/lib/prompt-config";
 import { getCurrentUser } from "@/lib/session";
 
-type ChatProvider = "OPENAI" | "ANTHROPIC" | "GEMINI";
+type ChatProvider =
+  | "OPENAI"
+  | "ANTHROPIC"
+  | "GEMINI"
+  | "GITHUB"
+  | "OPENROUTER";
 type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 
 type MetadataResponse = {
@@ -121,6 +127,22 @@ async function resolveChatModels(
         const models = await listGeminiModels(apiKey, "generateContent");
         return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
       }
+      case "GITHUB": {
+        if (!apiKey) {
+          warnings.push("GitHub Models needs a GitHub token with access to the Models API, so model suggestions are using the built-in fallback list.");
+          return { models: fallback, source: "fallback" as const };
+        }
+
+        const models = await listGitHubModels(apiKey, "chat");
+        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
+      }
+      case "OPENROUTER": {
+        const models = await listOpenRouterModels({
+          apiKey,
+          kind: "chat",
+        });
+        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
+      }
     }
   } catch (error) {
     warnings.push(
@@ -174,7 +196,12 @@ async function resolveEmbeddingModels(
 }
 
 function normalizeChatProvider(value: unknown): ChatProvider {
-  return value === "ANTHROPIC" || value === "GEMINI" ? value : "OPENAI";
+  return value === "ANTHROPIC" ||
+    value === "GEMINI" ||
+    value === "GITHUB" ||
+    value === "OPENROUTER"
+    ? value
+    : "OPENAI";
 }
 
 function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {

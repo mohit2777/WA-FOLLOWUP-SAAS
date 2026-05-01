@@ -3,7 +3,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
-export type LLMProvider = 'OPENAI' | 'ANTHROPIC' | 'GEMINI';
+export type LLMProvider =
+  | "OPENAI"
+  | "ANTHROPIC"
+  | "GEMINI"
+  | "GITHUB"
+  | "OPENROUTER";
 export type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 
 export interface ChatMessage {
@@ -40,6 +45,10 @@ export async function chatCompletion(
       return anthropicChat(apiKey, model, messages, temperature);
     case "GEMINI":
       return geminiChat(apiKey, model, messages, temperature);
+    case "GITHUB":
+      return githubModelsChat(apiKey, model, messages, temperature);
+    case "OPENROUTER":
+      return openRouterChat(apiKey, model, messages, temperature);
     default:
       throw new Error(`Unsupported LLM provider: ${provider}`);
   }
@@ -59,13 +68,8 @@ async function openAIChat(
   });
 
   return {
-    content: response.choices[0].message.content || "",
-    usage: response.usage
-      ? {
-          promptTokens: response.usage.prompt_tokens,
-          completionTokens: response.usage.completion_tokens,
-        }
-      : undefined,
+    content: readChatMessageContent(response.choices[0]?.message?.content),
+    usage: mapTokenUsage(response.usage),
   };
 }
 
@@ -136,6 +140,65 @@ async function geminiChat(
   };
 }
 
+async function openRouterChat(
+  apiKey: string,
+  model: string,
+  messages: ChatMessage[],
+  temperature: number
+): Promise<LLMResponse> {
+  const client = new OpenAI({
+    apiKey,
+    baseURL: "https://openrouter.ai/api/v1",
+  });
+  const response = await client.chat.completions.create({
+    model: model || "openai/gpt-5-mini",
+    messages,
+    temperature,
+  });
+
+  return {
+    content: readChatMessageContent(response.choices[0]?.message?.content),
+    usage: mapTokenUsage(response.usage),
+  };
+}
+
+async function githubModelsChat(
+  apiKey: string,
+  model: string,
+  messages: ChatMessage[],
+  temperature: number
+): Promise<LLMResponse> {
+  const response = await fetch("https://models.github.ai/inference/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+      "X-GitHub-Api-Version": "2026-03-10",
+    },
+    body: JSON.stringify({
+      model: model || "openai/gpt-5-mini",
+      messages,
+      temperature,
+    }),
+    cache: "no-store",
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    const message =
+      result?.error?.message ||
+      result?.message ||
+      `GitHub Models request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  return {
+    content: readChatMessageContent(result?.choices?.[0]?.message?.content),
+    usage: mapTokenUsage(result?.usage),
+  };
+}
+
 // Embedding generation supports both direct OpenAI and OpenRouter's embeddings API.
 export async function generateEmbedding(
   config: EmbeddingRequestConfig,
@@ -156,6 +219,64 @@ export async function generateEmbedding(
     input: text,
   });
   return response.data[0].embedding;
+}
+
+function readChatMessageContent(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+
+  if (!Array.isArray(content)) {
+    return "";
+  }
+
+  return content
+    .map((part) => {
+      if (typeof part === "string") {
+        return part;
+      }
+
+      if (
+        part &&
+        typeof part === "object" &&
+        "text" in part &&
+        typeof part.text === "string"
+      ) {
+        return part.text;
+      }
+
+      return "";
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function mapTokenUsage(usage: unknown) {
+  if (!usage || typeof usage !== "object") {
+    return undefined;
+  }
+
+  const promptTokens =
+    "prompt_tokens" in usage && typeof usage.prompt_tokens === "number"
+      ? usage.prompt_tokens
+      : "input_tokens" in usage && typeof usage.input_tokens === "number"
+        ? usage.input_tokens
+        : 0;
+  const completionTokens =
+    "completion_tokens" in usage && typeof usage.completion_tokens === "number"
+      ? usage.completion_tokens
+      : "output_tokens" in usage && typeof usage.output_tokens === "number"
+        ? usage.output_tokens
+        : 0;
+
+  if (!promptTokens && !completionTokens) {
+    return undefined;
+  }
+
+  return {
+    promptTokens,
+    completionTokens,
+  };
 }
 
 function mockChatCompletion(messages: ChatMessage[]): LLMResponse {

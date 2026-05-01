@@ -1681,11 +1681,8 @@ export default function SettingsPage() {
               <SecretField
                 label="LLM API Key"
                 value={aiForm.apiKey}
-                placeholder={
-                  aiForm.hasApiKey
-                    ? "Stored securely. Enter only to replace it."
-                    : "Enter the primary LLM API key"
-                }
+                placeholder={getAiApiKeyPlaceholder(aiForm.provider, aiForm.hasApiKey)}
+                helperText={getAiApiKeyHelperText(aiForm.provider)}
                 shown={showAiApiKey}
                 onToggle={() => setShowAiApiKey((current) => !current)}
                 onChange={(value) =>
@@ -2008,6 +2005,7 @@ function SecretField({
   shown,
   onToggle,
   placeholder,
+  helperText,
 }: {
   label: string;
   value: string;
@@ -2015,6 +2013,7 @@ function SecretField({
   shown: boolean;
   onToggle: () => void;
   placeholder?: string;
+  helperText?: string;
 }) {
   return (
     <div className="space-y-1">
@@ -2035,8 +2034,39 @@ function SecretField({
           {shown ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>
       </div>
+      {helperText ? (
+        <p className="text-xs text-muted-foreground">{helperText}</p>
+      ) : null}
     </div>
   );
+}
+
+function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
+  if (hasApiKey) {
+    return "Stored securely. Enter only to replace it.";
+  }
+
+  if (provider === "GITHUB") {
+    return "Enter a GitHub token with Models access";
+  }
+
+  if (provider === "OPENROUTER") {
+    return "Enter the OpenRouter API key";
+  }
+
+  return "Enter the primary LLM API key";
+}
+
+function getAiApiKeyHelperText(provider: string) {
+  if (provider === "GITHUB") {
+    return "Use a GitHub token that can access GitHub Models. Then choose model IDs like openai/gpt-5-mini or other catalog entries from the live list.";
+  }
+
+  if (provider === "OPENROUTER") {
+    return "OpenRouter exposes a broad cross-provider catalog. You can keep using direct provider keys elsewhere and switch this workspace to OpenRouter only when you want that wider model surface.";
+  }
+
+  return "";
 }
 
 function TextAreaField({

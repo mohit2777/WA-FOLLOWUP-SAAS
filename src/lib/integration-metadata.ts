@@ -1,5 +1,6 @@
 const META_GRAPH_URL = "https://graph.facebook.com/v21.0";
 const VAPI_API_BASE = "https://api.vapi.ai";
+const GITHUB_MODELS_API_BASE = "https://models.github.ai";
 
 export type MetaPhoneNumberSummary = {
   id: string;
@@ -339,6 +340,73 @@ export async function listGeminiModels(
   return dedupeModels(models);
 }
 
+export async function listGitHubModels(
+  apiKey: string,
+  kind: "chat" | "embedding"
+) {
+  const response = await fetch(`${GITHUB_MODELS_API_BASE}/catalog/models`, {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+      "X-GitHub-Api-Version": "2026-03-10",
+    },
+    cache: "no-store",
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    const message =
+      result?.error?.message ||
+      result?.message ||
+      `GitHub Models request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  const data: Array<Record<string, unknown>> = Array.isArray(result)
+    ? result
+    : Array.isArray(result?.data)
+      ? result.data
+      : [];
+
+  return data
+    .map((item) => ({
+      id: readOptionalString(item?.id),
+      label:
+        readOptionalString(item?.friendly_name) ||
+        readOptionalString(item?.name) ||
+        readOptionalString(item?.id),
+      outputModalities: readStringArray(item?.supported_output_modalities),
+      tags: readStringArray(item?.tags),
+    }))
+    .filter(
+      (item): item is {
+        id: string;
+        label: string;
+        outputModalities: string[];
+        tags: string[];
+      } =>
+        typeof item.id === "string" &&
+        (kind === "embedding"
+          ? isProbablyGitHubEmbeddingModel(
+              item.id,
+              item.outputModalities,
+              item.tags
+            )
+          : isProbablyGitHubChatModel(
+              item.id,
+              item.outputModalities,
+              item.tags
+            ))
+    )
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .map((item) => ({
+      id: item.id,
+      label: item.label,
+      provider: "GITHUB",
+    })) satisfies AIModelSummary[];
+}
+
 export async function listOpenRouterModels(input?: {
   apiKey?: string | null;
   kind?: "chat" | "embedding";
@@ -394,6 +462,12 @@ export async function listOpenRouterModels(input?: {
               item.modality,
               item.outputModalities
             )
+          : input?.kind === "chat"
+            ? isProbablyOpenRouterChatModel(
+                item.id,
+                item.modality,
+                item.outputModalities
+              )
           : true)
     )
     .sort((left, right) => left.id.localeCompare(right.id))
@@ -511,6 +585,52 @@ function isProbablyOpenAiChatModel(modelId: string) {
 function isProbablyOpenAiEmbeddingModel(modelId: string) {
   const value = modelId.toLowerCase();
   return value.includes("embedding");
+}
+
+function isProbablyGitHubChatModel(
+  modelId: string,
+  outputModalities: string[],
+  tags: string[]
+) {
+  if (isProbablyGitHubEmbeddingModel(modelId, outputModalities, tags)) {
+    return false;
+  }
+
+  if (!outputModalities.length) {
+    return true;
+  }
+
+  return outputModalities.some((entry) => entry.toLowerCase() === "text");
+}
+
+function isProbablyGitHubEmbeddingModel(
+  modelId: string,
+  outputModalities: string[],
+  tags: string[]
+) {
+  const value = modelId.toLowerCase();
+  return (
+    value.includes("embed") ||
+    value.includes("embedding") ||
+    tags.some((entry) => entry.toLowerCase().includes("embedding")) ||
+    outputModalities.some((entry) => entry.toLowerCase().includes("embedding"))
+  );
+}
+
+function isProbablyOpenRouterChatModel(
+  modelId: string,
+  modality: string | null,
+  outputModalities: string[]
+) {
+  if (isProbablyOpenRouterEmbeddingModel(modelId, modality, outputModalities)) {
+    return false;
+  }
+
+  if (!outputModalities.length) {
+    return true;
+  }
+
+  return outputModalities.some((entry) => entry.toLowerCase() === "text");
 }
 
 function isProbablyOpenRouterEmbeddingModel(

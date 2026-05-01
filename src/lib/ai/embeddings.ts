@@ -36,7 +36,12 @@ function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
 }
 
 function normalizeChatProvider(value: unknown): LLMProvider {
-  if (value === "ANTHROPIC" || value === "GEMINI") {
+  if (
+    value === "ANTHROPIC" ||
+    value === "GEMINI" ||
+    value === "GITHUB" ||
+    value === "OPENROUTER"
+  ) {
     return value;
   }
 
