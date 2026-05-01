@@ -3,10 +3,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { hasWorkspaceRole } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import {
-  encryptGitHubRefreshToken,
+  isGitHubModelsWebFlowConfigured,
   exchangeGitHubModelsCode,
-  fetchGitHubViewerLogin,
 } from "@/lib/github-models-auth";
+import { connectWorkspaceToGitHubModels } from "@/lib/github-models-connection";
 import { getCurrentUser } from "@/lib/session";
 
 const CONNECT_COOKIE_NAME = "github_models_connect";
@@ -127,6 +127,15 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  if (!isGitHubModelsWebFlowConfigured()) {
+    return redirectBack(
+      request,
+      returnTo,
+      "error",
+      "Legacy GitHub callback login is not configured on this deployment. Use device login or token import instead."
+    );
+  }
+
   const membership = await prisma.workspaceMember.findUnique({
     where: {
       workspaceId_userId: {
@@ -150,60 +159,19 @@ export async function GET(request: NextRequest) {
 
   try {
     const token = await exchangeGitHubModelsCode(code);
-    const githubModelsUserLogin = await fetchGitHubViewerLogin(token.accessToken);
-    const existing = await prisma.aIConfig.findUnique({
-      where: { workspaceId: payload.workspaceId },
-      select: {
-        workspaceId: true,
-        provider: true,
-        apiKey: true,
-        model: true,
-        embeddingProvider: true,
-        embeddingApiKey: true,
-        embeddingModel: true,
-      },
-    });
-
-    const refreshTokenCiphertext = token.refreshToken
-      ? encryptGitHubRefreshToken(token.refreshToken)
-      : null;
-
-    await prisma.aIConfig.upsert({
-      where: { workspaceId: payload.workspaceId },
-      create: {
-        workspaceId: payload.workspaceId,
-        provider: "GITHUB",
-        apiKey: token.accessToken,
-        model: "openai/gpt-5-mini",
-        embeddingProvider: "GITHUB",
-        embeddingApiKey: token.accessToken,
-        embeddingModel: "openai/text-embedding-3-small",
-        githubModelsAccessToken: token.accessToken,
-        githubModelsRefreshTokenCiphertext: refreshTokenCiphertext,
-        githubModelsUserLogin,
-        githubModelsTokenExpiresAt: token.accessTokenExpiresAt,
-        githubModelsRefreshTokenExpiresAt: token.refreshTokenExpiresAt,
-      },
-      update: {
-        ...(existing?.provider === "GITHUB" || !existing?.apiKey
-          ? { apiKey: token.accessToken }
-          : {}),
-        ...(existing?.embeddingProvider === "GITHUB" || !existing?.embeddingApiKey
-          ? { embeddingApiKey: token.accessToken }
-          : {}),
-        githubModelsAccessToken: token.accessToken,
-        githubModelsRefreshTokenCiphertext: refreshTokenCiphertext,
-        githubModelsUserLogin,
-        githubModelsTokenExpiresAt: token.accessTokenExpiresAt,
-        githubModelsRefreshTokenExpiresAt: token.refreshTokenExpiresAt,
-      },
+    const connected = await connectWorkspaceToGitHubModels({
+      workspaceId: payload.workspaceId,
+      accessToken: token.accessToken,
+      accessTokenExpiresAt: token.accessTokenExpiresAt,
+      refreshToken: token.refreshToken,
+      refreshTokenExpiresAt: token.refreshTokenExpiresAt,
     });
 
     return redirectBack(
       request,
       returnTo,
       "connected",
-      `Connected GitHub Models as ${githubModelsUserLogin}.`
+      `Connected GitHub Models as ${connected.githubModelsUserLogin}.`
     );
   } catch (callbackError) {
     return redirectBack(

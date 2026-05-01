@@ -11,7 +11,8 @@ import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
 import {
   getGitHubModelsCallbackUrl,
-  isGitHubModelsAppConfigured,
+  isGitHubModelsDeviceFlowConfigured,
+  isGitHubModelsWebFlowConfigured,
 } from "@/lib/github-models-auth";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
@@ -200,7 +201,9 @@ export async function GET() {
         }
       : null,
     aiConnection: {
-      githubAppConfigured: isGitHubModelsAppConfigured(),
+      githubAppConfigured: isGitHubModelsDeviceFlowConfigured(),
+      githubDeviceFlowConfigured: isGitHubModelsDeviceFlowConfigured(),
+      githubWebFlowConfigured: isGitHubModelsWebFlowConfigured(),
       githubCallbackUrl: getGitHubModelsCallbackUrl(),
       githubModelsUserLogin: aiConfig?.githubModelsUserLogin || null,
       githubModelsTokenExpiresAt:

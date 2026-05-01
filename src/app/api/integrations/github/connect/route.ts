@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import {
   buildGitHubModelsAuthorizeUrl,
-  isGitHubModelsAppConfigured,
+  isGitHubModelsWebFlowConfigured,
 } from "@/lib/github-models-auth";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
 
   const returnTo = sanitizeReturnTo(request.nextUrl.searchParams.get("returnTo"));
 
-  if (!isGitHubModelsAppConfigured()) {
+  if (!isGitHubModelsWebFlowConfigured()) {
     return NextResponse.redirect(
       buildReturnUrl(
         request,

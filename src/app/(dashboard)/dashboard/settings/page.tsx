@@ -71,11 +71,22 @@ type SettingsResponse = {
   } | null;
   aiConnection: {
     githubAppConfigured: boolean;
+    githubDeviceFlowConfigured?: boolean;
+    githubWebFlowConfigured?: boolean;
     githubCallbackUrl: string;
     githubModelsUserLogin?: string | null;
     githubModelsTokenExpiresAt?: string | null;
     hasGitHubConnection: boolean;
   };
+};
+
+type GitHubDeviceFlowState = {
+  verificationUri: string;
+  userCode: string;
+  expiresAt: string;
+  retryAfterSeconds: number;
+  status: "waiting" | "connected" | "error";
+  message?: string;
 };
 
 type MetaPhoneNumberOption = {
@@ -169,6 +180,11 @@ export default function SettingsPage() {
   const [aiMetadataNotice, setAiMetadataNotice] = useState("");
   const [aiMetadataLoadedFor, setAiMetadataLoadedFor] = useState("");
   const [githubConnectLoading, setGithubConnectLoading] = useState(false);
+  const [githubTokenSaving, setGithubTokenSaving] = useState(false);
+  const [showGitHubToken, setShowGitHubToken] = useState(false);
+  const [githubTokenInput, setGithubTokenInput] = useState("");
+  const [githubDeviceFlow, setGitHubDeviceFlow] =
+    useState<GitHubDeviceFlowState | null>(null);
   const [aiModelSuggestions, setAiModelSuggestions] = useState<string[]>([]);
   const [embeddingModelSuggestions, setEmbeddingModelSuggestions] = useState<
     string[]
@@ -227,6 +243,8 @@ export default function SettingsPage() {
     hasApiKey: false,
     hasEmbeddingApiKey: false,
     githubAppConfigured: false,
+    githubDeviceFlowConfigured: false,
+    githubWebFlowConfigured: false,
     githubCallbackUrl: "",
     githubModelsUserLogin: "",
     githubModelsTokenExpiresAt: "",
@@ -439,7 +457,16 @@ export default function SettingsPage() {
             : JSON.stringify(settings.ai?.qualificationCriteria || "", null, 2),
         hasApiKey: !!settings.ai?.hasApiKey,
         hasEmbeddingApiKey: !!settings.ai?.hasEmbeddingApiKey,
-        githubAppConfigured: settings.aiConnection?.githubAppConfigured ?? false,
+        githubAppConfigured:
+          settings.aiConnection?.githubDeviceFlowConfigured ??
+          settings.aiConnection?.githubAppConfigured ??
+          false,
+        githubDeviceFlowConfigured:
+          settings.aiConnection?.githubDeviceFlowConfigured ??
+          settings.aiConnection?.githubAppConfigured ??
+          false,
+        githubWebFlowConfigured:
+          settings.aiConnection?.githubWebFlowConfigured ?? false,
         githubCallbackUrl: settings.aiConnection?.githubCallbackUrl || "",
         githubModelsUserLogin:
           settings.aiConnection?.githubModelsUserLogin || "",
@@ -448,6 +475,8 @@ export default function SettingsPage() {
         hasGitHubConnection:
           settings.aiConnection?.hasGitHubConnection ?? false,
       });
+      setGitHubDeviceFlow(null);
+      setGithubTokenInput("");
       setSavedAiProvider(settings.ai?.provider || "OPENAI");
       setSavedEmbeddingProvider(settings.ai?.embeddingProvider || "OPENAI");
       setSavedAiHasCredential(!!settings.ai?.hasApiKey);
@@ -699,18 +728,181 @@ export default function SettingsPage() {
   );
 
   const handleGitHubConnect = useCallback(() => {
-    if (!aiForm.githubAppConfigured) {
+    if (!aiForm.githubDeviceFlowConfigured) {
       toast.error(
-        "GitHub App credentials are not configured on this deployment yet."
+        "GitHub device login is not configured on this deployment yet. Use token import below or add GITHUB_APP_CLIENT_ID."
       );
       return;
     }
 
     setGithubConnectLoading(true);
-    const returnTo = "/dashboard/settings?tab=ai";
-    const params = new URLSearchParams({ returnTo });
-    window.location.assign(`/api/integrations/github/connect?${params.toString()}`);
-  }, [aiForm.githubAppConfigured]);
+    void (async () => {
+      try {
+        const response = await fetch("/api/integrations/github/device/start", {
+          method: "POST",
+        });
+        const result = await readJsonResponse<{
+          verificationUri: string;
+          userCode: string;
+          intervalSeconds: number;
+          expiresAt: string;
+        }>(response, "Failed to start GitHub device login");
+
+        setGitHubDeviceFlow({
+          verificationUri: result.verificationUri,
+          userCode: result.userCode,
+          expiresAt: result.expiresAt,
+          retryAfterSeconds: result.intervalSeconds,
+          status: "waiting",
+          message: "Waiting for GitHub authorization to complete.",
+        });
+        void navigator.clipboard.writeText(result.userCode).catch(() => undefined);
+        window.open(result.verificationUri, "_blank", "noopener,noreferrer");
+        toast.success("GitHub device login started. The one-time code was copied.");
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "GitHub device login could not be started."
+        );
+      } finally {
+        setGithubConnectLoading(false);
+      }
+    })();
+  }, [aiForm.githubDeviceFlowConfigured]);
+
+  const handleGitHubTokenSave = useCallback(() => {
+    if (!githubTokenInput.trim()) {
+      toast.error("Enter a GitHub token first.");
+      return;
+    }
+
+    setGithubTokenSaving(true);
+    void (async () => {
+      try {
+        const response = await fetch("/api/integrations/github/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: githubTokenInput }),
+        });
+        const result = await readJsonResponse<{
+          message?: string;
+          githubModelsUserLogin?: string;
+        }>(response, "Failed to verify the GitHub token");
+
+        await loadPageData();
+        toast.success(result.message || "GitHub token saved.");
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "GitHub token could not be saved."
+        );
+      } finally {
+        setGithubTokenSaving(false);
+      }
+    })();
+  }, [githubTokenInput, loadPageData]);
+
+  useEffect(() => {
+    if (!githubDeviceFlow || githubDeviceFlow.status !== "waiting") {
+      return;
+    }
+
+    const expiresAt = new Date(githubDeviceFlow.expiresAt).getTime();
+    if (Number.isNaN(expiresAt) || expiresAt <= Date.now()) {
+      setGitHubDeviceFlow((current) =>
+        current
+          ? {
+              ...current,
+              status: "error",
+              message:
+                "GitHub device login expired before it completed. Start it again.",
+            }
+          : current
+      );
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const response = await fetch("/api/integrations/github/device/poll", {
+            method: "POST",
+          });
+          const result = await response.json();
+
+          if (!response.ok) {
+            throw new Error(
+              typeof result?.error === "string"
+                ? result.error
+                : "GitHub device login could not be completed."
+            );
+          }
+
+          if (result?.status === "pending") {
+            setGitHubDeviceFlow((current) =>
+              current
+                ? {
+                    ...current,
+                    retryAfterSeconds:
+                      typeof result.retryAfterSeconds === "number"
+                        ? result.retryAfterSeconds
+                        : current.retryAfterSeconds,
+                    message:
+                      typeof result.message === "string"
+                        ? result.message
+                        : current.message,
+                  }
+                : current
+            );
+            return;
+          }
+
+          if (result?.status === "connected") {
+            setGitHubDeviceFlow((current) =>
+              current
+                ? {
+                    ...current,
+                    status: "connected",
+                    message:
+                      typeof result.message === "string"
+                        ? result.message
+                        : "GitHub connected.",
+                  }
+                : current
+            );
+            await loadPageData();
+            toast.success(
+              typeof result.message === "string"
+                ? result.message
+                : "GitHub connected."
+            );
+            return;
+          }
+
+          throw new Error("GitHub device login returned an unexpected response.");
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "GitHub device login could not be completed.";
+          setGitHubDeviceFlow((current) =>
+            current
+              ? {
+                  ...current,
+                  status: "error",
+                  message,
+                }
+              : current
+          );
+          toast.error(message);
+        }
+      })();
+    }, Math.max(1, githubDeviceFlow.retryAfterSeconds) * 1000);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [githubDeviceFlow, loadPageData]);
 
   useEffect(() => {
     if (activeTab !== "ai" || loading || aiMetadataLoading) {
@@ -1777,24 +1969,39 @@ export default function SettingsPage() {
             <div className="rounded-2xl border bg-card/60 p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div>
-                  <h4 className="text-sm font-semibold">GitHub Models Login</h4>
+                  <h4 className="text-sm font-semibold">GitHub Models Access</h4>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Connect GitHub once from the dashboard when you want to use GitHub Models for chat, embeddings, or both without pasting a short-lived token by hand.
+                    Use the simpler token-first path or start a GitHub device login from the dashboard. This keeps GitHub available for chat and embeddings without forcing a callback-based OAuth setup.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleGitHubConnect}
-                  disabled={!aiForm.githubAppConfigured || githubConnectLoading}
-                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
-                >
-                  {githubConnectLoading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ExternalLink className="h-4 w-4" />
-                  )}
-                  {aiForm.hasGitHubConnection ? "Reconnect GitHub" : "Connect GitHub"}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleGitHubConnect}
+                    disabled={
+                      !aiForm.githubDeviceFlowConfigured || githubConnectLoading
+                    }
+                    className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                  >
+                    {githubConnectLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ExternalLink className="h-4 w-4" />
+                    )}
+                    {aiForm.hasGitHubConnection
+                      ? "Reconnect with device login"
+                      : "Start device login"}
+                  </button>
+                  {githubDeviceFlow ? (
+                    <button
+                      type="button"
+                      onClick={() => setGitHubDeviceFlow(null)}
+                      className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+                    >
+                      Clear session
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -1826,21 +2033,98 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="mt-4">
-                <RouteBlock
-                  label="GitHub callback URL"
-                  value={
-                    aiForm.githubCallbackUrl ||
-                    `${origin}/api/integrations/github/callback`
-                  }
-                  helperText="Add this exact callback URL to your GitHub App registration. Account permission needed: Models -> Read-only."
-                />
+              <div className="mt-4 grid gap-4 lg:grid-cols-[1.1fr,0.9fr]">
+                <div className="rounded-xl bg-background p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Token import
+                      </p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Paste a GitHub token if you want the OpenClaw-style simple path. Good fits are fine-grained <code>github_pat_</code> tokens with GitHub Models access, or GitHub user tokens you already trust for this workspace.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 grid gap-3 sm:grid-cols-[1fr,auto] sm:items-end">
+                    <SecretField
+                      label="GitHub token"
+                      value={githubTokenInput}
+                      placeholder="github_pat_..., gho_..., or ghu_..."
+                      helperText="The app verifies the token before saving it. Existing OpenAI, Anthropic, Gemini, and OpenRouter keys still remain available."
+                      shown={showGitHubToken}
+                      onToggle={() => setShowGitHubToken((current) => !current)}
+                      onChange={setGithubTokenInput}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleGitHubTokenSave}
+                      disabled={githubTokenSaving || !githubTokenInput.trim()}
+                      className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    >
+                      {githubTokenSaving ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" />
+                      )}
+                      Save token
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-background p-3">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Device login
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    This official GitHub device flow only needs <code>GITHUB_APP_CLIENT_ID</code>. It avoids client-secret and callback friction for the normal dashboard connect path.
+                  </p>
+                  <div className="mt-3 space-y-3">
+                    {githubDeviceFlow ? (
+                      <>
+                        <RouteBlock
+                          label="One-time code"
+                          value={githubDeviceFlow.userCode}
+                          helperText="Open the verification URL in GitHub, paste this code, and keep this page open while the app polls."
+                        />
+                        <RouteBlock
+                          label="Verification URL"
+                          value={githubDeviceFlow.verificationUri}
+                          helperText={
+                            githubDeviceFlow.status === "waiting"
+                              ? `Polling automatically until ${formatDateTimeLabel(
+                                  githubDeviceFlow.expiresAt
+                                )}.`
+                              : githubDeviceFlow.message
+                          }
+                        />
+                      </>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        No device login is running right now.
+                      </p>
+                    )}
+
+                    {!aiForm.githubDeviceFlowConfigured ? (
+                      <p className="text-sm text-amber-700">
+                        Add `GITHUB_APP_CLIENT_ID` to the deployment to enable device login. Token import works without it.
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
               </div>
 
-              {!aiForm.githubAppConfigured ? (
-                <p className="mt-3 text-sm text-amber-700">
-                  Add `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` on the deployment before using direct GitHub login.
-                </p>
+              {aiForm.githubWebFlowConfigured ? (
+                <div className="mt-4">
+                  <RouteBlock
+                    label="Legacy callback URL"
+                    value={
+                      aiForm.githubCallbackUrl ||
+                      `${origin}/api/integrations/github/callback`
+                    }
+                    helperText="Optional older web callback flow. Keep it only if you still want classic redirect-based GitHub auth."
+                  />
+                </div>
               ) : null}
             </div>
 
@@ -2257,7 +2541,7 @@ function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
   }
 
   if (provider === "GITHUB") {
-    return "Enter a GitHub token with Models access";
+    return "Enter a GitHub token or use the GitHub access card above";
   }
 
   if (provider === "OPENROUTER") {
@@ -2269,7 +2553,7 @@ function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
 
 function getAiApiKeyHelperText(provider: string) {
   if (provider === "GITHUB") {
-    return "You can either paste a GitHub token with Models access or use the direct GitHub connect flow above. Then choose model IDs like openai/gpt-5-mini or other catalog entries from the live list.";
+    return "You can paste a GitHub token directly, save one from the GitHub access card above, or use the device-login path. Then choose model IDs like openai/gpt-5-mini or other live catalog entries.";
   }
 
   if (provider === "OPENROUTER") {
