@@ -31,6 +31,26 @@ This creates:
 - foreign keys
 - the `vector` extension used by RAG embeddings
 
+## 1.5. Supabase Storage buckets
+
+This repo uses two public Supabase Storage buckets:
+
+- `knowledge-base`
+- `business-assets`
+
+With a valid `SUPABASE_SERVICE_ROLE_KEY`, the app will now auto-create and
+configure these buckets on first upload if they are missing.
+
+If you want to provision them manually in the Supabase dashboard instead:
+
+1. Go to `Storage`.
+2. Create bucket `knowledge-base`.
+3. Create bucket `business-assets`.
+4. Mark both buckets as `Public`.
+
+If these buckets are missing, knowledge-base and asset uploads will fail in
+hosted production even when the database schema is correct.
+
 ## 2. Environment variables
 
 ### Known values for the new project

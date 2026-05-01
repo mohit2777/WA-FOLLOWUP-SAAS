@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 
 import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { prisma } from "@/lib/db";
@@ -8,6 +7,10 @@ import {
   hasSupabaseStorageConfig,
   saveKnowledgeBaseFile,
 } from "@/lib/knowledge-storage";
+import {
+  ensureManagedStorageBucket,
+  getSupabaseServiceClient,
+} from "@/lib/supabase-storage";
 import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { processKnowledgeDocument } from "@/lib/services/pipeline";
@@ -24,10 +27,7 @@ const FILE_SOURCE_TYPES = new Map<string, "PDF" | "CSV" | "TXT">([
 ]);
 
 function getSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  return getSupabaseServiceClient();
 }
 
 export async function POST(req: NextRequest) {
@@ -255,6 +255,7 @@ async function uploadKnowledgeFile(
   if (hasSupabaseStorageConfig()) {
     try {
       const sb = getSupabase();
+      await ensureManagedStorageBucket("knowledge-base", sb);
       const { error } = await sb.storage.from("knowledge-base").upload(storagePath, buffer, {
         contentType: mimeType || "application/octet-stream",
         upsert: false,

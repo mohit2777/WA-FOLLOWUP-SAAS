@@ -1,5 +1,3 @@
-import { createClient } from "@supabase/supabase-js";
-
 import { prisma } from "@/lib/db";
 import {
   assertBusinessAssetStorageReady,
@@ -7,6 +5,10 @@ import {
   saveBusinessAssetFile,
 } from "@/lib/business-asset-storage";
 import { hasSupabaseStorageConfig } from "@/lib/knowledge-storage";
+import {
+  ensureManagedStorageBucket,
+  getSupabaseServiceClient,
+} from "@/lib/supabase-storage";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { refreshLeadMemory } from "@/lib/automation/memory";
 import { createLogger } from "@/lib/logging";
@@ -17,10 +19,7 @@ const MAX_IMAGE_FILE_SIZE = 10 * 1024 * 1024;
 const logger = createLogger({ component: "businessAssets" });
 
 function getSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  return getSupabaseServiceClient();
 }
 
 function getAppBaseUrl() {
@@ -68,6 +67,7 @@ export async function uploadBusinessAssetFile(input: {
   if (hasSupabaseStorageConfig()) {
     try {
       const sb = getSupabase();
+      await ensureManagedStorageBucket("business-assets", sb);
       const { error } = await sb.storage.from("business-assets").upload(storagePath, buffer, {
         contentType: mimeType,
         upsert: false,

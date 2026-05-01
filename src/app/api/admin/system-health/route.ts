@@ -4,6 +4,10 @@ import { requireSuperAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 import { hasSupabaseStorageConfig } from "@/lib/knowledge-storage";
 import { isStrictProductionStorageMode } from "@/lib/storage-safety";
+import {
+  getSupabaseServiceClient,
+  inspectManagedStorageBucket,
+} from "@/lib/supabase-storage";
 
 type HealthStatus = "pass" | "warn" | "fail" | "info";
 
@@ -140,6 +144,71 @@ export async function GET() {
         ? "Supabase Storage is configured."
         : "Supabase Storage is not configured. Local storage fallback is only safe for local or controlled environments."
     );
+  }
+
+  if (hasSupabaseStorageConfig()) {
+    try {
+      const storageClient = getSupabaseServiceClient();
+      const [knowledgeBucket, assetBucket] = await Promise.all([
+        inspectManagedStorageBucket("knowledge-base", storageClient),
+        inspectManagedStorageBucket("business-assets", storageClient),
+      ]);
+
+      pushCheck(
+        checks,
+        "storage_bucket_knowledge_base",
+        knowledgeBucket.exists
+          ? knowledgeBucket.public
+            ? "pass"
+            : "fail"
+          : strictStorageMode
+            ? "fail"
+            : "warn",
+        !knowledgeBucket.exists
+          ? 'Supabase Storage bucket "knowledge-base" is missing.'
+          : knowledgeBucket.public
+            ? 'Supabase Storage bucket "knowledge-base" exists and is public.'
+            : 'Supabase Storage bucket "knowledge-base" exists but is not public.',
+        {
+          exists: knowledgeBucket.exists,
+          public: knowledgeBucket.public,
+          fileSizeLimit: knowledgeBucket.fileSizeLimit,
+          allowedMimeTypes: knowledgeBucket.allowedMimeTypes,
+        }
+      );
+
+      pushCheck(
+        checks,
+        "storage_bucket_business_assets",
+        assetBucket.exists
+          ? assetBucket.public
+            ? "pass"
+            : "fail"
+          : strictStorageMode
+            ? "fail"
+            : "warn",
+        !assetBucket.exists
+          ? 'Supabase Storage bucket "business-assets" is missing.'
+          : assetBucket.public
+            ? 'Supabase Storage bucket "business-assets" exists and is public.'
+            : 'Supabase Storage bucket "business-assets" exists but is not public.',
+        {
+          exists: assetBucket.exists,
+          public: assetBucket.public,
+          fileSizeLimit: assetBucket.fileSizeLimit,
+          allowedMimeTypes: assetBucket.allowedMimeTypes,
+        }
+      );
+    } catch (error) {
+      pushCheck(
+        checks,
+        "storage_bucket_inspection",
+        strictStorageMode ? "fail" : "warn",
+        error instanceof Error
+          ? error.message
+          : "Could not inspect Supabase Storage buckets."
+      );
+    }
   }
 
   if (localKnowledgeDocumentCount > 0 || localBusinessAssetCount > 0) {
