@@ -17,10 +17,11 @@ import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { processKnowledgeDocument } from "@/lib/services/pipeline";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
 import { isStrictProductionStorageMode } from "@/lib/storage-safety";
+import { MAX_KNOWLEDGE_BASE_FILE_BYTES } from "@/lib/knowledge-base/upload-limits";
 
 export const maxDuration = 300;
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILE_SIZE = MAX_KNOWLEDGE_BASE_FILE_BYTES;
 const FILE_SOURCE_TYPES = new Map<string, "PDF" | "CSV" | "TXT">([
   ["application/pdf", "PDF"],
   ["text/csv", "CSV"],
@@ -114,6 +115,9 @@ export async function POST(req: NextRequest) {
       fileName: payload.file?.name || null,
       fileSize: payload.file?.size || null,
       fileType: payload.file?.type || null,
+      declaredFileName: payload.fileName || null,
+      declaredFileSize: payload.fileSize || null,
+      declaredMimeType: payload.mimeType || null,
     });
 
     if (!payload.knowledgeBaseId || !payload.title) {
@@ -186,9 +190,12 @@ export async function POST(req: NextRequest) {
     }
 
     let fileUrl: string | undefined;
-    let fileSize: number | undefined;
-    let fileName: string | undefined;
-    let mimeType: string | undefined;
+    let fileSize: number | undefined =
+      typeof payload.fileSize === "number" ? payload.fileSize : undefined;
+    let fileName: string | undefined = payload.fileName
+      ? sanitizeFileName(payload.fileName)
+      : undefined;
+    let mimeType: string | undefined = payload.mimeType || undefined;
     let uploadedBuffer: Buffer | undefined;
 
     if (payload.file) {
@@ -373,6 +380,12 @@ async function readJsonPayload(req: NextRequest) {
     guide: body.guide ? String(body.guide) : "",
     sourceType: String(body.sourceType || "TEXT"),
     content: body.content ? String(body.content) : "",
+    fileName: body.fileName ? String(body.fileName) : "",
+    fileSize:
+      typeof body.fileSize === "number" && Number.isFinite(body.fileSize)
+        ? body.fileSize
+        : null,
+    mimeType: body.mimeType ? String(body.mimeType) : "",
     file: null as File | null,
   };
 }
@@ -388,6 +401,9 @@ async function readMultipartPayload(req: NextRequest) {
     guide: String(formData.get("guide") || ""),
     sourceType: String(formData.get("sourceType") || ""),
     content: String(formData.get("content") || ""),
+    fileName: "",
+    fileSize: null as number | null,
+    mimeType: "",
     file: file instanceof File ? file : null,
   };
 }

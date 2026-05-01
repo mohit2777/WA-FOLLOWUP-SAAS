@@ -15,6 +15,12 @@ import {
   X,
 } from "lucide-react";
 import { readJsonResponse } from "@/lib/http";
+import { extractPdfTextForKnowledgeUpload } from "@/lib/knowledge-base/browser-pdf";
+import {
+  MAX_BROWSER_PDF_SOURCE_BYTES,
+  MAX_BROWSER_PDF_TEXT_FALLBACK_BYTES,
+  MAX_VERCEL_SAFE_UPLOAD_BYTES,
+} from "@/lib/knowledge-base/upload-limits";
 
 interface KBDocument {
   id: string;
@@ -88,6 +94,7 @@ export default function KnowledgeBasePage() {
   const [docForm, setDocForm] = useState(initialDocForm);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadStatusText, setUploadStatusText] = useState("");
 
   const fetchBases = useCallback(
     async ({ background = false }: { background?: boolean } = {}) => {
@@ -232,12 +239,71 @@ export default function KnowledgeBasePage() {
 
     setUploading(true);
     try {
+      const sourceType = getSourceTypeForFile(uploadFile);
+      if (!sourceType) {
+        throw new Error("Only PDF, CSV, and TXT files are supported.");
+      }
+
+      if (
+        sourceType === "PDF" &&
+        uploadFile.size > MAX_VERCEL_SAFE_UPLOAD_BYTES
+      ) {
+        setUploadStatusText("Optimizing PDF for hosted upload...");
+        const extracted = await extractPdfTextForKnowledgeUpload(uploadFile);
+        const normalizedText = extracted.text.trim();
+        if (!normalizedText) {
+          throw new Error(
+            "This PDF has no readable text for automatic optimization. Please compress it manually or use a text-based PDF."
+          );
+        }
+
+        const textBytes = new TextEncoder().encode(normalizedText).byteLength;
+        if (textBytes > MAX_BROWSER_PDF_TEXT_FALLBACK_BYTES) {
+          throw new Error(
+            "This PDF is still too large after browser optimization. Please compress it manually before uploading."
+          );
+        }
+
+        setUploadStatusText("Uploading optimized PDF text...");
+        const res = await fetch("/api/knowledge-base/upload", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            knowledgeBaseId: showUpload,
+            title: docForm.title,
+            label: docForm.label,
+            guide: docForm.guide,
+            sourceType: "PDF",
+            content: normalizedText,
+            fileName: uploadFile.name,
+            fileSize: uploadFile.size,
+            mimeType: uploadFile.type || "application/pdf",
+          }),
+        });
+
+        const doc = await readJsonResponse<{ status?: string }>(
+          res,
+          "Upload failed"
+        );
+        toast.success(
+          doc?.status === "READY"
+            ? `PDF optimized from ${extracted.pageCount} pages and embedded`
+            : "PDF optimized and queued for embedding"
+        );
+        resetUploadForm();
+        await fetchBases({ background: true });
+        return;
+      }
+
+      setUploadStatusText("Uploading file...");
       const formData = new FormData();
       formData.append("knowledgeBaseId", showUpload);
       formData.append("title", docForm.title);
       formData.append("label", docForm.label);
       formData.append("guide", docForm.guide);
-      formData.append("sourceType", getSourceTypeForFile(uploadFile));
+      formData.append("sourceType", sourceType);
       formData.append("file", uploadFile);
 
       const res = await fetch("/api/knowledge-base/upload", {
@@ -262,6 +328,7 @@ export default function KnowledgeBasePage() {
       );
     } finally {
       setUploading(false);
+      setUploadStatusText("");
     }
   }
 
@@ -290,8 +357,22 @@ export default function KnowledgeBasePage() {
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error("File size must be under 10MB.");
+    const sourceType = getSourceTypeForFile(file);
+    if (sourceType === "PDF") {
+      if (file.size > MAX_BROWSER_PDF_SOURCE_BYTES) {
+        toast.error(
+          `PDFs larger than ${formatBytes(
+            MAX_BROWSER_PDF_SOURCE_BYTES
+          )} are not supported for automatic optimization yet.`
+        );
+        return;
+      }
+    } else if (file.size > MAX_VERCEL_SAFE_UPLOAD_BYTES) {
+      toast.error(
+        `CSV and TXT uploads must be under ${formatBytes(
+          MAX_VERCEL_SAFE_UPLOAD_BYTES
+        )} on the hosted upload path.`
+      );
       return;
     }
 
@@ -522,6 +603,13 @@ export default function KnowledgeBasePage() {
                         {formatBytes(uploadFile.size)} |{" "}
                         {getSourceTypeForFile(uploadFile)}
                       </p>
+                      {getSourceTypeForFile(uploadFile) === "PDF" &&
+                      uploadFile.size > MAX_VERCEL_SAFE_UPLOAD_BYTES ? (
+                        <p className="text-xs text-primary">
+                          This PDF will be optimized in the browser before
+                          upload.
+                        </p>
+                      ) : null}
                     </div>
                   ) : (
                     <div className="text-center">
@@ -530,7 +618,9 @@ export default function KnowledgeBasePage() {
                         Select a PDF, CSV, or TXT file
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Maximum size: 10MB
+                        Direct upload: up to {formatBytes(MAX_VERCEL_SAFE_UPLOAD_BYTES)}.
+                        Larger text PDFs are optimized automatically up to{" "}
+                        {formatBytes(MAX_BROWSER_PDF_SOURCE_BYTES)}.
                       </p>
                     </div>
                   )}
@@ -554,13 +644,24 @@ export default function KnowledgeBasePage() {
                   </button>
                 ) : null}
 
+                {uploadFile &&
+                getSourceTypeForFile(uploadFile) === "PDF" &&
+                uploadFile.size > MAX_VERCEL_SAFE_UPLOAD_BYTES ? (
+                  <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground">
+                    Large PDF detected. The app will extract readable text in
+                    your browser and upload the optimized result for embedding.
+                    Image-only scanned PDFs may still need manual compression or
+                    OCR.
+                  </div>
+                ) : null}
+
                 <button
                   onClick={uploadFileDocument}
                   disabled={uploading || !docForm.title.trim() || !uploadFile}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                 >
                   {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  {uploading ? "Uploading..." : "Upload File"}
+                  {uploading ? uploadStatusText || "Uploading..." : "Upload File"}
                 </button>
               </div>
             )}
