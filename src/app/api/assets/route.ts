@@ -133,7 +133,14 @@ export async function POST(req: NextRequest) {
             ? uploadError.message
             : "Asset upload failed",
       },
-      { status: 400 }
+      {
+        status:
+          uploadError instanceof Error &&
+          (uploadError.message.includes("durable object storage") ||
+            uploadError.message.includes("Supabase Storage"))
+            ? 503
+            : 400,
+      }
     );
   }
 }

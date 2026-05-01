@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { prisma } from "@/lib/db";
 import {
+  assertKnowledgeBaseStorageReady,
   hasSupabaseStorageConfig,
   saveKnowledgeBaseFile,
 } from "@/lib/knowledge-storage";
@@ -11,6 +12,7 @@ import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { processKnowledgeDocument } from "@/lib/services/pipeline";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
+import { isStrictProductionStorageMode } from "@/lib/storage-safety";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const FILE_SOURCE_TYPES = new Map<string, "PDF" | "CSV" | "TXT">([
@@ -179,9 +181,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(processedDoc || doc, { status: 201 });
   } catch (error) {
     console.error("Knowledge base upload error:", error);
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Knowledge base upload failed. Check storage configuration and try again.";
+    const status =
+      typeof message === "string" &&
+      (message.includes("durable object storage") ||
+        message.includes("Supabase Storage"))
+        ? 503
+        : 500;
     return NextResponse.json(
-      { error: "Knowledge base upload failed. Check storage configuration and try again." },
-      { status: 500 }
+      { error: message },
+      { status }
     );
   }
 }
@@ -238,6 +250,8 @@ async function uploadKnowledgeFile(
   buffer: Buffer,
   mimeType?: string
 ) {
+  assertKnowledgeBaseStorageReady();
+
   if (hasSupabaseStorageConfig()) {
     try {
       const sb = getSupabase();
@@ -251,8 +265,17 @@ async function uploadKnowledgeFile(
         return { fileUrl: urlData.publicUrl, storage: "supabase" as const };
       }
 
+      if (isStrictProductionStorageMode()) {
+        throw new Error(
+          `Knowledge-base upload to Supabase Storage failed: ${error.message}`
+        );
+      }
+
       console.warn("Supabase upload failed, falling back to local storage:", error.message);
     } catch (error) {
+      if (isStrictProductionStorageMode()) {
+        throw error;
+      }
       console.warn("Supabase upload unavailable, falling back to local storage:", error);
     }
   }

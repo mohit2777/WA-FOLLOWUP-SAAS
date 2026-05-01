@@ -64,6 +64,33 @@ function mapWhatsAppDeliveryStatus(status: string) {
   }
 }
 
+function describeInboundWhatsAppMessageType(type: string | undefined) {
+  switch ((type || "").toLowerCase()) {
+    case "image":
+      return "[WhatsApp image message]";
+    case "audio":
+      return "[WhatsApp audio message]";
+    case "video":
+      return "[WhatsApp video message]";
+    case "document":
+      return "[WhatsApp document message]";
+    case "sticker":
+      return "[WhatsApp sticker message]";
+    case "location":
+      return "[WhatsApp location message]";
+    case "contacts":
+      return "[WhatsApp contact card message]";
+    case "interactive":
+      return "[WhatsApp interactive reply]";
+    case "button":
+      return "[WhatsApp button reply]";
+    case "reaction":
+      return "[WhatsApp reaction message]";
+    default:
+      return `[WhatsApp ${(type || "unknown").toLowerCase()} message]`;
+  }
+}
+
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
   const mode = searchParams.get("hub.mode");
@@ -190,7 +217,7 @@ export async function POST(req: NextRequest) {
     }
 
     for (const parsed of parsedMessages) {
-      if (!parsed.message || parsed.message.type !== "text") continue;
+      if (!parsed.message) continue;
       if (rejectedPhoneIds.has(parsed.phoneNumberId)) continue;
 
       const waConfig = await prisma.whatsAppConfig.findFirst({
@@ -252,12 +279,15 @@ export async function POST(req: NextRequest) {
 
       const workspaceId = waConfig.workspaceId;
       const contactPhone = parsed.contactPhone!;
-      const messageText = parsed.message.text?.body || "";
+      const isTextMessage = parsed.message.type === "text";
+      const messageText = isTextMessage
+        ? parsed.message.text?.body || ""
+        : describeInboundWhatsAppMessageType(parsed.message.type);
       const providerEvent = await recordProviderEvent({
         workspaceId,
         provider: "WHATSAPP",
         externalEventId: parsed.message.id,
-        eventType: "message:text",
+        eventType: `message:${parsed.message.type || "unknown"}`,
         payload: JSON.parse(JSON.stringify(parsed)),
       });
 
@@ -320,6 +350,14 @@ export async function POST(req: NextRequest) {
             role: "USER",
             content: messageText,
             whatsappMsgId: parsed.message.id,
+            metadata: isTextMessage
+              ? undefined
+              : {
+                  source: "whatsapp_webhook",
+                  messageType: parsed.message.type || "unknown",
+                  unsupportedByAi: true,
+                  rawMessage: JSON.parse(JSON.stringify(parsed.message)),
+                },
           },
         });
 
@@ -335,7 +373,11 @@ export async function POST(req: NextRequest) {
           leadId: lead.id,
           type: "INBOUND_MESSAGE",
           source: "WHATSAPP",
-          summary: "Inbound WhatsApp message received from lead.",
+          summary: isTextMessage
+            ? "Inbound WhatsApp text message received from lead."
+            : `Inbound WhatsApp ${String(
+                parsed.message.type || "unknown"
+              ).toLowerCase()} message received from lead.`,
           conversationId: conversation.id,
           messageId: savedMessage.id,
           occurredAt: savedMessage.createdAt,
@@ -343,6 +385,7 @@ export async function POST(req: NextRequest) {
             whatsappMsgId: parsed.message.id,
             contentPreview: messageText.slice(0, 280),
             contactPhone,
+            messageType: parsed.message.type || "unknown",
           },
         });
       }
@@ -373,9 +416,21 @@ export async function POST(req: NextRequest) {
         conversationId: conversation.id,
         cancelledSequenceCount,
         aiEnabled: conversation.isAiEnabled,
+        messageType: parsed.message.type || "unknown",
       });
 
-      if (conversation.isAiEnabled) {
+      if (!isTextMessage) {
+        await refreshLeadMemory({
+          workspaceId,
+          leadId: lead.id,
+          mode: "light",
+        });
+        messageLogger.warn("webhooks.whatsapp.unsupportedInboundType", {
+          leadId: lead.id,
+          conversationId: conversation.id,
+          messageType: parsed.message.type || "unknown",
+        });
+      } else if (conversation.isAiEnabled) {
         try {
           messageLogger.info("webhooks.whatsapp.aiDispatching", {
             leadId: lead.id,

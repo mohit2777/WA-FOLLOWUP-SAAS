@@ -1,6 +1,10 @@
 import { mkdir, readFile, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
+import {
+  getDurableStorageRequirementMessage,
+  isStrictProductionStorageMode,
+} from "@/lib/storage-safety";
 
 const LOCAL_SCHEME = "asset://";
 
@@ -35,6 +39,16 @@ export function toLocalBusinessAssetUrl(relativePath: string) {
 
 export function isLocalBusinessAssetUrl(fileUrl: string) {
   return fileUrl.startsWith(LOCAL_SCHEME);
+}
+
+export function assertBusinessAssetStorageReady() {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    if (isStrictProductionStorageMode()) {
+      throw new Error(
+        getDurableStorageRequirementMessage("Business-asset uploads")
+      );
+    }
+  }
 }
 
 export async function saveBusinessAssetFile(relativePath: string, buffer: Buffer) {

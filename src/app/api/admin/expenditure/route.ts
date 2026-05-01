@@ -1,141 +1,326 @@
 import { NextResponse } from "next/server";
+
 import { requireSuperAdmin } from "@/lib/admin";
 import { prisma } from "@/lib/db";
 
-// Approximate costs per unit (adjust as needed)
-const COST_PER_WHATSAPP_MSG = 0.005; // $0.005 per WhatsApp message (Meta conversation pricing avg)
-const COST_PER_AI_CALL_MIN = 0.10;   // $0.10 per minute for Vapi AI calls
-const AVG_CALL_DURATION_MIN = 3;     // Average AI call duration in minutes
-const COST_PER_AI_TOKEN_1K = 0.003;  // $0.003 per 1K tokens (GPT-4o-mini avg)
+const DEFAULT_WHATSAPP_COST_PER_MESSAGE = 0.005;
+const DEFAULT_AI_CALL_COST_PER_MINUTE = 0.2;
+const DEFAULT_FALLBACK_CALL_DURATION_MINUTES = 3;
+const DEFAULT_AI_COST_PER_1K_TOKENS = 0.003;
+const DEFAULT_ESTIMATED_AI_TOKENS_PER_WHATSAPP_MESSAGE = 500;
 
-// GET /api/admin/expenditure — platform expenditure estimates
+function readNumberEnv(name: string, fallback: number) {
+  const raw = process.env[name];
+  if (!raw) {
+    return { value: fallback, usingDefault: true };
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { value: fallback, usingDefault: true };
+  }
+
+  return { value: parsed, usingDefault: false };
+}
+
+function roundCurrency(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+function estimateAiCost(
+  outboundWhatsAppMessages: number,
+  aiCostPer1KTokens: number,
+  estimatedAiTokensPerWhatsAppMessage: number
+) {
+  return (
+    outboundWhatsAppMessages *
+    (estimatedAiTokensPerWhatsAppMessage / 1000) *
+    aiCostPer1KTokens
+  );
+}
+
+function estimateCallCost(input: {
+  totalCalls: number;
+  callsWithKnownDuration: number;
+  knownDurationSeconds: number;
+  fallbackDurationMinutes: number;
+  costPerMinute: number;
+}) {
+  const missingDurationCalls = Math.max(
+    0,
+    input.totalCalls - input.callsWithKnownDuration
+  );
+  const knownMinutes = input.knownDurationSeconds / 60;
+  const fallbackMinutes = missingDurationCalls * input.fallbackDurationMinutes;
+  const estimatedMinutes = knownMinutes + fallbackMinutes;
+
+  return {
+    missingDurationCalls,
+    estimatedMinutes,
+    cost: estimatedMinutes * input.costPerMinute,
+  };
+}
+
+async function summarizeWorkspaceExpenditure(input: {
+  workspaceId: string;
+  from?: Date;
+  to?: Date;
+  whatsappCostPerMessage: number;
+  callCostPerMinute: number;
+  fallbackCallDurationMinutes: number;
+  aiCostPer1KTokens: number;
+  estimatedAiTokensPerWhatsAppMessage: number;
+}) {
+  const timeWindow =
+    input.from || input.to
+      ? {
+          ...(input.from ? { gte: input.from } : {}),
+          ...(input.to ? { lt: input.to } : {}),
+        }
+      : undefined;
+
+  const [outboundWhatsAppMessages, totalCalls, callDurationAggregate] =
+    await Promise.all([
+      prisma.outboundMessage.count({
+        where: {
+          workspaceId: input.workspaceId,
+          channel: "WHATSAPP",
+          ...(timeWindow
+            ? {
+                OR: [
+                  { sentAt: timeWindow },
+                  { sentAt: null, createdAt: timeWindow },
+                ],
+              }
+            : {}),
+        },
+      }),
+      prisma.callLog.count({
+        where: {
+          lead: { workspaceId: input.workspaceId },
+          ...(timeWindow ? { createdAt: timeWindow } : {}),
+        },
+      }),
+      prisma.callLog.aggregate({
+        where: {
+          lead: { workspaceId: input.workspaceId },
+          ...(timeWindow ? { createdAt: timeWindow } : {}),
+        },
+        _sum: {
+          duration: true,
+        },
+        _count: {
+          duration: true,
+        },
+      }),
+    ]);
+
+  const callCost = estimateCallCost({
+    totalCalls,
+    callsWithKnownDuration: callDurationAggregate._count.duration,
+    knownDurationSeconds: callDurationAggregate._sum.duration || 0,
+    fallbackDurationMinutes: input.fallbackCallDurationMinutes,
+    costPerMinute: input.callCostPerMinute,
+  });
+
+  const whatsappCost =
+    outboundWhatsAppMessages * input.whatsappCostPerMessage;
+  const aiCost = estimateAiCost(
+    outboundWhatsAppMessages,
+    input.aiCostPer1KTokens,
+    input.estimatedAiTokensPerWhatsAppMessage
+  );
+
+  return {
+    outboundWhatsAppMessages,
+    totalCalls,
+    callMinutesEstimated: roundCurrency(callCost.estimatedMinutes),
+    callsMissingDuration: callCost.missingDurationCalls,
+    costs: {
+      whatsapp: roundCurrency(whatsappCost),
+      calls: roundCurrency(callCost.cost),
+      ai: roundCurrency(aiCost),
+      total: roundCurrency(whatsappCost + callCost.cost + aiCost),
+    },
+  };
+}
+
 export async function GET() {
   const { error } = await requireSuperAdmin();
   if (error) return error;
+
+  const whatsappRate = readNumberEnv(
+    "WHATSAPP_COST_PER_MESSAGE",
+    DEFAULT_WHATSAPP_COST_PER_MESSAGE
+  );
+  const callRate = readNumberEnv(
+    "AI_CALL_COST_PER_MINUTE",
+    DEFAULT_AI_CALL_COST_PER_MINUTE
+  );
+  const fallbackDuration = readNumberEnv(
+    "FALLBACK_AI_CALL_DURATION_MINUTES",
+    DEFAULT_FALLBACK_CALL_DURATION_MINUTES
+  );
+  const aiRate = readNumberEnv(
+    "AI_COST_PER_1K_TOKENS",
+    DEFAULT_AI_COST_PER_1K_TOKENS
+  );
+  const estimatedAiTokens = readNumberEnv(
+    "ESTIMATED_AI_TOKENS_PER_WHATSAPP_MESSAGE",
+    DEFAULT_ESTIMATED_AI_TOKENS_PER_WHATSAPP_MESSAGE
+  );
 
   const now = new Date();
   const thisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
 
-  // This month's usage
-  const [
-    messagesThisMonth,
-    callsThisMonth,
-    messagesLastMonth,
-    callsLastMonth,
-    totalMessages,
-    totalCalls,
-  ] = await Promise.all([
-    prisma.message.count({
-      where: { createdAt: { gte: thisMonth } },
-    }),
-    prisma.callLog.count({
-      where: { createdAt: { gte: thisMonth } },
-    }),
-    prisma.message.count({
-      where: {
-        createdAt: { gte: lastMonth, lt: thisMonth },
-      },
-    }),
-    prisma.callLog.count({
-      where: {
-        createdAt: { gte: lastMonth, lt: thisMonth },
-      },
-    }),
-    prisma.message.count(),
-    prisma.callLog.count(),
-  ]);
-
-  // Per-workspace breakdown
   const workspaces = await prisma.workspace.findMany({
     select: {
       id: true,
       name: true,
-      _count: {
-        select: {
-          leads: true,
-          conversations: true,
-        },
-      },
     },
+    orderBy: { createdAt: "asc" },
   });
 
-  const workspaceExpenditure = await Promise.all(
-    workspaces.map(async (ws) => {
-      const [msgs, calls] = await Promise.all([
-        prisma.message.count({
+  async function loadAllWorkspaceUsage(input: {
+    from?: Date;
+    to?: Date;
+  }) {
+    const timeWindow =
+      input.from || input.to
+        ? {
+            ...(input.from ? { gte: input.from } : {}),
+            ...(input.to ? { lt: input.to } : {}),
+          }
+        : undefined;
+
+    const [outboundWhatsAppMessages, totalCalls, callDurationAggregate] =
+      await Promise.all([
+        prisma.outboundMessage.count({
           where: {
-            conversation: { workspaceId: ws.id },
-            createdAt: { gte: thisMonth },
+            channel: "WHATSAPP",
+            ...(timeWindow
+              ? {
+                  OR: [
+                    { sentAt: timeWindow },
+                    { sentAt: null, createdAt: timeWindow },
+                  ],
+                }
+              : {}),
           },
         }),
         prisma.callLog.count({
           where: {
-            lead: { workspaceId: ws.id },
-            createdAt: { gte: thisMonth },
+            ...(timeWindow ? { createdAt: timeWindow } : {}),
+          },
+        }),
+        prisma.callLog.aggregate({
+          where: {
+            ...(timeWindow ? { createdAt: timeWindow } : {}),
+          },
+          _sum: {
+            duration: true,
+          },
+          _count: {
+            duration: true,
           },
         }),
       ]);
 
-      const whatsappCost = msgs * COST_PER_WHATSAPP_MSG;
-      const callCost = calls * AVG_CALL_DURATION_MIN * COST_PER_AI_CALL_MIN;
-      // Estimate AI tokens from messages (avg 500 tokens per message for AI processing)
-      const aiCost = msgs * 0.5 * COST_PER_AI_TOKEN_1K;
+    const callCost = estimateCallCost({
+      totalCalls,
+      callsWithKnownDuration: callDurationAggregate._count.duration,
+      knownDurationSeconds: callDurationAggregate._sum.duration || 0,
+      fallbackDurationMinutes: fallbackDuration.value,
+      costPerMinute: callRate.value,
+    });
 
-      return {
-        workspaceId: ws.id,
-        workspaceName: ws.name,
-        messagesThisMonth: msgs,
-        callsThisMonth: calls,
-        costs: {
-          whatsapp: Math.round(whatsappCost * 100) / 100,
-          calls: Math.round(callCost * 100) / 100,
-          ai: Math.round(aiCost * 100) / 100,
-          total: Math.round((whatsappCost + callCost + aiCost) * 100) / 100,
-        },
-      };
-    })
-  );
+    const whatsappCost =
+      outboundWhatsAppMessages * whatsappRate.value;
+    const aiCost = estimateAiCost(
+      outboundWhatsAppMessages,
+      aiRate.value,
+      estimatedAiTokens.value
+    );
 
-  // Platform totals
-  const thisMonthWhatsApp = messagesThisMonth * COST_PER_WHATSAPP_MSG;
-  const thisMonthCalls = callsThisMonth * AVG_CALL_DURATION_MIN * COST_PER_AI_CALL_MIN;
-  const thisMonthAI = messagesThisMonth * 0.5 * COST_PER_AI_TOKEN_1K;
+    return {
+      outboundWhatsAppMessages,
+      totalCalls,
+      estimatedCallMinutes: roundCurrency(callCost.estimatedMinutes),
+      callsMissingDuration: callCost.missingDurationCalls,
+      costs: {
+        whatsapp: roundCurrency(whatsappCost),
+        calls: roundCurrency(callCost.cost),
+        ai: roundCurrency(aiCost),
+        total: roundCurrency(whatsappCost + callCost.cost + aiCost),
+      },
+    };
+  }
 
-  const lastMonthWhatsApp = messagesLastMonth * COST_PER_WHATSAPP_MSG;
-  const lastMonthCalls = callsLastMonth * AVG_CALL_DURATION_MIN * COST_PER_AI_CALL_MIN;
-  const lastMonthAI = messagesLastMonth * 0.5 * COST_PER_AI_TOKEN_1K;
+  const [platformThisMonth, platformLastMonth, platformAllTime, perWorkspace] =
+    await Promise.all([
+      loadAllWorkspaceUsage({ from: thisMonth }),
+      loadAllWorkspaceUsage({ from: lastMonth, to: thisMonth }),
+      loadAllWorkspaceUsage({}),
+      Promise.all(
+        workspaces.map(async (workspace) => {
+          const usage = await summarizeWorkspaceExpenditure({
+            workspaceId: workspace.id,
+            from: thisMonth,
+            whatsappCostPerMessage: whatsappRate.value,
+            callCostPerMinute: callRate.value,
+            fallbackCallDurationMinutes: fallbackDuration.value,
+            aiCostPer1KTokens: aiRate.value,
+            estimatedAiTokensPerWhatsAppMessage: estimatedAiTokens.value,
+          });
+
+          return {
+            workspaceId: workspace.id,
+            workspaceName: workspace.name,
+            outboundWhatsAppMessagesThisMonth:
+              usage.outboundWhatsAppMessages,
+            callsThisMonth: usage.totalCalls,
+            callMinutesEstimatedThisMonth: usage.callMinutesEstimated,
+            callsMissingDurationThisMonth: usage.callsMissingDuration,
+            costs: usage.costs,
+          };
+        })
+      ),
+    ]);
 
   return NextResponse.json({
     expenditure: {
-      thisMonth: {
-        whatsapp: Math.round(thisMonthWhatsApp * 100) / 100,
-        calls: Math.round(thisMonthCalls * 100) / 100,
-        ai: Math.round(thisMonthAI * 100) / 100,
-        total: Math.round((thisMonthWhatsApp + thisMonthCalls + thisMonthAI) * 100) / 100,
-      },
-      lastMonth: {
-        whatsapp: Math.round(lastMonthWhatsApp * 100) / 100,
-        calls: Math.round(lastMonthCalls * 100) / 100,
-        ai: Math.round(lastMonthAI * 100) / 100,
-        total: Math.round((lastMonthWhatsApp + lastMonthCalls + lastMonthAI) * 100) / 100,
-      },
+      thisMonth: platformThisMonth.costs,
+      lastMonth: platformLastMonth.costs,
       allTime: {
-        totalMessages,
-        totalCalls,
-        estimatedTotal: Math.round(
-          (totalMessages * COST_PER_WHATSAPP_MSG +
-            totalCalls * AVG_CALL_DURATION_MIN * COST_PER_AI_CALL_MIN +
-            totalMessages * 0.5 * COST_PER_AI_TOKEN_1K) * 100
-        ) / 100,
+        totalMessages: platformAllTime.outboundWhatsAppMessages,
+        totalCalls: platformAllTime.totalCalls,
+        estimatedCallMinutes: platformAllTime.estimatedCallMinutes,
+        callsMissingDuration: platformAllTime.callsMissingDuration,
+        estimatedTotal: platformAllTime.costs.total,
       },
-      perWorkspace: workspaceExpenditure,
+      perWorkspace,
+      assumptions: {
+        outboundWhatsAppCountSource: "OutboundMessage channel=WHATSAPP",
+        callDurationSource: "CallLog.duration seconds with fallback for null durations",
+        estimatedAiTokensPerWhatsAppMessage: estimatedAiTokens.value,
+      },
       costRates: {
-        whatsappPerMsg: COST_PER_WHATSAPP_MSG,
-        callPerMin: COST_PER_AI_CALL_MIN,
-        avgCallDuration: AVG_CALL_DURATION_MIN,
-        aiPer1KTokens: COST_PER_AI_TOKEN_1K,
+        whatsappPerMsg: whatsappRate.value,
+        callPerMin: callRate.value,
+        fallbackCallDurationMinutes: fallbackDuration.value,
+        aiPer1KTokens: aiRate.value,
       },
+      defaultsInUse: {
+        whatsappPerMsg: whatsappRate.usingDefault,
+        callPerMin: callRate.usingDefault,
+        fallbackCallDurationMinutes: fallbackDuration.usingDefault,
+        aiPer1KTokens: aiRate.usingDefault,
+        estimatedAiTokensPerWhatsAppMessage: estimatedAiTokens.usingDefault,
+      },
+      warnings: [
+        "AI cost remains estimated because token usage is not yet stored per interaction.",
+      ],
     },
   });
 }

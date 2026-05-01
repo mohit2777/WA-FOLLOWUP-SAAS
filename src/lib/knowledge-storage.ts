@@ -1,6 +1,10 @@
 import { mkdir, readFile, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
+import {
+  getDurableStorageRequirementMessage,
+  isStrictProductionStorageMode,
+} from "@/lib/storage-safety";
 
 const LOCAL_SCHEME = "local://";
 
@@ -33,6 +37,14 @@ export function hasSupabaseStorageConfig() {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
   );
+}
+
+export function assertKnowledgeBaseStorageReady() {
+  if (!hasSupabaseStorageConfig() && isStrictProductionStorageMode()) {
+    throw new Error(
+      getDurableStorageRequirementMessage("Knowledge-base uploads")
+    );
+  }
 }
 
 export function toLocalKnowledgeFileUrl(relativePath: string) {

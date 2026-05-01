@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { prisma } from "@/lib/db";
 import {
+  assertBusinessAssetStorageReady,
   isLocalBusinessAssetUrl,
   saveBusinessAssetFile,
 } from "@/lib/business-asset-storage";
@@ -10,6 +11,7 @@ import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { refreshLeadMemory } from "@/lib/automation/memory";
 import { createLogger } from "@/lib/logging";
 import { isMissingTableError } from "@/lib/prisma-errors";
+import { isStrictProductionStorageMode } from "@/lib/storage-safety";
 
 const MAX_IMAGE_FILE_SIZE = 10 * 1024 * 1024;
 const logger = createLogger({ component: "businessAssets" });
@@ -48,6 +50,8 @@ export async function uploadBusinessAssetFile(input: {
   workspaceId: string;
   file: File;
 }) {
+  assertBusinessAssetStorageReady();
+
   if (input.file.size > MAX_IMAGE_FILE_SIZE) {
     throw new Error("Image size must be under 10MB");
   }
@@ -78,8 +82,18 @@ export async function uploadBusinessAssetFile(input: {
           mimeType,
         };
       }
+
+      if (isStrictProductionStorageMode()) {
+        throw new Error(
+          `Business-asset upload to Supabase Storage failed: ${error.message}`
+        );
+      }
     } catch {
-      // fall back to local storage below
+      if (isStrictProductionStorageMode()) {
+        throw new Error(
+          "Business-asset upload could not reach Supabase Storage, and local fallback is disabled in hosted production."
+        );
+      }
     }
   }
 
