@@ -17,6 +17,8 @@ import { processKnowledgeDocument } from "@/lib/services/pipeline";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
 import { isStrictProductionStorageMode } from "@/lib/storage-safety";
 
+export const maxDuration = 300;
+
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const FILE_SOURCE_TYPES = new Map<string, "PDF" | "CSV" | "TXT">([
   ["application/pdf", "PDF"],
@@ -108,6 +110,7 @@ export async function POST(req: NextRequest) {
     let fileSize: number | undefined;
     let fileName: string | undefined;
     let mimeType: string | undefined;
+    let uploadedBuffer: Buffer | undefined;
 
     if (payload.file) {
       if (payload.file.size > MAX_FILE_SIZE) {
@@ -128,6 +131,7 @@ export async function POST(req: NextRequest) {
       const storagePath = `${membership.workspaceId}/${payload.knowledgeBaseId}/${Date.now()}-${fileName}`;
 
       const buffer = Buffer.from(await payload.file.arrayBuffer());
+      uploadedBuffer = buffer;
       const uploadResult = await uploadKnowledgeFile(storagePath, buffer, mimeType);
       fileUrl = uploadResult.fileUrl;
       fileSize = payload.file.size;
@@ -160,6 +164,7 @@ export async function POST(req: NextRequest) {
       await processKnowledgeDocument({
         documentId: doc.id,
         workspaceId: membership.workspaceId,
+        fileBuffer: uploadedBuffer,
       });
     } catch (error) {
       console.error("Document processing error:", error);

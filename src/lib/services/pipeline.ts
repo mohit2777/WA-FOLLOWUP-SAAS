@@ -1649,6 +1649,7 @@ export async function triggerAICall(data: {
 export async function processKnowledgeDocument(data: {
   documentId: string;
   workspaceId: string;
+  fileBuffer?: Buffer;
 }) {
   try {
     const doc = await prisma.knowledgeDocument.findUnique({
@@ -1683,20 +1684,35 @@ export async function processKnowledgeDocument(data: {
       return;
     }
 
-    if (doc.sourceType === "PDF" && doc.fileUrl) {
-      const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+    if (doc.sourceType === "PDF" && (data.fileBuffer || doc.fileUrl)) {
+      const buffer =
+        data.fileBuffer ||
+        (doc.fileUrl ? await readKnowledgeBaseFile(doc.fileUrl) : null);
+      if (!buffer) {
+        throw new Error("PDF file data is missing for processing.");
+      }
       await processPDFDocument(doc.id, buffer, embeddingConfig, processOptions);
       return;
     }
 
-    if (doc.sourceType === "CSV" && doc.fileUrl) {
-      const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+    if (doc.sourceType === "CSV" && (data.fileBuffer || doc.fileUrl)) {
+      const buffer =
+        data.fileBuffer ||
+        (doc.fileUrl ? await readKnowledgeBaseFile(doc.fileUrl) : null);
+      if (!buffer) {
+        throw new Error("CSV file data is missing for processing.");
+      }
       await processCSVDocument(doc.id, buffer, embeddingConfig, processOptions);
       return;
     }
 
-    if (doc.sourceType === "TXT" && doc.fileUrl) {
-      const buffer = await readKnowledgeBaseFile(doc.fileUrl);
+    if (doc.sourceType === "TXT" && (data.fileBuffer || doc.fileUrl)) {
+      const buffer =
+        data.fileBuffer ||
+        (doc.fileUrl ? await readKnowledgeBaseFile(doc.fileUrl) : null);
+      if (!buffer) {
+        throw new Error("TXT file data is missing for processing.");
+      }
       await processTXTDocument(doc.id, buffer, embeddingConfig, processOptions);
       return;
     }

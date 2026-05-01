@@ -203,12 +203,29 @@ export async function generateEmbedding(
   config: EmbeddingRequestConfig,
   text: string
 ): Promise<number[]> {
+  const [embedding] = await generateEmbeddings(config, [text]);
+  if (!embedding) {
+    throw new Error("Embedding provider returned no embedding data.");
+  }
+  return embedding;
+}
+
+export async function generateEmbeddings(
+  config: EmbeddingRequestConfig,
+  texts: string[]
+): Promise<number[][]> {
+  if (texts.length === 0) {
+    return [];
+  }
+
   if (shouldUseMockService(config.apiKey)) {
-    return generateMockEmbedding(text);
+    return texts.map((text) => generateMockEmbedding(text));
   }
 
   if (config.provider === "GITHUB") {
-    return githubEmbedding(config.apiKey, config.model, text);
+    return Promise.all(
+      texts.map((text) => githubEmbedding(config.apiKey, config.model, text))
+    );
   }
 
   const client = new OpenAI({
@@ -219,9 +236,13 @@ export async function generateEmbedding(
   });
   const response = await client.embeddings.create({
     model: config.model,
-    input: text,
+    input: texts,
   });
-  return response.data[0].embedding;
+
+  return response.data
+    .slice()
+    .sort((a, b) => a.index - b.index)
+    .map((item) => item.embedding);
 }
 
 async function githubEmbedding(

@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import pdf from "pdf-parse";
 
 import { prisma } from "@/lib/db";
-import { generateEmbedding } from "@/lib/ai/llm";
+import { generateEmbedding, generateEmbeddings } from "@/lib/ai/llm";
 import type { ResolvedEmbeddingConfig } from "@/lib/ai/embeddings";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
@@ -37,14 +37,20 @@ export async function processTextDocument(
   try {
     const normalized = normalizeText(text);
     const chunks = splitIntoChunks(normalized, CHUNK_SIZE, CHUNK_OVERLAP);
+    const embeddings = await generateEmbeddings(embeddingConfig, chunks);
+
+    if (embeddings.length !== chunks.length) {
+      throw new Error(
+        `Embedding count mismatch while processing document ${documentId}.`
+      );
+    }
 
     await prisma.documentChunk.deleteMany({
       where: { documentId },
     });
 
     for (let i = 0; i < chunks.length; i += 1) {
-      const embedding = await generateEmbedding(embeddingConfig, chunks[i]);
-      const vectorLiteral = toVectorLiteral(embedding);
+      const vectorLiteral = toVectorLiteral(embeddings[i]);
 
       await prisma.$executeRaw`
         INSERT INTO "DocumentChunk" (id, "documentId", content, embedding, metadata, "chunkIndex")
@@ -82,6 +88,11 @@ export async function processPDFDocument(
   options: DocumentProcessingOptions = {}
 ) {
   const data = await pdf(pdfBuffer);
+  if (!data.text || !data.text.trim()) {
+    throw new Error(
+      "PDF text extraction returned no readable text. Try a text-based PDF instead of an image-only scan."
+    );
+  }
   await processTextDocument(documentId, data.text, embeddingConfig, {
     ...options,
     sourceType: options.sourceType || "PDF",
