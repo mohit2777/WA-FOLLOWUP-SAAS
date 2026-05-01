@@ -13,7 +13,38 @@ type AgentChannel =
   | "WHATSAPP_FOLLOW_UP"
   | "VAPI_VOICE";
 
+export type SystemPromptLayer = {
+  id: string;
+  title: string;
+  kind:
+    | "base_prompt"
+    | "business_profile"
+    | "channel_rules"
+    | "capability_policy"
+    | "strict_rules";
+  content: string;
+};
+
 export function composeChannelSystemPrompt(input: {
+  channel: AgentChannel;
+  basePrompt: string;
+  workspaceName: string;
+  businessProfile: WorkspaceBusinessProfile;
+  agentArchitecture?: WorkspaceAgentArchitecture;
+}) {
+  return buildChannelSystemPromptLayers(input)
+    .flatMap((layer, index) => {
+      const heading = `${layer.title.toUpperCase()}:`;
+      if (index === 0) {
+        return [layer.content];
+      }
+
+      return ["", heading, layer.content];
+    })
+    .join("\n");
+}
+
+export function buildChannelSystemPromptLayers(input: {
   channel: AgentChannel;
   basePrompt: string;
   workspaceName: string;
@@ -31,30 +62,50 @@ export function composeChannelSystemPrompt(input: {
     input.workspaceName,
     input.businessProfile
   );
-
   const channelSection = buildChannelOverlay(input.channel);
   const capabilitySection = buildCapabilitySection(
     input.channel,
     input.agentArchitecture
   );
 
-  return [
-    renderedBasePrompt,
-    "",
-    "WORKSPACE BUSINESS PROFILE:",
-    businessSection,
-    "",
-    "CHANNEL-SPECIFIC RULES:",
-    channelSection,
-    "",
-    "LAYER CAPABILITIES AND TOOL POLICY:",
-    capabilitySection,
-    "",
-    "STRICT RULES:",
+  const strictRules = [
     "- Follow the workspace business profile when choosing tone, claims, booking behavior, and escalation behavior.",
     "- If a fact is missing from the business profile or knowledge base, do not invent it.",
     "- Use the lead timeline, lead memory, and temporal context to decide what to say next.",
   ].join("\n");
+
+  return [
+    {
+      id: "base-prompt",
+      title: "Base Prompt",
+      kind: "base_prompt",
+      content: renderedBasePrompt,
+    },
+    {
+      id: "business-profile",
+      title: "Workspace Business Profile",
+      kind: "business_profile",
+      content: businessSection,
+    },
+    {
+      id: "channel-rules",
+      title: "Channel-Specific Rules",
+      kind: "channel_rules",
+      content: channelSection,
+    },
+    {
+      id: "capability-policy",
+      title: "Layer Capabilities And Tool Policy",
+      kind: "capability_policy",
+      content: capabilitySection,
+    },
+    {
+      id: "strict-rules",
+      title: "Strict Rules",
+      kind: "strict_rules",
+      content: strictRules,
+    },
+  ] satisfies SystemPromptLayer[];
 }
 
 export function buildTemporalContextSection(input: {

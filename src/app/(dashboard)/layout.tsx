@@ -59,6 +59,7 @@ const navItems: NavItem[] = [
   { href: "/dashboard/sequences", label: "Sequences", icon: GitBranch, minimumRole: "ADMIN" as MemberRole },
   { href: "/dashboard/knowledge-base", label: "Knowledge Base", icon: BookOpen, minimumRole: "ADMIN" as MemberRole },
   { href: "/dashboard/assets", label: "Assets", icon: ImageIcon, minimumRole: "ADMIN" as MemberRole },
+  { href: "/dashboard/agents", label: "Agents", icon: FileSearch, minimumRole: "ADMIN" as MemberRole },
   { href: "/dashboard/prompt-preview", label: "Prompt Preview", icon: FileSearch, minimumRole: "ADMIN" as MemberRole },
   { href: "/dashboard/bookings", label: "Bookings", icon: Calendar, minimumRole: "MEMBER" as MemberRole },
   { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3, minimumRole: "MEMBER" as MemberRole },

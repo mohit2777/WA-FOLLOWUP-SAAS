@@ -514,50 +514,57 @@ export function buildVoicePromptTemplate(
   businessProfile: ReturnType<typeof getWorkspaceBusinessProfile>,
   agentArchitecture?: ReturnType<typeof getWorkspaceAgentArchitecture>
 ) {
+  return composeChannelSystemPrompt({
+    channel: "VAPI_VOICE",
+    basePrompt: buildVoiceBasePromptTemplate(config, agentArchitecture),
+    workspaceName,
+    businessProfile,
+    agentArchitecture,
+  });
+}
+
+export function buildVoiceBasePromptTemplate(
+  config: VapiConfigShape,
+  agentArchitecture?: ReturnType<typeof getWorkspaceAgentArchitecture>
+) {
   const basePrompt =
     config.systemPrompt?.trim() ||
     "You are the AI voice agent for {{workspaceName}}. Your job is to answer accurately, qualify intent, and help the caller move to the next useful step.";
   const toolRules = buildVoiceToolRules(agentArchitecture);
 
-  return composeChannelSystemPrompt({
-    channel: "VAPI_VOICE",
-    basePrompt: [
-      basePrompt,
-      "",
-      "Voice channel rules:",
-      "- Speak naturally, clearly, and briefly.",
-      "- Never invent pricing, policy, procedure, service, or booking details.",
-      ...toolRules,
-      "- If the caller is uninterested, wrap up politely.",
-      "- Confirm the next step before ending the call.",
-      "",
-      "Available knowledge labels:",
-      "{{knowledgeCatalog}}",
-      "",
-      "Lead context:",
-      "- Name: {{leadName}}",
-      "- Company: {{leadCompany}}",
-      "- Phone: {{leadPhone}}",
-      "- Email: {{leadEmail}}",
-      "- Status: {{leadStatus}}",
-      "- Score: {{leadScore}}/100",
-      "- Tags: {{leadTags}}",
-      "",
-      "Temporal context:",
-      "- Current datetime: {{currentDateTime}}",
-      "- Last inbound at: {{lastInboundAt}}",
-      "- Last outbound at: {{lastOutboundAt}}",
-      "- Last call at: {{lastCallAt}}",
-      "- Last call outcome: {{lastCallOutcome}}",
-      "- Suggested next step: {{nextBestAction}}",
-      "",
-      "Recent WhatsApp and prior voice context:",
-      "{{conversationSummary}}",
-    ].join("\n"),
-    workspaceName,
-    businessProfile,
-    agentArchitecture,
-  });
+  return [
+    basePrompt,
+    "",
+    "Voice channel rules:",
+    "- Speak naturally, clearly, and briefly.",
+    "- Never invent pricing, policy, procedure, service, or booking details.",
+    ...toolRules,
+    "- If the caller is uninterested, wrap up politely.",
+    "- Confirm the next step before ending the call.",
+    "",
+    "Available knowledge labels:",
+    "{{knowledgeCatalog}}",
+    "",
+    "Lead context:",
+    "- Name: {{leadName}}",
+    "- Company: {{leadCompany}}",
+    "- Phone: {{leadPhone}}",
+    "- Email: {{leadEmail}}",
+    "- Status: {{leadStatus}}",
+    "- Score: {{leadScore}}/100",
+    "- Tags: {{leadTags}}",
+    "",
+    "Temporal context:",
+    "- Current datetime: {{currentDateTime}}",
+    "- Last inbound at: {{lastInboundAt}}",
+    "- Last outbound at: {{lastOutboundAt}}",
+    "- Last call at: {{lastCallAt}}",
+    "- Last call outcome: {{lastCallOutcome}}",
+    "- Suggested next step: {{nextBestAction}}",
+    "",
+    "Recent WhatsApp and prior voice context:",
+    "{{conversationSummary}}",
+  ].join("\n");
 }
 
 async function createVapiAssistant(
@@ -881,7 +888,7 @@ function buildTranscriberConfig(config: VapiConfigShape) {
   return transcriber;
 }
 
-function buildVoiceToolRules(
+export function buildVoiceToolRules(
   architecture?: ReturnType<typeof getWorkspaceAgentArchitecture>
 ) {
   const rules: string[] = [];
