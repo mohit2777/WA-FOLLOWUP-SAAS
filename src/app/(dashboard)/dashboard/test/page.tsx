@@ -259,9 +259,16 @@ export default function TestSimulatorPage() {
       <div>
         <h1 className="text-2xl font-bold">Test Simulator</h1>
         <p className="mt-1 text-muted-foreground">
-          Run safe development-only WhatsApp, sequence, and Vapi simulations
-          before touching real client traffic.
+          Run protected WhatsApp, sequence, and Vapi simulations without
+          touching live inbound webhooks.
         </p>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+        Production-safe message, demo-conversation, call-lifecycle, and status
+        simulations are available for authorized admins. Advanced smoke-test
+        fixtures can stay gated separately when you want stricter production
+        control.
       </div>
 
       <div className="rounded-xl border border-border bg-card p-4">

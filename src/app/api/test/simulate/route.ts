@@ -7,6 +7,8 @@ import { POST as vapiRagToolPost } from "@/app/api/vapi/tools/rag/route";
 import { POST as vapiBookToolPost } from "@/app/api/vapi/tools/book/route";
 import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
 import { GET as sequenceCronGet } from "@/app/api/cron/sequences/route";
+import { getCurrentUser } from "@/lib/session";
+import { hasWorkspaceRole } from "@/lib/permissions";
 
 /**
  * Test simulation API — bypasses WhatsApp/Vapi external APIs and injects
@@ -36,22 +38,167 @@ import { GET as sequenceCronGet } from "@/app/api/cron/sequences/route";
  *    { "type": "check_status", "leadId" }
  */
 
-// Only allow in development
-function isDev() {
-  return process.env.NODE_ENV !== "production";
+type SimulationType =
+  | "whatsapp_message"
+  | "vapi_call"
+  | "demo_conversation"
+  | "full_customer_journey"
+  | "sequence_smoke_test"
+  | "check_status";
+
+type SimulatorActor = {
+  userId: string;
+  isSuperAdmin: boolean;
+};
+
+const ADVANCED_PRODUCTION_SIMULATION_TYPES = new Set<SimulationType>([
+  "full_customer_journey",
+  "sequence_smoke_test",
+]);
+
+function isProduction() {
+  return process.env.NODE_ENV === "production";
+}
+
+function isAdvancedProductionSimulationType(type: string): type is SimulationType {
+  return ADVANCED_PRODUCTION_SIMULATION_TYPES.has(type as SimulationType);
+}
+
+function isAdvancedProductionSimulationEnabled() {
+  return process.env.ENABLE_PRODUCTION_ADVANCED_SIMULATOR === "true";
+}
+
+async function requireSimulatorActor() {
+  const user = await getCurrentUser();
+  if (!user?.id) {
+    return null;
+  }
+
+  return {
+    userId: user.id,
+    isSuperAdmin: Boolean((user as any).isSuperAdmin),
+  } satisfies SimulatorActor;
+}
+
+async function resolveWorkspaceIdForAuthorization(body: {
+  workspaceId?: string;
+  leadId?: string;
+}) {
+  if (body.workspaceId) {
+    return String(body.workspaceId);
+  }
+
+  if (body.leadId) {
+    const lead = await prisma.lead.findUnique({
+      where: { id: String(body.leadId) },
+      select: { workspaceId: true },
+    });
+    return lead?.workspaceId || null;
+  }
+
+  return null;
+}
+
+async function assertSimulationAccess(
+  actor: SimulatorActor,
+  workspaceId: string
+) {
+  if (actor.isSuperAdmin) {
+    return true;
+  }
+
+  const membership = await prisma.workspaceMember.findUnique({
+    where: {
+      workspaceId_userId: {
+        workspaceId,
+        userId: actor.userId,
+      },
+    },
+    select: { role: true },
+  });
+
+  return hasWorkspaceRole(membership?.role, "ADMIN");
+}
+
+async function authorizeSimulationRequest(
+  actor: SimulatorActor,
+  type: string,
+  body: Record<string, unknown>
+) {
+  if (isProduction() && isAdvancedProductionSimulationType(type)) {
+    if (!isAdvancedProductionSimulationEnabled()) {
+      return NextResponse.json(
+        {
+          error:
+            "Advanced simulator flows are disabled in production. Basic WhatsApp, Vapi, and status simulations remain available.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+
+  const workspaceId = await resolveWorkspaceIdForAuthorization({
+    workspaceId:
+      typeof body.workspaceId === "string" ? String(body.workspaceId) : undefined,
+    leadId: typeof body.leadId === "string" ? String(body.leadId) : undefined,
+  });
+
+  if (isProduction() && !workspaceId && type !== "check_status") {
+    return NextResponse.json(
+      {
+        error:
+          "workspaceId is required for production simulator runs so access can be verified safely.",
+      },
+      { status: 400 }
+    );
+  }
+
+  if (workspaceId) {
+    const allowed = await assertSimulationAccess(actor, workspaceId);
+    if (!allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "You need admin access to the target workspace before using the protected simulator.",
+        },
+        { status: 403 }
+      );
+    }
+
+    body.workspaceId = workspaceId;
+  }
+
+  return null;
 }
 
 export async function POST(req: NextRequest) {
-  if (!isDev()) {
+  const actor = await requireSimulatorActor();
+  if (!actor) {
     return NextResponse.json(
-      { error: "Test endpoints are disabled in production" },
-      { status: 403 }
+      { error: "Authentication required" },
+      { status: 401 }
     );
   }
 
   try {
     const body = await req.json();
-    const { type } = body;
+    const { type } = body as { type?: string };
+
+    if (!type) {
+      return NextResponse.json(
+        { error: "Missing simulation type" },
+        { status: 400 }
+      );
+    }
+
+    const authorizationError = await authorizeSimulationRequest(
+      actor,
+      type,
+      body as Record<string, unknown>
+    );
+    if (authorizationError) {
+      return authorizationError;
+    }
 
     switch (type) {
       case "whatsapp_message":
