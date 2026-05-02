@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { handleIncomingMessage, startSequence } from "@/lib/services/pipeline";
 import { processTextDocument } from "@/lib/ai/rag";
 import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
+import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { POST as vapiRagToolPost } from "@/app/api/vapi/tools/rag/route";
 import { POST as vapiBookToolPost } from "@/app/api/vapi/tools/book/route";
 import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
@@ -234,7 +235,15 @@ async function getSimulatorDeliveryReadiness(workspaceId: string) {
   const [aiConfig, waConfig] = await Promise.all([
     prisma.aIConfig.findUnique({
       where: { workspaceId },
-      select: { apiKey: true },
+      select: {
+        provider: true,
+        apiKey: true,
+        model: true,
+        githubModelsAccessToken: true,
+        githubModelsRefreshTokenCiphertext: true,
+        githubModelsTokenExpiresAt: true,
+        githubModelsRefreshTokenExpiresAt: true,
+      },
     }),
     prisma.whatsAppConfig.findUnique({
       where: { workspaceId },
@@ -246,9 +255,10 @@ async function getSimulatorDeliveryReadiness(workspaceId: string) {
     }),
   ]);
 
-  const hasAIConfig = Boolean(
-    aiConfig?.apiKey && !aiConfig.apiKey.includes("PLACEHOLDER")
-  );
+  const runtimeAiConfig = aiConfig
+    ? await resolveChatConfig(workspaceId, aiConfig).catch(() => null)
+    : null;
+  const hasAIConfig = Boolean(runtimeAiConfig?.apiKey);
   const hasWhatsAppConfig = Boolean(
     waConfig?.isActive && waConfig.accessToken && waConfig.phoneNumberId
   );
@@ -260,7 +270,7 @@ async function getSimulatorDeliveryReadiness(workspaceId: string) {
   let pipelineError: string | null = null;
   if (!hasAIConfig) {
     pipelineError =
-      "No AI config found. Configure an LLM provider in Settings -> AI / LLM.";
+      "No usable AI runtime was resolved. Configure the workspace provider in Settings -> AI, connect GitHub Models, or provide the matching provider env key.";
   } else if (!hasWhatsAppConfig) {
     pipelineError =
       "No active WhatsApp configuration found for this workspace.";
@@ -387,7 +397,7 @@ async function handleWhatsAppSimulation(body: {
         : pipelineError || "Message saved, but the AI pipeline did not complete.",
       note: pipelineTriggered
         ? "Message saved and the outbound WhatsApp reply was triggered."
-        : "Message saved but NO AI config found. Configure an LLM provider in Settings → AI / LLM to enable auto-qualification.",
+        : "Message saved, but no usable AI runtime was resolved for the configured provider.",
     },
   });
 }
@@ -738,13 +748,13 @@ async function handleDemoConversation(body: {
           "One or more outbound WhatsApp replies did not run.",
       note: hasAIConfig
         ? `All ${results.length} messages saved & AI pipeline triggered. The AI will process each message and respond.`
-        : `Messages saved but NO AI config found. Configure an LLM provider in Settings → AI / LLM to enable auto-qualification. Messages are visible in the Conversations page.`,
+        : `Messages saved, but no usable AI runtime was resolved for the configured provider. Messages are visible in the Conversations page.`,
       nextSteps: [
         "Visit /dashboard/conversations to see the conversation",
         "Visit /dashboard/leads to see lead qualification updates",
         hasAIConfig
           ? "AI pipeline is processing messages in the background"
-          : "Configure AI settings first, then re-run simulation",
+          : "Verify the workspace provider, connected GitHub Models session, or matching provider env key, then re-run simulation",
       ],
     },
   });

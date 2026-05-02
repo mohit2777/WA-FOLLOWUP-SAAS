@@ -147,6 +147,14 @@ export async function GET() {
   }
 
   const { whatsappConfig, vapiConfig, aiConfig, ...workspaceBase } = workspace;
+  const [resolvedChatConfig, resolvedEmbeddingConfig] = await Promise.all([
+    aiConfig
+      ? resolveChatConfig(membership.workspaceId, aiConfig).catch(() => null)
+      : Promise.resolve(null),
+    aiConfig
+      ? resolveEmbeddingConfig(membership.workspaceId, aiConfig).catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
   return NextResponse.json({
     ...workspaceBase,
@@ -188,16 +196,8 @@ export async function GET() {
           chatSystemPrompt: aiConfig.chatSystemPrompt,
           followUpPrompt: aiConfig.followUpPrompt,
           qualificationCriteria: aiConfig.qualificationCriteria,
-          hasApiKey: Boolean(
-            aiConfig.apiKey ||
-              (aiConfig.provider === "GITHUB" &&
-                aiConfig.githubModelsAccessToken)
-          ),
-          hasEmbeddingApiKey: Boolean(
-            aiConfig.embeddingApiKey ||
-              (aiConfig.embeddingProvider === "GITHUB" &&
-                aiConfig.githubModelsAccessToken)
-          ),
+          hasApiKey: Boolean(resolvedChatConfig?.apiKey),
+          hasEmbeddingApiKey: Boolean(resolvedEmbeddingConfig?.apiKey),
         }
       : null,
     aiConnection: {
