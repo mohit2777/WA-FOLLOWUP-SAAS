@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { isNonProduction } from "@/lib/mock-mode";
+import { createLogger } from "@/lib/logging";
 import {
   decryptGitHubRefreshToken,
   encryptGitHubRefreshToken,
@@ -31,6 +32,8 @@ const DEFAULT_CHAT_MODEL_BY_PROVIDER: Record<LLMProvider, string> = {
   OPENROUTER: "openai/gpt-5-mini",
 };
 
+const logger = createLogger({ component: "chatRuntimeConfig" });
+
 function trimOrNull(value: unknown) {
   if (typeof value !== "string") {
     return null;
@@ -51,6 +54,39 @@ function normalizeChatProvider(value: unknown): LLMProvider {
   }
 
   return "OPENAI";
+}
+
+function getChatEnvApiKey(provider: LLMProvider) {
+  switch (provider) {
+    case "ANTHROPIC":
+      return trimOrNull(process.env.ANTHROPIC_API_KEY);
+    case "GEMINI":
+      return (
+        trimOrNull(process.env.GEMINI_API_KEY) ||
+        trimOrNull(process.env.GOOGLE_API_KEY)
+      );
+    case "OPENROUTER":
+      return trimOrNull(process.env.OPENROUTER_API_KEY);
+    case "OPENAI":
+      return trimOrNull(process.env.OPENAI_API_KEY);
+    default:
+      return null;
+  }
+}
+
+function getChatEnvLabel(provider: LLMProvider) {
+  switch (provider) {
+    case "ANTHROPIC":
+      return "ANTHROPIC_API_KEY";
+    case "GEMINI":
+      return "GEMINI_API_KEY or GOOGLE_API_KEY";
+    case "OPENROUTER":
+      return "OPENROUTER_API_KEY";
+    case "OPENAI":
+      return "OPENAI_API_KEY";
+    default:
+      return "provider-specific API key";
+  }
 }
 
 function hasGitHubRuntimeFields(config: AIConfigRuntimeShape) {
@@ -114,6 +150,18 @@ export async function resolveChatConfig(
       "chat"
     );
 
+    logger.info("resolveChatConfig.resolved", {
+      workspaceId,
+      provider,
+      model,
+      keySource: "github_models_connection_or_token",
+      hasStoredApiKey: Boolean(trimOrNull(config?.apiKey)),
+      hasGitHubAccessToken: Boolean(trimOrNull(config?.githubModelsAccessToken)),
+      hasGitHubRefreshToken: Boolean(
+        trimOrNull(config?.githubModelsRefreshTokenCiphertext)
+      ),
+    });
+
     return {
       provider,
       apiKey,
@@ -121,13 +169,33 @@ export async function resolveChatConfig(
     };
   }
 
+  const workspaceApiKey = trimOrNull(config?.apiKey);
+  const envApiKey = getChatEnvApiKey(provider);
   const apiKey =
-    trimOrNull(config?.apiKey) ||
+    workspaceApiKey ||
+    envApiKey ||
     (isNonProduction() ? `mock_${provider.toLowerCase()}` : null);
+
+  logger.info("resolveChatConfig.resolved", {
+    workspaceId,
+    provider,
+    model,
+    keySource: workspaceApiKey
+      ? "workspace_ai_config"
+      : envApiKey
+        ? "environment"
+        : isNonProduction()
+          ? "mock"
+          : "missing",
+    hasStoredApiKey: Boolean(workspaceApiKey),
+    hasEnvApiKey: Boolean(envApiKey),
+  });
 
   if (!apiKey) {
     throw new Error(
-      `${provider} API credentials are required before this workspace can use chat completions.`
+      `${provider} API credentials are required before this workspace can use chat completions. Save a provider key in Settings -> AI or set ${getChatEnvLabel(
+        provider
+      )}.`
     );
   }
 
