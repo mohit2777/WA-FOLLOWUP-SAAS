@@ -637,54 +637,90 @@ function buildQualificationTools(
 ): AgentTransparencyPayload["tools"] {
   return [
     {
-      id: "qualification-kb-context",
-      name: "Knowledge Base Retrieval Context",
-      kind: "context_injection",
+      id: "qualification-kb-tool",
+      name: "lookupKnowledgeBase",
+      kind: "model_callable",
       availability: architecture.orchestration.useKnowledgeBase
         ? "enabled"
         : "disabled",
-      modelCallable: false,
+      modelCallable: true,
       description:
-        "RAG chunks are attached by server code before the LLM call. The model does not invoke a search tool itself.",
-      trigger: "buildUnifiedContext -> searchKnowledgeBase",
-      guardrail:
-        "Hard-gated by orchestration.useKnowledgeBase. The allowKnowledgeBaseLookup toggle is currently advisory only.",
+        "The WhatsApp agent can fetch grounded business facts from the workspace knowledge base during the chat instead of relying on pre-attached KB text.",
+      trigger: "Tool agent function call",
+      endpoint: "Internal tool registry -> searchKnowledgeBaseDetailed",
+      guardrail: "Only enabled when shared knowledge-base usage and the WhatsApp KB tool toggle are both on.",
     },
     {
-      id: "qualification-asset-selection",
-      name: "Business Asset Selection",
-      kind: "server_action",
+      id: "qualification-asset-tool",
+      name: "listBusinessAssets",
+      kind: "model_callable",
       availability: architecture.whatsappQualification.allowAssetSelection
         ? "enabled"
         : "disabled",
-      modelCallable: false,
+      modelCallable: true,
       description:
-        "The model may return an assetId in JSON. Server code decides whether to send the selected image.",
-      trigger: "qualification.assetId -> sendBusinessAssetMessage",
+        "The WhatsApp agent can inspect the active workspace image catalog before choosing which single image asset should accompany the reply.",
+      trigger: "Tool agent function call",
+      endpoint: "Internal tool registry -> listWorkspaceAssetCatalog",
     },
     {
-      id: "qualification-auto-booking",
-      name: "Auto Booking",
-      kind: "server_action",
+      id: "qualification-booking-tool",
+      name: "bookCustomerAppointment",
+      kind: "model_callable",
       availability: architecture.whatsappQualification.allowAutoBooking
         ? "enabled"
         : "disabled",
-      modelCallable: false,
+      modelCallable: true,
       description:
-        "If the model returns nextAction=BOOK_CALL, the orchestrator may create a booking through the calendar executor.",
-      trigger: "qualification.nextAction === BOOK_CALL",
+        "The WhatsApp agent can create a real booking through the calendar executor instead of merely proposing a call.",
+      trigger: "Tool agent function call",
+      endpoint: "Internal tool registry -> bookLeadUsingCalendar",
     },
     {
-      id: "qualification-sequence-enrollment",
-      name: "Follow-up Sequence Enrollment",
-      kind: "server_action",
+      id: "qualification-sequence-tool",
+      name: "enrollDefaultFollowUpSequence",
+      kind: "model_callable",
       availability: architecture.whatsappQualification.allowSequenceEnrollment
         ? "enabled"
         : "disabled",
+      modelCallable: true,
+      description:
+        "The WhatsApp agent can explicitly enroll an interested lead into the default follow-up sequence when nurture is the right next step.",
+      trigger: "Tool agent function call",
+      endpoint: "Internal tool registry -> enrollInDefaultSequence",
+    },
+    {
+      id: "qualification-handoff-tool",
+      name: "requestHumanHandoff",
+      kind: "model_callable",
+      availability: architecture.whatsappQualification.allowHumanHandoff
+        ? "enabled"
+        : "disabled",
+      modelCallable: true,
+      description:
+        "The WhatsApp agent can stop autonomous handling and hand the lead to a human when the conversation requires it.",
+      trigger: "Tool agent function call",
+      endpoint: "Internal tool registry -> requestHumanHandoff",
+    },
+    {
+      id: "qualification-finalizer-tool",
+      name: "finalizeConversationTurn",
+      kind: "model_callable",
+      availability: "enabled",
+      modelCallable: true,
+      description:
+        "Required terminal tool that returns the structured qualification result and the exact WhatsApp reply to send.",
+      trigger: "Tool agent terminal function call",
+    },
+    {
+      id: "qualification-lead-persistence",
+      name: "Lead State Persistence",
+      kind: "server_action",
+      availability: "enabled",
       modelCallable: false,
       description:
-        "Interested leads can be enrolled into the default follow-up sequence after the qualification response is parsed.",
-      trigger: "qualification.nextAction === FOLLOW_UP",
+        "After finalization, server code persists score, extracted facts, CRM-eligible status changes, outbound records, and automation state updates.",
+      trigger: "finalizeConversationTurn output -> lead update pipeline",
     },
     {
       id: "qualification-crm-sync",
@@ -695,20 +731,8 @@ function buildQualificationTools(
         : "disabled",
       modelCallable: false,
       description:
-        "Qualified outcomes can trigger CRM sync if CRM is configured and active for the workspace.",
-      trigger: "qualification.status === QUALIFIED",
-    },
-    {
-      id: "qualification-human-handoff",
-      name: "Human Handoff Policy",
-      kind: "policy_only",
-      availability: architecture.whatsappQualification.allowHumanHandoff
-        ? "enabled"
-        : "disabled",
-      modelCallable: false,
-      description:
-        "Controls whether disabled, blocked, or escalated flows can move the lead into handoff-required state.",
-      trigger: "server post-processing and architecture checks",
+        "Qualified outcomes can still trigger CRM sync after the tool agent finalizes, if CRM is configured and active for the workspace.",
+      trigger: "finalized qualification.status === QUALIFIED",
     },
   ];
 }

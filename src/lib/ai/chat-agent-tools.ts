@@ -1,0 +1,627 @@
+import { prisma } from "@/lib/db";
+import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
+import {
+  formatKnowledgeMatches,
+  searchKnowledgeBaseDetailed,
+} from "@/lib/ai/rag";
+import type {
+  AgentToolDefinition,
+  AgentToolExecutionOutcome,
+} from "@/lib/ai/chat-agent-types";
+import type { QualificationResult } from "@/lib/ai/qualify";
+import {
+  listWorkspaceAssetCatalog,
+} from "@/lib/business-assets";
+import { touchLeadAutomationState } from "@/lib/automation/jobs";
+import {
+  recordLeadTimelineEvent,
+  refreshLeadMemory,
+} from "@/lib/automation/memory";
+import { createLogger } from "@/lib/logging";
+import type { WorkspaceAgentArchitecture } from "@/lib/workspace-profile";
+
+const logger = createLogger({ component: "whatsAppChatAgentTools" });
+
+export type WhatsAppAgentFinalPayload = QualificationResult;
+
+export function createWhatsAppChatAgentTools(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  architecture: WorkspaceAgentArchitecture;
+  availableBusinessAssets: Array<{
+    id: string;
+    title: string;
+    description: string | null;
+    usageGuide: string | null;
+    tags: string[];
+  }>;
+}) {
+  const tools: AgentToolDefinition<WhatsAppAgentFinalPayload>[] = [];
+  const knownAssetIds = new Set(
+    input.availableBusinessAssets.map((asset) => asset.id)
+  );
+
+  if (
+    input.architecture.orchestration.useKnowledgeBase &&
+    input.architecture.whatsappQualification.allowKnowledgeBaseLookup
+  ) {
+    tools.push({
+      name: "lookupKnowledgeBase",
+      description:
+        "Retrieve grounded business facts from the workspace knowledge base before answering questions about pricing, projects, inventory, amenities, policies, procedures, timelines, or contact details. Use focused queries and optional label hints when the user asks for factual information. Do not guess when the answer should come from the knowledge base.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description:
+              "The exact customer question or a precise retrieval query phrased in natural language.",
+          },
+          labelHints: {
+            type: "array",
+            description:
+              "Optional document labels to narrow retrieval, such as Pricing, FAQ, Inventory, Policies, Process, or Contact.",
+            items: {
+              type: "string",
+            },
+          },
+          maxResults: {
+            type: "integer",
+            description:
+              "Optional number of relevant chunks to retrieve. Keep this small unless the question is broad.",
+          },
+        },
+        required: ["query"],
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const query = String(args.query || "").trim();
+        const labelHints = Array.isArray(args.labelHints)
+          ? args.labelHints.map((value) => String(value))
+          : [];
+        const maxResults = Math.max(
+          1,
+          Math.min(8, Number(args.maxResults) || 4)
+        );
+
+        if (!query) {
+          return {
+            result: {
+              matches: [],
+              context: "",
+              error: "A non-empty knowledge-base query is required.",
+            },
+          };
+        }
+
+        const embeddingConfig = await resolveEmbeddingConfig(input.workspaceId);
+        const matches = await searchKnowledgeBaseDetailed(
+          input.workspaceId,
+          query,
+          embeddingConfig,
+          {
+            labels: labelHints,
+            topK: maxResults,
+          }
+        );
+
+        return {
+          result: {
+            matches,
+            context: formatKnowledgeMatches(matches),
+          },
+        };
+      },
+    });
+  }
+
+  if (
+    input.architecture.orchestration.useBusinessAssets &&
+    input.architecture.whatsappQualification.allowAssetSelection
+  ) {
+    tools.push({
+      name: "listBusinessAssets",
+      description:
+        "Inspect the active workspace image assets before choosing a visual to send with the WhatsApp reply. Use this when a brochure image, project visual, or trust-building image would help the customer. Only select an asset ID that this tool returns.",
+      parameters: {
+        type: "object",
+        properties: {
+          tagHints: {
+            type: "array",
+            description:
+              "Optional tags or themes to filter by, such as brochure, kokapet, luxury, 3bhk, nri, or investment.",
+            items: {
+              type: "string",
+            },
+          },
+          maxResults: {
+            type: "integer",
+            description:
+              "Optional maximum number of assets to return. Keep this small.",
+          },
+        },
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const tagHints = Array.isArray(args.tagHints)
+          ? args.tagHints
+              .map((value) => String(value).trim().toLowerCase())
+              .filter(Boolean)
+          : [];
+        const maxResults = Math.max(
+          1,
+          Math.min(8, Number(args.maxResults) || 6)
+        );
+
+        const assets = await listWorkspaceAssetCatalog(input.workspaceId);
+        const filtered = assets.filter((asset) => {
+          if (tagHints.length === 0) {
+            return true;
+          }
+
+          const haystack = [
+            asset.title,
+            asset.description || "",
+            asset.usageGuide || "",
+            ...(asset.tags || []),
+          ]
+            .join(" ")
+            .toLowerCase();
+
+          return tagHints.some((hint) => haystack.includes(hint));
+        });
+
+        const selected = filtered.slice(0, maxResults).map((asset) => {
+          knownAssetIds.add(asset.id);
+          return {
+            id: asset.id,
+            title: asset.title,
+            description: asset.description,
+            usageGuide: asset.usageGuide,
+            tags: asset.tags,
+          };
+        });
+
+        return {
+          result: {
+            assets: selected,
+          },
+        };
+      },
+    });
+  }
+
+  if (input.architecture.whatsappQualification.allowAutoBooking) {
+    tools.push({
+      name: "bookCustomerAppointment",
+      description:
+        "Create a real booking using the workspace calendar integration when the lead clearly agrees to book and you have enough information to proceed. Use this instead of merely promising that someone will schedule later. If booking fails, explain that in the final response rather than inventing success.",
+      parameters: {
+        type: "object",
+        properties: {
+          preferredDate: {
+            type: "string",
+            description:
+              "Optional preferred date in YYYY-MM-DD format if the lead stated one.",
+          },
+          preferredTimeWindow: {
+            type: "string",
+            enum: ["morning", "afternoon", "evening", "anytime"],
+            description:
+              "Optional preferred time window if the lead gave one.",
+          },
+          attendeeName: {
+            type: "string",
+            description:
+              "Optional name to use for the booking if collected in the conversation.",
+          },
+          attendeeEmail: {
+            type: "string",
+            description:
+              "Optional attendee email address if collected in the conversation.",
+          },
+          notes: {
+            type: "string",
+            description:
+              "Optional short notes that should be stored with the booking.",
+          },
+        },
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const { bookLeadUsingCalendar } = await import(
+          "@/lib/services/pipeline"
+        );
+
+        const bookingResult = await bookLeadUsingCalendar({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          attendeeName:
+            typeof args.attendeeName === "string"
+              ? args.attendeeName
+              : undefined,
+          attendeeEmail:
+            typeof args.attendeeEmail === "string"
+              ? args.attendeeEmail
+              : undefined,
+          preferredDate:
+            typeof args.preferredDate === "string"
+              ? args.preferredDate
+              : undefined,
+          preferredTimeWindow:
+            typeof args.preferredTimeWindow === "string"
+              ? args.preferredTimeWindow
+              : undefined,
+          notes: typeof args.notes === "string" ? args.notes : undefined,
+          source: "WHATSAPP",
+        });
+
+        return {
+          result: {
+            success: bookingResult.success,
+            alreadyBooked: bookingResult.alreadyBooked || false,
+            booking: bookingResult.booking
+              ? {
+                  id: bookingResult.booking.id,
+                  startTime: bookingResult.booking.startTime,
+                  endTime: bookingResult.booking.endTime,
+                  meetingLink: bookingResult.booking.meetingLink,
+                }
+              : null,
+            message:
+              bookingResult.success && bookingResult.booking
+                ? `Booked for ${bookingResult.booking.startTime.toISOString()}${
+                    bookingResult.booking.meetingLink
+                      ? ` with link ${bookingResult.booking.meetingLink}`
+                      : ""
+                  }.`
+                : bookingResult.reason ||
+                  "Booking could not be completed right now.",
+          },
+        };
+      },
+    });
+  }
+
+  if (input.architecture.whatsappQualification.allowHumanHandoff) {
+    tools.push({
+      name: "requestHumanHandoff",
+      description:
+        "Escalate to a human when the lead explicitly asks for a person, when compliance risk appears, when the AI should stop autonomous handling, or when a premium lead should be personally handled. This disables AI on the conversation and records the reason for operators.",
+      parameters: {
+        type: "object",
+        properties: {
+          reason: {
+            type: "string",
+            enum: [
+              "customer_requested_human",
+              "low_confidence",
+              "compliance_risk",
+              "high_value_lead",
+              "other",
+            ],
+            description: "Why the conversation should be handed to a human.",
+          },
+          note: {
+            type: "string",
+            description:
+              "Optional short note for the human teammate about what to do next.",
+          },
+        },
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const reason =
+          typeof args.reason === "string"
+            ? args.reason
+            : "customer_requested_human";
+        const note = typeof args.note === "string" ? args.note.trim() : "";
+        const handoffReason = mapHandoffReason(reason);
+
+        await prisma.conversation.update({
+          where: { id: input.conversationId },
+          data: { isAiEnabled: false },
+        });
+
+        await touchLeadAutomationState({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          status: "HANDOFF_REQUIRED",
+          patch: {
+            handoffReason,
+            replyRequired: false,
+            lastAiDecision: {
+              source: "whatsapp_tool_agent",
+              tool: "requestHumanHandoff",
+              reason,
+              note: note || null,
+            },
+          },
+        });
+
+        await recordLeadTimelineEvent({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          type: "HANDOFF_CHANGED",
+          source: "WHATSAPP_TOOL_AGENT",
+          summary: note
+            ? `WhatsApp agent requested human handoff: ${note}`
+            : `WhatsApp agent requested human handoff (${reason}).`,
+          conversationId: input.conversationId,
+          details: {
+            reason,
+            handoffReason,
+            note: note || null,
+          },
+        });
+
+        await refreshLeadMemory({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          mode: "light",
+        });
+
+        return {
+          result: {
+            success: true,
+            handoffReason,
+            message: "Human handoff requested successfully.",
+          },
+        };
+      },
+    });
+  }
+
+  if (input.architecture.whatsappQualification.allowSequenceEnrollment) {
+    tools.push({
+      name: "enrollDefaultFollowUpSequence",
+      description:
+        "Enroll the lead into the default follow-up sequence when ongoing nurturing is the right next step and immediate booking is not. Use this after the lead shows interest but still needs later follow-up. Do not call it if the lead is not interested or if a human handoff is already the better path.",
+      parameters: {
+        type: "object",
+        properties: {
+          reason: {
+            type: "string",
+            description:
+              "Short explanation for why the lead should enter the follow-up sequence.",
+          },
+        },
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const { enrollInDefaultSequence } = await import(
+          "@/lib/services/pipeline"
+        );
+        const enrollment = await enrollInDefaultSequence(
+          input.workspaceId,
+          input.leadId
+        );
+
+        logger.info("createWhatsAppChatAgentTools.sequenceEnrolled", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          reason: typeof args.reason === "string" ? args.reason : null,
+          sequenceId: enrollment?.sequenceId || null,
+          enrollmentId: enrollment?.enrollmentId || null,
+        });
+
+        return {
+          result: {
+            success: Boolean(enrollment),
+            sequenceId: enrollment?.sequenceId || null,
+            enrollmentId: enrollment?.enrollmentId || null,
+            message: enrollment
+              ? "Lead enrolled into the default follow-up sequence."
+              : "No active default sequence is configured for this workspace.",
+          },
+        };
+      },
+    });
+  }
+
+  tools.push({
+    name: "finalizeConversationTurn",
+    description:
+      "Finish the WhatsApp turn after you have used any needed tools. You must call this exactly once for every inbound message. Put the exact outbound WhatsApp reply in suggestedResponse, include the qualification result fields, and only set assetId to a value returned by listBusinessAssets or one already present in the workspace asset catalog.",
+    parameters: {
+      type: "object",
+      properties: {
+        score: {
+          type: "integer",
+          description: "Lead score from 0 to 100.",
+        },
+        status: {
+          type: "string",
+          enum: [
+            "QUALIFIED",
+            "INTERESTED",
+            "NOT_INTERESTED",
+            "NEEDS_MORE_INFO",
+          ],
+          description:
+            "The conversational qualification status for this turn.",
+        },
+        reasoning: {
+          type: "string",
+          description:
+            "Brief internal reasoning for why this status and next action were chosen.",
+        },
+        extractedInfo: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            email: { type: "string" },
+            company: { type: "string" },
+            budget: { type: "string" },
+            timeline: { type: "string" },
+            needs: {
+              type: "array",
+              items: { type: "string" },
+            },
+            objections: {
+              type: "array",
+              items: { type: "string" },
+            },
+          },
+          additionalProperties: false,
+        },
+        nextAction: {
+          type: "string",
+          enum: ["BOOK_CALL", "FOLLOW_UP", "DISQUALIFY", "ASK_MORE"],
+          description:
+            "The next business action implied by the conversation.",
+        },
+        suggestedResponse: {
+          type: "string",
+          description:
+            "The exact WhatsApp reply to send to the lead right now.",
+        },
+        assetId: {
+          type: "string",
+          description:
+            "Optional asset ID to send with the reply. Use null or omit if no image should be sent.",
+        },
+      },
+      required: [
+        "score",
+        "status",
+        "reasoning",
+        "extractedInfo",
+        "nextAction",
+        "suggestedResponse",
+      ],
+      additionalProperties: false,
+    },
+    execute: async (args) => {
+      const finalPayload = normalizeFinalPayload(args, knownAssetIds);
+      return {
+        result: {
+          accepted: true,
+          status: finalPayload.status,
+          nextAction: finalPayload.nextAction,
+          assetId: finalPayload.assetId || null,
+        },
+        stop: true,
+        finalPayload,
+      } satisfies AgentToolExecutionOutcome<WhatsAppAgentFinalPayload>;
+    },
+  });
+
+  return tools;
+}
+
+function normalizeFinalPayload(
+  args: Record<string, unknown>,
+  knownAssetIds: Set<string>
+): WhatsAppAgentFinalPayload {
+  const status = normalizeStatus(args.status);
+  const nextAction = normalizeNextAction(args.nextAction);
+  const suggestedResponse = String(args.suggestedResponse || "").trim();
+  const extractedInfo = normalizeExtractedInfo(args.extractedInfo);
+  const assetId =
+    typeof args.assetId === "string" && knownAssetIds.has(args.assetId)
+      ? args.assetId
+      : null;
+
+  return {
+    score: clampScore(args.score),
+    status,
+    reasoning: String(args.reasoning || "Tool agent finalization").trim(),
+    extractedInfo,
+    nextAction,
+    suggestedResponse:
+      suggestedResponse ||
+      "Thanks for your message. Could you share a little more so I can help properly?",
+    assetId,
+  };
+}
+
+function normalizeExtractedInfo(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+
+  const record = value as Record<string, unknown>;
+  const extractedInfo: WhatsAppAgentFinalPayload["extractedInfo"] = {};
+
+  if (typeof record.name === "string" && record.name.trim()) {
+    extractedInfo.name = record.name.trim();
+  }
+  if (typeof record.email === "string" && record.email.trim()) {
+    extractedInfo.email = record.email.trim();
+  }
+  if (typeof record.company === "string" && record.company.trim()) {
+    extractedInfo.company = record.company.trim();
+  }
+  if (typeof record.budget === "string" && record.budget.trim()) {
+    extractedInfo.budget = record.budget.trim();
+  }
+  if (typeof record.timeline === "string" && record.timeline.trim()) {
+    extractedInfo.timeline = record.timeline.trim();
+  }
+  if (Array.isArray(record.needs)) {
+    extractedInfo.needs = record.needs
+      .map((entry) => String(entry).trim())
+      .filter(Boolean);
+  }
+  if (Array.isArray(record.objections)) {
+    extractedInfo.objections = record.objections
+      .map((entry) => String(entry).trim())
+      .filter(Boolean);
+  }
+
+  return extractedInfo;
+}
+
+function normalizeStatus(value: unknown): WhatsAppAgentFinalPayload["status"] {
+  const normalized = String(value || "").toUpperCase();
+  if (
+    normalized === "QUALIFIED" ||
+    normalized === "INTERESTED" ||
+    normalized === "NOT_INTERESTED"
+  ) {
+    return normalized;
+  }
+
+  return "NEEDS_MORE_INFO";
+}
+
+function normalizeNextAction(
+  value: unknown
+): WhatsAppAgentFinalPayload["nextAction"] {
+  const normalized = String(value || "").toUpperCase();
+  if (
+    normalized === "BOOK_CALL" ||
+    normalized === "FOLLOW_UP" ||
+    normalized === "DISQUALIFY"
+  ) {
+    return normalized;
+  }
+
+  return "ASK_MORE";
+}
+
+function clampScore(value: unknown) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return 50;
+  }
+
+  return Math.max(0, Math.min(100, Math.round(numeric)));
+}
+
+function mapHandoffReason(reason: string) {
+  switch (reason) {
+    case "low_confidence":
+      return "LOW_CONFIDENCE";
+    case "compliance_risk":
+      return "COMPLIANCE_RISK";
+    case "high_value_lead":
+      return "HIGH_VALUE_LEAD";
+    case "customer_requested_human":
+      return "CUSTOMER_REQUESTED_HUMAN";
+    default:
+      return "LOW_CONFIDENCE";
+  }
+}

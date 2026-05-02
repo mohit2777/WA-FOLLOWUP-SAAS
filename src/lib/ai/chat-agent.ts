@@ -1,0 +1,671 @@
+import Anthropic from "@anthropic-ai/sdk";
+import {
+  FunctionCallingMode,
+  GoogleGenerativeAI,
+  SchemaType,
+} from "@google/generative-ai";
+import OpenAI from "openai";
+
+import type {
+  AgentConversationMessage,
+  AgentToolDefinition,
+  AgentToolExecutionRecord,
+  ToolAgentRunInput,
+  ToolAgentRunResult,
+  ToolJsonSchema,
+} from "@/lib/ai/chat-agent-types";
+import type { LLMProvider } from "@/lib/ai/llm";
+import { createLogger } from "@/lib/logging";
+import { shouldUseMockService } from "@/lib/mock-mode";
+
+const logger = createLogger({ component: "toolChatAgent" });
+
+export async function runToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const timer = logger.startTimer("runToolAgent", {
+    provider: input.provider,
+    model: input.model,
+    toolCount: input.tools.length,
+    conversationLength: input.conversationHistory.length,
+  });
+
+  try {
+    const result = shouldUseMockService(input.apiKey)
+      ? await runMockToolAgent(input)
+      : await runProviderToolAgent(input);
+
+    timer.success({
+      provider: result.provider,
+      model: result.model,
+      executedToolCount: result.executedTools.length,
+      finalTextLength: result.finalText.length,
+    });
+    return result;
+  } catch (error) {
+    timer.fail(error, {
+      provider: input.provider,
+      model: input.model,
+      toolNames: input.tools.map((tool) => tool.name),
+    });
+    throw error;
+  }
+}
+
+async function runProviderToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+) {
+  switch (input.provider) {
+    case "OPENAI":
+    case "OPENROUTER":
+    case "GITHUB":
+      return runOpenAICompatibleToolAgent(input);
+    case "ANTHROPIC":
+      return runAnthropicToolAgent(input);
+    case "GEMINI":
+      return runGeminiToolAgent(input);
+    default:
+      throw new Error(`Unsupported tool agent provider: ${input.provider}`);
+  }
+}
+
+async function runOpenAICompatibleToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const client = createOpenAICompatibleClient(input.provider, input.apiKey);
+  const messages: Array<Record<string, unknown>> = [
+    { role: "system", content: input.systemPrompt },
+    ...input.conversationHistory.map((message) => ({
+      role: message.role,
+      content: message.content,
+    })),
+  ];
+  const tools = input.tools.map((tool) => ({
+    type: "function" as const,
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters,
+    },
+  }));
+  const executedTools: AgentToolExecutionRecord[] = [];
+  let lastAssistantText = "";
+
+  for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
+    const response = await client.chat.completions.create({
+      model: input.model,
+      messages: messages as any,
+      tools,
+      tool_choice: "auto",
+      parallel_tool_calls: true,
+      temperature: input.temperature ?? 0.2,
+    });
+
+    const assistantMessage = response.choices[0]?.message;
+    const assistantText = readOpenAIMessageContent(assistantMessage?.content);
+    if (assistantText) {
+      lastAssistantText = assistantText;
+    }
+
+    const toolCalls = assistantMessage?.tool_calls || [];
+    if (toolCalls.length === 0) {
+      return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+    }
+
+    messages.push({
+      role: "assistant",
+      content: assistantMessage?.content || "",
+      tool_calls: toolCalls as any,
+    });
+
+    for (const toolCall of toolCalls) {
+      const args = safeParseToolArguments(toolCall.function?.arguments);
+      const execution = await executeTool(
+        input.tools,
+        toolCall.function?.name || "",
+        args,
+        executedTools
+      );
+
+      if (execution.stop) {
+        const finalPayload = requireFinalPayload(execution.finalPayload, toolCall.function?.name || "");
+        return buildFinalAgentResult(
+          input,
+          executedTools,
+          finalPayload,
+          extractSuggestedResponse(finalPayload) || lastAssistantText
+        );
+      }
+
+      messages.push({
+        role: "tool",
+        tool_call_id: toolCall.id,
+        content: JSON.stringify(execution.result),
+      });
+    }
+  }
+
+  return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+}
+
+async function runAnthropicToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const client = new Anthropic({ apiKey: input.apiKey });
+  const messages = input.conversationHistory.map((message) => ({
+    role: message.role === "assistant" ? "assistant" : "user",
+    content: message.content,
+  }));
+  const tools = input.tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: tool.parameters,
+  }));
+  const executedTools: AgentToolExecutionRecord[] = [];
+  let lastAssistantText = "";
+
+  for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
+    const response = await client.messages.create({
+      model: input.model,
+      system: input.systemPrompt,
+      messages: messages as any,
+      tools: tools as any,
+      max_tokens: 1400,
+      temperature: input.temperature ?? 0.2,
+    });
+
+    const responseBlocks = response.content || [];
+    const toolUses = responseBlocks.filter((block) => block.type === "tool_use");
+    const text = responseBlocks
+      .filter((block) => block.type === "text")
+      .map((block) => block.text)
+      .join("\n")
+      .trim();
+
+    if (text) {
+      lastAssistantText = text;
+    }
+
+    if (toolUses.length === 0) {
+      return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+    }
+
+    messages.push({
+      role: "assistant",
+      content: responseBlocks as any,
+    });
+
+    const toolResults: Array<Record<string, unknown>> = [];
+    for (const toolUse of toolUses) {
+      const args = safeObject(toolUse.input);
+      const execution = await executeTool(
+        input.tools,
+        toolUse.name,
+        args,
+        executedTools
+      );
+
+      if (execution.stop) {
+        const finalPayload = requireFinalPayload(execution.finalPayload, toolUse.name);
+        return buildFinalAgentResult(
+          input,
+          executedTools,
+          finalPayload,
+          extractSuggestedResponse(finalPayload) || lastAssistantText
+        );
+      }
+
+      toolResults.push({
+        type: "tool_result",
+        tool_use_id: toolUse.id,
+        content: JSON.stringify(execution.result),
+      });
+    }
+
+    messages.push({
+      role: "user",
+      content: toolResults as any,
+    });
+  }
+
+  return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+}
+
+async function runGeminiToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const genAI = new GoogleGenerativeAI(input.apiKey);
+  const model = genAI.getGenerativeModel({ model: input.model });
+  const history = input.conversationHistory.map((message) => ({
+    role: message.role === "assistant" ? "model" : "user",
+    parts: [{ text: message.content }],
+  }));
+  const lastMessage = history.pop();
+  const currentRequest =
+    lastMessage?.role === "user"
+      ? lastMessage.parts
+      : [{ text: lastMessage?.parts?.[0]?.text || "Continue the conversation." }];
+
+  const chat = model.startChat({
+    history,
+    tools: [
+      {
+        functionDeclarations: input.tools.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          parameters: toGeminiSchema(tool.parameters),
+        })) as any,
+      },
+    ],
+    toolConfig: {
+      functionCallingConfig: {
+        mode: FunctionCallingMode.AUTO,
+      },
+    },
+    systemInstruction: input.systemPrompt,
+    generationConfig: {
+      temperature: input.temperature ?? 0.2,
+    },
+  });
+
+  const executedTools: AgentToolExecutionRecord[] = [];
+  let pendingRequest: Array<Record<string, unknown>> = currentRequest as Array<
+    Record<string, unknown>
+  >;
+  let lastAssistantText = "";
+
+  for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
+    const result = await chat.sendMessage(pendingRequest as any);
+    const response = result.response;
+    const functionCalls = response.functionCalls() || [];
+    const text = response.text().trim();
+
+    if (text) {
+      lastAssistantText = text;
+    }
+
+    if (functionCalls.length === 0) {
+      return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+    }
+
+    const functionResponses: Array<Record<string, unknown>> = [];
+
+    for (const functionCall of functionCalls) {
+      const execution = await executeTool(
+        input.tools,
+        functionCall.name || "",
+        safeObject(functionCall.args),
+        executedTools
+      );
+
+      if (execution.stop) {
+        const finalPayload = requireFinalPayload(
+          execution.finalPayload,
+          functionCall.name || ""
+        );
+        return buildFinalAgentResult(
+          input,
+          executedTools,
+          finalPayload,
+          extractSuggestedResponse(finalPayload) || lastAssistantText
+        );
+      }
+
+      functionResponses.push({
+        functionResponse: {
+          name: functionCall.name,
+          response: safeObject(execution.result),
+        },
+      });
+    }
+
+    pendingRequest = functionResponses;
+  }
+
+  return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+}
+
+async function runMockToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const mockExecutedTools: AgentToolExecutionRecord[] = [];
+  const mockLatestUserMessage =
+    [...input.conversationHistory]
+      .reverse()
+      .find((message) => message.role === "user")
+      ?.content || "";
+  let mockFallbackText = mockLatestUserMessage
+    ? `Thanks for the message. I'm checking the right details for "${mockLatestUserMessage}" and will help from there.`
+    : "Thanks for the message. I'm here and ready to help.";
+  let mockReasoning = "Mock tool agent fallback response.";
+
+  const mockKbTool = input.tools.find(
+    (tool) => tool.name === "lookupKnowledgeBase"
+  );
+  if (mockKbTool && looksLikeKnowledgeQuestion(mockLatestUserMessage)) {
+    const mockExecution = await executeTool(
+      input.tools,
+      "lookupKnowledgeBase",
+      { query: mockLatestUserMessage, maxResults: 3 },
+      mockExecutedTools
+    );
+    const mockContext =
+      safeObject(mockExecution.result).context &&
+      typeof safeObject(mockExecution.result).context === "string"
+        ? String(safeObject(mockExecution.result).context)
+        : "";
+
+    if (mockContext.trim()) {
+      mockFallbackText = `${summarizeKnowledgeContext(
+        mockContext
+      )} If you'd like, I can narrow this down further based on your budget or preferred location.`;
+      mockReasoning =
+        "Mock tool agent answered the user's factual question from the knowledge base.";
+    }
+  }
+
+  const mockFinalizeTool = input.tools.find(
+    (tool) => tool.name === "finalizeConversationTurn"
+  );
+  if (mockFinalizeTool) {
+    const mockFinalExecution = await executeTool(
+      input.tools,
+      "finalizeConversationTurn",
+      {
+        score: 50,
+        status: "NEEDS_MORE_INFO",
+        reasoning: mockReasoning,
+        extractedInfo: {},
+        nextAction: "ASK_MORE",
+        suggestedResponse: mockFallbackText,
+        assetId: null,
+      },
+      mockExecutedTools
+    );
+
+    if (mockFinalExecution.stop) {
+      const mockFinalPayload = requireFinalPayload(
+        mockFinalExecution.finalPayload,
+        "finalizeConversationTurn"
+      );
+      return buildFinalAgentResult(
+        input,
+        mockExecutedTools,
+        mockFinalPayload,
+        extractSuggestedResponse(mockFinalPayload) || mockFallbackText
+      );
+    }
+  }
+
+  const executedTools: AgentToolExecutionRecord[] = [];
+  const latestUserMessage =
+    [...input.conversationHistory]
+      .reverse()
+      .find((message) => message.role === "user")
+      ?.content || "";
+  let fallbackText = latestUserMessage
+    ? `Thanks for the message. I’m checking the right details for "${latestUserMessage}" and will help from there.`
+    : "Thanks for the message. I’m here and ready to help.";
+
+  const kbTool = input.tools.find((tool) => tool.name === "lookupKnowledgeBase");
+  if (kbTool && looksLikeKnowledgeQuestion(latestUserMessage)) {
+    const execution = await executeTool(
+      input.tools,
+      "lookupKnowledgeBase",
+      { query: latestUserMessage, maxResults: 3 },
+      executedTools
+    );
+    const context =
+      safeObject(execution.result).context &&
+      typeof safeObject(execution.result).context === "string"
+        ? String(safeObject(execution.result).context)
+        : "";
+    if (context.trim()) {
+      fallbackText = summarizeKnowledgeContext(context);
+    }
+  }
+
+  return buildFallbackAgentResult(input, executedTools, fallbackText);
+}
+
+async function executeTool<TFinalPayload>(
+  tools: AgentToolDefinition<TFinalPayload>[],
+  toolName: string,
+  args: Record<string, unknown>,
+  executedTools: AgentToolExecutionRecord[]
+) {
+  const tool = tools.find((candidate) => candidate.name === toolName);
+  if (!tool) {
+    throw new Error(`Tool agent attempted unknown tool: ${toolName}`);
+  }
+
+  const execution = await tool.execute(args);
+  executedTools.push({
+    name: toolName,
+    arguments: args,
+    result: execution.result,
+  });
+  logger.info("runToolAgent.toolExecuted", {
+    toolName,
+    argumentKeys: Object.keys(args),
+    stop: Boolean(execution.stop),
+  });
+  return execution;
+}
+
+function buildFallbackAgentResult<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>,
+  executedTools: AgentToolExecutionRecord[],
+  plainText: string
+): ToolAgentRunResult<TFinalPayload> {
+  const finalPayload = input.fallbackFinalizer(
+    plainText || "Thanks for your message. Could you share a little more so I can help properly?"
+  );
+
+  return buildFinalAgentResult(
+    input,
+    executedTools,
+    finalPayload,
+    extractSuggestedResponse(finalPayload) || plainText
+  );
+}
+
+function buildFinalAgentResult<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>,
+  executedTools: AgentToolExecutionRecord[],
+  finalPayload: TFinalPayload,
+  finalText: string
+): ToolAgentRunResult<TFinalPayload> {
+  return {
+    provider: input.provider,
+    model: input.model,
+    finalText:
+      finalText ||
+      (finalPayload &&
+      typeof finalPayload === "object" &&
+      "suggestedResponse" in (finalPayload as Record<string, unknown>)
+        ? String((finalPayload as Record<string, unknown>).suggestedResponse || "")
+        : ""),
+    finalPayload,
+    executedTools,
+  };
+}
+
+function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
+  if (provider === "OPENROUTER") {
+    return new OpenAI({
+      apiKey,
+      baseURL: "https://openrouter.ai/api/v1",
+    });
+  }
+
+  if (provider === "GITHUB") {
+    return new OpenAI({
+      apiKey,
+      baseURL: "https://models.github.ai/inference",
+      defaultHeaders: {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2026-03-10",
+      },
+    });
+  }
+
+  return new OpenAI({ apiKey });
+}
+
+function readOpenAIMessageContent(content: unknown) {
+  if (typeof content === "string") {
+    return content.trim();
+  }
+
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") {
+          return part;
+        }
+
+        if (
+          part &&
+          typeof part === "object" &&
+          "type" in part &&
+          part.type === "text" &&
+          "text" in part &&
+          typeof part.text === "string"
+        ) {
+          return part.text;
+        }
+
+        return "";
+      })
+      .join("\n")
+      .trim();
+  }
+
+  return "";
+}
+
+function safeParseToolArguments(raw: unknown) {
+  if (typeof raw !== "string") {
+    return safeObject(raw);
+  }
+
+  try {
+    return safeObject(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+function safeObject(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+
+  return value as Record<string, unknown>;
+}
+
+function requireFinalPayload<TFinalPayload>(
+  payload: TFinalPayload | undefined,
+  toolName: string
+) {
+  if (payload === undefined) {
+    throw new Error(
+      `Tool agent terminal tool "${toolName}" did not return a final payload.`
+    );
+  }
+
+  return payload;
+}
+
+function extractSuggestedResponse(payload: unknown) {
+  if (!payload || typeof payload !== "object") {
+    return "";
+  }
+
+  const suggestedResponse = (payload as Record<string, unknown>).suggestedResponse;
+  return typeof suggestedResponse === "string" ? suggestedResponse : "";
+}
+
+function toGeminiSchema(schema: ToolJsonSchema): Record<string, unknown> {
+  const schemaType = readSchemaType(schema.type);
+  const converted: Record<string, unknown> = {
+    type: schemaType,
+  };
+
+  if (typeof schema.description === "string" && schema.description.trim()) {
+    converted.description = schema.description;
+  }
+
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+    converted.enum = schema.enum;
+  }
+
+  if (schemaType === SchemaType.OBJECT) {
+    const properties = safeObject(schema.properties);
+    converted.properties = Object.fromEntries(
+      Object.entries(properties).map(([key, value]) => [
+        key,
+        toGeminiSchema(safeObject(value)),
+      ])
+    );
+
+    if (Array.isArray(schema.required) && schema.required.length > 0) {
+      converted.required = schema.required.filter(
+        (value): value is string => typeof value === "string"
+      );
+    }
+  }
+
+  if (schemaType === SchemaType.ARRAY && schema.items) {
+    converted.items = toGeminiSchema(safeObject(schema.items));
+  }
+
+  return converted;
+}
+
+function readSchemaType(value: unknown) {
+  switch (String(value || "").toLowerCase()) {
+    case "string":
+      return SchemaType.STRING;
+    case "number":
+      return SchemaType.NUMBER;
+    case "integer":
+      return SchemaType.INTEGER;
+    case "boolean":
+      return SchemaType.BOOLEAN;
+    case "array":
+      return SchemaType.ARRAY;
+    default:
+      return SchemaType.OBJECT;
+  }
+}
+
+function looksLikeKnowledgeQuestion(message: string) {
+  const trimmed = message.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  if (trimmed.includes("?")) {
+    return true;
+  }
+
+  return /(?:^|\b)(what|which|where|when|why|how|price|pricing|cost|budget|location|amenities|amenity|configuration|bhk|sqft|sq\.?\s*ft|project|possession|availability|brochure|layout|floor plan|faq|documents|process|policy|contact|phone|email|investment|nri|yield|rental|management)(?:\b|$)/i.test(
+    trimmed
+  );
+}
+
+function summarizeKnowledgeContext(context: string) {
+  const summary = context
+    .replace(/\s+/g, " ")
+    .replace(/Retrieved knowledge sources:/gi, "")
+    .replace(/\[Source:[^\]]+\]\s*/gi, "")
+    .trim();
+
+  if (!summary) {
+    return "I found some relevant details and can narrow them down if you tell me your budget, location, or configuration preference.";
+  }
+
+  return summary.length <= 420 ? summary : `${summary.slice(0, 417)}...`;
+}

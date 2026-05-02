@@ -262,21 +262,22 @@ function buildCapabilitySection(
         `- WhatsApp qualification layer enabled: ${yesNo(
           architecture.whatsappQualification.enabled
         )}`,
-        `- May use knowledge-backed answers: ${yesNo(
+        `- lookupKnowledgeBase tool available: ${yesNo(
           architecture.whatsappQualification.allowKnowledgeBaseLookup
         )}`,
-        `- May select business images: ${yesNo(
+        `- listBusinessAssets tool available: ${yesNo(
           architecture.whatsappQualification.allowAssetSelection
         )}`,
-        `- May auto-book directly: ${yesNo(
+        `- bookCustomerAppointment tool available: ${yesNo(
           architecture.whatsappQualification.allowAutoBooking
         )}`,
-        `- May enroll the lead into follow-up sequences: ${yesNo(
+        `- enrollDefaultFollowUpSequence tool available: ${yesNo(
           architecture.whatsappQualification.allowSequenceEnrollment
         )}`,
-        `- May escalate to human handoff: ${yesNo(
+        `- requestHumanHandoff tool available: ${yesNo(
           architecture.whatsappQualification.allowHumanHandoff
         )}`,
+        "- finalizeConversationTurn tool is always required to finish each WhatsApp reply.",
         `- May trigger CRM sync on qualified leads: ${yesNo(
           architecture.whatsappQualification.allowCrmSyncOnQualified
         )}`,

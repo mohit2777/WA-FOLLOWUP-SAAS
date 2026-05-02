@@ -107,7 +107,10 @@ export async function buildUnifiedContext(
   workspaceId: string,
   leadId: string,
   currentMessage?: string,
-  embeddingConfigOverride?: ResolvedEmbeddingConfig
+  embeddingConfigOverride?: ResolvedEmbeddingConfig,
+  options?: {
+    enableKnowledgeSearch?: boolean;
+  }
 ): Promise<UnifiedContext> {
   // Fetch lead, recent messages, call logs, and workspace context in parallel.
   const [lead, recentMessages, callLogs, aiConfig, workspace, businessAssets] = await Promise.all([
@@ -142,6 +145,7 @@ export async function buildUnifiedContext(
 
   let embeddingConfig: ResolvedEmbeddingConfig | null = null;
   if (
+    options?.enableKnowledgeSearch !== false &&
     architecture.orchestration.useKnowledgeBase &&
     queryRequiresKnowledgeLookup(allMessages, currentMessage)
   ) {
