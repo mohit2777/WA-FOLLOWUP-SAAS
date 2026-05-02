@@ -1971,7 +1971,7 @@ export default function SettingsPage() {
                 <div>
                   <h4 className="text-sm font-semibold">GitHub Models Access</h4>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Use the simpler token-first path or start a GitHub device login from the dashboard. This keeps GitHub available for chat and embeddings without forcing a callback-based OAuth setup.
+                    In this app, GitHub Copilot-hosted usage means GitHub Models API access to GitHub-hosted models such as <code>openai/gpt-5-mini</code>. Use the simpler token-first path or start a GitHub device login from the dashboard. The app does not borrow your IDE&apos;s private Copilot session.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2041,7 +2041,7 @@ export default function SettingsPage() {
                         Token import
                       </p>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        Paste a GitHub token if you want the OpenClaw-style simple path. Good fits are fine-grained <code>github_pat_</code> tokens with GitHub Models access, or GitHub user tokens you already trust for this workspace.
+                        Paste a GitHub token if you want the simplest path. Good fits are fine-grained <code>github_pat_</code> tokens with GitHub Models access, or app-issued <code>gho_</code> / <code>ghu_</code> user tokens created through the GitHub login flows below.
                       </p>
                     </div>
                   </div>
@@ -2077,7 +2077,7 @@ export default function SettingsPage() {
                     Device login
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    This official GitHub device flow only needs <code>GITHUB_APP_CLIENT_ID</code>. It avoids client-secret and callback friction for the normal dashboard connect path.
+                    This official GitHub App device flow only needs <code>GITHUB_APP_CLIENT_ID</code>. Enable device flow in the GitHub App and give it the <code>Models</code> account permission set to <code>Read-only</code>. It avoids client-secret and callback friction for the normal dashboard connect path.
                   </p>
                   <div className="mt-3 space-y-3">
                     {githubDeviceFlow ? (
@@ -2553,7 +2553,7 @@ function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
 
 function getAiApiKeyHelperText(provider: string) {
   if (provider === "GITHUB") {
-    return "You can paste a GitHub token directly, save one from the GitHub access card above, or use the device-login path. Then choose model IDs like openai/gpt-5-mini or other live catalog entries.";
+    return "Use a fine-grained GitHub PAT with GitHub Models access, or a GitHub App user token saved from the access card above. Then choose model IDs like openai/gpt-5-mini or other live catalog entries loaded from GitHub.";
   }
 
   if (provider === "OPENROUTER") {
