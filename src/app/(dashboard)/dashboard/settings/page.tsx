@@ -132,6 +132,12 @@ type AIModelMetadataResponse = {
   warnings?: string[];
 };
 
+type AIModelCatalogItem = {
+  id: string;
+  label: string;
+  provider: string;
+};
+
 type Tab =
   | "workspace"
   | "whatsapp"
@@ -186,8 +192,12 @@ export default function SettingsPage() {
   const [githubDeviceFlow, setGitHubDeviceFlow] =
     useState<GitHubDeviceFlowState | null>(null);
   const [aiModelSuggestions, setAiModelSuggestions] = useState<string[]>([]);
+  const [aiModelCatalog, setAiModelCatalog] = useState<AIModelCatalogItem[]>([]);
   const [embeddingModelSuggestions, setEmbeddingModelSuggestions] = useState<
     string[]
+  >([]);
+  const [embeddingModelCatalog, setEmbeddingModelCatalog] = useState<
+    AIModelCatalogItem[]
   >([]);
   const [aiModelSource, setAiModelSource] = useState<"live" | "fallback">(
     "fallback"
@@ -309,6 +319,24 @@ export default function SettingsPage() {
       ),
     [aiForm.embeddingModel, aiForm.embeddingProvider]
   );
+  const aiFallbackCatalog = useMemo(
+    () =>
+      buildFallbackModelCatalog(
+        aiForm.provider,
+        AI_MODEL_OPTIONS_BY_PROVIDER[aiForm.provider] || [],
+        aiForm.model
+      ),
+    [aiForm.model, aiForm.provider]
+  );
+  const embeddingFallbackCatalog = useMemo(
+    () =>
+      buildFallbackModelCatalog(
+        aiForm.embeddingProvider,
+        EMBEDDING_MODEL_OPTIONS_BY_PROVIDER[aiForm.embeddingProvider] || [],
+        aiForm.embeddingModel
+      ),
+    [aiForm.embeddingModel, aiForm.embeddingProvider]
+  );
   const effectiveAiModelSuggestions = useMemo(
     () =>
       buildSuggestionValues(
@@ -340,6 +368,31 @@ export default function SettingsPage() {
       aiMetadataLoadedFor,
       embeddingFallbackSuggestions,
       embeddingModelSuggestions,
+    ]
+  );
+  const effectiveAiModelCatalog = useMemo(
+    () =>
+      aiMetadataLoadedFor === aiMetadataFingerprint && aiModelCatalog.length
+        ? aiModelCatalog
+        : aiFallbackCatalog,
+    [
+      aiFallbackCatalog,
+      aiMetadataFingerprint,
+      aiMetadataLoadedFor,
+      aiModelCatalog,
+    ]
+  );
+  const effectiveEmbeddingModelCatalog = useMemo(
+    () =>
+      aiMetadataLoadedFor === aiMetadataFingerprint &&
+      embeddingModelCatalog.length
+        ? embeddingModelCatalog
+        : embeddingFallbackCatalog,
+    [
+      aiMetadataFingerprint,
+      aiMetadataLoadedFor,
+      embeddingFallbackCatalog,
+      embeddingModelCatalog,
     ]
   );
   const metaPhoneNumberOptions = useMemo(
@@ -686,14 +739,28 @@ export default function SettingsPage() {
               .map((model) => model.id?.trim())
               .filter(Boolean)
           : [];
+        const nextAiCatalog = Array.isArray(result.chatModels)
+          ? result.chatModels.filter(
+              (model): model is AIModelCatalogItem =>
+                Boolean(model?.id?.trim() && model?.label?.trim())
+            )
+          : [];
         const nextEmbeddingSuggestions = Array.isArray(result.embeddingModels)
           ? result.embeddingModels
               .map((model) => model.id?.trim())
               .filter(Boolean)
           : [];
+        const nextEmbeddingCatalog = Array.isArray(result.embeddingModels)
+          ? result.embeddingModels.filter(
+              (model): model is AIModelCatalogItem =>
+                Boolean(model?.id?.trim() && model?.label?.trim())
+            )
+          : [];
 
         setAiModelSuggestions(nextAiSuggestions);
+        setAiModelCatalog(nextAiCatalog);
         setEmbeddingModelSuggestions(nextEmbeddingSuggestions);
+        setEmbeddingModelCatalog(nextEmbeddingCatalog);
         setAiModelSource(result.chatSource || "fallback");
         setEmbeddingModelSource(result.embeddingSource || "fallback");
         setAiMetadataNotice(
@@ -1931,7 +1998,7 @@ export default function SettingsPage() {
                   ) : (
                     <RefreshCw className="h-4 w-4" />
                   )}
-                  Load Live Models
+                  Fetch Available Models
                 </button>
               </div>
 
@@ -1943,6 +2010,9 @@ export default function SettingsPage() {
                   <p className="mt-1 text-sm font-medium">
                     {aiModelSource === "live" ? "Live provider API" : "Built-in fallback"}
                   </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {effectiveAiModelCatalog.length} chat models visible
+                  </p>
                 </div>
                 <div className="rounded-xl bg-background p-3">
                   <p className="text-xs font-medium text-muted-foreground">
@@ -1953,7 +2023,36 @@ export default function SettingsPage() {
                       ? "Live provider API"
                       : "Built-in fallback"}
                   </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {effectiveEmbeddingModelCatalog.length} embedding models visible
+                  </p>
                 </div>
+              </div>
+
+              <div className="mt-4 grid gap-4 xl:grid-cols-2">
+                <ModelCatalogCard
+                  title="Available Chat Models"
+                  models={effectiveAiModelCatalog}
+                  selectedModel={aiForm.model}
+                  source={aiModelSource}
+                  helperText="Click any model to apply it to the chat model field below."
+                  onSelect={(value) =>
+                    setAiForm((current) => ({ ...current, model: value }))
+                  }
+                />
+                <ModelCatalogCard
+                  title="Available Embedding Models"
+                  models={effectiveEmbeddingModelCatalog}
+                  selectedModel={aiForm.embeddingModel}
+                  source={embeddingModelSource}
+                  helperText="Click any model to apply it to the embedding model field below."
+                  onSelect={(value) =>
+                    setAiForm((current) => ({
+                      ...current,
+                      embeddingModel: value,
+                    }))
+                  }
+                />
               </div>
 
               {aiMetadataNotice ? (
@@ -2673,6 +2772,78 @@ function SuggestionField({
   );
 }
 
+function ModelCatalogCard({
+  title,
+  models,
+  selectedModel,
+  source,
+  helperText,
+  onSelect,
+}: {
+  title: string;
+  models: AIModelCatalogItem[];
+  selectedModel: string;
+  source: "live" | "fallback";
+  helperText?: string;
+  onSelect: (value: string) => void;
+}) {
+  return (
+    <div className="rounded-xl bg-background p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium">{title}</p>
+          {helperText ? (
+            <p className="mt-1 text-xs text-muted-foreground">{helperText}</p>
+          ) : null}
+        </div>
+        <span className="rounded-full border px-2 py-1 text-[11px] font-medium text-muted-foreground">
+          {source === "live" ? "Live" : "Fallback"}
+        </span>
+      </div>
+
+      {models.length ? (
+        <div className="mt-3 max-h-72 space-y-2 overflow-auto pr-1">
+          {models.map((model) => {
+            const isSelected = model.id === selectedModel;
+            const label = model.label.trim() || model.id;
+
+            return (
+              <button
+                key={`${model.provider}:${model.id}`}
+                type="button"
+                onClick={() => onSelect(model.id)}
+                className={`flex w-full flex-col rounded-xl border px-3 py-2 text-left transition-colors ${
+                  isSelected
+                    ? "border-primary bg-primary/5"
+                    : "hover:bg-accent"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium">{label}</span>
+                  {isSelected ? (
+                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                      Selected
+                    </span>
+                  ) : null}
+                </div>
+                {label !== model.id ? (
+                  <code className="mt-1 break-all text-[11px] text-muted-foreground">
+                    {model.id}
+                  </code>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-muted-foreground">
+          No models are visible for this provider yet.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function StatusCard({
   label,
   state,
@@ -2797,6 +2968,36 @@ function buildSuggestionValues(primary: string[], currentValues: string[] = []) 
       seen.add(value);
       return true;
     });
+}
+
+function buildFallbackModelCatalog(
+  provider: string,
+  options: SelectOption[],
+  currentValue: string
+) {
+  const currentOption = currentValue.trim()
+    ? [{ value: currentValue.trim(), label: currentValue.trim() }]
+    : [];
+
+  return dedupeModelCatalog(
+    [...currentOption, ...options].map((option) => ({
+      id: option.value,
+      label: option.label || option.value,
+      provider,
+    }))
+  );
+}
+
+function dedupeModelCatalog(models: AIModelCatalogItem[]) {
+  const seen = new Set<string>();
+  return models.filter((model) => {
+    const id = model.id.trim();
+    if (!id || seen.has(id)) {
+      return false;
+    }
+    seen.add(id);
+    return true;
+  });
 }
 
 function buildAiMetadataFingerprint(input: {
