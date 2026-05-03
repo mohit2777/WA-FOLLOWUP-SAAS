@@ -1,10 +1,18 @@
 import { Prisma, type AutomationJob, type AutomationJobType } from "@prisma/client";
 
+import { recordLeadTimelineEvent } from "@/lib/automation/memory";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 
 const DEFAULT_LEASE_MS = 4 * 60 * 1000;
 const logger = createLogger({ component: "automationJobs" });
+
+function readProviderEventIdFromJob(job: AutomationJob) {
+  const payload = (job.payload || {}) as Record<string, unknown>;
+  return typeof payload.providerEventId === "string"
+    ? payload.providerEventId
+    : null;
+}
 
 export async function enqueueAutomationJob(input: {
   workspaceId: string;
@@ -157,6 +165,7 @@ export async function failAutomationJob(job: AutomationJob, error: unknown) {
   const message = error instanceof Error ? error.message : "Unknown automation error";
   const hasAttemptsLeft = attempts < job.maxAttempts;
   const retryDelayMinutes = Math.min(30, Math.max(1, attempts * 2));
+  const providerEventId = readProviderEventIdFromJob(job);
 
   await prisma.automationJob.update({
     where: { id: job.id },
@@ -170,6 +179,35 @@ export async function failAutomationJob(job: AutomationJob, error: unknown) {
         : job.runAt,
     },
   });
+
+  if (!hasAttemptsLeft && providerEventId) {
+    await markProviderEventFailed(providerEventId, error);
+  }
+
+  if (!hasAttemptsLeft && job.type === "PROCESS_INBOUND_MESSAGE" && job.leadId) {
+    await recordLeadTimelineEvent({
+      workspaceId: job.workspaceId,
+      leadId: job.leadId,
+      type: "NOTE_ADDED",
+      source: "WHATSAPP_AI_QUEUE",
+      summary:
+        "Queued WhatsApp AI processing failed after all retry attempts and needs operator attention.",
+      details: {
+        jobId: job.id,
+        jobType: job.type,
+        attempts,
+        maxAttempts: job.maxAttempts,
+        lastError: message,
+        providerEventId,
+      },
+    }).catch((timelineError) => {
+      logger.warn("failAutomationJob.timelineRecordFailed", {
+        jobId: job.id,
+        timelineError,
+      });
+    });
+  }
+
   timer.success({
     nextStatus: hasAttemptsLeft ? "PENDING" : "DEAD_LETTER",
     attempts,

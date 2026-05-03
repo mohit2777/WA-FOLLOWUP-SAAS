@@ -14,8 +14,8 @@ import {
   sendTemplateMessage,
 } from "@/lib/whatsapp-templates";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
-import { completeAutomationJob, failAutomationJob, leaseDueAutomationJobs, touchLeadAutomationState } from "@/lib/automation/jobs";
-import { processAutomationJob } from "@/lib/automation/process";
+import { touchLeadAutomationState } from "@/lib/automation/jobs";
+import { processDueAutomationJobsBatch } from "@/lib/automation/runner";
 import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
 import { createCorrelationId, createLogger } from "@/lib/logging";
 import {
@@ -55,9 +55,7 @@ export async function GET(req: NextRequest) {
     const sequenceBatchSize = Number(
       process.env.SEQUENCE_CRON_BATCH_SIZE || "25"
     );
-    const automationJobBatchSize = Number(
-      process.env.AUTOMATION_JOB_BATCH_SIZE || "50"
-    );
+    const automationJobBatchSize = Number(process.env.AUTOMATION_JOB_BATCH_SIZE || "50");
     logger.info("cron.sequences.started", {
       now,
       sequenceBatchSize,
@@ -547,43 +545,75 @@ export async function GET(req: NextRequest) {
       processed++;
     }
 
-    const leasedJobs = await leaseDueAutomationJobs(automationJobBatchSize);
-    let automationProcessed = 0;
-    logger.info("cron.sequences.automationJobsLeased", {
-      leasedJobCount: leasedJobs.length,
-      leasedJobIds: leasedJobs.map((job) => job.id),
+    const automationResult = await processDueAutomationJobsBatch({
+      limit: automationJobBatchSize,
+      source: "sequence_cron_get",
     });
-
-    for (const job of leasedJobs) {
-      try {
-        await processAutomationJob(job);
-        await completeAutomationJob(job.id);
-        automationProcessed++;
-      } catch (error) {
-        logger.error("cron.sequences.automationJobFailed", error, {
-          jobId: job.id,
-          jobType: job.type,
-          workspaceId: job.workspaceId,
-          leadId: job.leadId,
-        });
-        await failAutomationJob(job, error);
-      }
-    }
+    const automationProcessed = automationResult.processed;
+    const automationLeased = automationResult.leasedCount;
 
     timer.success({
       processed,
       total: enrollments.length,
       automationProcessed,
-      automationLeased: leasedJobs.length,
+      automationLeased,
     });
     return NextResponse.json({
       processed,
       total: enrollments.length,
       automationProcessed,
-      automationLeased: leasedJobs.length,
+      automationLeased,
     });
   } catch (error) {
     timer.fail(error);
+    return NextResponse.json({ error: "Processing failed" }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const requestId = createCorrelationId("automation_cron");
+  const logger = createLogger({
+    component: "automationCron",
+    requestId,
+  });
+  const authHeader = req.headers.get("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+
+  if (bearerToken !== process.env.CRON_SECRET) {
+    logger.warn("cron.automation.unauthorized");
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json().catch(() => ({}));
+  const limit =
+    typeof body?.limit === "number" && Number.isFinite(body.limit)
+      ? Math.max(1, Math.min(100, Math.round(body.limit)))
+      : Number(process.env.AUTOMATION_JOB_BATCH_SIZE || "25");
+  const source =
+    typeof body?.source === "string" && body.source.trim()
+      ? body.source.trim()
+      : "automation_cron_post";
+
+  const timer = logger.startTimer("cron.automation.post", {
+    limit,
+    source,
+  });
+
+  try {
+    const automationResult = await processDueAutomationJobsBatch({
+      limit,
+      source,
+    });
+    timer.success({
+      leased: automationResult.leasedCount,
+      processed: automationResult.processed,
+    });
+    return NextResponse.json({
+      leased: automationResult.leasedCount,
+      processed: automationResult.processed,
+    });
+  } catch (error) {
+    timer.fail(error, { limit, source });
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
 }

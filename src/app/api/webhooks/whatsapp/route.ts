@@ -10,14 +10,15 @@ import {
 import { normalizeInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
 import {
   cancelSequencesOnReply,
-  handleIncomingMessage,
 } from "@/lib/services/pipeline";
 import {
+  enqueueAutomationJob,
   markProviderEventFailed,
   markProviderEventProcessed,
   recordProviderEvent,
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
+import { kickAutomationQueueProcessing } from "@/lib/automation/runner";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
 import {
   recordLeadTimelineEvent,
@@ -272,6 +273,7 @@ export async function POST(req: NextRequest) {
         waConfig.accessToken,
         waConfig.phoneNumberId
       );
+      let providerEventProcessDeferred = false;
 
       let lead = await prisma.lead.findUnique({
         where: {
@@ -399,24 +401,54 @@ export async function POST(req: NextRequest) {
       if (conversation.isAiEnabled) {
         if (normalizedMessage.shouldDispatchToAi) {
           try {
-            messageLogger.info("webhooks.whatsapp.aiDispatching", {
+            const job = await enqueueAutomationJob({
+              workspaceId,
+              leadId: lead.id,
+              type: "PROCESS_INBOUND_MESSAGE",
+              payload: {
+                workspaceId,
+                leadId: lead.id,
+                conversationId: conversation.id,
+                messageContent: normalizedMessage.aiText,
+                contactPhone,
+                contactName: parsed.contactName,
+                providerEventId: providerEvent.event?.id || null,
+                inboundExternalMessageId: parsed.message.id,
+                inboundMessageType: normalizedMessage.messageType,
+                aiProcessingMode: normalizedMessage.aiProcessingMode,
+              } as any,
+              priority: 10,
+              maxAttempts: 8,
+              dedupeKey: `whatsapp-inbound:${parsed.message.id}`,
+            });
+
+            providerEventProcessDeferred = true;
+            messageLogger.info("webhooks.whatsapp.aiQueued", {
               leadId: lead.id,
               conversationId: conversation.id,
+              jobId: job?.id || null,
               messageType: normalizedMessage.messageType,
               aiProcessingMode: normalizedMessage.aiProcessingMode,
             });
-            await handleIncomingMessage({
+
+            await recordLeadTimelineEvent({
               workspaceId,
               leadId: lead.id,
+              type: "AUTOMATION_STATE_UPDATED",
+              source: "WHATSAPP_AI_QUEUE",
+              summary: "Inbound WhatsApp message queued for AI processing.",
               conversationId: conversation.id,
-              messageContent: normalizedMessage.aiText,
-              contactPhone,
-              contactName: parsed.contactName,
+              details: {
+                jobId: job?.id || null,
+                inboundExternalMessageId: parsed.message.id,
+                messageType: normalizedMessage.messageType,
+                aiProcessingMode: normalizedMessage.aiProcessingMode,
+              },
             });
-            messageLogger.info("webhooks.whatsapp.aiCompleted", {
-              leadId: lead.id,
-              conversationId: conversation.id,
-              messageType: normalizedMessage.messageType,
+
+            kickAutomationQueueProcessing({
+              limit: 1,
+              source: "whatsapp_webhook_inbound",
             });
           } catch (error) {
             if (providerEvent.event?.id) {
@@ -471,13 +503,14 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      if (providerEvent.event?.id) {
+      if (providerEvent.event?.id && !providerEventProcessDeferred) {
         await markProviderEventProcessed(providerEvent.event.id);
       }
 
       messageTimer.success({
         leadId: lead.id,
         conversationId: conversation.id,
+        providerEventProcessDeferred,
       });
     }
 

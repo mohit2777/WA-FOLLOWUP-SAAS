@@ -32,7 +32,11 @@ export async function processAutomationJob(job: AutomationJob) {
     let result: unknown = null;
 
     switch (job.type) {
-      case "PROCESS_INBOUND_MESSAGE":
+      case "PROCESS_INBOUND_MESSAGE": {
+        const providerEventId =
+          typeof payload.providerEventId === "string"
+            ? payload.providerEventId
+            : null;
         result = await handleIncomingMessage(payload as {
           workspaceId: string;
           leadId: string;
@@ -41,7 +45,11 @@ export async function processAutomationJob(job: AutomationJob) {
           contactPhone: string;
           contactName?: string;
         });
+        if (providerEventId) {
+          await markProviderEventProcessed(providerEventId);
+        }
         break;
+      }
 
       case "ADVANCE_SEQUENCE":
         result = await executeSequenceNode(payload as {
