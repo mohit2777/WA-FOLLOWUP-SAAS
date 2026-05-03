@@ -6,6 +6,7 @@
 import { prisma } from "@/lib/db";
 import {
   DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
+  qualifyLead,
   type QualificationResult,
 } from "@/lib/ai/qualify";
 import type { LLMProvider } from "@/lib/ai/llm";
@@ -169,6 +170,18 @@ export async function handleIncomingMessage(data: {
     businessAssetCount: unifiedCtx.businessAssets.length,
   });
   const runtimeAiConfig = await resolveChatConfig(workspaceId, aiConfig);
+  const toolAgentConversationHistory = selectToolAgentConversationHistory(
+    unifiedCtx.chatHistory
+  );
+  logger.info("handleIncomingMessage.conversationPrepared", {
+    workspaceId,
+    leadId,
+    conversationId,
+    originalMessageCount: unifiedCtx.chatHistory.length,
+    selectedMessageCount: toolAgentConversationHistory.length,
+    originalCharCount: sumConversationChars(unifiedCtx.chatHistory),
+    selectedCharCount: sumConversationChars(toolAgentConversationHistory),
+  });
   logger.info("handleIncomingMessage.chatRuntimeResolved", {
     workspaceId,
     leadId,
@@ -192,13 +205,14 @@ export async function handleIncomingMessage(data: {
   let qualification: QualificationResult;
   let agentRun: Awaited<ReturnType<typeof runToolAgent<QualificationResult>>>;
   let usedTechnicalFallback = false;
+  let usedDirectAiFallback = false;
   try {
     agentRun = await runToolAgent<QualificationResult>({
       provider: runtimeAiConfig.provider,
       apiKey: runtimeAiConfig.apiKey,
       model: runtimeAiConfig.model,
       systemPrompt,
-      conversationHistory: unifiedCtx.chatHistory,
+      conversationHistory: toolAgentConversationHistory,
       tools,
       maxToolRounds: 8,
       temperature: 0.2,
@@ -215,8 +229,38 @@ export async function handleIncomingMessage(data: {
       model: runtimeAiConfig.model,
       toolNames: tools.map((tool) => tool.name),
     });
-    usedTechnicalFallback = true;
-    qualification = buildFailureFallbackQualificationResult(data.contactName);
+    const directAiFallback = await attemptDirectQualificationFallback({
+      workspaceId,
+      leadId,
+      messageContent,
+      runtimeAiConfig,
+      qualificationPrompt,
+      contactName: data.contactName,
+    });
+    if (directAiFallback) {
+      qualification = directAiFallback;
+      usedDirectAiFallback = true;
+      logger.warn("handleIncomingMessage.directAiFallbackUsed", {
+        workspaceId,
+        leadId,
+        conversationId,
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+      });
+    } else {
+      usedTechnicalFallback = true;
+      qualification = buildFailureFallbackQualificationResult(
+        data.contactName,
+        messageContent
+      );
+      logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
+        workspaceId,
+        leadId,
+        conversationId,
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+      });
+    }
     agentRun = {
       provider: runtimeAiConfig.provider,
       model: runtimeAiConfig.model,
@@ -224,13 +268,6 @@ export async function handleIncomingMessage(data: {
       finalPayload: qualification,
       executedTools: [],
     };
-    logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
-      workspaceId,
-      leadId,
-      conversationId,
-      provider: runtimeAiConfig.provider,
-      model: runtimeAiConfig.model,
-    });
   }
 
   logger.info("handleIncomingMessage.agentCompleted", {
@@ -516,6 +553,21 @@ export async function handleIncomingMessage(data: {
       },
     });
   }
+  if (usedDirectAiFallback) {
+    await recordLeadTimelineEvent({
+      workspaceId,
+      leadId,
+      type: "NOTE_ADDED",
+      source: "WHATSAPP_AI",
+      summary:
+        "WhatsApp AI used a direct non-tool fallback because the tool-calling path failed.",
+      conversationId,
+      details: {
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+      },
+    });
+  }
 
   await refreshLeadMemory({
     workspaceId,
@@ -527,6 +579,8 @@ export async function handleIncomingMessage(data: {
     status: qualification.status,
     nextAction: qualification.nextAction,
     executedToolCount: agentRun.executedTools.length,
+    usedDirectAiFallback,
+    usedTechnicalFallback,
   });
   return { qualification, executedTools: agentRun.executedTools };
 }
@@ -571,12 +625,14 @@ function buildFallbackQualificationResult(
 }
 
 function buildFailureFallbackQualificationResult(
-  contactName?: string
+  contactName?: string,
+  latestUserMessage?: string
 ): QualificationResult {
   const firstName =
     typeof contactName === "string" && contactName.trim()
       ? ` ${contactName.trim().split(/\s+/)[0]}`
       : "";
+  const topicHint = buildLatestMessageHint(latestUserMessage);
 
   return {
     score: 40,
@@ -585,9 +641,108 @@ function buildFailureFallbackQualificationResult(
       "A technical fallback reply was used because the WhatsApp agent could not complete the turn normally.",
     extractedInfo: {},
     nextAction: "ASK_MORE",
-    suggestedResponse: `Thanks for your message${firstName}. I received it and I'm checking the right details now. If needed, a team member will follow up shortly.`,
+    suggestedResponse: `Thanks for your message${firstName}.${topicHint} I hit a temporary issue while processing it, but I’ve received it and will follow up with the right details shortly.`,
     assetId: null,
   };
+}
+
+async function attemptDirectQualificationFallback(input: {
+  workspaceId: string;
+  leadId: string;
+  messageContent: string;
+  runtimeAiConfig: {
+    provider: LLMProvider;
+    apiKey: string;
+    model: string;
+  };
+  qualificationPrompt: string;
+  contactName?: string;
+}) {
+  try {
+    const fallbackContext = await buildUnifiedContext(
+      input.workspaceId,
+      input.leadId,
+      input.messageContent,
+      undefined,
+      { enableKnowledgeSearch: true }
+    );
+    const compactHistory = selectToolAgentConversationHistory(
+      fallbackContext.chatHistory
+    );
+    const fallbackPrompt = [
+      input.qualificationPrompt,
+      "",
+      "FALLBACK MODE:",
+      "- The normal tool-calling path failed for this turn.",
+      "- Reply directly to the lead without mentioning tools or technical internals.",
+      "- Answer the latest message as helpfully as possible.",
+      "- If the knowledge context is insufficient, say that briefly and offer the next best step.",
+      "- Keep the WhatsApp reply concise and natural.",
+    ].join("\n");
+
+    return await qualifyLead(
+      input.runtimeAiConfig.provider,
+      input.runtimeAiConfig.apiKey,
+      input.runtimeAiConfig.model,
+      compactHistory,
+      fallbackContext.knowledgeContext,
+      fallbackPrompt,
+      {
+        latestUserMessage: input.messageContent,
+        knowledgeSourceTitles: fallbackContext.knowledgeMatches.map(
+          (match) => match.title
+        ),
+      }
+    );
+  } catch (error) {
+    logger.error("handleIncomingMessage.directAiFallbackFailed", error, {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      provider: input.runtimeAiConfig.provider,
+      model: input.runtimeAiConfig.model,
+    });
+    return null;
+  }
+}
+
+function selectToolAgentConversationHistory(
+  history: Array<{ role: "user" | "assistant" | "system"; content: string }>
+) {
+  const recentHistory = history.slice(-24);
+  const totalChars = sumConversationChars(recentHistory);
+
+  if (totalChars <= 6000) {
+    return recentHistory;
+  }
+
+  const trimmedByChars: typeof recentHistory = [];
+  let selectedChars = 0;
+  for (const message of [...recentHistory].reverse()) {
+    const nextLength = selectedChars + message.content.length;
+    if (trimmedByChars.length >= 12 || nextLength > 4500) {
+      continue;
+    }
+    trimmedByChars.unshift(message);
+    selectedChars = nextLength;
+  }
+
+  return trimmedByChars.length > 0 ? trimmedByChars : recentHistory.slice(-8);
+}
+
+function sumConversationChars(
+  history: Array<{ content: string }>
+) {
+  return history.reduce((sum, message) => sum + message.content.length, 0);
+}
+
+function buildLatestMessageHint(latestUserMessage?: string) {
+  const trimmed = String(latestUserMessage || "").trim().replace(/\s+/g, " ");
+  if (!trimmed) {
+    return "";
+  }
+
+  const preview = trimmed.length <= 80 ? trimmed : `${trimmed.slice(0, 77)}...`;
+  return ` I was working on your message about "${preview}".`;
 }
 
 function findToolResult(

@@ -72,7 +72,10 @@ async function runProviderToolAgent<TFinalPayload>(
 async function runOpenAICompatibleToolAgent<TFinalPayload>(
   input: ToolAgentRunInput<TFinalPayload>
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
-  const client = createOpenAICompatibleClient(input.provider, input.apiKey);
+  const client =
+    input.provider === "GITHUB"
+      ? null
+      : createOpenAICompatibleClient(input.provider, input.apiKey);
   const messages: Array<Record<string, unknown>> = [
     { role: "system", content: input.systemPrompt },
     ...input.conversationHistory.map((message) => ({
@@ -101,17 +104,26 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       messageCount: messages.length,
       latestUserMessage: previewLatestUserMessage(messages),
       availableTools: input.tools.map((tool) => tool.name),
+      systemPromptLength: input.systemPrompt.length,
     });
-    const response = await client.chat.completions.create({
-      model: input.model,
-      messages: messages as any,
-      tools,
-      tool_choice: "auto",
-      ...(input.provider === "GITHUB"
-        ? {}
-        : { parallel_tool_calls: true }),
-      temperature: input.temperature ?? 0.2,
-    });
+    const response =
+      input.provider === "GITHUB"
+        ? await createGitHubToolChatCompletion({
+            apiKey: input.apiKey,
+            model: input.model,
+            messages,
+            tools,
+            temperature: input.temperature ?? 0.2,
+          })
+        : await client!.chat.completions.create({
+            model: input.model,
+            messages: messages as any,
+            tools,
+            tool_choice: "auto",
+            parallel_tool_calls: true,
+            temperature: input.temperature ?? 0.2,
+            max_tokens: 900,
+          });
 
     const assistantMessage = response.choices[0]?.message;
     const assistantText = readOpenAIMessageContent(assistantMessage?.content);
@@ -119,14 +131,23 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       lastAssistantText = assistantText;
     }
 
-    const toolCalls = assistantMessage?.tool_calls || [];
+    const toolCalls = (assistantMessage?.tool_calls || []) as Array<{
+      id?: string;
+      function?: {
+        name?: string;
+        arguments?: unknown;
+      };
+    }>;
     logger.info("runToolAgent.roundResponse", {
       provider: input.provider,
       model: input.model,
       round: round + 1,
       protocol: "openai_compatible",
       toolCallCount: toolCalls.length,
-      toolNames: toolCalls.map((toolCall) => toolCall.function?.name || ""),
+      toolNames: toolCalls.map(
+        (toolCall: { function?: { name?: string } }) =>
+          toolCall.function?.name || ""
+      ),
       assistantTextPreview: previewText(assistantText),
       finishReason: response.choices[0]?.finish_reason || null,
     });
@@ -692,6 +713,7 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
     return new OpenAI({
       apiKey,
       baseURL: "https://openrouter.ai/api/v1",
+      timeout: 25000,
     });
   }
 
@@ -703,10 +725,60 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2026-03-10",
       },
+      timeout: 25000,
     });
   }
 
-  return new OpenAI({ apiKey });
+  return new OpenAI({ apiKey, timeout: 25000 });
+}
+
+async function createGitHubToolChatCompletion(input: {
+  apiKey: string;
+  model: string;
+  messages: Array<Record<string, unknown>>;
+  tools: Array<Record<string, unknown>>;
+  temperature: number;
+}) {
+  const response = await fetch(
+    "https://models.github.ai/inference/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${input.apiKey}`,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+        "X-GitHub-Api-Version": "2026-03-10",
+      },
+      body: JSON.stringify({
+        model: input.model,
+        messages: input.messages,
+        tools: input.tools,
+        tool_choice: "auto",
+        temperature: input.temperature,
+        max_tokens: 900,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(25000),
+    }
+  );
+
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message =
+      result &&
+      typeof result === "object" &&
+      ("error" in result || "message" in result)
+        ? String(
+            ((result as Record<string, unknown>).error as Record<string, unknown>)
+              ?.message ||
+              (result as Record<string, unknown>).message ||
+              `GitHub Models tool request failed (${response.status})`
+          )
+        : `GitHub Models tool request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  return result as any;
 }
 
 function readOpenAIMessageContent(content: unknown) {
