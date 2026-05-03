@@ -107,6 +107,7 @@ function pickPreferredGitHubChatModel(
   models: Array<{ id: string }>
 ) {
   return (
+    models.find((model) => model.id === "gpt-5-mini")?.id ||
     models.find((model) => model.id === "openai/gpt-5-mini")?.id ||
     models[0]?.id ||
     null
@@ -117,7 +118,9 @@ function pickPreferredGitHubEmbeddingModel(
   models: Array<{ id: string }>
 ) {
   return (
+    models.find((model) => model.id === "text-embedding-3-small")?.id ||
     models.find((model) => model.id === "openai/text-embedding-3-small")?.id ||
+    models.find((model) => model.id === "text-embedding-3-large")?.id ||
     models.find((model) => model.id === "openai/text-embedding-3-large")?.id ||
     models[0]?.id ||
     null

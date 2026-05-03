@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
       NextResponse.json({
         status: "connected",
         githubModelsUserLogin: connected.githubModelsUserLogin,
-        message: `Connected GitHub Models as ${connected.githubModelsUserLogin}.`,
+        message: `Connected GitHub as ${connected.githubModelsUserLogin}.`,
       })
     );
   } catch (error) {

@@ -1,7 +1,5 @@
-import { prisma } from "@/lib/db";
 import { isNonProduction } from "@/lib/mock-mode";
 import { createLogger } from "@/lib/logging";
-import { getGitHubRuntimeEnvToken } from "@/lib/ai/github-runtime";
 import { loadAIConfigForRuntime, resolveGitHubModelsAccessToken } from "@/lib/ai/runtime-config";
 
 import type {
@@ -154,7 +152,7 @@ export async function resolveEmbeddingConfig(
           trimOrNull(process.env.GOOGLE_API_KEY)
       : provider === "OPENROUTER"
         ? trimOrNull(process.env.OPENROUTER_API_KEY)
-        : getGitHubRuntimeEnvToken();
+        : null;
   const githubConnectedKey =
     provider === "GITHUB"
       ? await resolveGitHubModelsAccessToken(workspaceId, config, "embedding").catch(
@@ -185,7 +183,7 @@ export async function resolveEmbeddingConfig(
         : provider === "GEMINI"
           ? "GEMINI_API_KEY or GOOGLE_API_KEY"
         : provider === "GITHUB"
-          ? "GITHUB_MODELS_TOKEN, COPILOT_GITHUB_TOKEN, GH_TOKEN, or GITHUB_TOKEN"
+          ? "a saved GitHub login or GitHub token in Settings -> AI"
           : "OPENAI_API_KEY";
 
     throw new Error(

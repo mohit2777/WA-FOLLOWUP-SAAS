@@ -208,15 +208,6 @@ async function exchangeGitHubTokenForCopilotRuntime(rawToken: string) {
   return runtime;
 }
 
-export function getGitHubRuntimeEnvToken() {
-  return (
-    trimOrNull(process.env.GITHUB_MODELS_TOKEN) ||
-    trimOrNull(process.env.COPILOT_GITHUB_TOKEN) ||
-    trimOrNull(process.env.GH_TOKEN) ||
-    trimOrNull(process.env.GITHUB_TOKEN)
-  );
-}
-
 export async function resolveGitHubRuntime(apiKey: string) {
   const trimmed = trimOrNull(apiKey);
   if (!trimmed) {
@@ -260,4 +251,3 @@ export function normalizeGitHubRuntimeModelId(
 
   return trimmed.replace(/^[^/]+\//, "");
 }
-

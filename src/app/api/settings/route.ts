@@ -11,11 +11,6 @@ import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { validateWhatsAppAgentRuntime } from "@/lib/ai/runtime-validation";
 import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
-import {
-  getGitHubModelsCallbackUrl,
-  isGitHubModelsDeviceFlowConfigured,
-  isGitHubModelsWebFlowConfigured,
-} from "@/lib/github-models-auth";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
@@ -203,10 +198,6 @@ export async function GET() {
         }
       : null,
     aiConnection: {
-      githubAppConfigured: isGitHubModelsDeviceFlowConfigured(),
-      githubDeviceFlowConfigured: isGitHubModelsDeviceFlowConfigured(),
-      githubWebFlowConfigured: isGitHubModelsWebFlowConfigured(),
-      githubCallbackUrl: getGitHubModelsCallbackUrl(),
       githubModelsUserLogin: aiConfig?.githubModelsUserLogin || null,
       githubModelsTokenExpiresAt:
         aiConfig?.githubModelsTokenExpiresAt?.toISOString() || null,

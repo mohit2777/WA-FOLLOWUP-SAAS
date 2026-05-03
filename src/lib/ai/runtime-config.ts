@@ -2,7 +2,6 @@ import { prisma } from "@/lib/db";
 import { isNonProduction } from "@/lib/mock-mode";
 import { createLogger } from "@/lib/logging";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
-import { getGitHubRuntimeEnvToken } from "@/lib/ai/github-runtime";
 import {
   decryptGitHubRefreshToken,
   encryptGitHubRefreshToken,
@@ -205,7 +204,6 @@ export async function resolveGitHubModelsAccessToken(
   usage: "chat" | "embedding"
 ) {
   const config = aiConfig || {};
-  const envToken = getGitHubRuntimeEnvToken();
   const storedAccessToken = trimOrNull(config.githubModelsAccessToken);
   const manualToken =
     usage === "embedding"
@@ -234,12 +232,12 @@ export async function resolveGitHubModelsAccessToken(
       config.githubModelsRefreshTokenExpiresAt &&
       config.githubModelsRefreshTokenExpiresAt.getTime() <= Date.now()
     ) {
-      if (manualToken || envToken) {
-        return manualToken || envToken || "";
+      if (manualToken) {
+        return manualToken;
       }
 
       throw new Error(
-        "The GitHub Models authorization expired. Reconnect GitHub from Dashboard Settings -> AI."
+        "The saved GitHub authorization expired. Reconnect GitHub from Dashboard Settings -> AI."
       );
     }
 
@@ -273,10 +271,6 @@ export async function resolveGitHubModelsAccessToken(
 
   if (manualToken) {
     return manualToken;
-  }
-
-  if (envToken) {
-    return envToken;
   }
 
   if (isNonProduction()) {

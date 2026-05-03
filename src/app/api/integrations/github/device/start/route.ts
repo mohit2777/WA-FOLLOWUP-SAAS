@@ -39,7 +39,7 @@ export async function POST() {
     return NextResponse.json(
       {
         error:
-          "GitHub device login is not configured on this deployment. Add GITHUB_APP_CLIENT_ID first, or connect with a token instead.",
+          "GitHub device login is not available in this build right now.",
       },
       { status: 400 }
     );

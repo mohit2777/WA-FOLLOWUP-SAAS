@@ -270,7 +270,7 @@ async function getSimulatorDeliveryReadiness(workspaceId: string) {
   let pipelineError: string | null = null;
   if (!hasAIConfig) {
     pipelineError =
-      "No usable AI runtime was resolved. Configure the workspace provider in Settings -> AI, connect GitHub Models, or provide the matching provider env key.";
+      "No usable AI runtime was resolved. Configure the workspace provider in Settings -> AI and connect GitHub or save the matching provider key there.";
   } else if (!hasWhatsAppConfig) {
     pipelineError =
       "No active WhatsApp configuration found for this workspace.";
@@ -754,7 +754,7 @@ async function handleDemoConversation(body: {
         "Visit /dashboard/leads to see lead qualification updates",
         hasAIConfig
           ? "AI pipeline is processing messages in the background"
-          : "Verify the workspace provider, connected GitHub Models session, or matching provider env key, then re-run simulation",
+          : "Verify the workspace provider and the saved GitHub or provider credential in Settings -> AI, then re-run simulation",
       ],
     },
   });

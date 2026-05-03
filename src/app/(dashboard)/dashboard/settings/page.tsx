@@ -73,10 +73,6 @@ type SettingsResponse = {
     hasEmbeddingApiKey?: boolean;
   } | null;
   aiConnection: {
-    githubAppConfigured: boolean;
-    githubDeviceFlowConfigured?: boolean;
-    githubWebFlowConfigured?: boolean;
-    githubCallbackUrl: string;
     githubModelsUserLogin?: string | null;
     githubModelsTokenExpiresAt?: string | null;
     hasGitHubConnection: boolean;
@@ -245,10 +241,6 @@ export default function SettingsPage() {
     qualificationCriteria: "",
     hasApiKey: false,
     hasEmbeddingApiKey: false,
-    githubAppConfigured: false,
-    githubDeviceFlowConfigured: false,
-    githubWebFlowConfigured: false,
-    githubCallbackUrl: "",
     githubModelsUserLogin: "",
     githubModelsTokenExpiresAt: "",
     hasGitHubConnection: false,
@@ -491,17 +483,6 @@ export default function SettingsPage() {
             : JSON.stringify(settings.ai?.qualificationCriteria || "", null, 2),
         hasApiKey: !!settings.ai?.hasApiKey,
         hasEmbeddingApiKey: !!settings.ai?.hasEmbeddingApiKey,
-        githubAppConfigured:
-          settings.aiConnection?.githubDeviceFlowConfigured ??
-          settings.aiConnection?.githubAppConfigured ??
-          false,
-        githubDeviceFlowConfigured:
-          settings.aiConnection?.githubDeviceFlowConfigured ??
-          settings.aiConnection?.githubAppConfigured ??
-          false,
-        githubWebFlowConfigured:
-          settings.aiConnection?.githubWebFlowConfigured ?? false,
-        githubCallbackUrl: settings.aiConnection?.githubCallbackUrl || "",
         githubModelsUserLogin:
           settings.aiConnection?.githubModelsUserLogin || "",
         githubModelsTokenExpiresAt:
@@ -583,7 +564,7 @@ export default function SettingsPage() {
 
     const githubMessage = searchParams.get("github_message");
     if (githubStatus === "connected") {
-      toast.success(githubMessage || "GitHub Models connected.");
+      toast.success(githubMessage || "GitHub connected.");
     } else {
       toast.error(githubMessage || "GitHub connection could not be completed.");
     }
@@ -827,13 +808,6 @@ export default function SettingsPage() {
   );
 
   const handleGitHubConnect = useCallback(() => {
-    if (!aiForm.githubDeviceFlowConfigured) {
-      toast.error(
-        "GitHub device login is not configured on this deployment yet. Use token import below or add GITHUB_APP_CLIENT_ID."
-      );
-      return;
-    }
-
     setGithubConnectLoading(true);
     void (async () => {
       try {
@@ -868,7 +842,7 @@ export default function SettingsPage() {
         setGithubConnectLoading(false);
       }
     })();
-  }, [aiForm.githubDeviceFlowConfigured]);
+  }, []);
 
   const handleGitHubTokenSave = useCallback(() => {
     if (!githubTokenInput.trim()) {
@@ -2049,16 +2023,14 @@ export default function SettingsPage() {
                 <div>
                   <h4 className="text-sm font-semibold">GitHub Models Access</h4>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    The GitHub provider can now auto-detect whether your credential should run through GitHub Models or a GitHub Copilot-style runtime exchange. Use the simpler token-first path or start a GitHub device login from the dashboard. The app still does not borrow your IDE&apos;s private Copilot session.
+                    The GitHub provider now uses a direct Copilot-style device login or a pasted GitHub token saved to this workspace. No GitHub deployment envs are required for the normal dashboard flow, and the runtime uses the workspace connection you save here.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleGitHubConnect}
-                    disabled={
-                      !aiForm.githubDeviceFlowConfigured || githubConnectLoading
-                    }
+                    disabled={githubConnectLoading}
                     className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
                   >
                     {githubConnectLoading ? (
@@ -2119,7 +2091,7 @@ export default function SettingsPage() {
                         Token import
                       </p>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        Paste a GitHub token if you want the simplest path. Good fits are fine-grained <code>github_pat_</code> tokens with GitHub Models access, or GitHub user tokens such as <code>gho_</code> / <code>ghu_</code> that can be exchanged for a Copilot-style runtime when supported.
+                        Paste a GitHub token if you want the fastest manual path. Good fits are fine-grained <code>github_pat_</code> tokens with GitHub Models access, or GitHub user tokens such as <code>gho_</code> / <code>ghu_</code> that can be exchanged for a Copilot-style runtime when supported.
                       </p>
                     </div>
                   </div>
@@ -2129,7 +2101,7 @@ export default function SettingsPage() {
                       label="GitHub token"
                       value={githubTokenInput}
                       placeholder="github_pat_..., gho_..., or ghu_..."
-                      helperText="The app verifies the token before saving it and resolves the usable GitHub runtime automatically. Existing OpenAI, Anthropic, Gemini, and OpenRouter keys still remain available."
+                      helperText="The app verifies the token before saving it and resolves the usable GitHub runtime automatically for chat and embeddings."
                       shown={showGitHubToken}
                       onToggle={() => setShowGitHubToken((current) => !current)}
                       onChange={setGithubTokenInput}
@@ -2155,7 +2127,7 @@ export default function SettingsPage() {
                     Device login
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    This official GitHub App device flow only needs <code>GITHUB_APP_CLIENT_ID</code>. Enable device flow in the GitHub App and give it the <code>Models</code> account permission set to <code>Read-only</code>. It avoids client-secret and callback friction for the normal dashboard connect path.
+                    This is the direct GitHub device-code login flow, similar to OpenClaw&apos;s Copilot login pattern. Each workspace admin can connect their own GitHub account here, and the resulting token is stored for this workspace instead of relying on deployment env vars.
                   </p>
                   <div className="mt-3 space-y-3">
                     {githubDeviceFlow ? (
@@ -2182,28 +2154,9 @@ export default function SettingsPage() {
                         No device login is running right now.
                       </p>
                     )}
-
-                    {!aiForm.githubDeviceFlowConfigured ? (
-                      <p className="text-sm text-amber-700">
-                        Add `GITHUB_APP_CLIENT_ID` to the deployment to enable device login. Token import works without it.
-                      </p>
-                    ) : null}
                   </div>
                 </div>
               </div>
-
-              {aiForm.githubWebFlowConfigured ? (
-                <div className="mt-4">
-                  <RouteBlock
-                    label="Legacy callback URL"
-                    value={
-                      aiForm.githubCallbackUrl ||
-                      `${origin}/api/integrations/github/callback`
-                    }
-                    helperText="Optional older web callback flow. Keep it only if you still want classic redirect-based GitHub auth."
-                  />
-                </div>
-              ) : null}
             </div>
 
             <div className="rounded-2xl border bg-card/60 p-4">
@@ -2331,9 +2284,9 @@ export default function SettingsPage() {
                     aiForm.hasEmbeddingApiKey
                       ? "Stored securely. Enter only to replace it."
                       : aiForm.embeddingProvider === "GITHUB"
-                        ? "Enter the GitHub Models token"
-                      : aiForm.embeddingProvider === "GEMINI"
-                        ? "Enter the Gemini API key"
+                        ? "Enter the GitHub token"
+                        : aiForm.embeddingProvider === "GEMINI"
+                          ? "Enter the Gemini API key"
                       : aiForm.embeddingProvider === "OPENROUTER"
                         ? "Enter the OpenRouter API key"
                       : "Enter the embedding API key"
@@ -2691,7 +2644,7 @@ function getNormalizedChatProvider(provider: string): ChatProvider {
 
 function getAiApiKeyHelperText(provider: string) {
   if (provider === "GITHUB") {
-    return "Use a fine-grained GitHub PAT with GitHub Models access, or a GitHub App user token saved from the access card above. Then fetch the live model list and choose the model you want.";
+    return "Use the GitHub login card above, or paste a fine-grained GitHub token here, then fetch the live model list and choose the model you want.";
   }
 
   if (provider === "GEMINI") {

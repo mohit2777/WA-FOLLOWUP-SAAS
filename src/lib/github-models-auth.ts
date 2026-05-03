@@ -1,10 +1,12 @@
 import crypto from "crypto";
 
-const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
 const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_VIEWER_URL = "https://api.github.com/user";
-const GITHUB_MODELS_CALLBACK_PATH = "/api/integrations/github/callback";
+// This is a public OAuth client id used only for GitHub's device flow.
+// Device flow does not require a client secret.
+const GITHUB_COPILOT_DEVICE_CLIENT_ID = "Iv23liZ15kK6RUtagWG7";
+const GITHUB_COPILOT_DEVICE_SCOPE = "read:user";
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12;
 const REFRESH_BUFFER_MS = 5 * 60 * 1000;
@@ -86,69 +88,13 @@ function getGitHubModelsEncryptionKey() {
   return crypto.createHash("sha256").update(secret).digest();
 }
 
-function getGitHubModelsClientId() {
-  const clientId = trimOrNull(process.env.GITHUB_APP_CLIENT_ID);
-  if (!clientId) {
-    throw new Error("GITHUB_APP_CLIENT_ID is not configured.");
-  }
-  return clientId;
-}
-
-function getGitHubModelsClientSecret() {
-  const clientSecret = trimOrNull(process.env.GITHUB_APP_CLIENT_SECRET);
-  if (!clientSecret) {
-    throw new Error("GITHUB_APP_CLIENT_SECRET is not configured.");
-  }
-  return clientSecret;
-}
-
-export function isGitHubModelsAppConfigured() {
-  return Boolean(
-    trimOrNull(process.env.GITHUB_APP_CLIENT_ID) &&
-      trimOrNull(process.env.GITHUB_APP_CLIENT_SECRET)
-  );
-}
-
 export function isGitHubModelsDeviceFlowConfigured() {
-  return Boolean(trimOrNull(process.env.GITHUB_APP_CLIENT_ID));
-}
-
-export function isGitHubModelsWebFlowConfigured() {
-  return isGitHubModelsAppConfigured();
-}
-
-export function getGitHubModelsCallbackUrl() {
-  const baseUrl = (
-    process.env.APP_URL ||
-    process.env.NEXTAUTH_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
-
-  return `${baseUrl}${GITHUB_MODELS_CALLBACK_PATH}`;
-}
-
-export function buildGitHubModelsAuthorizeUrl(state: string) {
-  const url = new URL(GITHUB_AUTHORIZE_URL);
-  url.searchParams.set("client_id", getGitHubModelsClientId());
-  url.searchParams.set("redirect_uri", getGitHubModelsCallbackUrl());
-  url.searchParams.set("state", state);
-  return url.toString();
-}
-
-export async function exchangeGitHubModelsCode(code: string) {
-  return requestGitHubToken({
-    client_id: getGitHubModelsClientId(),
-    client_secret: getGitHubModelsClientSecret(),
-    code,
-    redirect_uri: getGitHubModelsCallbackUrl(),
-  });
+  return Boolean(trimOrNull(GITHUB_COPILOT_DEVICE_CLIENT_ID));
 }
 
 export async function refreshGitHubModelsUserAccessToken(refreshToken: string) {
-  const clientSecret = trimOrNull(process.env.GITHUB_APP_CLIENT_SECRET);
   return requestGitHubToken({
-    client_id: getGitHubModelsClientId(),
-    client_secret: clientSecret || undefined,
+    client_id: GITHUB_COPILOT_DEVICE_CLIENT_ID,
     grant_type: "refresh_token",
     refresh_token: refreshToken,
   });
@@ -162,7 +108,8 @@ export async function startGitHubModelsDeviceFlow() {
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: new URLSearchParams({
-      client_id: getGitHubModelsClientId(),
+      client_id: GITHUB_COPILOT_DEVICE_CLIENT_ID,
+      scope: GITHUB_COPILOT_DEVICE_SCOPE,
     }),
     cache: "no-store",
   });
@@ -170,9 +117,11 @@ export async function startGitHubModelsDeviceFlow() {
   const result = (await response.json()) as GitHubDeviceCodeResponse;
   if (!response.ok || result.error) {
     const message =
-      result.error_description ||
-      result.error ||
-      `GitHub device flow start failed (${response.status})`;
+      result.error === "device_flow_disabled"
+        ? "GitHub device login is built into the app, but Device Flow is not enabled for the registered GitHub OAuth client yet."
+        : result.error_description ||
+          result.error ||
+          `GitHub device flow start failed (${response.status})`;
     throw new Error(message);
   }
 
@@ -214,7 +163,7 @@ export async function pollGitHubModelsDeviceFlow(
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: new URLSearchParams({
-      client_id: getGitHubModelsClientId(),
+      client_id: GITHUB_COPILOT_DEVICE_CLIENT_ID,
       device_code: deviceCode,
       grant_type: "urn:ietf:params:oauth:grant-type:device_code",
     }),
@@ -259,9 +208,11 @@ export async function pollGitHubModelsDeviceFlow(
       status: "error",
       error: normalizedError,
       message:
-        result.error_description ||
-        result.error ||
-        `GitHub device flow failed (${response.status})`,
+        result.error === "device_flow_disabled"
+          ? "GitHub device login is built into the app, but Device Flow is not enabled for the registered GitHub OAuth client yet."
+          : result.error_description ||
+            result.error ||
+            `GitHub device flow failed (${response.status})`,
     };
   }
 
