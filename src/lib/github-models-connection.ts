@@ -94,6 +94,48 @@ export async function connectWorkspaceToGitHubModels(
   };
 }
 
+export async function disconnectWorkspaceFromGitHubModels(workspaceId: string) {
+  const existing = await prisma.aIConfig.findUnique({
+    where: { workspaceId },
+    select: {
+      provider: true,
+      embeddingProvider: true,
+    },
+  });
+
+  await prisma.aIConfig.upsert({
+    where: { workspaceId },
+    create: {
+      workspaceId,
+      provider: "OPENAI",
+      apiKey: "",
+      model: "gpt-4o",
+      embeddingProvider: "OPENAI",
+      embeddingApiKey: null,
+      embeddingModel: "text-embedding-3-small",
+      githubModelsAccessToken: null,
+      githubModelsRefreshTokenCiphertext: null,
+      githubModelsUserLogin: null,
+      githubModelsTokenExpiresAt: null,
+      githubModelsRefreshTokenExpiresAt: null,
+    },
+    update: {
+      ...(existing?.provider === "GITHUB"
+        ? {
+            provider: "OPENAI",
+            apiKey: "",
+            model: "gpt-4o",
+          }
+        : {}),
+      githubModelsAccessToken: null,
+      githubModelsRefreshTokenCiphertext: null,
+      githubModelsUserLogin: null,
+      githubModelsTokenExpiresAt: null,
+      githubModelsRefreshTokenExpiresAt: null,
+    },
+  });
+}
+
 function pickPreferredGitHubChatModel(
   models: Array<{ id: string }>
 ) {

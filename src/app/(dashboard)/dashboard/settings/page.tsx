@@ -185,6 +185,7 @@ export default function SettingsPage() {
   const [embeddingModelsError, setEmbeddingModelsError] = useState("");
   const [embeddingModelsLoadedFor, setEmbeddingModelsLoadedFor] = useState("");
   const [githubConnectLoading, setGithubConnectLoading] = useState(false);
+  const [githubDisconnectLoading, setGithubDisconnectLoading] = useState(false);
   const [githubDeviceFlow, setGitHubDeviceFlow] =
     useState<GitHubDeviceFlowState | null>(null);
   const [chatModelOptions, setChatModelOptions] = useState<SelectOption[]>([]);
@@ -533,6 +534,34 @@ export default function SettingsPage() {
       setLoading(false);
     }
   }, []);
+
+  const handleGitHubDisconnect = useCallback(() => {
+    setGithubDisconnectLoading(true);
+    void (async () => {
+      try {
+        const response = await fetch("/api/integrations/github/disconnect", {
+          method: "POST",
+        });
+        const result = await readJsonResponse<{
+          message?: string;
+        }>(response, "Failed to remove the GitHub connection");
+
+        setGitHubDeviceFlow(null);
+        await loadPageData();
+        toast.success(
+          result.message || "GitHub connection removed from this workspace."
+        );
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "GitHub connection could not be removed."
+        );
+      } finally {
+        setGithubDisconnectLoading(false);
+      }
+    })();
+  }, [loadPageData]);
 
   useEffect(() => {
     void loadPageData();
@@ -1997,6 +2026,21 @@ export default function SettingsPage() {
                       ? "Reconnect with device login"
                       : "Start device login"}
                   </button>
+                  {aiForm.hasGitHubConnection ? (
+                    <button
+                      type="button"
+                      onClick={handleGitHubDisconnect}
+                      disabled={githubDisconnectLoading}
+                      className="inline-flex items-center gap-2 rounded-xl border border-destructive/30 px-4 py-2.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                    >
+                      {githubDisconnectLoading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-4 w-4" />
+                      )}
+                      Remove GitHub connection
+                    </button>
+                  ) : null}
                   {githubDeviceFlow ? (
                     <button
                       type="button"
