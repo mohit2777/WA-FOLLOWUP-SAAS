@@ -1,4 +1,4 @@
-# GitHub Copilot-hosted Provider Setup
+# GitHub Models Provider Setup
 
 This app supports GitHub-hosted model usage through the GitHub Models API.
 

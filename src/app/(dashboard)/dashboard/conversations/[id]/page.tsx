@@ -440,6 +440,8 @@ export default function ConversationThreadPage() {
           {conversation.messages.map((message) => {
             const isUser = message.role === "USER";
             const isSystem = message.role === "SYSTEM";
+            const isManualTeamMessage =
+              message.metadata?.source === "human_agent";
 
             if (isSystem) {
               return (
@@ -466,14 +468,16 @@ export default function ConversationThreadPage() {
                   <div className="mb-0.5 flex items-center gap-1.5">
                     {isUser ? (
                       <User className="h-3 w-3 opacity-60" />
+                    ) : isManualTeamMessage ? (
+                      <UserCheck className="h-3 w-3 opacity-60" />
                     ) : (
                       <Bot className="h-3 w-3 opacity-60" />
                     )}
                     <span className="text-[10px] opacity-60">
                       {isUser
                         ? "Lead"
-                        : message.metadata?.source === "human_agent"
-                          ? "Agent"
+                        : isManualTeamMessage
+                          ? "Team"
                           : "AI"}
                     </span>
                   </div>

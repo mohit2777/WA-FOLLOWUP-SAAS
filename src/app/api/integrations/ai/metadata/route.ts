@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { getDefaultEmbeddingModel, resolveEmbeddingConfig } from "@/lib/ai/embeddings";
+import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { prisma } from "@/lib/db";
 import {
@@ -12,10 +12,6 @@ import {
   type AIModelSummary,
 } from "@/lib/integration-metadata";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
-import {
-  AI_MODEL_OPTIONS_BY_PROVIDER,
-  EMBEDDING_MODEL_OPTIONS_BY_PROVIDER,
-} from "@/lib/prompt-config";
 import { getCurrentUser } from "@/lib/session";
 
 type ChatProvider =
@@ -24,18 +20,44 @@ type ChatProvider =
   | "GEMINI"
   | "GITHUB"
   | "OPENROUTER";
-type EmbeddingProvider = "OPENAI" | "OPENROUTER" | "GITHUB";
+type EmbeddingProvider = "OPENAI" | "GEMINI" | "OPENROUTER" | "GITHUB";
+type RuntimeAIConfig = {
+  provider?: ChatProvider | null;
+  apiKey?: string | null;
+  model?: string | null;
+  embeddingProvider?: EmbeddingProvider | null;
+  embeddingApiKey?: string | null;
+  embeddingModel?: string | null;
+  githubModelsAccessToken?: string | null;
+  githubModelsRefreshTokenCiphertext?: string | null;
+  githubModelsUserLogin?: string | null;
+  githubModelsTokenExpiresAt?: Date | null;
+  githubModelsRefreshTokenExpiresAt?: Date | null;
+} | null;
 
 type MetadataResponse = {
-  chatModels: AIModelSummary[];
-  embeddingModels: AIModelSummary[];
-  chatSource: "live" | "fallback";
-  embeddingSource: "live" | "fallback";
-  warnings: string[];
+  kind: "chat" | "embedding";
+  provider: string;
+  models: AIModelSummary[];
 };
 
-export async function GET() {
-  return handleRequest({});
+function trim(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function normalizeChatProvider(value: unknown): ChatProvider {
+  return value === "ANTHROPIC" ||
+    value === "GEMINI" ||
+    value === "GITHUB" ||
+    value === "OPENROUTER"
+    ? value
+    : "OPENAI";
+}
+
+function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
+  return value === "GEMINI" || value === "OPENROUTER" || value === "GITHUB"
+    ? value
+    : "OPENAI";
 }
 
 export async function POST(req: NextRequest) {
@@ -68,10 +90,10 @@ async function handleRequest(body: Record<string, unknown>) {
     select: {
       provider: true,
       apiKey: true,
+      model: true,
       embeddingProvider: true,
       embeddingApiKey: true,
       embeddingModel: true,
-      model: true,
       githubModelsAccessToken: true,
       githubModelsRefreshTokenCiphertext: true,
       githubModelsUserLogin: true,
@@ -80,187 +102,144 @@ async function handleRequest(body: Record<string, unknown>) {
     },
   });
 
-  const provider = normalizeChatProvider(body.provider ?? config?.provider);
-  const embeddingProvider = normalizeEmbeddingProvider(
-    body.embeddingProvider ?? config?.embeddingProvider
-  );
-  const providerChanged = config?.provider && config.provider !== provider;
-  const embeddingProviderChanged =
-    config?.embeddingProvider && config.embeddingProvider !== embeddingProvider;
-  let apiKey = trim(body.apiKey) || (providerChanged ? null : trim(config?.apiKey));
-  if (provider === "GITHUB" && !trim(body.apiKey)) {
-    apiKey =
-      (await resolveChatConfig(membership.workspaceId, {
-        ...config,
-        provider: "GITHUB",
-        apiKey: providerChanged ? null : config?.apiKey,
-        model: trim(body.model) || config?.model || "openai/gpt-5-mini",
-      })
-        .then((resolved) => resolved.apiKey)
-        .catch(() => apiKey)) || null;
-  }
+  const kind = body.kind === "embedding" ? "embedding" : "chat";
 
-  let embeddingApiKey =
-    trim(body.embeddingApiKey) ||
-    (embeddingProviderChanged ? null : trim(config?.embeddingApiKey));
-  if (embeddingProvider === "GITHUB" && !trim(body.embeddingApiKey)) {
-    embeddingApiKey =
-      (await resolveEmbeddingConfig(membership.workspaceId, {
-        ...config,
+  try {
+    if (kind === "chat") {
+      const provider = normalizeChatProvider(body.provider ?? config?.provider);
+      const apiKey = await resolveLiveChatApiKey(
+        membership.workspaceId,
+        config,
         provider,
-        apiKey,
-        embeddingProvider,
-        embeddingApiKey:
-          embeddingProviderChanged ? null : config?.embeddingApiKey,
-        embeddingModel:
-          trim(body.embeddingModel) ||
-          config?.embeddingModel ||
-          getDefaultEmbeddingModel(embeddingProvider),
-      })
-        .then((resolved) => resolved.apiKey)
-        .catch(() => embeddingApiKey)) || null;
+        body
+      );
+      const models = await resolveLiveChatModels(provider, apiKey);
+
+      return NextResponse.json({
+        kind,
+        provider,
+        models,
+      } satisfies MetadataResponse);
+    }
+
+    const provider = normalizeEmbeddingProvider(
+      body.embeddingProvider ?? config?.embeddingProvider
+    );
+    const apiKey = await resolveLiveEmbeddingApiKey(
+      membership.workspaceId,
+      config,
+      provider,
+      body
+    );
+    const models = await resolveLiveEmbeddingModels(provider, apiKey);
+
+    return NextResponse.json({
+      kind,
+      provider,
+      models,
+    } satisfies MetadataResponse);
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Failed to load live provider models.",
+      },
+      { status: 400 }
+    );
   }
-
-  const warnings: string[] = [];
-  const [chatResult, embeddingResult] = await Promise.all([
-    resolveChatModels(provider, apiKey, warnings),
-    resolveEmbeddingModels(embeddingProvider, embeddingApiKey, warnings),
-  ]);
-
-  const payload: MetadataResponse = {
-    chatModels: chatResult.models,
-    embeddingModels: embeddingResult.models,
-    chatSource: chatResult.source,
-    embeddingSource: embeddingResult.source,
-    warnings,
-  };
-
-  return NextResponse.json(payload);
 }
 
-async function resolveChatModels(
+async function resolveLiveChatApiKey(
+  workspaceId: string,
+  config: RuntimeAIConfig,
   provider: ChatProvider,
-  apiKey: string | null,
-  warnings: string[]
+  body: Record<string, unknown>
 ) {
-  const fallback = fallbackModels(provider, AI_MODEL_OPTIONS_BY_PROVIDER[provider] || []);
-  if (!apiKey) {
-    warnings.push(`${provider} API key is not available, so model suggestions are using the built-in fallback list.`);
-    return { models: fallback, source: "fallback" as const };
+  const draftApiKey = trim(body.apiKey);
+  if (draftApiKey) {
+    return draftApiKey;
   }
 
-  try {
-    switch (provider) {
-      case "OPENAI": {
-        const models = await listOpenAiModels(apiKey, "chat");
-        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
-      }
-      case "ANTHROPIC": {
-        const models = await listAnthropicModels(apiKey);
-        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
-      }
-      case "GEMINI": {
-        const models = await listGeminiModels(apiKey, "generateContent");
-        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
-      }
-      case "GITHUB": {
-        if (!apiKey) {
-          warnings.push("GitHub Models needs a GitHub token with access to the Models API, so model suggestions are using the built-in fallback list.");
-          return { models: fallback, source: "fallback" as const };
-        }
-
-        const models = await listGitHubModels(apiKey, "chat");
-        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
-      }
-      case "OPENROUTER": {
-        const models = await listOpenRouterModels({
-          apiKey,
-          kind: "chat",
-        });
-        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
-      }
-    }
-  } catch (error) {
-    warnings.push(
-      error instanceof Error
-        ? `${provider} live models could not be loaded: ${error.message}`
-        : `${provider} live models could not be loaded.`
-    );
+  if (provider === "GITHUB") {
+    const resolved = await resolveChatConfig(workspaceId, {
+      ...config,
+      provider: "GITHUB",
+      apiKey: config?.provider === "GITHUB" ? config?.apiKey : null,
+      model: trim(body.model) || config?.model || "openai/gpt-5-mini",
+    });
+    return resolved.apiKey;
   }
 
-  return { models: fallback, source: "fallback" as const };
-}
+  if (config?.provider === provider && trim(config.apiKey)) {
+    return trim(config.apiKey)!;
+  }
 
-async function resolveEmbeddingModels(
-  provider: EmbeddingProvider,
-  apiKey: string | null,
-  warnings: string[]
-) {
-  const fallback = fallbackModels(
-    provider,
-    EMBEDDING_MODEL_OPTIONS_BY_PROVIDER[provider] || []
+  throw new Error(
+    `${provider} API key is required before live chat models can be loaded.`
   );
+}
 
-  try {
-    switch (provider) {
-      case "OPENAI": {
-        if (!apiKey) {
-          warnings.push("OpenAI embedding API key is not available, so embedding suggestions are using the built-in fallback list.");
-          return { models: fallback, source: "fallback" as const };
-        }
-
-        const models = await listOpenAiModels(apiKey, "embedding");
-        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
-      }
-      case "OPENROUTER": {
-        const models = await listOpenRouterModels({
-          apiKey,
-          kind: "embedding",
-        });
-        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
-      }
-      case "GITHUB": {
-        if (!apiKey) {
-          warnings.push("GitHub Models needs a GitHub token with access to the Models API, so embedding suggestions are using the built-in fallback list.");
-          return { models: fallback, source: "fallback" as const };
-        }
-
-        const models = await listGitHubModels(apiKey, "embedding");
-        return { models: models.length ? models : fallback, source: models.length ? ("live" as const) : ("fallback" as const) };
-      }
-    }
-  } catch (error) {
-    warnings.push(
-      error instanceof Error
-        ? `${provider} embedding models could not be loaded: ${error.message}`
-        : `${provider} embedding models could not be loaded.`
-    );
+async function resolveLiveEmbeddingApiKey(
+  workspaceId: string,
+  config: RuntimeAIConfig,
+  provider: EmbeddingProvider,
+  body: Record<string, unknown>
+) {
+  const draftApiKey = trim(body.embeddingApiKey);
+  if (draftApiKey) {
+    return draftApiKey;
   }
 
-  return { models: fallback, source: "fallback" as const };
+  const resolved = await resolveEmbeddingConfig(workspaceId, {
+    ...config,
+    provider: normalizeChatProvider(body.provider ?? config?.provider),
+    apiKey: trim(body.apiKey) || config?.apiKey || null,
+    embeddingProvider: provider,
+    embeddingApiKey:
+      config?.embeddingProvider === provider ? config?.embeddingApiKey : null,
+    embeddingModel:
+      trim(body.embeddingModel) || config?.embeddingModel || null,
+  });
+  return resolved.apiKey;
 }
 
-function normalizeChatProvider(value: unknown): ChatProvider {
-  return value === "ANTHROPIC" ||
-    value === "GEMINI" ||
-    value === "GITHUB" ||
-    value === "OPENROUTER"
-    ? value
-    : "OPENAI";
+async function resolveLiveChatModels(provider: ChatProvider, apiKey: string) {
+  const models =
+    provider === "OPENAI"
+      ? await listOpenAiModels(apiKey, "chat")
+      : provider === "ANTHROPIC"
+        ? await listAnthropicModels(apiKey)
+        : provider === "GEMINI"
+          ? await listGeminiModels(apiKey, "generateContent")
+          : provider === "GITHUB"
+            ? await listGitHubModels(apiKey, "chat")
+            : await listOpenRouterModels({ apiKey, kind: "chat" });
+
+  if (!models.length) {
+    throw new Error(`No live chat models were returned for ${provider}.`);
+  }
+
+  return models;
 }
 
-function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
-  return value === "OPENROUTER" || value === "GITHUB" ? value : "OPENAI";
-}
+async function resolveLiveEmbeddingModels(
+  provider: EmbeddingProvider,
+  apiKey: string
+) {
+  const models =
+    provider === "OPENAI"
+      ? await listOpenAiModels(apiKey, "embedding")
+      : provider === "GEMINI"
+        ? await listGeminiModels(apiKey, "embedContent")
+        : provider === "GITHUB"
+          ? await listGitHubModels(apiKey, "embedding")
+          : await listOpenRouterModels({ apiKey, kind: "embedding" });
 
-function fallbackModels(provider: string, options: Array<{ value: string; label: string }>) {
-  return options.map((option) => ({
-    id: option.value,
-    label: option.label,
-    provider,
-  }));
-}
+  if (!models.length) {
+    throw new Error(`No live embedding models were returned for ${provider}.`);
+  }
 
-function trim(value: unknown) {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
+  return models;
 }

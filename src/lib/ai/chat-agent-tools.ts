@@ -23,6 +23,67 @@ import type { WorkspaceAgentArchitecture } from "@/lib/workspace-profile";
 const logger = createLogger({ component: "whatsAppChatAgentTools" });
 
 export type WhatsAppAgentFinalPayload = QualificationResult;
+type WhatsAppReplyDraft = {
+  message: string;
+  assetId: string | null;
+};
+
+export function buildWhatsAppChatAgentToolGuidance(
+  tools: Array<Pick<AgentToolDefinition<unknown>, "name">>
+) {
+  const availableTools = new Set(tools.map((tool) => tool.name));
+  const lines = [
+    "- Use tools only when they are actually needed. Never claim a tool result unless you called that tool.",
+  ];
+
+  if (availableTools.has("lookupKnowledgeBase")) {
+    lines.push(
+      "- lookupKnowledgeBase: Use this before answering pricing, policy, availability, process, amenity, inventory, timeline, or other factual business questions. If the tool does not give enough support, say that briefly instead of inventing facts."
+    );
+  }
+
+  if (availableTools.has("listBusinessAssets")) {
+    lines.push(
+      "- listBusinessAssets: Use this only when an image would materially help the lead. If you want to send an image, choose the assetId from this tool and pass it to replyToLead."
+    );
+  }
+
+  if (availableTools.has("bookCustomerAppointment")) {
+    lines.push(
+      "- bookCustomerAppointment: Use this only when the lead is clearly ready to book now and you have enough information to proceed."
+    );
+  }
+
+  if (availableTools.has("requestHumanHandoff")) {
+    lines.push(
+      "- requestHumanHandoff: Use this when the lead asks for a human, when compliance or confidence risk appears, or when the conversation should stop autonomous handling."
+    );
+  }
+
+  if (availableTools.has("enrollDefaultFollowUpSequence")) {
+    lines.push(
+      "- enrollDefaultFollowUpSequence: Use this when the lead is interested but not ready to book now and long-term nurture is the correct next step."
+    );
+  }
+
+  if (availableTools.has("replyToLead")) {
+    lines.push(
+      "- replyToLead: Required once per inbound message. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools. If you want to send an image, pass the assetId from listBusinessAssets here. Do not leave the reply text inside finalizeConversationTurn."
+    );
+  }
+
+  if (availableTools.has("finalizeConversationTurn")) {
+    lines.push(
+      "- finalizeConversationTurn: Required once per inbound message and only after replyToLead. Use it to save score, status, reasoning, extractedInfo, and nextAction. Do not repeat the reply text here."
+    );
+  }
+
+  lines.push(
+    "- Normal tool order: use retrieval or action tools as needed, then call replyToLead once, then call finalizeConversationTurn once."
+  );
+
+  return lines.join("\n");
+}
 
 export function createWhatsAppChatAgentTools(input: {
   workspaceId: string;
@@ -41,6 +102,7 @@ export function createWhatsAppChatAgentTools(input: {
   const knownAssetIds = new Set(
     input.availableBusinessAssets.map((asset) => asset.id)
   );
+  let stagedReply: WhatsAppReplyDraft | null = null;
 
   if (
     input.architecture.orchestration.useKnowledgeBase &&
@@ -421,9 +483,61 @@ export function createWhatsAppChatAgentTools(input: {
   }
 
   tools.push({
+    name: "replyToLead",
+    description:
+      "Stage the exact WhatsApp reply that should be sent to the lead for this turn. Call this once after you have gathered any needed facts or completed any needed business action tools. The server sends exactly this reply after successful finalization. If you want to send an image, pass an assetId returned by listBusinessAssets or already present in the workspace asset catalog.",
+    parameters: {
+      type: "object",
+      properties: {
+        message: {
+          type: "string",
+          description:
+            "The exact WhatsApp message that should be sent to the lead right now.",
+        },
+        assetId: {
+          type: "string",
+          description:
+            "Optional asset ID to send with this reply. Use only an asset returned by listBusinessAssets or already present in the workspace asset catalog.",
+        },
+      },
+      required: ["message"],
+      additionalProperties: false,
+    },
+    execute: async (args) => {
+      const message = String(args.message || "").trim();
+      const assetId =
+        typeof args.assetId === "string" && knownAssetIds.has(args.assetId)
+          ? args.assetId
+          : null;
+
+      if (!message) {
+        return {
+          result: {
+            accepted: false,
+            error: "A non-empty reply message is required.",
+          },
+        };
+      }
+
+      stagedReply = {
+        message,
+        assetId,
+      };
+
+      return {
+        result: {
+          accepted: true,
+          replyLength: message.length,
+          assetId,
+        },
+      };
+    },
+  });
+
+  tools.push({
     name: "finalizeConversationTurn",
     description:
-      "Finish the WhatsApp turn after you have used any needed tools. You must call this exactly once for every inbound message. Put the exact outbound WhatsApp reply in suggestedResponse, include the qualification result fields, and only set assetId to a value returned by listBusinessAssets or one already present in the workspace asset catalog.",
+      "Finish the WhatsApp turn after you have used any needed tools and after you have already called replyToLead. You must call this exactly once for every inbound message. This tool records the qualification outcome, extracted facts, and next business action.",
     parameters: {
       type: "object",
       properties: {
@@ -472,16 +586,6 @@ export function createWhatsAppChatAgentTools(input: {
           description:
             "The next business action implied by the conversation.",
         },
-        suggestedResponse: {
-          type: "string",
-          description:
-            "The exact WhatsApp reply to send to the lead right now.",
-        },
-        assetId: {
-          type: "string",
-          description:
-            "Optional asset ID to send with the reply. Use null or omit if no image should be sent.",
-        },
       },
       required: [
         "score",
@@ -489,12 +593,21 @@ export function createWhatsAppChatAgentTools(input: {
         "reasoning",
         "extractedInfo",
         "nextAction",
-        "suggestedResponse",
       ],
       additionalProperties: false,
     },
     execute: async (args) => {
-      const finalPayload = normalizeFinalPayload(args, knownAssetIds);
+      if (!stagedReply) {
+        return {
+          result: {
+            accepted: false,
+            error:
+              "Call replyToLead before finalizeConversationTurn so the outbound WhatsApp reply is staged.",
+          },
+        };
+      }
+
+      const finalPayload = normalizeFinalPayload(args, stagedReply);
       return {
         result: {
           accepted: true,
@@ -513,16 +626,11 @@ export function createWhatsAppChatAgentTools(input: {
 
 function normalizeFinalPayload(
   args: Record<string, unknown>,
-  knownAssetIds: Set<string>
+  stagedReply: WhatsAppReplyDraft
 ): WhatsAppAgentFinalPayload {
   const status = normalizeStatus(args.status);
   const nextAction = normalizeNextAction(args.nextAction);
-  const suggestedResponse = String(args.suggestedResponse || "").trim();
   const extractedInfo = normalizeExtractedInfo(args.extractedInfo);
-  const assetId =
-    typeof args.assetId === "string" && knownAssetIds.has(args.assetId)
-      ? args.assetId
-      : null;
 
   return {
     score: clampScore(args.score),
@@ -530,10 +638,8 @@ function normalizeFinalPayload(
     reasoning: String(args.reasoning || "Tool agent finalization").trim(),
     extractedInfo,
     nextAction,
-    suggestedResponse:
-      suggestedResponse ||
-      "Thanks for your message. Could you share a little more so I can help properly?",
-    assetId,
+    suggestedResponse: stagedReply.message,
+    assetId: stagedReply.assetId,
   };
 }
 

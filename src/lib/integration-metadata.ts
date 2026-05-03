@@ -411,7 +411,12 @@ export async function listOpenRouterModels(input?: {
   apiKey?: string | null;
   kind?: "chat" | "embedding";
 }) {
-  const response = await fetch("https://openrouter.ai/api/v1/models", {
+  const url = new URL("https://openrouter.ai/api/v1/models");
+  if (input?.kind === "embedding") {
+    url.searchParams.set("output_modalities", "embeddings");
+  }
+
+  const response = await fetch(url, {
     headers: {
       ...(input?.apiKey ? { Authorization: `Bearer ${input.apiKey}` } : {}),
     },

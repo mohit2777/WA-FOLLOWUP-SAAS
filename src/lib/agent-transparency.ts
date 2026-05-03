@@ -283,12 +283,12 @@ function buildQualificationPayload(
       name: meta.name,
       shortLabel: meta.shortLabel,
       channel: meta.channel,
-      executionMode: "server_orchestrated_structured_output",
+      executionMode: "provider_tool_calling",
       summary: meta.summary,
       promptSurface:
-        "System prompt plus appended knowledge/context strings. The model returns structured JSON, not direct tool calls.",
+        "System prompt plus runtime context, with real callable internal tools for RAG, assets, booking, handoff, sequence enrollment, reply staging, and finalization.",
       outputMode:
-        "Structured JSON with score, status, extractedInfo, nextAction, suggestedResponse, and optional assetId.",
+        "Tool calls culminating in replyToLead and finalizeConversationTurn, which together produce the outbound WhatsApp reply and structured qualification result.",
     },
     lead: mapLead(snapshot.lead),
     model: {
@@ -303,9 +303,10 @@ function buildQualificationPayload(
     tools: buildQualificationTools(snapshot.architecture),
     connectedKnowledge: mapKnowledge(snapshot),
     notes: [
-      "This agent does not receive model-callable tools today. It gets server-prepared context and returns JSON that the orchestrator interprets.",
-      "The allowKnowledgeBaseLookup toggle is currently a policy layer inside the prompt, while the shared orchestration.useKnowledgeBase flag is the hard gate that controls whether retrieval context is attached.",
-      "Booking, CRM sync, sequence enrollment, handoff, and reply sending are executed by server code after the JSON response is parsed.",
+      "This agent now uses real model-callable tools through the shared tool-agent runner.",
+      "The allowKnowledgeBaseLookup toggle still works alongside the shared orchestration.useKnowledgeBase flag, which remains the hard gate for knowledge usage.",
+      "The model must stage the outbound reply through replyToLead before finalizeConversationTurn can complete successfully.",
+      "Server code still performs the actual persistence, WhatsApp send, CRM sync, and automation-state updates after tool finalization.",
     ],
   };
 }
@@ -703,13 +704,23 @@ function buildQualificationTools(
       endpoint: "Internal tool registry -> requestHumanHandoff",
     },
     {
+      id: "qualification-reply-tool",
+      name: "replyToLead",
+      kind: "model_callable",
+      availability: "enabled",
+      modelCallable: true,
+      description:
+        "The WhatsApp agent stages the exact outbound reply and optional image asset through this tool before the server sends it.",
+      trigger: "Tool agent function call before finalization",
+    },
+    {
       id: "qualification-finalizer-tool",
       name: "finalizeConversationTurn",
       kind: "model_callable",
       availability: "enabled",
       modelCallable: true,
       description:
-        "Required terminal tool that returns the structured qualification result and the exact WhatsApp reply to send.",
+        "Required terminal tool that records the qualification result after replyToLead has already staged the outbound message.",
       trigger: "Tool agent terminal function call",
     },
     {
@@ -720,7 +731,7 @@ function buildQualificationTools(
       modelCallable: false,
       description:
         "After finalization, server code persists score, extracted facts, CRM-eligible status changes, outbound records, and automation state updates.",
-      trigger: "finalizeConversationTurn output -> lead update pipeline",
+      trigger: "replyToLead + finalizeConversationTurn output -> lead update pipeline and WhatsApp send",
     },
     {
       id: "qualification-crm-sync",

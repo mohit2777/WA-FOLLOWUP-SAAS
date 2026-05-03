@@ -9,7 +9,7 @@ export type LLMProvider =
   | "GEMINI"
   | "GITHUB"
   | "OPENROUTER";
-export type EmbeddingProvider = "OPENAI" | "OPENROUTER" | "GITHUB";
+export type EmbeddingProvider = "OPENAI" | "GEMINI" | "OPENROUTER" | "GITHUB";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -198,7 +198,8 @@ async function githubModelsChat(
   };
 }
 
-// Embedding generation supports both direct OpenAI and OpenRouter's embeddings API.
+// Embedding generation supports provider-specific APIs for OpenAI, Gemini,
+// GitHub Models, and OpenRouter.
 export async function generateEmbedding(
   config: EmbeddingRequestConfig,
   text: string
@@ -225,6 +226,12 @@ export async function generateEmbeddings(
   if (config.provider === "GITHUB") {
     return Promise.all(
       texts.map((text) => githubEmbedding(config.apiKey, config.model, text))
+    );
+  }
+
+  if (config.provider === "GEMINI") {
+    return Promise.all(
+      texts.map((text) => geminiEmbedding(config.apiKey, config.model, text))
     );
   }
 
@@ -278,6 +285,46 @@ async function githubEmbedding(
   const embedding = result?.data?.[0]?.embedding;
   if (!Array.isArray(embedding)) {
     throw new Error("GitHub Models embeddings response did not include an embedding.");
+  }
+
+  return embedding;
+}
+
+async function geminiEmbedding(
+  apiKey: string,
+  model: string,
+  text: string
+): Promise<number[]> {
+  const normalizedModel = model.startsWith("models/") ? model : `models/${model}`;
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/${normalizedModel}:embedContent?key=${encodeURIComponent(
+      apiKey
+    )}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        content: {
+          parts: [{ text }],
+        },
+      }),
+      cache: "no-store",
+    }
+  );
+
+  const result = await response.json();
+  if (!response.ok) {
+    const message =
+      result?.error?.message ||
+      `Gemini embeddings request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  const embedding = result?.embedding?.values;
+  if (!Array.isArray(embedding)) {
+    throw new Error("Gemini embeddings response did not include an embedding.");
   }
 
   return embedding;

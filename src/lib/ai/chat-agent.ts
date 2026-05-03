@@ -97,7 +97,9 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       messages: messages as any,
       tools,
       tool_choice: "auto",
-      parallel_tool_calls: true,
+      ...(input.provider === "GITHUB"
+        ? {}
+        : { parallel_tool_calls: true }),
       temperature: input.temperature ?? 0.2,
     });
 
@@ -364,10 +366,21 @@ async function runMockToolAgent<TFinalPayload>(
     }
   }
 
+  const mockReplyTool = input.tools.find((tool) => tool.name === "replyToLead");
   const mockFinalizeTool = input.tools.find(
     (tool) => tool.name === "finalizeConversationTurn"
   );
-  if (mockFinalizeTool) {
+  if (mockReplyTool && mockFinalizeTool) {
+    await executeTool(
+      input.tools,
+      "replyToLead",
+      {
+        message: mockFallbackText,
+        assetId: null,
+      },
+      mockExecutedTools
+    );
+
     const mockFinalExecution = await executeTool(
       input.tools,
       "finalizeConversationTurn",
@@ -377,8 +390,6 @@ async function runMockToolAgent<TFinalPayload>(
         reasoning: mockReasoning,
         extractedInfo: {},
         nextAction: "ASK_MORE",
-        suggestedResponse: mockFallbackText,
-        assetId: null,
       },
       mockExecutedTools
     );

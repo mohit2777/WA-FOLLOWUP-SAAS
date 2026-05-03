@@ -40,81 +40,10 @@ export const AI_PROVIDER_OPTIONS: SelectOption[] = [
 
 export const EMBEDDING_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "OPENAI", label: "OpenAI" },
+  { value: "GEMINI", label: "Gemini" },
   { value: "OPENROUTER", label: "OpenRouter" },
   { value: "GITHUB", label: "GitHub Models" },
 ];
-
-export const AI_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]> = {
-  OPENAI: [
-    { value: "gpt-5.5", label: "gpt-5.5" },
-    { value: "gpt-5.4", label: "gpt-5.4" },
-    { value: "gpt-5.4-mini", label: "gpt-5.4-mini" },
-    { value: "gpt-5.4-nano", label: "gpt-5.4-nano" },
-    { value: "gpt-5-mini", label: "gpt-5-mini" },
-    { value: "gpt-5.2", label: "gpt-5.2" },
-    { value: "gpt-5", label: "gpt-5" },
-    { value: "gpt-4o", label: "gpt-4o" },
-    { value: "gpt-4o-mini", label: "gpt-4o-mini" },
-    { value: "gpt-4.1", label: "gpt-4.1" },
-    { value: "gpt-4.1-mini", label: "gpt-4.1-mini" },
-  ],
-  ANTHROPIC: [
-    { value: "claude-opus-4-7", label: "claude-opus-4-7" },
-    { value: "claude-sonnet-4-6", label: "claude-sonnet-4-6" },
-    { value: "claude-haiku-4-5", label: "claude-haiku-4-5" },
-    { value: "claude-opus-4-20250514", label: "claude-opus-4-20250514" },
-    { value: "claude-sonnet-4-20250514", label: "claude-sonnet-4-20250514" },
-    { value: "claude-3-5-sonnet-latest", label: "claude-3-5-sonnet-latest" },
-  ],
-  GEMINI: [
-    { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
-    { value: "gemini-2.5-flash", label: "gemini-2.5-flash" },
-    { value: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite" },
-    { value: "gemini-2.0-flash", label: "gemini-2.0-flash" },
-    { value: "gemini-1.5-pro", label: "gemini-1.5-pro" },
-    { value: "gemini-pro", label: "gemini-pro" },
-  ],
-  GITHUB: [
-    { value: "openai/gpt-5-mini", label: "openai/gpt-5-mini" },
-    { value: "openai/gpt-5.2", label: "openai/gpt-5.2" },
-    { value: "openai/gpt-4.1", label: "openai/gpt-4.1" },
-    {
-      value: "anthropic/claude-sonnet-4-6",
-      label: "anthropic/claude-sonnet-4-6",
-    },
-    { value: "google/gemini-2.5-pro", label: "google/gemini-2.5-pro" },
-  ],
-  OPENROUTER: [
-    { value: "openai/gpt-5-mini", label: "openai/gpt-5-mini" },
-    { value: "openai/gpt-5.4-mini", label: "openai/gpt-5.4-mini" },
-    { value: "openai/gpt-4.1", label: "openai/gpt-4.1" },
-    {
-      value: "anthropic/claude-sonnet-4-6",
-      label: "anthropic/claude-sonnet-4-6",
-    },
-    { value: "google/gemini-2.5-pro", label: "google/gemini-2.5-pro" },
-  ],
-};
-
-export const EMBEDDING_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]> = {
-  OPENAI: [
-    { value: "text-embedding-ada-002", label: "text-embedding-ada-002" },
-    { value: "text-embedding-3-small", label: "text-embedding-3-small" },
-    { value: "text-embedding-3-large", label: "text-embedding-3-large" },
-  ],
-  OPENROUTER: [
-    {
-      value: "nvidia/llama-nemotron-embed-vl-1b-v2:free",
-      label: "nvidia/llama-nemotron-embed-vl-1b-v2:free",
-    },
-    { value: "openai/text-embedding-3-small", label: "openai/text-embedding-3-small" },
-    { value: "openai/text-embedding-3-large", label: "openai/text-embedding-3-large" },
-  ],
-  GITHUB: [
-    { value: "openai/text-embedding-3-small", label: "openai/text-embedding-3-small" },
-    { value: "openai/text-embedding-3-large", label: "openai/text-embedding-3-large" },
-  ],
-};
 
 export const VAPI_MODEL_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "openai", label: "OpenAI" },

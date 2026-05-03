@@ -277,7 +277,8 @@ function buildCapabilitySection(
         `- requestHumanHandoff tool available: ${yesNo(
           architecture.whatsappQualification.allowHumanHandoff
         )}`,
-        "- finalizeConversationTurn tool is always required to finish each WhatsApp reply.",
+        "- replyToLead tool is always required to stage the exact WhatsApp reply.",
+        "- finalizeConversationTurn tool is always required to finish each WhatsApp reply after replyToLead.",
         `- May trigger CRM sync on qualified leads: ${yesNo(
           architecture.whatsappQualification.allowCrmSyncOnQualified
         )}`,

@@ -251,7 +251,7 @@ model AIConfig {
   model             String            @default("gpt-4o")
   embeddingProvider EmbeddingProvider @default(OPENAI)
   embeddingApiKey   String?           @db.Text
-  embeddingModel    String            @default("text-embedding-ada-002")
+  embeddingModel    String            @default("text-embedding-3-small")
   githubModelsAccessToken               String?   @db.Text
   githubModelsRefreshTokenCiphertext    String?   @db.Text
   githubModelsUserLogin                 String?   @db.Text
@@ -276,6 +276,7 @@ enum LLMProvider {
 
 enum EmbeddingProvider {
   OPENAI
+  GEMINI
   OPENROUTER
   GITHUB
 }

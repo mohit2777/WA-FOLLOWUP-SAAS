@@ -6,6 +6,7 @@ import {
   getEffectiveEmbeddingTarget,
   resolveEmbeddingConfig,
 } from "@/lib/ai/embeddings";
+import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
@@ -242,13 +243,17 @@ export async function PUT(
       const providerChanged = Boolean(
         existing?.provider && existing.provider !== nextProvider
       );
+      const nextModel = normalizeChatModelForProvider(
+        nextProvider,
+        trimOrNull(body.model) || (!providerChanged ? existing?.model : null)
+      );
       const githubRuntimeConfig =
         nextProvider === "GITHUB"
           ? {
               ...existing,
               provider: "GITHUB",
               apiKey: existing?.provider === "GITHUB" ? existing.apiKey : null,
-              model: trimOrNull(body.model) || existing?.model || "openai/gpt-5-mini",
+              model: nextModel,
             }
           : existing;
       const connectedGitHubApiKey =
@@ -273,7 +278,9 @@ export async function PUT(
       }
 
       const nextEmbeddingProvider =
-        body.embeddingProvider === "OPENROUTER" || body.embeddingProvider === "GITHUB"
+        body.embeddingProvider === "OPENROUTER" ||
+        body.embeddingProvider === "GITHUB" ||
+        body.embeddingProvider === "GEMINI"
           ? body.embeddingProvider
           : "OPENAI";
       const embeddingProviderChanged = Boolean(
@@ -325,7 +332,7 @@ export async function PUT(
           workspaceId,
           provider: nextProvider,
           apiKey,
-          model: trimOrNull(body.model) || "gpt-4o",
+          model: nextModel,
           embeddingProvider: nextEmbeddingProvider,
           embeddingApiKey: nextEmbeddingApiKey,
           embeddingModel: nextEmbeddingModel,
@@ -336,7 +343,7 @@ export async function PUT(
         update: {
           provider: nextProvider,
           apiKey,
-          model: trimOrNull(body.model) || "gpt-4o",
+          model: nextModel,
           embeddingProvider: nextEmbeddingProvider,
           embeddingApiKey: nextEmbeddingApiKey,
           embeddingModel: nextEmbeddingModel,

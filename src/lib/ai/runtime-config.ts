@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { isNonProduction } from "@/lib/mock-mode";
 import { createLogger } from "@/lib/logging";
+import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import {
   decryptGitHubRefreshToken,
   encryptGitHubRefreshToken,
@@ -23,14 +24,6 @@ type AIConfigRuntimeShape = {
   githubModelsTokenExpiresAt?: Date | null;
   githubModelsRefreshTokenExpiresAt?: Date | null;
 } | null;
-
-const DEFAULT_CHAT_MODEL_BY_PROVIDER: Record<LLMProvider, string> = {
-  OPENAI: "gpt-4o",
-  ANTHROPIC: "claude-sonnet-4-20250514",
-  GEMINI: "gemini-pro",
-  GITHUB: "openai/gpt-5-mini",
-  OPENROUTER: "openai/gpt-5-mini",
-};
 
 const logger = createLogger({ component: "chatRuntimeConfig" });
 
@@ -140,8 +133,7 @@ export async function resolveChatConfig(
 ) {
   const config = await loadAIConfigForRuntime(workspaceId, aiConfig);
   const provider = normalizeChatProvider(config?.provider);
-  const model =
-    trimOrNull(config?.model) || DEFAULT_CHAT_MODEL_BY_PROVIDER[provider];
+  const model = normalizeChatModelForProvider(provider, config?.model);
 
   if (provider === "GITHUB") {
     const apiKey = await resolveGitHubModelsAccessToken(

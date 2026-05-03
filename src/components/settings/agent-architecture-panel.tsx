@@ -147,8 +147,9 @@ export function AgentArchitecturePanel() {
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             Control what each AI layer is allowed to see, do, and trigger. The
-            WhatsApp layers are server-orchestrated. The Vapi layer gets real callable
-            tools.
+            WhatsApp qualification and the Vapi layer now use real callable
+            tools, while the server still enforces persistence and channel
+            delivery.
           </p>
         </div>
         <button
@@ -240,7 +241,7 @@ export function AgentArchitecturePanel() {
 
       <ArchitectureSection
         title="WhatsApp Chatbot"
-        description="Inbound WhatsApp qualification is server-run, but these toggles decide which actions the AI outcome may trigger."
+        description="Inbound WhatsApp qualification uses real tool calling. These toggles decide which callable tools and downstream actions are available."
       >
         <ToggleRow
           label="Enable WhatsApp qualification layer"

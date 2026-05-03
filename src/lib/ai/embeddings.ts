@@ -22,8 +22,9 @@ type AIConfigShape = {
 } | null;
 
 const DEFAULT_EMBEDDING_MODEL_BY_PROVIDER: Record<EmbeddingProvider, string> = {
-  OPENAI: "text-embedding-ada-002",
-  OPENROUTER: "nvidia/llama-nemotron-embed-vl-1b-v2:free",
+  OPENAI: "text-embedding-3-small",
+  GEMINI: "text-embedding-004",
+  OPENROUTER: "openai/text-embedding-3-small",
   GITHUB: "openai/text-embedding-3-small",
 };
 
@@ -39,7 +40,11 @@ function trimOrNull(value: unknown) {
 }
 
 function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
-  return value === "OPENROUTER" || value === "GITHUB" ? value : "OPENAI";
+  return value === "OPENROUTER" ||
+    value === "GITHUB" ||
+    value === "GEMINI"
+    ? value
+    : "OPENAI";
 }
 
 function normalizeChatProvider(value: unknown): LLMProvider {
@@ -130,6 +135,10 @@ export async function resolveEmbeddingConfig(
     provider === "OPENAI" && chatProvider === "OPENAI"
       ? trimOrNull(config?.apiKey)
       : null;
+  const legacyGeminiKey =
+    provider === "GEMINI" && chatProvider === "GEMINI"
+      ? trimOrNull(config?.apiKey)
+      : null;
   const legacyGitHubKey =
     provider === "GITHUB" && chatProvider === "GITHUB"
       ? trimOrNull(config?.apiKey)
@@ -137,6 +146,9 @@ export async function resolveEmbeddingConfig(
   const envKey =
     provider === "OPENAI"
       ? trimOrNull(process.env.OPENAI_API_KEY)
+      : provider === "GEMINI"
+        ? trimOrNull(process.env.GEMINI_API_KEY) ||
+          trimOrNull(process.env.GOOGLE_API_KEY)
       : provider === "OPENROUTER"
         ? trimOrNull(process.env.OPENROUTER_API_KEY)
         : trimOrNull(process.env.GITHUB_MODELS_TOKEN) ||
@@ -151,6 +163,7 @@ export async function resolveEmbeddingConfig(
     githubConnectedKey ||
     workspaceEmbeddingKey ||
     legacyOpenAIKey ||
+    legacyGeminiKey ||
     legacyGitHubKey ||
     envKey ||
     (isNonProduction() ? `mock_${provider.toLowerCase()}` : null);
@@ -159,12 +172,16 @@ export async function resolveEmbeddingConfig(
     const providerLabel =
       provider === "OPENROUTER"
         ? "OpenRouter"
+        : provider === "GEMINI"
+          ? "Gemini"
         : provider === "GITHUB"
           ? "GitHub Models"
           : "OpenAI";
     const envLabel =
       provider === "OPENROUTER"
         ? "OPENROUTER_API_KEY"
+        : provider === "GEMINI"
+          ? "GEMINI_API_KEY or GOOGLE_API_KEY"
         : provider === "GITHUB"
           ? "GITHUB_MODELS_TOKEN or COPILOT_GITHUB_TOKEN"
           : "OPENAI_API_KEY";
