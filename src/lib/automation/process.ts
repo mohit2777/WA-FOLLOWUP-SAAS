@@ -4,6 +4,7 @@ import {
   markProviderEventFailed,
   markProviderEventProcessed,
 } from "@/lib/automation/jobs";
+import { markAgentTurnTraceRunning } from "@/lib/ai/turn-trace";
 import { createLogger } from "@/lib/logging";
 import {
   bookLeadUsingCalendar,
@@ -37,6 +38,14 @@ export async function processAutomationJob(job: AutomationJob) {
           typeof payload.providerEventId === "string"
             ? payload.providerEventId
             : null;
+        const traceId =
+          typeof payload.traceId === "string" ? payload.traceId : null;
+        if (traceId) {
+          await markAgentTurnTraceRunning({
+            traceId,
+            automationJobId: job.id,
+          });
+        }
         result = await handleIncomingMessage(payload as {
           workspaceId: string;
           leadId: string;
@@ -44,6 +53,9 @@ export async function processAutomationJob(job: AutomationJob) {
           messageContent: string;
           contactPhone: string;
           contactName?: string;
+          traceId?: string;
+          inboundMessageType?: string;
+          aiProcessingMode?: string;
         });
         if (providerEventId) {
           await markProviderEventProcessed(providerEventId);

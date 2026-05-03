@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { prisma } from "@/lib/db";
+import {
+  AGENT_TRACE_IDS,
+  attachAutomationJobToTrace,
+  recordAgentTurnTraceFailed,
+  upsertQueuedAgentTurnTrace,
+} from "@/lib/ai/turn-trace";
 import { createCorrelationId, createLogger } from "@/lib/logging";
 import {
   createWhatsAppClient,
@@ -400,6 +406,25 @@ export async function POST(req: NextRequest) {
 
       if (conversation.isAiEnabled) {
         if (normalizedMessage.shouldDispatchToAi) {
+          const traceDedupeKey = `whatsapp-inbound:${parsed.message.id}`;
+          const trace = await upsertQueuedAgentTurnTrace({
+            workspaceId,
+            leadId: lead.id,
+            conversationId: conversation.id,
+            agentId: AGENT_TRACE_IDS.WHATSAPP_QUALIFICATION,
+            channel: "WHATSAPP",
+            triggerSource: "WHATSAPP_WEBHOOK",
+            dedupeKey: traceDedupeKey,
+            providerEventId: providerEvent.event?.id || null,
+            inboundExternalMessageId: parsed.message.id,
+            messageContent: normalizedMessage.aiText,
+            diagnostics: {
+              inboundMessageType: normalizedMessage.messageType,
+              aiProcessingMode: normalizedMessage.aiProcessingMode,
+              sourceMessageRole: "USER",
+            },
+          });
+
           try {
             const job = await enqueueAutomationJob({
               workspaceId,
@@ -416,17 +441,20 @@ export async function POST(req: NextRequest) {
                 inboundExternalMessageId: parsed.message.id,
                 inboundMessageType: normalizedMessage.messageType,
                 aiProcessingMode: normalizedMessage.aiProcessingMode,
+                traceId: trace.id,
               } as any,
               priority: 10,
               maxAttempts: 8,
-              dedupeKey: `whatsapp-inbound:${parsed.message.id}`,
+              dedupeKey: traceDedupeKey,
             });
+            await attachAutomationJobToTrace(trace.id, job?.id || null);
 
             providerEventProcessDeferred = true;
             messageLogger.info("webhooks.whatsapp.aiQueued", {
               leadId: lead.id,
               conversationId: conversation.id,
               jobId: job?.id || null,
+              traceId: trace.id,
               messageType: normalizedMessage.messageType,
               aiProcessingMode: normalizedMessage.aiProcessingMode,
             });
@@ -440,6 +468,7 @@ export async function POST(req: NextRequest) {
               conversationId: conversation.id,
               details: {
                 jobId: job?.id || null,
+                traceId: trace.id,
                 inboundExternalMessageId: parsed.message.id,
                 messageType: normalizedMessage.messageType,
                 aiProcessingMode: normalizedMessage.aiProcessingMode,
@@ -451,6 +480,15 @@ export async function POST(req: NextRequest) {
               source: "whatsapp_webhook_inbound",
             });
           } catch (error) {
+            await recordAgentTurnTraceFailed({
+              traceId: trace.id,
+              errorStage: "queue_enqueue",
+              error,
+              diagnostics: {
+                inboundMessageType: normalizedMessage.messageType,
+                aiProcessingMode: normalizedMessage.aiProcessingMode,
+              },
+            }).catch(() => {});
             if (providerEvent.event?.id) {
               await markProviderEventFailed(providerEvent.event.id, error);
             }
