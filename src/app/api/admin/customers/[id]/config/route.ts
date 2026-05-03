@@ -34,6 +34,7 @@ function normalizeChatProvider(value: unknown) {
     value === "ANTHROPIC" ||
     value === "GEMINI" ||
     value === "GITHUB" ||
+    value === "GITHUB_MODELS" ||
     value === "OPENROUTER"
   ) {
     return value;

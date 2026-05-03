@@ -1068,7 +1068,7 @@ export default function SettingsPage() {
         hasApiKey:
           current.provider === "GITHUB"
             ? current.hasGitHubConnection || Boolean(current.apiKey.trim())
-            : true,
+            : current.hasApiKey || Boolean(current.apiKey.trim()),
         hasEmbeddingApiKey:
           current.hasEmbeddingApiKey ||
           Boolean(current.embeddingApiKey.trim()),
@@ -1078,7 +1078,7 @@ export default function SettingsPage() {
       setSavedAiHasCredential(
         aiForm.provider === "GITHUB"
           ? aiForm.hasGitHubConnection || Boolean(aiForm.apiKey.trim())
-          : true
+          : aiForm.hasApiKey || Boolean(aiForm.apiKey.trim())
       );
       setSavedEmbeddingHasCredential(
         aiForm.hasEmbeddingApiKey || Boolean(aiForm.embeddingApiKey.trim())
@@ -2005,9 +2005,9 @@ export default function SettingsPage() {
             <div className="rounded-2xl border bg-card/60 p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div>
-                  <h4 className="text-sm font-semibold">GitHub Sign In</h4>
+                  <h4 className="text-sm font-semibold">GitHub Copilot Sign In</h4>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Connect GitHub the same simple way OpenClaw does: start the device login, copy the short one-time code, open GitHub, paste it, and approve the account you want to use for this workspace. No GitHub env setup is required for the normal dashboard flow.
+                    Connect GitHub Copilot the same simple way OpenClaw does: start the device login, copy the short one-time code, open GitHub, paste it, and approve the account you want to use for this workspace. This connection is used for the GitHub Copilot provider. GitHub Models stays a separate API-key provider.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2088,7 +2088,7 @@ export default function SettingsPage() {
                     Device login
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    This is the direct GitHub device-code login flow. Each workspace admin can connect their own GitHub account here, and the resulting token is stored for this workspace instead of relying on deployment env vars.
+                    This is the direct GitHub Copilot device-code login flow. Each workspace admin can connect their own GitHub account here, and the resulting token is stored for this workspace instead of relying on deployment env vars.
                   </p>
                   <div className="mt-3 space-y-3">
                     {githubDeviceFlow ? (
@@ -2600,7 +2600,11 @@ function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
   }
 
   if (provider === "GITHUB") {
-    return "Enter a GitHub token or use the GitHub access card above";
+    return "Connect GitHub Copilot above, or paste a Copilot-enabled GitHub token";
+  }
+
+  if (provider === "GITHUB_MODELS") {
+    return "Enter the GitHub Models API token";
   }
 
   if (provider === "GEMINI") {
@@ -2622,6 +2626,7 @@ function getNormalizedChatProvider(provider: string): ChatProvider {
   return provider === "ANTHROPIC" ||
     provider === "GEMINI" ||
     provider === "GITHUB" ||
+    provider === "GITHUB_MODELS" ||
     provider === "OPENROUTER"
     ? provider
     : "OPENAI";
@@ -2629,7 +2634,11 @@ function getNormalizedChatProvider(provider: string): ChatProvider {
 
 function getAiApiKeyHelperText(provider: string) {
   if (provider === "GITHUB") {
-    return "Use the GitHub login card above, or paste a fine-grained GitHub token here, then fetch the live model list and choose the model you want.";
+    return "Use the GitHub Copilot login card above, or paste a Copilot-enabled GitHub token here, then fetch the live Copilot model list and choose the model you want.";
+  }
+
+  if (provider === "GITHUB_MODELS") {
+    return "Paste the GitHub Models API token here, then fetch the live GitHub Models catalog and choose the model you want.";
   }
 
   if (provider === "GEMINI") {

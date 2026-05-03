@@ -34,7 +34,8 @@ export const AI_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "OPENAI", label: "OpenAI" },
   { value: "ANTHROPIC", label: "Anthropic" },
   { value: "GEMINI", label: "Gemini" },
-  { value: "GITHUB", label: "GitHub Models / Copilot-hosted" },
+  { value: "GITHUB", label: "GitHub Copilot" },
+  { value: "GITHUB_MODELS", label: "GitHub Models" },
   { value: "OPENROUTER", label: "OpenRouter" },
 ];
 

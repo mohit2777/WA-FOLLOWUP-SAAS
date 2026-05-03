@@ -41,6 +41,7 @@ function normalizeChatProvider(value: unknown): LLMProvider {
     value === "ANTHROPIC" ||
     value === "GEMINI" ||
     value === "GITHUB" ||
+    value === "GITHUB_MODELS" ||
     value === "OPENROUTER"
   ) {
     return value;
@@ -153,6 +154,36 @@ export async function resolveChatConfig(
         trimOrNull(config?.githubModelsRefreshTokenCiphertext)
       ),
     });
+
+    return {
+      provider,
+      apiKey,
+      model,
+    };
+  }
+
+  if (provider === "GITHUB_MODELS") {
+    const workspaceApiKey = trimOrNull(config?.apiKey);
+    const apiKey =
+      workspaceApiKey || (isNonProduction() ? "mock_github_models" : null);
+
+    logger.info("resolveChatConfig.resolved", {
+      workspaceId,
+      provider,
+      model,
+      keySource: workspaceApiKey
+        ? "workspace_ai_config"
+        : isNonProduction()
+          ? "mock"
+          : "missing",
+      hasStoredApiKey: Boolean(workspaceApiKey),
+    });
+
+    if (!apiKey) {
+      throw new Error(
+        "GitHub Models credentials are required before this workspace can use chat completions. Paste a GitHub Models token in Settings -> AI."
+      );
+    }
 
     return {
       provider,
@@ -275,6 +306,6 @@ export async function resolveGitHubModelsAccessToken(
   }
 
   throw new Error(
-    "GitHub AI credentials are required. Connect GitHub from Dashboard Settings -> AI or save a GitHub/Copilot token manually."
+    "GitHub Copilot credentials are required. Connect GitHub Copilot from Dashboard Settings -> AI or save a Copilot-enabled GitHub token manually."
   );
 }

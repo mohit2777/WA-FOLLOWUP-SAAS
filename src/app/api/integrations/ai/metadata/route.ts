@@ -19,6 +19,7 @@ type ChatProvider =
   | "ANTHROPIC"
   | "GEMINI"
   | "GITHUB"
+  | "GITHUB_MODELS"
   | "OPENROUTER";
 type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 type RuntimeAIConfig = {
@@ -49,6 +50,7 @@ function normalizeChatProvider(value: unknown): ChatProvider {
   return value === "ANTHROPIC" ||
     value === "GEMINI" ||
     value === "GITHUB" ||
+    value === "GITHUB_MODELS" ||
     value === "OPENROUTER"
     ? value
     : "OPENAI";
@@ -165,9 +167,19 @@ async function resolveLiveChatApiKey(
       ...config,
       provider: "GITHUB",
       apiKey: config?.provider === "GITHUB" ? config?.apiKey : null,
-      model: trim(body.model) || config?.model || "openai/gpt-5-mini",
+      model: trim(body.model) || config?.model || "gpt-5-mini",
     });
     return resolved.apiKey;
+  }
+
+  if (provider === "GITHUB_MODELS") {
+    if (config?.provider === provider && trim(config.apiKey)) {
+      return trim(config.apiKey)!;
+    }
+
+    throw new Error(
+      "GitHub Models API key is required before live chat models can be loaded."
+    );
   }
 
   if (config?.provider === provider && trim(config.apiKey)) {
@@ -211,8 +223,8 @@ async function resolveLiveChatModels(provider: ChatProvider, apiKey: string) {
         ? await listAnthropicModels(apiKey)
         : provider === "GEMINI"
           ? await listGeminiModels(apiKey, "generateContent")
-          : provider === "GITHUB"
-            ? await listGitHubModels(apiKey, "chat")
+          : provider === "GITHUB" || provider === "GITHUB_MODELS"
+            ? await listGitHubModels(apiKey, "chat", provider)
             : await listOpenRouterModels({ apiKey, kind: "chat" });
 
   if (!models.length) {

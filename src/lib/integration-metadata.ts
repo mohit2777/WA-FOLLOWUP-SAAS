@@ -346,9 +346,13 @@ export async function listGeminiModels(
 
 export async function listGitHubModels(
   apiKey: string,
-  kind: "chat" | "embedding"
+  kind: "chat" | "embedding",
+  providerMode: "GITHUB" | "GITHUB_MODELS" = "GITHUB"
 ) {
-  const runtime = await resolveGitHubRuntime(apiKey);
+  const runtime = await resolveGitHubRuntime(
+    apiKey,
+    providerMode === "GITHUB" ? "copilot" : "models"
+  );
   const response = await fetch(runtime.catalogUrl, {
     headers: {
       Authorization: `Bearer ${runtime.token}`,
@@ -425,7 +429,7 @@ export async function listGitHubModels(
     .map((item) => ({
       id: item.id,
       label: item.label,
-      provider: "GITHUB",
+      provider: providerMode,
     })) satisfies AIModelSummary[];
 }
 

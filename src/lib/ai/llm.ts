@@ -13,6 +13,7 @@ export type LLMProvider =
   | "ANTHROPIC"
   | "GEMINI"
   | "GITHUB"
+  | "GITHUB_MODELS"
   | "OPENROUTER";
 export type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 
@@ -76,7 +77,10 @@ export async function chatCompletion(
         response = await geminiChat(apiKey, model, messages, temperature);
         break;
       case "GITHUB":
-        response = await githubModelsChat(apiKey, model, messages, temperature);
+        response = await githubChat(apiKey, model, messages, temperature, "copilot");
+        break;
+      case "GITHUB_MODELS":
+        response = await githubChat(apiKey, model, messages, temperature, "models");
         break;
       case "OPENROUTER":
         response = await openRouterChat(apiKey, model, messages, temperature);
@@ -211,13 +215,14 @@ async function openRouterChat(
   };
 }
 
-async function githubModelsChat(
+async function githubChat(
   apiKey: string,
   model: string,
   messages: ChatMessage[],
-  _temperature: number
+  _temperature: number,
+  runtimePreference: "copilot" | "models"
 ): Promise<LLMResponse> {
-  const runtime = await resolveGitHubRuntime(apiKey);
+  const runtime = await resolveGitHubRuntime(apiKey, runtimePreference);
   const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {

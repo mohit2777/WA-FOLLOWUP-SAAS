@@ -63,6 +63,7 @@ async function runProviderToolAgent<TFinalPayload>(
     case "OPENAI":
     case "OPENROUTER":
     case "GITHUB":
+    case "GITHUB_MODELS":
       return runOpenAICompatibleToolAgent(input);
     case "ANTHROPIC":
       return runAnthropicToolAgent(input);
@@ -77,7 +78,7 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
   input: ToolAgentRunInput<TFinalPayload>
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
   const client =
-    input.provider === "GITHUB"
+    input.provider === "GITHUB" || input.provider === "GITHUB_MODELS"
       ? null
       : createOpenAICompatibleClient(input.provider, input.apiKey);
   const messages: Array<Record<string, unknown>> = [
@@ -112,7 +113,9 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
     });
     const response =
       input.provider === "GITHUB"
+        || input.provider === "GITHUB_MODELS"
         ? await createGitHubToolChatCompletion({
+            provider: input.provider,
             apiKey: input.apiKey,
             model: input.model,
             messages,
@@ -721,7 +724,7 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
     });
   }
 
-  if (provider === "GITHUB") {
+  if (provider === "GITHUB_MODELS") {
     return new OpenAI({
       apiKey,
       baseURL: "https://models.github.ai/inference",
@@ -737,13 +740,17 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
 }
 
 async function createGitHubToolChatCompletion(input: {
+  provider: "GITHUB" | "GITHUB_MODELS";
   apiKey: string;
   model: string;
   messages: Array<Record<string, unknown>>;
   tools: Array<Record<string, unknown>>;
   temperature: number;
 }) {
-  const runtime = await resolveGitHubRuntime(input.apiKey);
+  const runtime = await resolveGitHubRuntime(
+    input.apiKey,
+    input.provider === "GITHUB" ? "copilot" : "models"
+  );
   const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {

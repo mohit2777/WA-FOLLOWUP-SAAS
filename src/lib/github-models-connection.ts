@@ -18,17 +18,12 @@ export async function connectWorkspaceToGitHubModels(
   input: ConnectWorkspaceToGitHubModelsInput
 ) {
   const githubModelsUserLogin = await fetchGitHubViewerLogin(input.accessToken);
-  const [chatModels, embeddingModels] = await Promise.all([
-    listGitHubModels(input.accessToken, "chat"),
-    listGitHubModels(input.accessToken, "embedding"),
-  ]);
+  const chatModels = await listGitHubModels(input.accessToken, "chat", "GITHUB");
   const preferredChatModel = pickPreferredGitHubChatModel(chatModels);
-  const preferredEmbeddingModel =
-    pickPreferredGitHubEmbeddingModel(embeddingModels);
 
-  if (!chatModels.length && !embeddingModels.length) {
+  if (!chatModels.length) {
     throw new Error(
-      "GitHub authenticated successfully, but this token could not load any GitHub Models catalog entries for the account."
+      "GitHub authenticated successfully, but this Copilot account did not return any chat models."
     );
   }
 
@@ -88,9 +83,7 @@ export async function connectWorkspaceToGitHubModels(
   return {
     githubModelsUserLogin,
     chatModelCount: chatModels.length,
-    embeddingModelCount: embeddingModels.length,
     preferredChatModel,
-    preferredEmbeddingModel,
   };
 }
 
@@ -142,19 +135,6 @@ function pickPreferredGitHubChatModel(
   return (
     models.find((model) => model.id === "gpt-5-mini")?.id ||
     models.find((model) => model.id === "openai/gpt-5-mini")?.id ||
-    models[0]?.id ||
-    null
-  );
-}
-
-function pickPreferredGitHubEmbeddingModel(
-  models: Array<{ id: string }>
-) {
-  return (
-    models.find((model) => model.id === "text-embedding-3-small")?.id ||
-    models.find((model) => model.id === "openai/text-embedding-3-small")?.id ||
-    models.find((model) => model.id === "text-embedding-3-large")?.id ||
-    models.find((model) => model.id === "openai/text-embedding-3-large")?.id ||
     models[0]?.id ||
     null
   );

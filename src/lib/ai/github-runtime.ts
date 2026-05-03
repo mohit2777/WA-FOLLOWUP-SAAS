@@ -30,6 +30,8 @@ export type GitHubRuntimeConfig = {
   source: "github_models_api" | "copilot_runtime_token" | "copilot_token_exchange";
 };
 
+export type GitHubRuntimePreference = "auto" | "copilot" | "models";
+
 const logger = createLogger({ component: "githubAiRuntime" });
 const copilotRuntimeCache = new Map<string, CachedCopilotRuntime>();
 const copilotNegativeCache = new Map<string, number>();
@@ -208,22 +210,33 @@ async function exchangeGitHubTokenForCopilotRuntime(rawToken: string) {
   return runtime;
 }
 
-export async function resolveGitHubRuntime(apiKey: string) {
+export async function resolveGitHubRuntime(
+  apiKey: string,
+  preference: GitHubRuntimePreference = "auto"
+) {
   const trimmed = trimOrNull(apiKey);
   if (!trimmed) {
     throw new Error("GitHub credentials are required.");
   }
 
   const directCopilotBaseUrl = deriveCopilotApiBaseUrlFromToken(trimmed);
-  if (directCopilotBaseUrl) {
+  if (directCopilotBaseUrl && preference !== "models") {
     return buildCopilotRuntime(trimmed, "copilot_runtime_token");
   }
 
-  const exchangedRuntime = await exchangeGitHubTokenForCopilotRuntime(trimmed).catch(
-    () => null
-  );
-  if (exchangedRuntime) {
-    return exchangedRuntime;
+  if (preference !== "models") {
+    const exchangedRuntime = await exchangeGitHubTokenForCopilotRuntime(trimmed).catch(
+      () => null
+    );
+    if (exchangedRuntime) {
+      return exchangedRuntime;
+    }
+  }
+
+  if (preference === "copilot") {
+    throw new Error(
+      "This GitHub credential could not be resolved to a Copilot runtime token. Reconnect GitHub Copilot from Settings or use a Copilot-enabled GitHub account."
+    );
   }
 
   return buildModelsRuntime(trimmed);
