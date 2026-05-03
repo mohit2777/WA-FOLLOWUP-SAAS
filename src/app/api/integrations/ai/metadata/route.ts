@@ -20,7 +20,7 @@ type ChatProvider =
   | "GEMINI"
   | "GITHUB"
   | "OPENROUTER";
-type EmbeddingProvider = "OPENAI" | "GEMINI" | "OPENROUTER" | "GITHUB";
+type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 type RuntimeAIConfig = {
   provider?: ChatProvider | null;
   apiKey?: string | null;
@@ -55,9 +55,7 @@ function normalizeChatProvider(value: unknown): ChatProvider {
 }
 
 function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
-  return value === "GEMINI" || value === "OPENROUTER" || value === "GITHUB"
-    ? value
-    : "OPENAI";
+  return value === "OPENROUTER" ? "OPENROUTER" : "OPENAI";
 }
 
 export async function POST(req: NextRequest) {
@@ -231,11 +229,7 @@ async function resolveLiveEmbeddingModels(
   const models =
     provider === "OPENAI"
       ? await listOpenAiModels(apiKey, "embedding")
-      : provider === "GEMINI"
-        ? await listGeminiModels(apiKey, "embedContent")
-        : provider === "GITHUB"
-          ? await listGitHubModels(apiKey, "embedding")
-          : await listOpenRouterModels({ apiKey, kind: "embedding" });
+      : await listOpenRouterModels({ apiKey, kind: "embedding" });
 
   if (!models.length) {
     throw new Error(`No live embedding models were returned for ${provider}.`);

@@ -56,10 +56,9 @@ export async function connectWorkspaceToGitHubModels(
       provider: "GITHUB",
       apiKey: input.accessToken,
       model: preferredChatModel || "openai/gpt-5-mini",
-      embeddingProvider: "GITHUB",
-      embeddingApiKey: input.accessToken,
-      embeddingModel:
-        preferredEmbeddingModel || "openai/text-embedding-3-small",
+      embeddingProvider: "OPENAI",
+      embeddingApiKey: null,
+      embeddingModel: "text-embedding-3-small",
       githubModelsAccessToken: input.accessToken,
       githubModelsRefreshTokenCiphertext: refreshTokenCiphertext,
       githubModelsUserLogin,
@@ -73,14 +72,6 @@ export async function connectWorkspaceToGitHubModels(
       ...((existing?.provider === "GITHUB" || !existing?.model) &&
       preferredChatModel
         ? { model: preferredChatModel }
-        : {}),
-      ...(existing?.embeddingProvider === "GITHUB" || !existing?.embeddingApiKey
-        ? { embeddingApiKey: input.accessToken }
-        : {}),
-      ...((existing?.embeddingProvider === "GITHUB" ||
-        !existing?.embeddingModel) &&
-      preferredEmbeddingModel
-        ? { embeddingModel: preferredEmbeddingModel }
         : {}),
       githubModelsAccessToken: input.accessToken,
       githubModelsRefreshTokenCiphertext: input.clearRefreshState

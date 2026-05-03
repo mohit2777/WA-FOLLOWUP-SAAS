@@ -4,6 +4,7 @@ import { requireSuperAdmin } from "@/lib/admin";
 import {
   getDefaultEmbeddingModel,
   getEffectiveEmbeddingTarget,
+  normalizeEmbeddingProvider,
   resolveEmbeddingConfig,
 } from "@/lib/ai/embeddings";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
@@ -277,19 +278,20 @@ export async function PUT(
         );
       }
 
-      const nextEmbeddingProvider =
-        body.embeddingProvider === "OPENROUTER" ||
-        body.embeddingProvider === "GITHUB" ||
-        body.embeddingProvider === "GEMINI"
-          ? body.embeddingProvider
-          : "OPENAI";
+      const nextEmbeddingProvider = normalizeEmbeddingProvider(
+        body.embeddingProvider
+      );
       const embeddingProviderChanged = Boolean(
         existing?.embeddingProvider &&
           existing.embeddingProvider !== nextEmbeddingProvider
       );
-      const nextEmbeddingModel =
-        trimOrNull(body.embeddingModel) ||
-        getDefaultEmbeddingModel(nextEmbeddingProvider);
+      const nextEmbeddingModel = getEffectiveEmbeddingTarget({
+        embeddingProvider: nextEmbeddingProvider,
+        embeddingModel:
+          trimOrNull(body.embeddingModel) ||
+          (!embeddingProviderChanged ? existing?.embeddingModel : null) ||
+          getDefaultEmbeddingModel(nextEmbeddingProvider),
+      }).model;
       const nextEmbeddingApiKey =
         !isMaskedSecret(body.embeddingApiKey) && trimOrNull(body.embeddingApiKey)
           ? body.embeddingApiKey.trim()
@@ -458,14 +460,15 @@ export async function GET(
       }
     : null;
 
+  const effectiveEmbeddingTarget = getEffectiveEmbeddingTarget(workspace.aiConfig);
   const ai = workspace.aiConfig
     ? {
         id: workspace.aiConfig.id,
         provider: workspace.aiConfig.provider,
         model: workspace.aiConfig.model,
         apiKey: mask(workspace.aiConfig.apiKey),
-        embeddingProvider: workspace.aiConfig.embeddingProvider,
-        embeddingModel: workspace.aiConfig.embeddingModel,
+        embeddingProvider: effectiveEmbeddingTarget.provider,
+        embeddingModel: effectiveEmbeddingTarget.model,
         embeddingApiKey: mask(workspace.aiConfig.embeddingApiKey),
         githubModelsUserLogin: workspace.aiConfig.githubModelsUserLogin,
         githubModelsTokenExpiresAt: workspace.aiConfig.githubModelsTokenExpiresAt,

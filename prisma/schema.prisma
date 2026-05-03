@@ -277,9 +277,7 @@ enum LLMProvider {
 
 enum EmbeddingProvider {
   OPENAI
-  GEMINI
   OPENROUTER
-  GITHUB
 }
 
 // ─── LEADS ────────────────────────────────────────────────────

@@ -14,7 +14,7 @@ export type LLMProvider =
   | "GEMINI"
   | "GITHUB"
   | "OPENROUTER";
-export type EmbeddingProvider = "OPENAI" | "GEMINI" | "OPENROUTER" | "GITHUB";
+export type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -246,8 +246,7 @@ async function githubModelsChat(
   };
 }
 
-// Embedding generation supports provider-specific APIs for OpenAI, Gemini,
-// GitHub Models, and OpenRouter.
+// Embedding generation is intentionally limited to OpenAI and OpenRouter.
 export async function generateEmbedding(
   config: EmbeddingRequestConfig,
   text: string
@@ -300,29 +299,21 @@ export async function generateEmbeddings(
   try {
     let embeddings: number[][];
 
-    if (config.provider === "GITHUB") {
-      embeddings = await githubEmbeddings(config.apiKey, config.model, texts);
-    } else if (config.provider === "GEMINI") {
-      embeddings = await Promise.all(
-        texts.map((text) => geminiEmbedding(config.apiKey, config.model, text))
-      );
-    } else {
-      const client = new OpenAI({
-        apiKey: config.apiKey,
-        ...(config.provider === "OPENROUTER"
-          ? { baseURL: "https://openrouter.ai/api/v1" }
-          : {}),
-      });
-      const response = await client.embeddings.create({
-        model: config.model,
-        input: texts,
-      });
+    const client = new OpenAI({
+      apiKey: config.apiKey,
+      ...(config.provider === "OPENROUTER"
+        ? { baseURL: "https://openrouter.ai/api/v1" }
+        : {}),
+    });
+    const response = await client.embeddings.create({
+      model: config.model,
+      input: texts,
+    });
 
-      embeddings = response.data
-        .slice()
-        .sort((a, b) => a.index - b.index)
-        .map((item) => item.embedding);
-    }
+    embeddings = response.data
+      .slice()
+      .sort((a, b) => a.index - b.index)
+      .map((item) => item.embedding);
 
     timer.success({
       requestId,
@@ -343,97 +334,6 @@ export async function generateEmbeddings(
     });
     throw error;
   }
-}
-
-async function githubEmbeddings(
-  apiKey: string,
-  model: string,
-  texts: string[]
-): Promise<number[][]> {
-  const runtime = await resolveGitHubRuntime(apiKey);
-  const response = await fetch(`${runtime.apiBaseUrl}/embeddings`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${runtime.token}`,
-      ...runtime.headers,
-    },
-    body: JSON.stringify({
-      model: normalizeGitHubRuntimeModelId(model, runtime, "embedding"),
-      input: texts,
-      encoding_format: "float",
-    }),
-    cache: "no-store",
-  });
-
-  const result = await response.json();
-  if (!response.ok) {
-    const message =
-      result?.error?.message ||
-      result?.message ||
-      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} embeddings request failed (${response.status})`;
-    throw new Error(message);
-  }
-
-  const data = Array.isArray(result?.data) ? result.data : [];
-  const embeddings = data
-    .slice()
-    .sort((left: { index?: number }, right: { index?: number }) => {
-      const leftIndex = typeof left?.index === "number" ? left.index : 0;
-      const rightIndex = typeof right?.index === "number" ? right.index : 0;
-      return leftIndex - rightIndex;
-    })
-    .map((item: { embedding?: unknown }) => item.embedding)
-    .filter((embedding: unknown): embedding is number[] =>
-      Array.isArray(embedding)
-    );
-
-  if (embeddings.length !== texts.length) {
-    throw new Error(
-      "GitHub embeddings response did not include embeddings for every input."
-    );
-  }
-
-  return embeddings;
-}
-
-async function geminiEmbedding(
-  apiKey: string,
-  model: string,
-  text: string
-): Promise<number[]> {
-  const normalizedModel = model.startsWith("models/") ? model : `models/${model}`;
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/${normalizedModel}:embedContent?key=${encodeURIComponent(
-      apiKey
-    )}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        content: {
-          parts: [{ text }],
-        },
-      }),
-      cache: "no-store",
-    }
-  );
-
-  const result = await response.json();
-  if (!response.ok) {
-    const message =
-      result?.error?.message ||
-      `Gemini embeddings request failed (${response.status})`;
-    throw new Error(message);
-  }
-
-  const embedding = result?.embedding?.values;
-  if (!Array.isArray(embedding)) {
-    throw new Error("Gemini embeddings response did not include an embedding.");
-  }
-
-  return embedding;
 }
 
 function readChatMessageContent(content: unknown): string {

@@ -1,6 +1,6 @@
 import { isNonProduction } from "@/lib/mock-mode";
 import { createLogger } from "@/lib/logging";
-import { loadAIConfigForRuntime, resolveGitHubModelsAccessToken } from "@/lib/ai/runtime-config";
+import { loadAIConfigForRuntime } from "@/lib/ai/runtime-config";
 
 import type {
   EmbeddingProvider,
@@ -23,9 +23,7 @@ type AIConfigShape = {
 
 const DEFAULT_EMBEDDING_MODEL_BY_PROVIDER: Record<EmbeddingProvider, string> = {
   OPENAI: "text-embedding-3-small",
-  GEMINI: "text-embedding-004",
   OPENROUTER: "openai/text-embedding-3-small",
-  GITHUB: "openai/text-embedding-3-small",
 };
 const logger = createLogger({ component: "embeddingRuntimeConfig" });
 
@@ -40,12 +38,8 @@ function trimOrNull(value: unknown) {
   return trimmed ? trimmed : null;
 }
 
-function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
-  return value === "OPENROUTER" ||
-    value === "GITHUB" ||
-    value === "GEMINI"
-    ? value
-    : "OPENAI";
+export function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
+  return value === "OPENROUTER" ? "OPENROUTER" : "OPENAI";
 }
 
 function normalizeChatProvider(value: unknown): LLMProvider {
@@ -75,23 +69,7 @@ function hasExplicitEmbeddingFields(config: AIConfigShape) {
     return false;
   }
 
-  const provider = normalizeEmbeddingProvider(config.embeddingProvider);
-  if (provider !== "GITHUB") {
-    return true;
-  }
-
-  return (
-    Object.prototype.hasOwnProperty.call(config, "githubModelsAccessToken") ||
-    Object.prototype.hasOwnProperty.call(
-      config,
-      "githubModelsRefreshTokenCiphertext"
-    ) ||
-    Object.prototype.hasOwnProperty.call(config, "githubModelsTokenExpiresAt") ||
-    Object.prototype.hasOwnProperty.call(
-      config,
-      "githubModelsRefreshTokenExpiresAt"
-    )
-  );
+  return true;
 }
 
 async function loadAIConfigWithEmbeddings(
@@ -109,6 +87,32 @@ export function getDefaultEmbeddingModel(provider: EmbeddingProvider) {
   return DEFAULT_EMBEDDING_MODEL_BY_PROVIDER[provider];
 }
 
+function normalizeEmbeddingModelForProvider(
+  provider: EmbeddingProvider,
+  model: unknown
+) {
+  const trimmed = trimOrNull(model);
+  if (!trimmed) {
+    return getDefaultEmbeddingModel(provider);
+  }
+
+  if (provider === "OPENAI") {
+    return trimmed === "text-embedding-3-large"
+      ? "text-embedding-3-large"
+      : "text-embedding-3-small";
+  }
+
+  if (trimmed === "text-embedding-3-large") {
+    return "openai/text-embedding-3-large";
+  }
+
+  if (trimmed === "text-embedding-3-small") {
+    return "openai/text-embedding-3-small";
+  }
+
+  return trimmed;
+}
+
 export function getEffectiveEmbeddingTarget(
   config?: {
     embeddingProvider?: string | null;
@@ -116,8 +120,10 @@ export function getEffectiveEmbeddingTarget(
   } | null
 ) {
   const provider = normalizeEmbeddingProvider(config?.embeddingProvider);
-  const model =
-    trimOrNull(config?.embeddingModel) || getDefaultEmbeddingModel(provider);
+  const model = normalizeEmbeddingModelForProvider(
+    provider,
+    config?.embeddingModel
+  );
 
   return { provider, model };
 }
@@ -127,44 +133,32 @@ export async function resolveEmbeddingConfig(
   aiConfig?: AIConfigShape
 ): Promise<ResolvedEmbeddingConfig> {
   const config = await loadAIConfigWithEmbeddings(workspaceId, aiConfig);
+  const originalProvider = config?.embeddingProvider;
   const provider = normalizeEmbeddingProvider(config?.embeddingProvider);
-  const model =
-    trimOrNull(config?.embeddingModel) || getDefaultEmbeddingModel(provider);
+  const model = normalizeEmbeddingModelForProvider(
+    provider,
+    config?.embeddingModel
+  );
   const chatProvider = normalizeChatProvider(config?.provider);
-  const workspaceEmbeddingKey = trimOrNull(config?.embeddingApiKey);
-  const legacyOpenAIKey =
-    provider === "OPENAI" && chatProvider === "OPENAI"
-      ? trimOrNull(config?.apiKey)
-      : null;
-  const legacyGeminiKey =
-    provider === "GEMINI" && chatProvider === "GEMINI"
-      ? trimOrNull(config?.apiKey)
-      : null;
-  const legacyGitHubKey =
-    provider === "GITHUB" && chatProvider === "GITHUB"
+  const hasSupportedStoredProvider =
+    originalProvider === "OPENAI" || originalProvider === "OPENROUTER";
+  const workspaceEmbeddingKey = hasSupportedStoredProvider
+    ? trimOrNull(config?.embeddingApiKey)
+    : null;
+  const legacySharedProviderKey =
+    provider === chatProvider &&
+    (provider === "OPENAI" || provider === "OPENROUTER")
       ? trimOrNull(config?.apiKey)
       : null;
   const envKey =
     provider === "OPENAI"
       ? trimOrNull(process.env.OPENAI_API_KEY)
-      : provider === "GEMINI"
-        ? trimOrNull(process.env.GEMINI_API_KEY) ||
-          trimOrNull(process.env.GOOGLE_API_KEY)
       : provider === "OPENROUTER"
         ? trimOrNull(process.env.OPENROUTER_API_KEY)
         : null;
-  const githubConnectedKey =
-    provider === "GITHUB"
-      ? await resolveGitHubModelsAccessToken(workspaceId, config, "embedding").catch(
-          () => null
-        )
-      : null;
   const apiKey =
-    githubConnectedKey ||
     workspaceEmbeddingKey ||
-    legacyOpenAIKey ||
-    legacyGeminiKey ||
-    legacyGitHubKey ||
+    legacySharedProviderKey ||
     envKey ||
     (isNonProduction() ? `mock_${provider.toLowerCase()}` : null);
 
@@ -172,19 +166,11 @@ export async function resolveEmbeddingConfig(
     const providerLabel =
       provider === "OPENROUTER"
         ? "OpenRouter"
-        : provider === "GEMINI"
-          ? "Gemini"
-        : provider === "GITHUB"
-          ? "GitHub"
-          : "OpenAI";
+        : "OpenAI";
     const envLabel =
       provider === "OPENROUTER"
         ? "OPENROUTER_API_KEY"
-        : provider === "GEMINI"
-          ? "GEMINI_API_KEY or GOOGLE_API_KEY"
-        : provider === "GITHUB"
-          ? "a saved GitHub login or GitHub token in Settings -> AI"
-          : "OPENAI_API_KEY";
+        : "OPENAI_API_KEY";
 
     throw new Error(
       `${providerLabel} embedding credentials are required for document indexing and RAG. Save an embedding API key in Settings or set ${envLabel}.`
@@ -196,23 +182,23 @@ export async function resolveEmbeddingConfig(
     provider,
     model,
     chatProvider,
-    keySource: githubConnectedKey
-      ? "github_models_connection_or_token"
-      : workspaceEmbeddingKey
-        ? "workspace_embedding_key"
-        : legacyOpenAIKey || legacyGeminiKey || legacyGitHubKey
-          ? "legacy_shared_chat_key"
-          : envKey
-            ? "environment"
-            : isNonProduction()
-              ? "mock"
-              : "missing",
+    keySource: workspaceEmbeddingKey
+      ? "workspace_embedding_key"
+      : legacySharedProviderKey
+        ? "legacy_shared_chat_key"
+        : envKey
+          ? "environment"
+          : isNonProduction()
+            ? "mock"
+            : "missing",
     hasWorkspaceEmbeddingKey: Boolean(workspaceEmbeddingKey),
-    hasLegacySharedKey: Boolean(
-      legacyOpenAIKey || legacyGeminiKey || legacyGitHubKey
-    ),
+    hasLegacySharedKey: Boolean(legacySharedProviderKey),
     hasEnvKey: Boolean(envKey),
-    hasGitHubConnectedKey: Boolean(githubConnectedKey),
+    hadUnsupportedStoredProvider: Boolean(
+      originalProvider &&
+        originalProvider !== "OPENAI" &&
+        originalProvider !== "OPENROUTER"
+    ),
   });
 
   return {

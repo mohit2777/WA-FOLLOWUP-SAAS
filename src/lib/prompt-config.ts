@@ -40,9 +40,7 @@ export const AI_PROVIDER_OPTIONS: SelectOption[] = [
 
 export const EMBEDDING_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "OPENAI", label: "OpenAI" },
-  { value: "GEMINI", label: "Gemini" },
   { value: "OPENROUTER", label: "OpenRouter" },
-  { value: "GITHUB", label: "GitHub Models" },
 ];
 
 export const VAPI_MODEL_PROVIDER_OPTIONS: SelectOption[] = [

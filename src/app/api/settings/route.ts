@@ -4,6 +4,7 @@ import { createAuditLog } from "@/lib/audit";
 import {
   getDefaultEmbeddingModel,
   getEffectiveEmbeddingTarget,
+  normalizeEmbeddingProvider,
   resolveEmbeddingConfig,
 } from "@/lib/ai/embeddings";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
@@ -144,6 +145,7 @@ export async function GET() {
   }
 
   const { whatsappConfig, vapiConfig, aiConfig, ...workspaceBase } = workspace;
+  const effectiveEmbeddingTarget = getEffectiveEmbeddingTarget(aiConfig);
   const [resolvedChatConfig, resolvedEmbeddingConfig] = await Promise.all([
     aiConfig
       ? resolveChatConfig(membership.workspaceId, aiConfig).catch(() => null)
@@ -188,8 +190,8 @@ export async function GET() {
           id: aiConfig.id,
           provider: aiConfig.provider,
           model: aiConfig.model,
-          embeddingProvider: aiConfig.embeddingProvider,
-          embeddingModel: aiConfig.embeddingModel,
+          embeddingProvider: effectiveEmbeddingTarget.provider,
+          embeddingModel: effectiveEmbeddingTarget.model,
           chatSystemPrompt: aiConfig.chatSystemPrompt,
           followUpPrompt: aiConfig.followUpPrompt,
           qualificationCriteria: aiConfig.qualificationCriteria,
@@ -493,19 +495,20 @@ export async function PUT(req: NextRequest) {
         );
       }
 
-      const nextEmbeddingProvider =
-        body.embeddingProvider === "OPENROUTER" ||
-        body.embeddingProvider === "GITHUB" ||
-        body.embeddingProvider === "GEMINI"
-          ? body.embeddingProvider
-          : "OPENAI";
+      const nextEmbeddingProvider = normalizeEmbeddingProvider(
+        body.embeddingProvider
+      );
       const embeddingProviderChanged = Boolean(
         existing?.embeddingProvider &&
           existing.embeddingProvider !== nextEmbeddingProvider
       );
-      const nextEmbeddingModel =
-        trimOrNull(body.embeddingModel) ||
-        getDefaultEmbeddingModel(nextEmbeddingProvider);
+      const nextEmbeddingModel = getEffectiveEmbeddingTarget({
+        embeddingProvider: nextEmbeddingProvider,
+        embeddingModel:
+          trimOrNull(body.embeddingModel) ||
+          (!embeddingProviderChanged ? existing?.embeddingModel : null) ||
+          getDefaultEmbeddingModel(nextEmbeddingProvider),
+      }).model;
       const nextEmbeddingApiKey =
         trimOrNull(body.embeddingApiKey) ||
         (!embeddingProviderChanged ? existing?.embeddingApiKey || null : null);

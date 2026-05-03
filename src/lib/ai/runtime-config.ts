@@ -256,9 +256,6 @@ export async function resolveGitHubModelsAccessToken(
         githubModelsRefreshTokenExpiresAt:
           refreshed.refreshTokenExpiresAt,
         ...(config.provider === "GITHUB" ? { apiKey: refreshed.accessToken } : {}),
-        ...(config.embeddingProvider === "GITHUB"
-          ? { embeddingApiKey: refreshed.accessToken }
-          : {}),
       },
     });
 

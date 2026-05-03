@@ -433,10 +433,11 @@ export async function listOpenRouterModels(input?: {
   apiKey?: string | null;
   kind?: "chat" | "embedding";
 }) {
-  const url = new URL("https://openrouter.ai/api/v1/models");
-  if (input?.kind === "embedding") {
-    url.searchParams.set("output_modalities", "embeddings");
-  }
+  const url = new URL(
+    input?.kind === "embedding"
+      ? "https://openrouter.ai/api/v1/embeddings/models"
+      : "https://openrouter.ai/api/v1/models"
+  );
 
   const response = await fetch(url, {
     headers: {
@@ -611,7 +612,9 @@ function isProbablyOpenAiChatModel(modelId: string) {
 
 function isProbablyOpenAiEmbeddingModel(modelId: string) {
   const value = modelId.toLowerCase();
-  return value.includes("embedding");
+  return (
+    value === "text-embedding-3-small" || value === "text-embedding-3-large"
+  );
 }
 
 function isProbablyGitHubChatModel(
@@ -688,6 +691,8 @@ function isProbablyOpenRouterEmbeddingModel(
 ) {
   const value = modelId.toLowerCase();
   return (
+    value === "openai/text-embedding-3-small" ||
+    value === "openai/text-embedding-3-large" ||
     value.includes("embed") ||
     value.includes("embedding") ||
     (typeof modality === "string" && modality.toLowerCase().includes("embedding")) ||

@@ -309,8 +309,6 @@ export default function SettingsPage() {
     () =>
       Boolean(
         aiForm.embeddingApiKey.trim() ||
-          (aiForm.embeddingProvider === "GITHUB" &&
-            aiForm.hasGitHubConnection) ||
           (aiForm.embeddingProvider === aiForm.provider &&
             (aiForm.apiKey.trim() ||
               (aiForm.provider === savedAiProvider && aiForm.hasApiKey))) ||
@@ -324,7 +322,6 @@ export default function SettingsPage() {
       aiForm.provider,
       aiForm.hasApiKey,
       aiForm.hasEmbeddingApiKey,
-      aiForm.hasGitHubConnection,
       savedAiProvider,
       savedEmbeddingProvider,
     ]
@@ -1081,11 +1078,8 @@ export default function SettingsPage() {
             ? current.hasGitHubConnection || Boolean(current.apiKey.trim())
             : true,
         hasEmbeddingApiKey:
-          current.embeddingProvider === "GITHUB"
-            ? current.hasGitHubConnection ||
-              Boolean(current.embeddingApiKey.trim())
-            : current.hasEmbeddingApiKey ||
-              Boolean(current.embeddingApiKey.trim()),
+          current.hasEmbeddingApiKey ||
+          Boolean(current.embeddingApiKey.trim()),
       }));
       setSavedAiProvider(aiForm.provider);
       setSavedEmbeddingProvider(aiForm.embeddingProvider);
@@ -1095,9 +1089,7 @@ export default function SettingsPage() {
           : true
       );
       setSavedEmbeddingHasCredential(
-        aiForm.embeddingProvider === "GITHUB"
-          ? aiForm.hasGitHubConnection || Boolean(aiForm.embeddingApiKey.trim())
-          : aiForm.hasEmbeddingApiKey || Boolean(aiForm.embeddingApiKey.trim())
+        aiForm.hasEmbeddingApiKey || Boolean(aiForm.embeddingApiKey.trim())
       );
       setChatModelsLoadedFor("");
       setEmbeddingModelsLoadedFor("");
@@ -2233,7 +2225,7 @@ export default function SettingsPage() {
                 <h4 className="text-sm font-semibold">Knowledge Base Embeddings</h4>
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
-                These settings control document indexing and RAG retrieval. Changing the embedding provider or model will reindex existing knowledge-base documents for this workspace.
+                These settings control document indexing and RAG retrieval. Only OpenAI and OpenRouter embeddings are supported here. Changing the embedding provider or model will reindex existing knowledge-base documents for this workspace.
               </p>
 
               <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -2247,13 +2239,8 @@ export default function SettingsPage() {
                       embeddingProvider: value,
                       hasEmbeddingApiKey:
                         value === savedEmbeddingProvider
-                          ? value === "GITHUB"
-                            ? current.hasGitHubConnection ||
-                              savedEmbeddingHasCredential
-                            : savedEmbeddingHasCredential
-                          : value === "GITHUB"
-                            ? current.hasGitHubConnection
-                            : false,
+                          ? savedEmbeddingHasCredential
+                          : false,
                       embeddingModel: "",
                     }))
                   }
@@ -2283,13 +2270,9 @@ export default function SettingsPage() {
                   placeholder={
                     aiForm.hasEmbeddingApiKey
                       ? "Stored securely. Enter only to replace it."
-                      : aiForm.embeddingProvider === "GITHUB"
-                        ? "Enter the GitHub token"
-                        : aiForm.embeddingProvider === "GEMINI"
-                          ? "Enter the Gemini API key"
                       : aiForm.embeddingProvider === "OPENROUTER"
                         ? "Enter the OpenRouter API key"
-                      : "Enter the embedding API key"
+                        : "Enter the OpenAI API key"
                   }
                   shown={showEmbeddingApiKey}
                   onToggle={() =>
