@@ -185,9 +185,6 @@ export default function SettingsPage() {
   const [embeddingModelsError, setEmbeddingModelsError] = useState("");
   const [embeddingModelsLoadedFor, setEmbeddingModelsLoadedFor] = useState("");
   const [githubConnectLoading, setGithubConnectLoading] = useState(false);
-  const [githubTokenSaving, setGithubTokenSaving] = useState(false);
-  const [showGitHubToken, setShowGitHubToken] = useState(false);
-  const [githubTokenInput, setGithubTokenInput] = useState("");
   const [githubDeviceFlow, setGitHubDeviceFlow] =
     useState<GitHubDeviceFlowState | null>(null);
   const [chatModelOptions, setChatModelOptions] = useState<SelectOption[]>([]);
@@ -488,7 +485,6 @@ export default function SettingsPage() {
           settings.aiConnection?.hasGitHubConnection ?? false,
       });
       setGitHubDeviceFlow(null);
-      setGithubTokenInput("");
       setChatModelOptions([]);
       setEmbeddingModelOptions([]);
       setChatModelsLoadedFor("");
@@ -840,39 +836,6 @@ export default function SettingsPage() {
       }
     })();
   }, []);
-
-  const handleGitHubTokenSave = useCallback(() => {
-    if (!githubTokenInput.trim()) {
-      toast.error("Enter a GitHub token first.");
-      return;
-    }
-
-    setGithubTokenSaving(true);
-    void (async () => {
-      try {
-        const response = await fetch("/api/integrations/github/token", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: githubTokenInput }),
-        });
-        const result = await readJsonResponse<{
-          message?: string;
-          githubModelsUserLogin?: string;
-        }>(response, "Failed to verify the GitHub token");
-
-        await loadPageData();
-        toast.success(result.message || "GitHub token saved.");
-      } catch (error) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "GitHub token could not be saved."
-        );
-      } finally {
-        setGithubTokenSaving(false);
-      }
-    })();
-  }, [githubTokenInput, loadPageData]);
 
   useEffect(() => {
     if (!githubDeviceFlow || githubDeviceFlow.status !== "waiting") {
@@ -2013,9 +1976,9 @@ export default function SettingsPage() {
             <div className="rounded-2xl border bg-card/60 p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div>
-                  <h4 className="text-sm font-semibold">GitHub Models Access</h4>
+                  <h4 className="text-sm font-semibold">GitHub Sign In</h4>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    The GitHub provider now uses a direct Copilot-style device login or a pasted GitHub token saved to this workspace. No GitHub deployment envs are required for the normal dashboard flow, and the runtime uses the workspace connection you save here.
+                    Connect GitHub the same simple way OpenClaw does: start the device login, copy the short one-time code, open GitHub, paste it, and approve the account you want to use for this workspace. No GitHub env setup is required for the normal dashboard flow.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2075,51 +2038,13 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="mt-4 grid gap-4 lg:grid-cols-[1.1fr,0.9fr]">
-                <div className="rounded-xl bg-background p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-medium text-muted-foreground">
-                        Token import
-                      </p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Paste a GitHub token if you want the fastest manual path. Good fits are fine-grained <code>github_pat_</code> tokens with GitHub Models access, or GitHub user tokens such as <code>gho_</code> / <code>ghu_</code> that can be exchanged for a Copilot-style runtime when supported.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 grid gap-3 sm:grid-cols-[1fr,auto] sm:items-end">
-                    <SecretField
-                      label="GitHub token"
-                      value={githubTokenInput}
-                      placeholder="github_pat_..., gho_..., or ghu_..."
-                      helperText="The app verifies the token before saving it and resolves the usable GitHub runtime automatically for chat and embeddings."
-                      shown={showGitHubToken}
-                      onToggle={() => setShowGitHubToken((current) => !current)}
-                      onChange={setGithubTokenInput}
-                    />
-                    <button
-                      type="button"
-                      onClick={handleGitHubTokenSave}
-                      disabled={githubTokenSaving || !githubTokenInput.trim()}
-                      className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                    >
-                      {githubTokenSaving ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-4 w-4" />
-                      )}
-                      Save token
-                    </button>
-                  </div>
-                </div>
-
+              <div className="mt-4">
                 <div className="rounded-xl bg-background p-3">
                   <p className="text-xs font-medium text-muted-foreground">
                     Device login
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    This is the direct GitHub device-code login flow, similar to OpenClaw&apos;s Copilot login pattern. Each workspace admin can connect their own GitHub account here, and the resulting token is stored for this workspace instead of relying on deployment env vars.
+                    This is the direct GitHub device-code login flow. Each workspace admin can connect their own GitHub account here, and the resulting token is stored for this workspace instead of relying on deployment env vars.
                   </p>
                   <div className="mt-3 space-y-3">
                     {githubDeviceFlow ? (
@@ -2127,7 +2052,7 @@ export default function SettingsPage() {
                         <RouteBlock
                           label="One-time code"
                           value={githubDeviceFlow.userCode}
-                          helperText="Open the verification URL in GitHub, paste this code, and keep this page open while the app polls."
+                          helperText="Copy this short code, open GitHub, paste it there, and keep this page open while the app finishes the connection."
                         />
                         <RouteBlock
                           label="Verification URL"
@@ -2140,10 +2065,43 @@ export default function SettingsPage() {
                               : githubDeviceFlow.message
                           }
                         />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              window.open(
+                                githubDeviceFlow.verificationUri,
+                                "_blank",
+                                "noopener,noreferrer"
+                              )
+                            }
+                            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+                          >
+                            <ExternalLink className="h-4 w-4" />
+                            Open GitHub
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void navigator.clipboard
+                                .writeText(githubDeviceFlow.userCode)
+                                .then(() =>
+                                  toast.success("GitHub device code copied.")
+                                )
+                                .catch(() =>
+                                  toast.error("Failed to copy the GitHub code.")
+                                )
+                            }
+                            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+                          >
+                            <Copy className="h-4 w-4" />
+                            Copy code
+                          </button>
+                        </div>
                       </>
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        No device login is running right now.
+                        No GitHub device login is running right now. Start one above and the app will show the short code here.
                       </p>
                     )}
                   </div>
