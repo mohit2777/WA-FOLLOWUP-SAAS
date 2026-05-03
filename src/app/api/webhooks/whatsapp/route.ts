@@ -462,9 +462,12 @@ export async function POST(req: NextRequest) {
           leadId: lead.id,
           mode: "light",
         });
-        messageLogger.info("webhooks.whatsapp.humanModeMemoryRefreshed", {
+        messageLogger.info("webhooks.whatsapp.aiDispatchSkippedHumanMode", {
           leadId: lead.id,
           conversationId: conversation.id,
+          aiEnabled: conversation.isAiEnabled,
+          aiDispatchEligible: normalizedMessage.shouldDispatchToAi,
+          aiProcessingMode: normalizedMessage.aiProcessingMode,
         });
       }
 

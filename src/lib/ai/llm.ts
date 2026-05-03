@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { createCorrelationId, createLogger } from "@/lib/logging";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
 export type LLMProvider =
@@ -27,6 +28,8 @@ export interface EmbeddingRequestConfig {
   model: string;
 }
 
+const logger = createLogger({ component: "llmGateway" });
+
 export async function chatCompletion(
   provider: LLMProvider,
   apiKey: string,
@@ -34,23 +37,65 @@ export async function chatCompletion(
   messages: ChatMessage[],
   temperature: number = 0.7
 ): Promise<LLMResponse> {
+  const requestId = createCorrelationId("llm_chat");
+  const timer = logger.startTimer("chatCompletion", {
+    requestId,
+    provider,
+    model,
+    temperature,
+    messageCount: messages.length,
+    messages: summarizeMessages(messages),
+    mockMode: shouldUseMockService(apiKey),
+  });
+
   if (shouldUseMockService(apiKey)) {
-    return mockChatCompletion(messages);
+    const response = mockChatCompletion(messages);
+    timer.success({
+      requestId,
+      responseLength: response.content.length,
+      contentPreview: previewText(response.content),
+      usage: response.usage || null,
+    });
+    return response;
   }
 
-  switch (provider) {
-    case "OPENAI":
-      return openAIChat(apiKey, model, messages, temperature);
-    case "ANTHROPIC":
-      return anthropicChat(apiKey, model, messages, temperature);
-    case "GEMINI":
-      return geminiChat(apiKey, model, messages, temperature);
-    case "GITHUB":
-      return githubModelsChat(apiKey, model, messages, temperature);
-    case "OPENROUTER":
-      return openRouterChat(apiKey, model, messages, temperature);
-    default:
-      throw new Error(`Unsupported LLM provider: ${provider}`);
+  try {
+    let response: LLMResponse;
+    switch (provider) {
+      case "OPENAI":
+        response = await openAIChat(apiKey, model, messages, temperature);
+        break;
+      case "ANTHROPIC":
+        response = await anthropicChat(apiKey, model, messages, temperature);
+        break;
+      case "GEMINI":
+        response = await geminiChat(apiKey, model, messages, temperature);
+        break;
+      case "GITHUB":
+        response = await githubModelsChat(apiKey, model, messages, temperature);
+        break;
+      case "OPENROUTER":
+        response = await openRouterChat(apiKey, model, messages, temperature);
+        break;
+      default:
+        throw new Error(`Unsupported LLM provider: ${provider}`);
+    }
+
+    timer.success({
+      requestId,
+      responseLength: response.content.length,
+      contentPreview: previewText(response.content),
+      usage: response.usage || null,
+    });
+    return response;
+  } catch (error) {
+    timer.fail(error, {
+      requestId,
+      provider,
+      model,
+      messageCount: messages.length,
+    });
+    throw error;
   }
 }
 
@@ -215,41 +260,88 @@ export async function generateEmbeddings(
   config: EmbeddingRequestConfig,
   texts: string[]
 ): Promise<number[][]> {
+  const requestId = createCorrelationId("llm_embed");
+  const timer = logger.startTimer("generateEmbeddings", {
+    requestId,
+    provider: config.provider,
+    model: config.model,
+    textCount: texts.length,
+    texts: summarizeTexts(texts),
+    mockMode: shouldUseMockService(config.apiKey),
+  });
+
   if (texts.length === 0) {
+    timer.success({
+      requestId,
+      provider: config.provider,
+      model: config.model,
+      textCount: 0,
+      embeddingCount: 0,
+    });
     return [];
   }
 
   if (shouldUseMockService(config.apiKey)) {
-    return texts.map((text) => generateMockEmbedding(text));
+    const embeddings = texts.map((text) => generateMockEmbedding(text));
+    timer.success({
+      requestId,
+      provider: config.provider,
+      model: config.model,
+      textCount: texts.length,
+      embeddingCount: embeddings.length,
+      embeddingDimensions: embeddings[0]?.length || 0,
+    });
+    return embeddings;
   }
 
-  if (config.provider === "GITHUB") {
-    return Promise.all(
-      texts.map((text) => githubEmbedding(config.apiKey, config.model, text))
-    );
+  try {
+    let embeddings: number[][];
+
+    if (config.provider === "GITHUB") {
+      embeddings = await Promise.all(
+        texts.map((text) => githubEmbedding(config.apiKey, config.model, text))
+      );
+    } else if (config.provider === "GEMINI") {
+      embeddings = await Promise.all(
+        texts.map((text) => geminiEmbedding(config.apiKey, config.model, text))
+      );
+    } else {
+      const client = new OpenAI({
+        apiKey: config.apiKey,
+        ...(config.provider === "OPENROUTER"
+          ? { baseURL: "https://openrouter.ai/api/v1" }
+          : {}),
+      });
+      const response = await client.embeddings.create({
+        model: config.model,
+        input: texts,
+      });
+
+      embeddings = response.data
+        .slice()
+        .sort((a, b) => a.index - b.index)
+        .map((item) => item.embedding);
+    }
+
+    timer.success({
+      requestId,
+      provider: config.provider,
+      model: config.model,
+      textCount: texts.length,
+      embeddingCount: embeddings.length,
+      embeddingDimensions: embeddings[0]?.length || 0,
+    });
+
+    return embeddings;
+  } catch (error) {
+    timer.fail(error, {
+      requestId,
+      provider: config.provider,
+      model: config.model,
+      textCount: texts.length,
+    });
+    throw error;
   }
-
-  if (config.provider === "GEMINI") {
-    return Promise.all(
-      texts.map((text) => geminiEmbedding(config.apiKey, config.model, text))
-    );
-  }
-
-  const client = new OpenAI({
-    apiKey: config.apiKey,
-    ...(config.provider === "OPENROUTER"
-      ? { baseURL: "https://openrouter.ai/api/v1" }
-      : {}),
-  });
-  const response = await client.embeddings.create({
-    model: config.model,
-    input: texts,
-  });
-
-  return response.data
-    .slice()
-    .sort((a, b) => a.index - b.index)
-    .map((item) => item.embedding);
 }
 
 async function githubEmbedding(
@@ -697,4 +789,30 @@ function generateMockEmbedding(text: string) {
 
   const magnitude = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
   return vector.map((value) => value / magnitude);
+}
+
+function previewText(value: string, maxLength = 220) {
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  if (trimmed.length <= maxLength) {
+    return trimmed;
+  }
+
+  return `${trimmed.slice(0, maxLength)}...`;
+}
+
+function summarizeMessages(messages: ChatMessage[]) {
+  return messages.map((message, index) => ({
+    index,
+    role: message.role,
+    chars: message.content.length,
+    preview: previewText(message.content, 160),
+  }));
+}
+
+function summarizeTexts(texts: string[]) {
+  return texts.slice(0, 12).map((text, index) => ({
+    index,
+    chars: text.length,
+    preview: previewText(text, 140),
+  }));
 }

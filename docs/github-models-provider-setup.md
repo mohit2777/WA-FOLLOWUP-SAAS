@@ -38,8 +38,8 @@ Use this when you want the quickest production path.
    - `Model = openai/gpt-5-mini`
 7. In `Knowledge Base Embeddings`, set:
    - `Embedding Provider = GITHUB`
-   - `Embedding Model = openai/text-embedding-3-small`
-8. Save settings.
+8. Click `Fetch Embedding Models` and choose one of the live model IDs returned for your token.
+9. Save settings.
 
 This is the simplest path because it does not require `GITHUB_APP_CLIENT_ID` or `GITHUB_APP_CLIENT_SECRET`.
 
@@ -68,17 +68,23 @@ Use this when you want a cleaner operator experience from the dashboard.
    - `Model = openai/gpt-5-mini`
 11. Set embeddings:
    - `Embedding Provider = GITHUB`
-   - `Embedding Model = openai/text-embedding-3-small`
-12. Save settings.
+12. Click `Fetch Embedding Models` and choose one of the live model IDs returned for your token.
+13. Save settings.
 
 ## What model IDs to use
 
-For this app today, the safest default is:
+For chat in this app today, the safest default is:
 
 - chat: `openai/gpt-5-mini`
-- embeddings: `openai/text-embedding-3-small`
 
-After you connect a valid GitHub token, the settings page can load the live GitHub Models catalog and show exact model IDs from GitHub.
+For embeddings, do not assume one fixed ID across every account. Use the live GitHub catalog in the settings page.
+
+Based on GitHub's official sources checked on May 3, 2026:
+
+- the GitHub Models embeddings API docs use `openai/text-embedding-3-small` as an official request example
+- the public GitHub Models marketplace currently shows `OpenAI Text Embedding 3 (small)` and `OpenAI Text Embedding 3 (large)`
+
+The definitive list for your token is still the live `GET https://models.github.ai/catalog/models` result, because that is the catalog GitHub documents as the source of supported model IDs.
 
 ## How the runtime chooses credentials
 
@@ -136,13 +142,22 @@ Only the older redirect path needs:
 Set embeddings separately:
 
 - `Embedding Provider = GITHUB`
-- `Embedding Model = openai/text-embedding-3-small`
+- click `Fetch Embedding Models`
+- choose a model returned by the live GitHub catalog for your token
+
+If no embedding models are returned, the usual causes are:
+
+- the token does not have GitHub Models access
+- the GitHub account or org does not have the needed Models entitlement
+- org-level allowlists or policy settings are hiding those models for that account
 
 ## Official references used
 
 - GitHub Models quickstart
+- GitHub Models catalog API
 - GitHub Models inference API
 - GitHub Models embeddings API
+- GitHub Models marketplace catalog
 - GitHub Copilot supported models
 - GitHub Copilot model hosting
 - GitHub App user authorization and device flow docs

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { isNonProduction } from "@/lib/mock-mode";
+import { createLogger } from "@/lib/logging";
 import { loadAIConfigForRuntime, resolveGitHubModelsAccessToken } from "@/lib/ai/runtime-config";
 
 import type {
@@ -27,6 +28,7 @@ const DEFAULT_EMBEDDING_MODEL_BY_PROVIDER: Record<EmbeddingProvider, string> = {
   OPENROUTER: "openai/text-embedding-3-small",
   GITHUB: "openai/text-embedding-3-small",
 };
+const logger = createLogger({ component: "embeddingRuntimeConfig" });
 
 export type ResolvedEmbeddingConfig = EmbeddingRequestConfig;
 
@@ -190,6 +192,30 @@ export async function resolveEmbeddingConfig(
       `${providerLabel} embedding credentials are required for document indexing and RAG. Save an embedding API key in Settings or set ${envLabel}.`
     );
   }
+
+  logger.info("resolveEmbeddingConfig.resolved", {
+    workspaceId,
+    provider,
+    model,
+    chatProvider,
+    keySource: githubConnectedKey
+      ? "github_models_connection_or_token"
+      : workspaceEmbeddingKey
+        ? "workspace_embedding_key"
+        : legacyOpenAIKey || legacyGeminiKey || legacyGitHubKey
+          ? "legacy_shared_chat_key"
+          : envKey
+            ? "environment"
+            : isNonProduction()
+              ? "mock"
+              : "missing",
+    hasWorkspaceEmbeddingKey: Boolean(workspaceEmbeddingKey),
+    hasLegacySharedKey: Boolean(
+      legacyOpenAIKey || legacyGeminiKey || legacyGitHubKey
+    ),
+    hasEnvKey: Boolean(envKey),
+    hasGitHubConnectedKey: Boolean(githubConnectedKey),
+  });
 
   return {
     provider,

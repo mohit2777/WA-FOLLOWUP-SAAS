@@ -148,6 +148,15 @@ export function createWhatsAppChatAgentTools(input: {
         );
 
         if (!query) {
+          logger.warn(
+            "createWhatsAppChatAgentTools.lookupKnowledgeBaseRejected",
+            {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              reason: "empty_query",
+            }
+          );
           return {
             result: {
               matches: [],
@@ -157,23 +166,68 @@ export function createWhatsAppChatAgentTools(input: {
           };
         }
 
-        const embeddingConfig = await resolveEmbeddingConfig(input.workspaceId);
-        const matches = await searchKnowledgeBaseDetailed(
-          input.workspaceId,
-          query,
-          embeddingConfig,
-          {
-            labels: labelHints,
-            topK: maxResults,
-          }
-        );
+        try {
+          logger.info(
+            "createWhatsAppChatAgentTools.lookupKnowledgeBaseRequested",
+            {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              query,
+              labelHints,
+              maxResults,
+            }
+          );
+          const embeddingConfig = await resolveEmbeddingConfig(input.workspaceId);
+          const matches = await searchKnowledgeBaseDetailed(
+            input.workspaceId,
+            query,
+            embeddingConfig,
+            {
+              labels: labelHints,
+              topK: maxResults,
+            }
+          );
 
-        return {
-          result: {
-            matches,
-            context: formatKnowledgeMatches(matches),
-          },
-        };
+          logger.info(
+            "createWhatsAppChatAgentTools.lookupKnowledgeBaseCompleted",
+            {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              query,
+              matchCount: matches.length,
+              matchTitles: matches.map((match) => match.title),
+              embeddingProvider: embeddingConfig.provider,
+              embeddingModel: embeddingConfig.model,
+            }
+          );
+          return {
+            result: {
+              matches,
+              context: formatKnowledgeMatches(matches),
+            },
+          };
+        } catch (error) {
+          logger.error("createWhatsAppChatAgentTools.lookupKnowledgeBaseFailed", error, {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            query,
+            labelHintCount: labelHints.length,
+          });
+
+          return {
+            result: {
+              matches: [],
+              context: "",
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Knowledge lookup failed.",
+            },
+          };
+        }
       },
     });
   }
@@ -216,6 +270,14 @@ export function createWhatsAppChatAgentTools(input: {
           Math.min(8, Number(args.maxResults) || 6)
         );
 
+        logger.info("createWhatsAppChatAgentTools.listBusinessAssetsRequested", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          tagHints,
+          maxResults,
+        });
+
         const assets = await listWorkspaceAssetCatalog(input.workspaceId);
         const filtered = assets.filter((asset) => {
           if (tagHints.length === 0) {
@@ -243,6 +305,15 @@ export function createWhatsAppChatAgentTools(input: {
             usageGuide: asset.usageGuide,
             tags: asset.tags,
           };
+        });
+
+        logger.info("createWhatsAppChatAgentTools.listBusinessAssetsCompleted", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          tagHints,
+          assetCount: selected.length,
+          assetIds: selected.map((asset) => asset.id),
         });
 
         return {
@@ -292,6 +363,24 @@ export function createWhatsAppChatAgentTools(input: {
         additionalProperties: false,
       },
       execute: async (args) => {
+        logger.info(
+          "createWhatsAppChatAgentTools.bookCustomerAppointmentRequested",
+          {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            preferredDate:
+              typeof args.preferredDate === "string"
+                ? args.preferredDate
+                : null,
+            preferredTimeWindow:
+              typeof args.preferredTimeWindow === "string"
+                ? args.preferredTimeWindow
+                : null,
+            hasAttendeeName: typeof args.attendeeName === "string",
+            hasAttendeeEmail: typeof args.attendeeEmail === "string",
+          }
+        );
         const { bookLeadUsingCalendar } = await import(
           "@/lib/services/pipeline"
         );
@@ -380,6 +469,17 @@ export function createWhatsAppChatAgentTools(input: {
             : "customer_requested_human";
         const note = typeof args.note === "string" ? args.note.trim() : "";
         const handoffReason = mapHandoffReason(reason);
+        logger.info(
+          "createWhatsAppChatAgentTools.requestHumanHandoffRequested",
+          {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            reason,
+            note: note || null,
+            handoffReason,
+          }
+        );
 
         await prisma.conversation.update({
           where: { id: input.conversationId },
@@ -424,6 +524,15 @@ export function createWhatsAppChatAgentTools(input: {
           mode: "light",
         });
 
+        logger.info(
+          "createWhatsAppChatAgentTools.requestHumanHandoffCompleted",
+          {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            handoffReason,
+          }
+        );
         return {
           result: {
             success: true,
@@ -455,6 +564,12 @@ export function createWhatsAppChatAgentTools(input: {
         const { enrollInDefaultSequence } = await import(
           "@/lib/services/pipeline"
         );
+        logger.info("createWhatsAppChatAgentTools.sequenceEnrollmentRequested", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          reason: typeof args.reason === "string" ? args.reason : null,
+        });
         const enrollment = await enrollInDefaultSequence(
           input.workspaceId,
           input.leadId
@@ -505,12 +620,17 @@ export function createWhatsAppChatAgentTools(input: {
     },
     execute: async (args) => {
       const message = String(args.message || "").trim();
+      const rawAssetId = typeof args.assetId === "string" ? args.assetId : null;
       const assetId =
-        typeof args.assetId === "string" && knownAssetIds.has(args.assetId)
-          ? args.assetId
-          : null;
+        rawAssetId && knownAssetIds.has(rawAssetId) ? rawAssetId : null;
 
       if (!message) {
+        logger.warn("createWhatsAppChatAgentTools.replyToLeadRejected", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          reason: "empty_message",
+        });
         return {
           result: {
             accepted: false,
@@ -524,6 +644,15 @@ export function createWhatsAppChatAgentTools(input: {
         assetId,
       };
 
+      logger.info("createWhatsAppChatAgentTools.replyToLeadStaged", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        replyLength: message.length,
+        assetId,
+        invalidRequestedAssetId:
+          rawAssetId && !knownAssetIds.has(rawAssetId) ? rawAssetId : null,
+      });
       return {
         result: {
           accepted: true,
@@ -598,6 +727,15 @@ export function createWhatsAppChatAgentTools(input: {
     },
     execute: async (args) => {
       if (!stagedReply) {
+        logger.warn(
+          "createWhatsAppChatAgentTools.finalizeConversationTurnRejected",
+          {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            reason: "reply_not_staged",
+          }
+        );
         return {
           result: {
             accepted: false,
@@ -608,6 +746,19 @@ export function createWhatsAppChatAgentTools(input: {
       }
 
       const finalPayload = normalizeFinalPayload(args, stagedReply);
+      logger.info(
+        "createWhatsAppChatAgentTools.finalizeConversationTurnCompleted",
+        {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          status: finalPayload.status,
+          nextAction: finalPayload.nextAction,
+          score: finalPayload.score,
+          assetId: finalPayload.assetId || null,
+          extractedInfoKeys: Object.keys(finalPayload.extractedInfo || {}),
+        }
+      );
       return {
         result: {
           accepted: true,

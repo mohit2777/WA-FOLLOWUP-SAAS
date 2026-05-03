@@ -158,6 +158,19 @@ export async function buildUnifiedContext(
     }
   }
 
+  logger.info("buildUnifiedContext.knowledgeDecision", {
+    workspaceId,
+    leadId,
+    enableKnowledgeSearch: options?.enableKnowledgeSearch !== false,
+    knowledgeBaseEnabled: architecture.orchestration.useKnowledgeBase,
+    requiresKnowledgeLookup: queryRequiresKnowledgeLookup(
+      allMessages,
+      currentMessage
+    ),
+    hasEmbeddingConfig: Boolean(embeddingConfig),
+    currentMessageLength: currentMessage?.length || 0,
+  });
+
   const chatHistory: ChatMessage[] = allMessages.map((m) => ({
     role: m.role.toLowerCase() as "user" | "assistant",
     content: m.content,
@@ -212,8 +225,13 @@ export async function buildUnifiedContext(
           knowledgeMatchTitles: knowledgeMatches.map((match) => match.title),
           knowledgeMatchLabels: knowledgeMatches.map((match) => match.label || null),
         });
-      } catch {
-        // KB search failure is non-fatal
+      } catch (error) {
+        logger.warn("buildUnifiedContext.knowledgeSearchFailed", {
+          workspaceId,
+          leadId,
+          query,
+          error,
+        });
       }
     }
   }

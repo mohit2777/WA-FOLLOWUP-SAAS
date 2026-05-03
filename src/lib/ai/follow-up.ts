@@ -2,6 +2,7 @@ import { chatCompletion, type ChatMessage, type LLMProvider } from "@/lib/ai/llm
 import type { UnifiedContext } from "@/lib/ai/context";
 import { formatContextForPrompt } from "@/lib/ai/context";
 import { summarizeConversation } from "@/lib/ai/summarize";
+import { createLogger } from "@/lib/logging";
 
 export interface FollowUpResult {
   message: string;
@@ -34,6 +35,8 @@ RESPOND WITH VALID JSON:
   "assetId": "<one asset id from catalog or null>"
 }`;
 
+const logger = createLogger({ component: "followUpGenerator" });
+
 /**
  * Generates a personalized AI follow-up message using the full
  * unified context (chat history + call outcomes + KB).
@@ -46,10 +49,23 @@ export async function generateFollowUp(
   sequenceContext?: { step: number; totalSteps: number; daysSinceLastContact: number },
   customPrompt?: string
 ): Promise<FollowUpResult> {
+  const timer = logger.startTimer("generateFollowUp", {
+    provider,
+    model,
+    chatHistoryCount: context.chatHistory.length,
+    knowledgeMatchCount: context.knowledgeMatches.length,
+    businessAssetCount: context.businessAssets.length,
+    hasLeadMemory: Boolean(context.leadMemory),
+    sequenceContext: sequenceContext || null,
+    customPromptLength: customPrompt?.length || 0,
+  });
+
   let conversationBlock: string;
+  let usedSummary = false;
   if (context.chatHistory.length > 20) {
     const summary = await summarizeConversation(provider, apiKey, model, context);
     conversationBlock = `CONVERSATION SUMMARY:\n${summary}`;
+    usedSummary = true;
   } else {
     conversationBlock = context.chatHistory
       .map((message) => `${message.role.toUpperCase()}: ${message.content}`)
@@ -69,6 +85,14 @@ export async function generateFollowUp(
     { role: "user", content: userContent },
   ];
 
+  logger.info("generateFollowUp.promptBuilt", {
+    provider,
+    model,
+    usedSummary,
+    userContentLength: userContent.length,
+    conversationBlockLength: conversationBlock.length,
+  });
+
   const response = await chatCompletion(provider, apiKey, model, messages, 0.7);
 
   try {
@@ -78,8 +102,25 @@ export async function generateFollowUp(
       jsonText = jsonMatch[1];
     }
 
-    return JSON.parse(jsonText.trim()) as FollowUpResult;
-  } catch {
+    const parsed = JSON.parse(jsonText.trim()) as FollowUpResult;
+    timer.success({
+      provider,
+      model,
+      usedSummary,
+      messageLength: parsed.message?.length || 0,
+      tone: parsed.tone || null,
+      hasAssetId: Boolean(parsed.assetId),
+      usage: response.usage || null,
+    });
+    return parsed;
+  } catch (error) {
+    timer.fail(error, {
+      provider,
+      model,
+      usedSummary,
+      responseLength: response.content.length,
+      parseFallback: true,
+    });
     return {
       message: response.content.trim(),
       tone: "friendly",

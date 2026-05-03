@@ -92,6 +92,16 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
   let lastAssistantText = "";
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
+    logger.info("runToolAgent.roundRequest", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      maxRounds: input.maxToolRounds || 8,
+      protocol: "openai_compatible",
+      messageCount: messages.length,
+      latestUserMessage: previewLatestUserMessage(messages),
+      availableTools: input.tools.map((tool) => tool.name),
+    });
     const response = await client.chat.completions.create({
       model: input.model,
       messages: messages as any,
@@ -110,7 +120,24 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
     }
 
     const toolCalls = assistantMessage?.tool_calls || [];
+    logger.info("runToolAgent.roundResponse", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      protocol: "openai_compatible",
+      toolCallCount: toolCalls.length,
+      toolNames: toolCalls.map((toolCall) => toolCall.function?.name || ""),
+      assistantTextPreview: previewText(assistantText),
+      finishReason: response.choices[0]?.finish_reason || null,
+    });
     if (toolCalls.length === 0) {
+      logger.warn("runToolAgent.noToolCallsFallback", {
+        provider: input.provider,
+        model: input.model,
+        round: round + 1,
+        protocol: "openai_compatible",
+        assistantTextPreview: previewText(lastAssistantText),
+      });
       return buildFallbackAgentResult(input, executedTools, lastAssistantText);
     }
 
@@ -131,6 +158,17 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
 
       if (execution.stop) {
         const finalPayload = requireFinalPayload(execution.finalPayload, toolCall.function?.name || "");
+        logger.info("runToolAgent.finalized", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "openai_compatible",
+          terminalToolName: toolCall.function?.name || "",
+          executedToolCount: executedTools.length,
+          finalTextPreview: previewText(
+            extractSuggestedResponse(finalPayload) || lastAssistantText
+          ),
+        });
         return buildFinalAgentResult(
           input,
           executedTools,
@@ -167,6 +205,16 @@ async function runAnthropicToolAgent<TFinalPayload>(
   let lastAssistantText = "";
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
+    logger.info("runToolAgent.roundRequest", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      maxRounds: input.maxToolRounds || 8,
+      protocol: "anthropic",
+      messageCount: messages.length,
+      latestUserMessage: previewLatestAnthropicUserMessage(messages),
+      availableTools: input.tools.map((tool) => tool.name),
+    });
     const response = await client.messages.create({
       model: input.model,
       system: input.systemPrompt,
@@ -188,7 +236,24 @@ async function runAnthropicToolAgent<TFinalPayload>(
       lastAssistantText = text;
     }
 
+    logger.info("runToolAgent.roundResponse", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      protocol: "anthropic",
+      toolCallCount: toolUses.length,
+      toolNames: toolUses.map((toolUse) => toolUse.name),
+      assistantTextPreview: previewText(text),
+      stopReason: response.stop_reason || null,
+    });
     if (toolUses.length === 0) {
+      logger.warn("runToolAgent.noToolCallsFallback", {
+        provider: input.provider,
+        model: input.model,
+        round: round + 1,
+        protocol: "anthropic",
+        assistantTextPreview: previewText(lastAssistantText),
+      });
       return buildFallbackAgentResult(input, executedTools, lastAssistantText);
     }
 
@@ -209,6 +274,17 @@ async function runAnthropicToolAgent<TFinalPayload>(
 
       if (execution.stop) {
         const finalPayload = requireFinalPayload(execution.finalPayload, toolUse.name);
+        logger.info("runToolAgent.finalized", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "anthropic",
+          terminalToolName: toolUse.name,
+          executedToolCount: executedTools.length,
+          finalTextPreview: previewText(
+            extractSuggestedResponse(finalPayload) || lastAssistantText
+          ),
+        });
         return buildFinalAgentResult(
           input,
           executedTools,
@@ -277,6 +353,16 @@ async function runGeminiToolAgent<TFinalPayload>(
   let lastAssistantText = "";
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
+    logger.info("runToolAgent.roundRequest", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      maxRounds: input.maxToolRounds || 8,
+      protocol: "gemini",
+      requestPartCount: pendingRequest.length,
+      latestUserMessage: previewLatestGeminiRequest(pendingRequest),
+      availableTools: input.tools.map((tool) => tool.name),
+    });
     const result = await chat.sendMessage(pendingRequest as any);
     const response = result.response;
     const functionCalls = response.functionCalls() || [];
@@ -286,7 +372,23 @@ async function runGeminiToolAgent<TFinalPayload>(
       lastAssistantText = text;
     }
 
+    logger.info("runToolAgent.roundResponse", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      protocol: "gemini",
+      toolCallCount: functionCalls.length,
+      toolNames: functionCalls.map((functionCall) => functionCall.name || ""),
+      assistantTextPreview: previewText(text),
+    });
     if (functionCalls.length === 0) {
+      logger.warn("runToolAgent.noToolCallsFallback", {
+        provider: input.provider,
+        model: input.model,
+        round: round + 1,
+        protocol: "gemini",
+        assistantTextPreview: previewText(lastAssistantText),
+      });
       return buildFallbackAgentResult(input, executedTools, lastAssistantText);
     }
 
@@ -305,6 +407,17 @@ async function runGeminiToolAgent<TFinalPayload>(
           execution.finalPayload,
           functionCall.name || ""
         );
+        logger.info("runToolAgent.finalized", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "gemini",
+          terminalToolName: functionCall.name || "",
+          executedToolCount: executedTools.length,
+          finalTextPreview: previewText(
+            extractSuggestedResponse(finalPayload) || lastAssistantText
+          ),
+        });
         return buildFinalAgentResult(
           input,
           executedTools,
@@ -330,6 +443,17 @@ async function runGeminiToolAgent<TFinalPayload>(
 async function runMockToolAgent<TFinalPayload>(
   input: ToolAgentRunInput<TFinalPayload>
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
+  logger.info("runToolAgent.mockStart", {
+    provider: input.provider,
+    model: input.model,
+    toolNames: input.tools.map((tool) => tool.name),
+    latestUserMessage: previewText(
+      [...input.conversationHistory]
+        .reverse()
+        .find((message) => message.role === "user")
+        ?.content || ""
+    ),
+  });
   const mockExecutedTools: AgentToolExecutionRecord[] = [];
   const mockLatestUserMessage =
     [...input.conversationHistory]
@@ -399,6 +523,16 @@ async function runMockToolAgent<TFinalPayload>(
         mockFinalExecution.finalPayload,
         "finalizeConversationTurn"
       );
+      logger.info("runToolAgent.finalized", {
+        provider: input.provider,
+        model: input.model,
+        protocol: "mock",
+        terminalToolName: "finalizeConversationTurn",
+        executedToolCount: mockExecutedTools.length,
+        finalTextPreview: previewText(
+          extractSuggestedResponse(mockFinalPayload) || mockFallbackText
+        ),
+      });
       return buildFinalAgentResult(
         input,
         mockExecutedTools,
@@ -450,18 +584,57 @@ async function executeTool<TFinalPayload>(
     throw new Error(`Tool agent attempted unknown tool: ${toolName}`);
   }
 
-  const execution = await tool.execute(args);
-  executedTools.push({
-    name: toolName,
-    arguments: args,
-    result: execution.result,
-  });
-  logger.info("runToolAgent.toolExecuted", {
-    toolName,
-    argumentKeys: Object.keys(args),
-    stop: Boolean(execution.stop),
-  });
-  return execution;
+  try {
+    const execution = await tool.execute(args);
+    executedTools.push({
+      name: toolName,
+      arguments: args,
+      result: execution.result,
+    });
+    logger.info("runToolAgent.toolExecuted", {
+      toolName,
+      argumentKeys: Object.keys(args),
+      stop: Boolean(execution.stop),
+      resultKeys:
+        execution.result && typeof execution.result === "object"
+          ? Object.keys(execution.result as Record<string, unknown>)
+          : [],
+      accepted:
+        execution.result &&
+        typeof execution.result === "object" &&
+        "accepted" in (execution.result as Record<string, unknown>)
+          ? Boolean((execution.result as Record<string, unknown>).accepted)
+          : undefined,
+      success:
+        execution.result &&
+        typeof execution.result === "object" &&
+        "success" in (execution.result as Record<string, unknown>)
+          ? Boolean((execution.result as Record<string, unknown>).success)
+          : undefined,
+      resultError:
+        execution.result &&
+        typeof execution.result === "object" &&
+        "error" in (execution.result as Record<string, unknown>)
+          ? String((execution.result as Record<string, unknown>).error || "")
+          : undefined,
+    });
+    return execution;
+  } catch (error) {
+    const result = {
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+    executedTools.push({
+      name: toolName,
+      arguments: args,
+      result,
+    });
+    logger.error("runToolAgent.toolFailed", error, {
+      toolName,
+      argumentKeys: Object.keys(args),
+    });
+    return { result };
+  }
 }
 
 function buildFallbackAgentResult<TFinalPayload>(
@@ -469,6 +642,12 @@ function buildFallbackAgentResult<TFinalPayload>(
   executedTools: AgentToolExecutionRecord[],
   plainText: string
 ): ToolAgentRunResult<TFinalPayload> {
+  logger.warn("runToolAgent.buildFallbackResult", {
+    provider: input.provider,
+    model: input.model,
+    executedToolCount: executedTools.length,
+    plainTextPreview: previewText(plainText),
+  });
   const finalPayload = input.fallbackFinalizer(
     plainText || "Thanks for your message. Could you share a little more so I can help properly?"
   );
@@ -487,6 +666,12 @@ function buildFinalAgentResult<TFinalPayload>(
   finalPayload: TFinalPayload,
   finalText: string
 ): ToolAgentRunResult<TFinalPayload> {
+  logger.info("runToolAgent.buildFinalResult", {
+    provider: input.provider,
+    model: input.model,
+    executedToolCount: executedTools.length,
+    finalTextPreview: previewText(finalText),
+  });
   return {
     provider: input.provider,
     model: input.model,
@@ -679,4 +864,69 @@ function summarizeKnowledgeContext(context: string) {
   }
 
   return summary.length <= 420 ? summary : `${summary.slice(0, 417)}...`;
+}
+
+function previewText(value: string, maxLength = 220) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return "";
+  }
+
+  return normalized.length <= maxLength
+    ? normalized
+    : `${normalized.slice(0, maxLength - 3)}...`;
+}
+
+function previewLatestUserMessage(messages: Array<Record<string, unknown>>) {
+  const latestUserMessage = [...messages]
+    .reverse()
+    .find((message) => message.role === "user");
+
+  return previewText(String(latestUserMessage?.content || ""));
+}
+
+function previewLatestAnthropicUserMessage(
+  messages: Array<{ role: string; content: unknown }>
+) {
+  const latestUserMessage = [...messages]
+    .reverse()
+    .find((message) => message.role === "user");
+
+  if (typeof latestUserMessage?.content === "string") {
+    return previewText(latestUserMessage.content);
+  }
+
+  if (Array.isArray(latestUserMessage?.content)) {
+    return previewText(
+      latestUserMessage.content
+        .map((entry) =>
+          entry &&
+          typeof entry === "object" &&
+          "type" in entry &&
+          entry.type === "text" &&
+          "text" in entry
+            ? String(entry.text || "")
+            : ""
+        )
+        .join(" ")
+    );
+  }
+
+  return "";
+}
+
+function previewLatestGeminiRequest(parts: Array<Record<string, unknown>>) {
+  return previewText(
+    parts
+      .map((part) =>
+        typeof part.text === "string"
+          ? part.text
+          : part.functionResponse &&
+              typeof part.functionResponse === "object" &&
+              "name" in part.functionResponse
+            ? `functionResponse:${String(part.functionResponse.name || "")}`
+            : ""
+      )
+      .join(" ")
+  );
 }

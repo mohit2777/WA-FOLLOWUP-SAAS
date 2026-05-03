@@ -22,6 +22,9 @@ export async function connectWorkspaceToGitHubModels(
     listGitHubModels(input.accessToken, "chat"),
     listGitHubModels(input.accessToken, "embedding"),
   ]);
+  const preferredChatModel = pickPreferredGitHubChatModel(chatModels);
+  const preferredEmbeddingModel =
+    pickPreferredGitHubEmbeddingModel(embeddingModels);
 
   if (!chatModels.length && !embeddingModels.length) {
     throw new Error(
@@ -52,10 +55,11 @@ export async function connectWorkspaceToGitHubModels(
       workspaceId: input.workspaceId,
       provider: "GITHUB",
       apiKey: input.accessToken,
-      model: "openai/gpt-5-mini",
+      model: preferredChatModel || "openai/gpt-5-mini",
       embeddingProvider: "GITHUB",
       embeddingApiKey: input.accessToken,
-      embeddingModel: "openai/text-embedding-3-small",
+      embeddingModel:
+        preferredEmbeddingModel || "openai/text-embedding-3-small",
       githubModelsAccessToken: input.accessToken,
       githubModelsRefreshTokenCiphertext: refreshTokenCiphertext,
       githubModelsUserLogin,
@@ -66,8 +70,17 @@ export async function connectWorkspaceToGitHubModels(
       ...(existing?.provider === "GITHUB" || !existing?.apiKey
         ? { apiKey: input.accessToken }
         : {}),
+      ...((existing?.provider === "GITHUB" || !existing?.model) &&
+      preferredChatModel
+        ? { model: preferredChatModel }
+        : {}),
       ...(existing?.embeddingProvider === "GITHUB" || !existing?.embeddingApiKey
         ? { embeddingApiKey: input.accessToken }
+        : {}),
+      ...((existing?.embeddingProvider === "GITHUB" ||
+        !existing?.embeddingModel) &&
+      preferredEmbeddingModel
+        ? { embeddingModel: preferredEmbeddingModel }
         : {}),
       githubModelsAccessToken: input.accessToken,
       githubModelsRefreshTokenCiphertext: input.clearRefreshState
@@ -85,5 +98,28 @@ export async function connectWorkspaceToGitHubModels(
     githubModelsUserLogin,
     chatModelCount: chatModels.length,
     embeddingModelCount: embeddingModels.length,
+    preferredChatModel,
+    preferredEmbeddingModel,
   };
+}
+
+function pickPreferredGitHubChatModel(
+  models: Array<{ id: string }>
+) {
+  return (
+    models.find((model) => model.id === "openai/gpt-5-mini")?.id ||
+    models[0]?.id ||
+    null
+  );
+}
+
+function pickPreferredGitHubEmbeddingModel(
+  models: Array<{ id: string }>
+) {
+  return (
+    models.find((model) => model.id === "openai/text-embedding-3-small")?.id ||
+    models.find((model) => model.id === "openai/text-embedding-3-large")?.id ||
+    models[0]?.id ||
+    null
+  );
 }

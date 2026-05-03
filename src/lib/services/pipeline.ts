@@ -161,15 +161,37 @@ export async function handleIncomingMessage(data: {
     architecture,
     availableBusinessAssets: unifiedCtx.businessAssets,
   });
+  logger.info("handleIncomingMessage.toolsPrepared", {
+    workspaceId,
+    leadId,
+    conversationId,
+    toolNames: tools.map((tool) => tool.name),
+    businessAssetCount: unifiedCtx.businessAssets.length,
+  });
   const runtimeAiConfig = await resolveChatConfig(workspaceId, aiConfig);
+  logger.info("handleIncomingMessage.chatRuntimeResolved", {
+    workspaceId,
+    leadId,
+    conversationId,
+    provider: runtimeAiConfig.provider,
+    model: runtimeAiConfig.model,
+  });
   const systemPrompt = buildWhatsAppToolAgentPrompt({
     qualificationPrompt,
     unifiedCtx,
     toolGuidance: buildWhatsAppChatAgentToolGuidance(tools),
   });
+  logger.info("handleIncomingMessage.promptBuilt", {
+    workspaceId,
+    leadId,
+    conversationId,
+    systemPromptLength: systemPrompt.length,
+    chatHistoryCount: unifiedCtx.chatHistory.length,
+  });
 
   let qualification: QualificationResult;
   let agentRun: Awaited<ReturnType<typeof runToolAgent<QualificationResult>>>;
+  let usedTechnicalFallback = false;
   try {
     agentRun = await runToolAgent<QualificationResult>({
       provider: runtimeAiConfig.provider,
@@ -193,12 +215,22 @@ export async function handleIncomingMessage(data: {
       model: runtimeAiConfig.model,
       toolNames: tools.map((tool) => tool.name),
     });
-    timer.fail(error, { stage: "tool_agent" });
-    throw new Error(
-      `WhatsApp tool agent failed: ${
-        error instanceof Error ? error.message : String(error)
-      }`
-    );
+    usedTechnicalFallback = true;
+    qualification = buildFailureFallbackQualificationResult(data.contactName);
+    agentRun = {
+      provider: runtimeAiConfig.provider,
+      model: runtimeAiConfig.model,
+      finalText: qualification.suggestedResponse,
+      finalPayload: qualification,
+      executedTools: [],
+    };
+    logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
+      workspaceId,
+      leadId,
+      conversationId,
+      provider: runtimeAiConfig.provider,
+      model: runtimeAiConfig.model,
+    });
   }
 
   logger.info("handleIncomingMessage.agentCompleted", {
@@ -274,6 +306,16 @@ export async function handleIncomingMessage(data: {
 
   const waClient = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
   try {
+    logger.info("handleIncomingMessage.replyAttempting", {
+      workspaceId,
+      leadId,
+      conversationId,
+      usingAssetReply:
+        Boolean(qualification.assetId) &&
+        architecture.whatsappQualification.allowAssetSelection,
+      responseLength: qualification.suggestedResponse.length,
+      assetId: qualification.assetId || null,
+    });
     if (
       qualification.assetId &&
       architecture.whatsappQualification.allowAssetSelection
@@ -365,6 +407,13 @@ export async function handleIncomingMessage(data: {
         lastAiDecision: qualification,
       },
     });
+    logger.info("handleIncomingMessage.automationStateUpdated", {
+      workspaceId,
+      leadId,
+      conversationId,
+      automationStatus: "HANDOFF_REQUIRED",
+      reason: "handoff_tool",
+    });
   } else if (bookingResult?.success) {
     await touchLeadAutomationState({
       workspaceId,
@@ -374,6 +423,13 @@ export async function handleIncomingMessage(data: {
         lastOutboundAt: new Date(),
         lastAiDecision: qualification,
       },
+    });
+    logger.info("handleIncomingMessage.automationStateUpdated", {
+      workspaceId,
+      leadId,
+      conversationId,
+      automationStatus: "COMPLETED",
+      reason: "booking_tool",
     });
   } else if (sequenceResult?.success) {
     await touchLeadAutomationState({
@@ -386,6 +442,15 @@ export async function handleIncomingMessage(data: {
         activeEnrollmentId: sequenceResult.enrollmentId || null,
         lastAiDecision: qualification,
       },
+    });
+    logger.info("handleIncomingMessage.automationStateUpdated", {
+      workspaceId,
+      leadId,
+      conversationId,
+      automationStatus: "ACTIVE",
+      reason: "sequence_tool",
+      sequenceId: sequenceResult.sequenceId || null,
+      enrollmentId: sequenceResult.enrollmentId || null,
     });
   } else if (qualification.nextAction === "BOOK_CALL") {
     await touchLeadAutomationState({
@@ -402,6 +467,15 @@ export async function handleIncomingMessage(data: {
         lastAiDecision: qualification,
       },
     });
+    logger.info("handleIncomingMessage.automationStateUpdated", {
+      workspaceId,
+      leadId,
+      conversationId,
+      automationStatus: architecture.whatsappQualification.allowHumanHandoff
+        ? "HANDOFF_REQUIRED"
+        : "ACTIVE",
+      reason: "booking_requested_without_tool",
+    });
     logger.warn("handleIncomingMessage.bookingRequestedWithoutBookingTool", {
       workspaceId,
       leadId,
@@ -416,6 +490,29 @@ export async function handleIncomingMessage(data: {
       patch: {
         lastOutboundAt: new Date(),
         lastAiDecision: qualification,
+      },
+    });
+    logger.info("handleIncomingMessage.automationStateUpdated", {
+      workspaceId,
+      leadId,
+      conversationId,
+      automationStatus: mapQualificationToAutomationStatus(qualification),
+      reason: "qualification_mapping",
+    });
+  }
+
+  if (usedTechnicalFallback) {
+    await recordLeadTimelineEvent({
+      workspaceId,
+      leadId,
+      type: "NOTE_ADDED",
+      source: "WHATSAPP_AI",
+      summary:
+        "WhatsApp AI used a technical fallback reply because the agent or a required tool failed.",
+      conversationId,
+      details: {
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
       },
     });
   }
@@ -469,6 +566,26 @@ function buildFallbackQualificationResult(
     extractedInfo: {},
     nextAction: "ASK_MORE",
     suggestedResponse: response,
+    assetId: null,
+  };
+}
+
+function buildFailureFallbackQualificationResult(
+  contactName?: string
+): QualificationResult {
+  const firstName =
+    typeof contactName === "string" && contactName.trim()
+      ? ` ${contactName.trim().split(/\s+/)[0]}`
+      : "";
+
+  return {
+    score: 40,
+    status: "NEEDS_MORE_INFO",
+    reasoning:
+      "A technical fallback reply was used because the WhatsApp agent could not complete the turn normally.",
+    extractedInfo: {},
+    nextAction: "ASK_MORE",
+    suggestedResponse: `Thanks for your message${firstName}. I received it and I'm checking the right details now. If needed, a team member will follow up shortly.`,
     assetId: null,
   };
 }
@@ -949,6 +1066,7 @@ export async function executeSequenceNode(data: {
     nodeId,
     nodeType: node.type,
     leadStatus: lead.status,
+    configKeys: Object.keys(config),
   });
 
   // Skip follow-up nodes if lead is already qualified/booked/converted
@@ -1018,6 +1136,17 @@ export async function executeSequenceNode(data: {
       const waitMinutes = config.minutes || 0;
       const totalMs = (waitDays * 86400000) + (waitHours * 3600000) + (waitMinutes * 60000);
       const executeAt = new Date(Date.now() + (totalMs || 3600000)); // default 1h if all zero
+      logger.info("executeSequenceNode.waitScheduling", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+        waitDays,
+        waitHours,
+        waitMinutes,
+        totalMs,
+        executeAt,
+      });
 
       // Store scheduled execution in enrollment metadata
       await prisma.sequenceEnrollment.update({
@@ -1083,6 +1212,18 @@ export async function executeSequenceNode(data: {
       const runtimeAiConfig = aiConfig
         ? await resolveChatConfig(workspaceId, aiConfig).catch(() => null)
         : null;
+      logger.info("executeSequenceNode.sendMessageContext", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+        hasWhatsAppConfig: Boolean(waConfig),
+        runtimeAiAvailable: Boolean(runtimeAiConfig?.apiKey),
+        runtimeAiProvider: runtimeAiConfig?.provider || null,
+        runtimeAiModel: runtimeAiConfig?.model || null,
+        followUpEnabled: architecture.whatsappFollowUp.enabled,
+        hasTemplateId: Boolean(config.templateId),
+      });
 
       if (!architecture.whatsappFollowUp.enabled) {
         await markSequenceFailure(
@@ -1096,6 +1237,15 @@ export async function executeSequenceNode(data: {
 
       // Check 24-hour window
       const within24h = await isWithin24HourWindow(workspaceId, lead.id);
+      logger.info("executeSequenceNode.whatsAppWindowEvaluated", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+        within24h,
+        allowTemplateSendOutside24h:
+          architecture.whatsappFollowUp.allowTemplateSendOutside24h,
+      });
       if (
         !within24h &&
         !architecture.whatsappFollowUp.allowTemplateSendOutside24h
@@ -1131,6 +1281,16 @@ export async function executeSequenceNode(data: {
           architecture.whatsappFollowUp.allowTemplateVariableGeneration
         ) {
           try {
+            logger.info("executeSequenceNode.aiVariableGenerationRequested", {
+              workspaceId,
+              enrollmentId,
+              leadId: lead.id,
+              nodeId,
+              templateId: template.id,
+              templateName: template.name,
+              provider: runtimeAiConfig.provider,
+              model: runtimeAiConfig.model,
+            });
             const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id);
             const allNodes = await prisma.sequenceNode.findMany({
               where: { sequenceId: enrollment.sequenceId },
@@ -1180,6 +1340,16 @@ export async function executeSequenceNode(data: {
           leadId: lead.id,
           templateId: template.id,
           variableOverrides: variableValues,
+        });
+        logger.info("executeSequenceNode.templateSendAttempted", {
+          workspaceId,
+          enrollmentId,
+          leadId: lead.id,
+          nodeId,
+          templateId: template.id,
+          templateName: template.name,
+          variableKeys: Object.keys(variableValues),
+          within24h,
         });
 
         if (result.success && result.sentText) {
@@ -1276,6 +1446,14 @@ export async function executeSequenceNode(data: {
 
       if (runtimeAiConfig?.apiKey && architecture.whatsappFollowUp.allowAiGeneratedFreeText) {
         try {
+          logger.info("executeSequenceNode.aiFollowUpGenerationRequested", {
+            workspaceId,
+            enrollmentId,
+            leadId: lead.id,
+            nodeId,
+            provider: runtimeAiConfig.provider,
+            model: runtimeAiConfig.model,
+          });
           const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id);
 
           const allNodes = await prisma.sequenceNode.findMany({
@@ -1317,6 +1495,14 @@ export async function executeSequenceNode(data: {
           );
           message = followUp.message;
           assetId = followUp.assetId || null;
+          logger.info("executeSequenceNode.aiFollowUpGenerated", {
+            workspaceId,
+            enrollmentId,
+            leadId: lead.id,
+            nodeId,
+            messageLength: message.length,
+            assetId,
+          });
         } catch (e) {
           logger.error("executeSequenceNode.aiFollowUpGenerationFailed", e, {
             workspaceId,
@@ -1328,12 +1514,26 @@ export async function executeSequenceNode(data: {
           message = message
             .replace("{{name}}", lead.name || lead.whatsappName || "there")
             .replace("{{company}}", lead.company || "your company");
+          logger.warn("executeSequenceNode.aiFollowUpFallbackToStaticMessage", {
+            workspaceId,
+            enrollmentId,
+            leadId: lead.id,
+            nodeId,
+            fallbackMessageLength: message.length,
+          });
         }
       } else {
         message = config.message || "";
         message = message
           .replace("{{name}}", lead.name || lead.whatsappName || "there")
           .replace("{{company}}", lead.company || "your company");
+        logger.info("executeSequenceNode.staticMessagePrepared", {
+          workspaceId,
+          enrollmentId,
+          leadId: lead.id,
+          nodeId,
+          messageLength: message.length,
+        });
       }
 
       if (!message.trim()) {
@@ -1349,6 +1549,16 @@ export async function executeSequenceNode(data: {
       const conversation = await prisma.conversation.findFirst({
         where: { leadId: lead.id, workspaceId },
         orderBy: { updatedAt: "desc" },
+      });
+      logger.info("executeSequenceNode.outboundReplyAttempting", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+        usingAsset:
+          Boolean(assetId) && architecture.whatsappFollowUp.allowAssetSelection,
+        conversationId: conversation?.id || null,
+        messageLength: message.length,
       });
       if (assetId && architecture.whatsappFollowUp.allowAssetSelection) {
         await sendBusinessAssetMessage({
@@ -1450,6 +1660,16 @@ export async function executeSequenceNode(data: {
       const executeAt = baseDate.getTime() > Date.now()
         ? baseDate
         : new Date(baseDate.getTime() + 86400000);
+      logger.info("executeSequenceNode.scheduledMessagePlanned", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+        delayDays,
+        targetTime,
+        executeAt,
+        hasTemplate: Boolean(config.templateId),
+      });
 
       // Store scheduled execution (include templateId if configured)
       const schedEdges = flowData.edges || [];
@@ -1516,12 +1736,25 @@ export async function executeSequenceNode(data: {
     const nextEdge = edges.find((e: any) => e.source === nodeId);
 
     if (nextEdge) {
+      logger.info("executeSequenceNode.advancingToNextNode", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+        nextNodeId: nextEdge.target,
+      });
       await executeSequenceNode({ workspaceId, enrollmentId, nodeId: nextEdge.target });
       timer.success({
         nodeType: node.type,
         nextNodeId: nextEdge.target,
       });
     } else {
+      logger.warn("executeSequenceNode.noNextNodeFound", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+      });
       await prisma.sequenceEnrollment.update({
         where: { id: enrollmentId },
         data: { status: "COMPLETED", completedAt: new Date() },
