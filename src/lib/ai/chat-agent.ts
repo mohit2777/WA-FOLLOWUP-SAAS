@@ -6,6 +6,10 @@ import {
 } from "@google/generative-ai";
 import OpenAI from "openai";
 
+import {
+  normalizeGitHubRuntimeModelId,
+  resolveGitHubRuntime,
+} from "@/lib/ai/github-runtime";
 import type {
   AgentConversationMessage,
   AgentToolDefinition,
@@ -739,28 +743,24 @@ async function createGitHubToolChatCompletion(input: {
   tools: Array<Record<string, unknown>>;
   temperature: number;
 }) {
-  const response = await fetch(
-    "https://models.github.ai/inference/chat/completions",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${input.apiKey}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-        "X-GitHub-Api-Version": "2026-03-10",
-      },
-      body: JSON.stringify({
-        model: input.model,
-        messages: input.messages,
-        tools: input.tools,
-        tool_choice: "auto",
-        temperature: input.temperature,
-        max_tokens: 900,
-      }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(25000),
-    }
-  );
+  const runtime = await resolveGitHubRuntime(input.apiKey);
+  const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${runtime.token}`,
+      ...runtime.headers,
+    },
+    body: JSON.stringify({
+      model: normalizeGitHubRuntimeModelId(input.model, runtime, "chat"),
+      messages: input.messages,
+      tools: input.tools,
+      tool_choice: "auto",
+      temperature: input.temperature,
+      max_tokens: 900,
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(25000),
+  });
 
   const result = await response.json().catch(() => null);
   if (!response.ok) {
@@ -774,7 +774,7 @@ async function createGitHubToolChatCompletion(input: {
               (result as Record<string, unknown>).message ||
               `GitHub Models tool request failed (${response.status})`
           )
-        : `GitHub Models tool request failed (${response.status})`;
+        : `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} tool request failed (${response.status})`;
     throw new Error(message);
   }
 

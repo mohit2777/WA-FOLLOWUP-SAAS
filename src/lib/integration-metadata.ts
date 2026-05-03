@@ -1,6 +1,10 @@
+import {
+  normalizeGitHubRuntimeModelId,
+  resolveGitHubRuntime,
+} from "@/lib/ai/github-runtime";
+
 const META_GRAPH_URL = "https://graph.facebook.com/v21.0";
 const VAPI_API_BASE = "https://api.vapi.ai";
-const GITHUB_MODELS_API_BASE = "https://models.github.ai";
 
 export type MetaPhoneNumberSummary = {
   id: string;
@@ -344,12 +348,11 @@ export async function listGitHubModels(
   apiKey: string,
   kind: "chat" | "embedding"
 ) {
-  const response = await fetch(`${GITHUB_MODELS_API_BASE}/catalog/models`, {
+  const runtime = await resolveGitHubRuntime(apiKey);
+  const response = await fetch(runtime.catalogUrl, {
     headers: {
-      Authorization: `Bearer ${apiKey}`,
-      Accept: "application/vnd.github+json",
-      "Content-Type": "application/json",
-      "X-GitHub-Api-Version": "2026-03-10",
+      Authorization: `Bearer ${runtime.token}`,
+      ...runtime.headers,
     },
     cache: "no-store",
   });
@@ -359,7 +362,7 @@ export async function listGitHubModels(
     const message =
       result?.error?.message ||
       result?.message ||
-      `GitHub Models request failed (${response.status})`;
+      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} request failed (${response.status})`;
     throw new Error(message);
   }
 
@@ -367,36 +370,55 @@ export async function listGitHubModels(
     ? result
     : Array.isArray(result?.data)
       ? result.data
+      : Array.isArray(result?.models)
+        ? result.models
       : [];
 
   return data
-    .map((item) => ({
-      id: readOptionalString(item?.id),
-      label:
-        readOptionalString(item?.friendly_name) ||
+    .map((item) => {
+      const rawId =
+        readOptionalString(item?.id) ||
         readOptionalString(item?.name) ||
-        readOptionalString(item?.id),
-      outputModalities: readStringArray(item?.supported_output_modalities),
-      tags: readStringArray(item?.tags),
-    }))
+        readOptionalString(item?.baseModelId);
+
+      return {
+        id: rawId
+          ? normalizeGitHubRuntimeModelId(rawId, runtime, kind)
+          : null,
+        label:
+          readOptionalString(item?.friendly_name) ||
+          readOptionalString(item?.display_name) ||
+          readOptionalString(item?.displayName) ||
+          readOptionalString(item?.name) ||
+          readOptionalString(item?.id),
+        outputModalities: readStringArray(item?.supported_output_modalities),
+        tags: readStringArray(item?.tags),
+        supportedEndpoints: readStringArray(
+          item?.supported_endpoints || item?.supportedEndpoints
+        ),
+      };
+    })
     .filter(
       (item): item is {
         id: string;
         label: string;
         outputModalities: string[];
         tags: string[];
+        supportedEndpoints: string[];
       } =>
         typeof item.id === "string" &&
         (kind === "embedding"
           ? isProbablyGitHubEmbeddingModel(
               item.id,
               item.outputModalities,
-              item.tags
+              item.tags,
+              item.supportedEndpoints
             )
           : isProbablyGitHubChatModel(
               item.id,
               item.outputModalities,
-              item.tags
+              item.tags,
+              item.supportedEndpoints
             ))
     )
     .sort((left, right) => left.id.localeCompare(right.id))
@@ -595,10 +617,27 @@ function isProbablyOpenAiEmbeddingModel(modelId: string) {
 function isProbablyGitHubChatModel(
   modelId: string,
   outputModalities: string[],
-  tags: string[]
+  tags: string[],
+  supportedEndpoints: string[] = []
 ) {
-  if (isProbablyGitHubEmbeddingModel(modelId, outputModalities, tags)) {
+  if (
+    isProbablyGitHubEmbeddingModel(
+      modelId,
+      outputModalities,
+      tags,
+      supportedEndpoints
+    )
+  ) {
     return false;
+  }
+
+  if (
+    supportedEndpoints.some((entry) => {
+      const value = entry.toLowerCase();
+      return value.includes("chat/completions") || value.includes("responses");
+    })
+  ) {
+    return true;
   }
 
   if (!outputModalities.length) {
@@ -611,14 +650,18 @@ function isProbablyGitHubChatModel(
 function isProbablyGitHubEmbeddingModel(
   modelId: string,
   outputModalities: string[],
-  tags: string[]
+  tags: string[],
+  supportedEndpoints: string[] = []
 ) {
   const value = modelId.toLowerCase();
   return (
     value.includes("embed") ||
     value.includes("embedding") ||
     tags.some((entry) => entry.toLowerCase().includes("embedding")) ||
-    outputModalities.some((entry) => entry.toLowerCase().includes("embedding"))
+    outputModalities.some((entry) => entry.toLowerCase().includes("embedding")) ||
+    supportedEndpoints.some((entry) =>
+      entry.toLowerCase().includes("embedding")
+    )
   );
 }
 

@@ -2049,7 +2049,7 @@ export default function SettingsPage() {
                 <div>
                   <h4 className="text-sm font-semibold">GitHub Models Access</h4>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    In this app, GitHub Copilot-hosted usage means GitHub Models API access to GitHub-hosted models such as <code>openai/gpt-5-mini</code>. Use the simpler token-first path or start a GitHub device login from the dashboard. The app does not borrow your IDE&apos;s private Copilot session.
+                    The GitHub provider can now auto-detect whether your credential should run through GitHub Models or a GitHub Copilot-style runtime exchange. Use the simpler token-first path or start a GitHub device login from the dashboard. The app still does not borrow your IDE&apos;s private Copilot session.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2119,7 +2119,7 @@ export default function SettingsPage() {
                         Token import
                       </p>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        Paste a GitHub token if you want the simplest path. Good fits are fine-grained <code>github_pat_</code> tokens with GitHub Models access, or app-issued <code>gho_</code> / <code>ghu_</code> user tokens created through the GitHub login flows below.
+                        Paste a GitHub token if you want the simplest path. Good fits are fine-grained <code>github_pat_</code> tokens with GitHub Models access, or GitHub user tokens such as <code>gho_</code> / <code>ghu_</code> that can be exchanged for a Copilot-style runtime when supported.
                       </p>
                     </div>
                   </div>
@@ -2129,7 +2129,7 @@ export default function SettingsPage() {
                       label="GitHub token"
                       value={githubTokenInput}
                       placeholder="github_pat_..., gho_..., or ghu_..."
-                      helperText="The app verifies the token before saving it. Existing OpenAI, Anthropic, Gemini, and OpenRouter keys still remain available."
+                      helperText="The app verifies the token before saving it and resolves the usable GitHub runtime automatically. Existing OpenAI, Anthropic, Gemini, and OpenRouter keys still remain available."
                       shown={showGitHubToken}
                       onToggle={() => setShowGitHubToken((current) => !current)}
                       onChange={setGithubTokenInput}

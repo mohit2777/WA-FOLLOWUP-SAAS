@@ -1,6 +1,10 @@
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  normalizeGitHubRuntimeModelId,
+  resolveGitHubRuntime,
+} from "@/lib/ai/github-runtime";
 import { createCorrelationId, createLogger } from "@/lib/logging";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
@@ -213,16 +217,15 @@ async function githubModelsChat(
   messages: ChatMessage[],
   _temperature: number
 ): Promise<LLMResponse> {
-  const response = await fetch("https://models.github.ai/inference/chat/completions", {
+  const runtime = await resolveGitHubRuntime(apiKey);
+  const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${apiKey}`,
-      Accept: "application/vnd.github+json",
-      "Content-Type": "application/json",
-      "X-GitHub-Api-Version": "2026-03-10",
+      Authorization: `Bearer ${runtime.token}`,
+      ...runtime.headers,
     },
     body: JSON.stringify({
-      model: model || "openai/gpt-5-mini",
+      model: normalizeGitHubRuntimeModelId(model, runtime, "chat"),
       messages,
     }),
     cache: "no-store",
@@ -233,7 +236,7 @@ async function githubModelsChat(
     const message =
       result?.error?.message ||
       result?.message ||
-      `GitHub Models request failed (${response.status})`;
+      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} request failed (${response.status})`;
     throw new Error(message);
   }
 
@@ -298,9 +301,7 @@ export async function generateEmbeddings(
     let embeddings: number[][];
 
     if (config.provider === "GITHUB") {
-      embeddings = await Promise.all(
-        texts.map((text) => githubEmbedding(config.apiKey, config.model, text))
-      );
+      embeddings = await githubEmbeddings(config.apiKey, config.model, texts);
     } else if (config.provider === "GEMINI") {
       embeddings = await Promise.all(
         texts.map((text) => geminiEmbedding(config.apiKey, config.model, text))
@@ -344,22 +345,21 @@ export async function generateEmbeddings(
   }
 }
 
-async function githubEmbedding(
+async function githubEmbeddings(
   apiKey: string,
   model: string,
-  text: string
-): Promise<number[]> {
-  const response = await fetch("https://models.github.ai/inference/embeddings", {
+  texts: string[]
+): Promise<number[][]> {
+  const runtime = await resolveGitHubRuntime(apiKey);
+  const response = await fetch(`${runtime.apiBaseUrl}/embeddings`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${apiKey}`,
-      Accept: "application/vnd.github+json",
-      "Content-Type": "application/json",
-      "X-GitHub-Api-Version": "2026-03-10",
+      Authorization: `Bearer ${runtime.token}`,
+      ...runtime.headers,
     },
     body: JSON.stringify({
-      model: model || "openai/text-embedding-3-small",
-      input: text,
+      model: normalizeGitHubRuntimeModelId(model, runtime, "embedding"),
+      input: texts,
       encoding_format: "float",
     }),
     cache: "no-store",
@@ -370,16 +370,30 @@ async function githubEmbedding(
     const message =
       result?.error?.message ||
       result?.message ||
-      `GitHub Models embeddings request failed (${response.status})`;
+      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} embeddings request failed (${response.status})`;
     throw new Error(message);
   }
 
-  const embedding = result?.data?.[0]?.embedding;
-  if (!Array.isArray(embedding)) {
-    throw new Error("GitHub Models embeddings response did not include an embedding.");
+  const data = Array.isArray(result?.data) ? result.data : [];
+  const embeddings = data
+    .slice()
+    .sort((left: { index?: number }, right: { index?: number }) => {
+      const leftIndex = typeof left?.index === "number" ? left.index : 0;
+      const rightIndex = typeof right?.index === "number" ? right.index : 0;
+      return leftIndex - rightIndex;
+    })
+    .map((item: { embedding?: unknown }) => item.embedding)
+    .filter((embedding: unknown): embedding is number[] =>
+      Array.isArray(embedding)
+    );
+
+  if (embeddings.length !== texts.length) {
+    throw new Error(
+      "GitHub embeddings response did not include embeddings for every input."
+    );
   }
 
-  return embedding;
+  return embeddings;
 }
 
 async function geminiEmbedding(

@@ -1,12 +1,16 @@
-# GitHub Models Provider Setup
+# GitHub Provider Setup
 
-This app supports GitHub-hosted model usage through the GitHub Models API.
+This app supports GitHub-hosted model usage through two compatible runtime paths:
+
+- GitHub Models catalog/inference
+- GitHub Copilot-style runtime token exchange
 
 In practical terms:
 
-- if you want `openai/gpt-5-mini` or other GitHub-hosted models inside this app, choose the `GITHUB` provider
-- the app does **not** borrow your IDE's private Copilot session
-- it uses GitHub Models API credentials instead
+- choose the `GITHUB` provider in the app
+- if your token fits GitHub Models, the app uses the GitHub Models catalog/inference endpoints
+- if your token fits GitHub Copilot-style exchange, the app can exchange it for a short-lived Copilot runtime token automatically
+- the app still does **not** borrow your IDE's private Copilot session
 
 ## What the app already supports
 
@@ -20,7 +24,7 @@ Current repo paths:
 - callback flow: [src/app/api/integrations/github/callback/route.ts](../src/app/api/integrations/github/callback/route.ts)
 - workspace token save + validation: [src/lib/github-models-connection.ts](../src/lib/github-models-connection.ts)
 
-When a GitHub token is saved, the app verifies it by loading the live GitHub Models catalog before it stores the connection.
+When a GitHub token is saved, the app verifies it by loading the live GitHub catalog/runtime path it can use for that credential.
 
 ## Recommended setup paths
 
@@ -42,6 +46,7 @@ Use this when you want the quickest production path.
 9. Save settings.
 
 This is the simplest path because it does not require `GITHUB_APP_CLIENT_ID` or `GITHUB_APP_CLIENT_SECRET`.
+If the token also supports Copilot-style exchange, the app can automatically choose that runtime instead of the GitHub Models endpoint.
 
 ### Path B: Dashboard login with a GitHub app
 
@@ -65,7 +70,7 @@ Use this when you want a cleaner operator experience from the dashboard.
 9. Open the GitHub verification URL, paste the one-time code, and finish authorization.
 10. Set:
    - `Primary Provider = GITHUB`
-   - `Model = openai/gpt-5-mini`
+   - `Model = gpt-5-mini` or another live ID shown by the dashboard
 11. Set embeddings:
    - `Embedding Provider = GITHUB`
 12. Click `Fetch Embedding Models` and choose one of the live model IDs returned for your token.
@@ -73,9 +78,14 @@ Use this when you want a cleaner operator experience from the dashboard.
 
 ## What model IDs to use
 
-For chat in this app today, the safest default is:
+For GitHub Models catalog tokens, the safest default is:
 
 - chat: `openai/gpt-5-mini`
+
+For Copilot-style runtime tokens, the safer chat IDs are the unprefixed Copilot-style IDs returned by the live models list, for example:
+
+- chat: `gpt-5-mini`
+- chat: `claude-opus-4.7`
 
 For embeddings, do not assume one fixed ID across every account. Use the live GitHub catalog in the settings page.
 

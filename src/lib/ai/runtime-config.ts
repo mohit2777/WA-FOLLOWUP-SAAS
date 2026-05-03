@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { isNonProduction } from "@/lib/mock-mode";
 import { createLogger } from "@/lib/logging";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
+import { getGitHubRuntimeEnvToken } from "@/lib/ai/github-runtime";
 import {
   decryptGitHubRefreshToken,
   encryptGitHubRefreshToken,
@@ -204,9 +205,7 @@ export async function resolveGitHubModelsAccessToken(
   usage: "chat" | "embedding"
 ) {
   const config = aiConfig || {};
-  const envToken =
-    trimOrNull(process.env.GITHUB_MODELS_TOKEN) ||
-    trimOrNull(process.env.COPILOT_GITHUB_TOKEN);
+  const envToken = getGitHubRuntimeEnvToken();
   const storedAccessToken = trimOrNull(config.githubModelsAccessToken);
   const manualToken =
     usage === "embedding"
@@ -285,6 +284,6 @@ export async function resolveGitHubModelsAccessToken(
   }
 
   throw new Error(
-    "GitHub Models credentials are required. Connect GitHub from Dashboard Settings -> AI or save a GitHub Models token manually."
+    "GitHub AI credentials are required. Connect GitHub from Dashboard Settings -> AI or save a GitHub/Copilot token manually."
   );
 }
