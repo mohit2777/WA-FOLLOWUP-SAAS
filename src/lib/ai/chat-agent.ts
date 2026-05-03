@@ -762,20 +762,20 @@ async function createGitHubToolChatCompletion(input: {
     signal: AbortSignal.timeout(25000),
   });
 
-  const result = await response.json().catch(() => null);
+  const rawBody = await response.text();
+  const result = tryParseJson(rawBody);
   if (!response.ok) {
     const message =
-      result &&
-      typeof result === "object" &&
-      ("error" in result || "message" in result)
-        ? String(
-            ((result as Record<string, unknown>).error as Record<string, unknown>)
-              ?.message ||
-              (result as Record<string, unknown>).message ||
-              `GitHub Models tool request failed (${response.status})`
-          )
-        : `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} tool request failed (${response.status})`;
+      readProviderErrorMessage(result) ||
+      rawBody.trim() ||
+      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} tool request failed (${response.status})`;
     throw new Error(message);
+  }
+
+  if (!result || typeof result !== "object") {
+    throw new Error(
+      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} tool request returned an invalid response body.`
+    );
   }
 
   return result as any;
@@ -831,6 +831,36 @@ function safeObject(value: unknown) {
   }
 
   return value as Record<string, unknown>;
+}
+
+function tryParseJson(value: string) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+function readProviderErrorMessage(value: unknown) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+  const nestedError = record.error;
+  if (nestedError && typeof nestedError === "object") {
+    const nestedMessage = (nestedError as Record<string, unknown>).message;
+    if (typeof nestedMessage === "string" && nestedMessage.trim()) {
+      return nestedMessage.trim();
+    }
+  }
+
+  const message = record.message;
+  if (typeof message === "string" && message.trim()) {
+    return message.trim();
+  }
+
+  return null;
 }
 
 function requireFinalPayload<TFinalPayload>(

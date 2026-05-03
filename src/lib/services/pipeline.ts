@@ -320,6 +320,14 @@ export async function handleIncomingMessage(data: {
         });
       } else {
         directFallbackErrorMessage = directAiFallback.errorMessage;
+        if (
+          isTransientAiRuntimeFailure(agentExecutionErrorMessage) ||
+          isTransientAiRuntimeFailure(directFallbackErrorMessage)
+        ) {
+          throw new Error(
+            `Transient AI runtime failure while processing WhatsApp turn. agent=${agentExecutionErrorMessage || "unknown"} fallback=${directFallbackErrorMessage || "unknown"}`
+          );
+        }
         usedTechnicalFallback = true;
         qualification = buildFailureFallbackQualificationResult(
           data.contactName,
@@ -884,6 +892,30 @@ function buildLatestMessageHint(latestUserMessage?: string) {
 
   const preview = trimmed.length <= 80 ? trimmed : `${trimmed.slice(0, 77)}...`;
   return ` I was working on your message about "${preview}".`;
+}
+
+function isTransientAiRuntimeFailure(message: string | null | undefined) {
+  const normalized = String(message || "").toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+
+  return [
+    "fetch failed",
+    "too many requests",
+    "rate limit",
+    "429",
+    "timed out",
+    "timeout",
+    "temporarily unavailable",
+    "service unavailable",
+    "bad gateway",
+    "gateway timeout",
+    "overloaded",
+    "econnreset",
+    "enotfound",
+    "socket hang up",
+  ].some((needle) => normalized.includes(needle));
 }
 
 function findToolResult(

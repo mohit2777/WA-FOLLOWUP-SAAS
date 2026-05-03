@@ -231,11 +231,12 @@ async function githubModelsChat(
     cache: "no-store",
   });
 
-  const result = await response.json();
+  const rawBody = await response.text();
+  const result = tryParseJson(rawBody);
   if (!response.ok) {
     const message =
-      result?.error?.message ||
-      result?.message ||
+      readProviderErrorMessage(result) ||
+      rawBody.trim() ||
       `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} request failed (${response.status})`;
     throw new Error(message);
   }
@@ -310,7 +311,14 @@ export async function generateEmbeddings(
       input: texts,
     });
 
-    embeddings = response.data
+    const responseData = Array.isArray(response.data) ? response.data : [];
+    if (responseData.length === 0) {
+      throw new Error(
+        `${config.provider} embeddings request returned no embedding vectors for model ${config.model}.`
+      );
+    }
+
+    embeddings = responseData
       .slice()
       .sort((a, b) => a.index - b.index)
       .map((item) => item.embedding);
@@ -392,6 +400,36 @@ function mapTokenUsage(usage: unknown) {
     promptTokens,
     completionTokens,
   };
+}
+
+function tryParseJson(value: string) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+function readProviderErrorMessage(value: unknown) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+  const nestedError = record.error;
+  if (nestedError && typeof nestedError === "object") {
+    const nestedMessage = (nestedError as Record<string, unknown>).message;
+    if (typeof nestedMessage === "string" && nestedMessage.trim()) {
+      return nestedMessage.trim();
+    }
+  }
+
+  const message = record.message;
+  if (typeof message === "string" && message.trim()) {
+    return message.trim();
+  }
+
+  return null;
 }
 
 function mockChatCompletion(messages: ChatMessage[]): LLMResponse {

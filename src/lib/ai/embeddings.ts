@@ -110,7 +110,7 @@ function normalizeEmbeddingModelForProvider(
     return "openai/text-embedding-3-small";
   }
 
-  return trimmed;
+  return "openai/text-embedding-3-small";
 }
 
 export function getEffectiveEmbeddingTarget(
