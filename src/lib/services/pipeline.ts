@@ -206,6 +206,8 @@ export async function handleIncomingMessage(data: {
   let agentRun: Awaited<ReturnType<typeof runToolAgent<QualificationResult>>>;
   let usedTechnicalFallback = false;
   let usedDirectAiFallback = false;
+  let agentExecutionErrorMessage: string | null = null;
+  let directFallbackErrorMessage: string | null = null;
   try {
     agentRun = await runToolAgent<QualificationResult>({
       provider: runtimeAiConfig.provider,
@@ -221,6 +223,8 @@ export async function handleIncomingMessage(data: {
     });
     qualification = agentRun.finalPayload;
   } catch (error) {
+    agentExecutionErrorMessage =
+      error instanceof Error ? error.message : String(error);
     logger.error("handleIncomingMessage.agentExecutionFailed", error, {
       workspaceId,
       leadId,
@@ -237,8 +241,8 @@ export async function handleIncomingMessage(data: {
       qualificationPrompt,
       contactName: data.contactName,
     });
-    if (directAiFallback) {
-      qualification = directAiFallback;
+    if (directAiFallback.qualification) {
+      qualification = directAiFallback.qualification;
       usedDirectAiFallback = true;
       logger.warn("handleIncomingMessage.directAiFallbackUsed", {
         workspaceId,
@@ -248,6 +252,7 @@ export async function handleIncomingMessage(data: {
         model: runtimeAiConfig.model,
       });
     } else {
+      directFallbackErrorMessage = directAiFallback.errorMessage;
       usedTechnicalFallback = true;
       qualification = buildFailureFallbackQualificationResult(
         data.contactName,
@@ -259,6 +264,8 @@ export async function handleIncomingMessage(data: {
         conversationId,
         provider: runtimeAiConfig.provider,
         model: runtimeAiConfig.model,
+        agentExecutionErrorMessage,
+        directFallbackErrorMessage,
       });
     }
     agentRun = {
@@ -550,6 +557,8 @@ export async function handleIncomingMessage(data: {
       details: {
         provider: runtimeAiConfig.provider,
         model: runtimeAiConfig.model,
+        agentExecutionErrorMessage,
+        directFallbackErrorMessage,
       },
     });
   }
@@ -680,7 +689,8 @@ async function attemptDirectQualificationFallback(input: {
       "- Keep the WhatsApp reply concise and natural.",
     ].join("\n");
 
-    return await qualifyLead(
+    return {
+      qualification: await qualifyLead(
       input.runtimeAiConfig.provider,
       input.runtimeAiConfig.apiKey,
       input.runtimeAiConfig.model,
@@ -693,15 +703,21 @@ async function attemptDirectQualificationFallback(input: {
           (match) => match.title
         ),
       }
-    );
+      ),
+      errorMessage: null,
+    };
   } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error("handleIncomingMessage.directAiFallbackFailed", error, {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
       provider: input.runtimeAiConfig.provider,
       model: input.runtimeAiConfig.model,
     });
-    return null;
+    return {
+      qualification: null,
+      errorMessage,
+    };
   }
 }
 

@@ -8,6 +8,7 @@ import {
 } from "@/lib/ai/embeddings";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
+import { validateWhatsAppAgentRuntime } from "@/lib/ai/runtime-validation";
 import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
 import {
@@ -470,6 +471,33 @@ export async function PUT(req: NextRequest) {
       if (!apiKey) {
         return NextResponse.json(
           { error: "LLM API key is required for the initial save." },
+          { status: 400 }
+        );
+      }
+
+      try {
+        const validation = await validateWhatsAppAgentRuntime({
+          provider: nextProvider,
+          apiKey,
+          model: nextModel,
+        });
+
+        responsePayload = {
+          ...responsePayload,
+          chatValidated: true,
+          chatValidationMode: validation.mode,
+          validatedProvider: validation.provider,
+          validatedModel: validation.model,
+          validatedToolNames: validation.toolNames,
+        };
+      } catch (error) {
+        return NextResponse.json(
+          {
+            error:
+              error instanceof Error
+                ? error.message
+                : "The selected AI provider/model could not complete the WhatsApp chat agent validation flow.",
+          },
           { status: 400 }
         );
       }
