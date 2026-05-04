@@ -14,6 +14,11 @@ import { refreshLeadMemory } from "@/lib/automation/memory";
 import { createLogger } from "@/lib/logging";
 import { isMissingTableError } from "@/lib/prisma-errors";
 import { isStrictProductionStorageMode } from "@/lib/storage-safety";
+import crypto from "crypto";
+import {
+  inspectImageFileBuffer,
+  normalizeFileNameExtension,
+} from "@/lib/upload-validation";
 
 const MAX_IMAGE_FILE_SIZE = 10 * 1024 * 1024;
 const logger = createLogger({ component: "businessAssets" });
@@ -30,21 +35,6 @@ function getAppBaseUrl() {
   ).replace(/\/$/, "");
 }
 
-export function isSupportedBusinessAssetImage(file: File) {
-  const mimeType = (file.type || "").toLowerCase();
-  if (mimeType === "image/jpeg" || mimeType === "image/png" || mimeType === "image/webp") {
-    return true;
-  }
-
-  const loweredName = file.name.toLowerCase();
-  return (
-    loweredName.endsWith(".jpg") ||
-    loweredName.endsWith(".jpeg") ||
-    loweredName.endsWith(".png") ||
-    loweredName.endsWith(".webp")
-  );
-}
-
 export async function uploadBusinessAssetFile(input: {
   workspaceId: string;
   file: File;
@@ -55,14 +45,20 @@ export async function uploadBusinessAssetFile(input: {
     throw new Error("Image size must be under 10MB");
   }
 
-  if (!isSupportedBusinessAssetImage(input.file)) {
-    throw new Error("Only JPG, PNG, and WEBP images are supported.");
+  const buffer = Buffer.from(await input.file.arrayBuffer());
+  const inspectedImage = inspectImageFileBuffer(buffer);
+
+  if (!inspectedImage) {
+    throw new Error("Image content must be a valid JPG, PNG, or WEBP file.");
   }
 
-  const fileName = sanitizeFileName(input.file.name);
+  const fileName = normalizeFileNameExtension(
+    input.file.name,
+    inspectedImage.extension,
+    "asset"
+  );
   const storagePath = `${input.workspaceId}/${Date.now()}-${fileName}`;
-  const mimeType = input.file.type || "application/octet-stream";
-  const buffer = Buffer.from(await input.file.arrayBuffer());
+  const mimeType = inspectedImage.mimeType;
 
   if (hasSupabaseStorageConfig()) {
     try {
@@ -104,6 +100,10 @@ export async function uploadBusinessAssetFile(input: {
     fileSize: input.file.size,
     mimeType,
   };
+}
+
+export function generateBusinessAssetPublicToken() {
+  return crypto.randomBytes(24).toString("base64url");
 }
 
 export async function listWorkspaceAssetCatalog(workspaceId: string) {
@@ -273,11 +273,4 @@ export async function sendBusinessAssetMessage(input: {
     externalMessageId,
     publicUrl,
   };
-}
-
-function sanitizeFileName(fileName: string) {
-  return fileName
-    .replace(/[/\\]/g, "_")
-    .replace(/\.\./g, "_")
-    .replace(/[^a-zA-Z0-9._-]/g, "_");
 }

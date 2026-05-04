@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireSuperAdmin } from "@/lib/admin";
-import {
-  decryptAdminVisiblePassword,
-  encryptAdminVisiblePassword,
-} from "@/lib/admin-visible-credentials";
 import { isReservedAdminLoginId } from "@/lib/admin-user";
 import { createAuditLog } from "@/lib/audit";
 import { prisma } from "@/lib/db";
@@ -37,7 +33,6 @@ export async function PATCH(
           email: true,
           loginId: true,
           isSuperAdmin: true,
-          adminPasswordCiphertext: true,
         },
       },
       workspace: {
@@ -120,7 +115,7 @@ export async function PATCH(
       return NextResponse.json({ error: passwordResult.error }, { status: 400 });
     }
     userData.hashedPassword = await hashPassword(password);
-    userData.adminPasswordCiphertext = encryptAdminVisiblePassword(password);
+    userData.adminPasswordCiphertext = null;
     userData.emailVerified = new Date();
   }
 
@@ -150,7 +145,6 @@ export async function PATCH(
             loginId: true,
             isSuperAdmin: true,
             hashedPassword: true,
-            adminPasswordCiphertext: true,
           },
         },
       },
@@ -192,7 +186,7 @@ export async function PATCH(
         loginId: updated.user.loginId,
         isSuperAdmin: updated.user.isSuperAdmin,
         hasPassword: Boolean(updated.user.hashedPassword),
-        password: decryptAdminVisiblePassword(updated.user.adminPasswordCiphertext),
+        password: null,
       },
     },
   });

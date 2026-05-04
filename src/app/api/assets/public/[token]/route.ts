@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { readBusinessAssetFile } from "@/lib/business-asset-storage";
 import { isMissingTableError } from "@/lib/prisma-errors";
+import { safeContentDispositionInline } from "@/lib/upload-validation";
 
 export async function GET(
   req: NextRequest,
@@ -44,7 +45,8 @@ export async function GET(
       headers: {
         "Content-Type": asset.mimeType || "application/octet-stream",
         "Cache-Control": "public, max-age=3600",
-        ...(asset.fileName ? { "Content-Disposition": `inline; filename="${asset.fileName}"` } : {}),
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": safeContentDispositionInline(asset.fileName),
       },
     });
   } catch (error) {

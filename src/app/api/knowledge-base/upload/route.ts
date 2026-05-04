@@ -18,18 +18,15 @@ import { processKnowledgeDocument } from "@/lib/services/pipeline";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
 import { isStrictProductionStorageMode } from "@/lib/storage-safety";
 import { MAX_KNOWLEDGE_BASE_FILE_BYTES } from "@/lib/knowledge-base/upload-limits";
+import {
+  inspectKnowledgeFile,
+  normalizeFileNameExtension,
+  sanitizeStoredFileName,
+} from "@/lib/upload-validation";
 
 export const maxDuration = 300;
 
 const MAX_FILE_SIZE = MAX_KNOWLEDGE_BASE_FILE_BYTES;
-const FILE_SOURCE_TYPES = new Map<string, "PDF" | "CSV" | "TXT">([
-  ["application/pdf", "PDF"],
-  ["text/csv", "CSV"],
-  ["application/csv", "CSV"],
-  ["application/vnd.ms-excel", "CSV"],
-  ["text/plain", "TXT"],
-]);
-
 const logger = createLogger({ component: "knowledgeBaseUpload" });
 
 function getSupabase() {
@@ -193,7 +190,7 @@ export async function POST(req: NextRequest) {
     let fileSize: number | undefined =
       typeof payload.fileSize === "number" ? payload.fileSize : undefined;
     let fileName: string | undefined = payload.fileName
-      ? sanitizeFileName(payload.fileName)
+      ? sanitizeStoredFileName(payload.fileName)
       : undefined;
     let mimeType: string | undefined = payload.mimeType || undefined;
     let uploadedBuffer: Buffer | undefined;
@@ -212,8 +209,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const detectedSourceType = detectFileSourceType(payload.file);
-      if (!detectedSourceType) {
+      const buffer = Buffer.from(await payload.file.arrayBuffer());
+      const inspectedFile = inspectKnowledgeFile({
+        fileName: payload.file.name,
+        mimeType: payload.file.type,
+        buffer,
+      });
+      if (!inspectedFile) {
         logger.warn("knowledgeBaseUpload.unsupportedFileType", {
           requestId,
           fileName: payload.file.name,
@@ -228,12 +230,19 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      payload.sourceType = payload.sourceType || detectedSourceType;
-      mimeType = payload.file.type || "application/octet-stream";
-      fileName = sanitizeFileName(payload.file.name);
+      payload.sourceType = inspectedFile.sourceType;
+      mimeType = inspectedFile.mimeType;
+      fileName = normalizeFileNameExtension(
+        payload.file.name,
+        inspectedFile.sourceType === "PDF"
+          ? "pdf"
+          : inspectedFile.sourceType === "CSV"
+            ? "csv"
+            : "txt",
+        "document"
+      );
       const storagePath = `${membership.workspaceId}/${payload.knowledgeBaseId}/${Date.now()}-${fileName}`;
 
-      const buffer = Buffer.from(await payload.file.arrayBuffer());
       uploadedBuffer = buffer;
       logger.info("knowledgeBaseUpload.fileBuffered", {
         requestId,
@@ -406,25 +415,6 @@ async function readMultipartPayload(req: NextRequest) {
     mimeType: "",
     file: file instanceof File ? file : null,
   };
-}
-
-function detectFileSourceType(file: File) {
-  const byMimeType = FILE_SOURCE_TYPES.get(file.type);
-  if (byMimeType) return byMimeType;
-
-  const loweredName = file.name.toLowerCase();
-  if (loweredName.endsWith(".pdf")) return "PDF";
-  if (loweredName.endsWith(".csv")) return "CSV";
-  if (loweredName.endsWith(".txt")) return "TXT";
-
-  return null;
-}
-
-function sanitizeFileName(fileName: string) {
-  return fileName
-    .replace(/[/\\]/g, "_")
-    .replace(/\.\./g, "_")
-    .replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 
 async function uploadKnowledgeFile(input: {

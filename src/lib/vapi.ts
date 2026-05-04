@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { shouldUseMockService } from "@/lib/mock-mode";
 import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
+import crypto from "crypto";
 import {
   getWorkspaceAgentArchitecture,
   getWorkspaceBusinessProfile,
@@ -366,8 +367,12 @@ export function verifyVapiRequest(
   authHeader: string | null,
   expectedSecret?: string
 ) {
-  if (!expectedSecret) {
-    return true;
+  const expected = expectedSecret?.trim();
+  if (!expected) {
+    return (
+      process.env.NODE_ENV !== "production" &&
+      process.env.ALLOW_UNSIGNED_VAPI_WEBHOOKS === "true"
+    );
   }
 
   if (!authHeader) {
@@ -378,7 +383,13 @@ export function verifyVapiRequest(
     ? authHeader.slice("Bearer ".length)
     : authHeader;
 
-  return bearer === expectedSecret;
+  const providedBuffer = Buffer.from(bearer.trim());
+  const expectedBuffer = Buffer.from(expected);
+
+  return (
+    providedBuffer.length === expectedBuffer.length &&
+    crypto.timingSafeEqual(providedBuffer, expectedBuffer)
+  );
 }
 
 async function buildSavedAssistant(input: ProvisionAssistantInput) {

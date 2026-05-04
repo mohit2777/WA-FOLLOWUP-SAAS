@@ -66,7 +66,7 @@ function toDraft(member: WorkspaceAccessMember): MemberDraft {
     email: member.user.email || "",
     loginId: member.user.loginId || "",
     role: member.role === "ADMIN" ? "ADMIN" : "MEMBER",
-    password: member.user.password || "",
+    password: "",
   };
 }
 
@@ -172,9 +172,7 @@ export default function CustomerAccessManager({
   async function saveMember(memberId: string) {
     const draft = drafts[memberId];
     if (!draft) return;
-    const member = members.find((entry) => entry.id === memberId);
-    const existingPassword = member?.user.password || "";
-    const passwordChanged = draft.password !== existingPassword;
+    const passwordChanged = Boolean(draft.password.trim());
 
     setSavingId(memberId);
     setMessage("");
@@ -302,15 +300,15 @@ export default function CustomerAccessManager({
                             [
                               `Workspace: ${workspaceName}`,
                               `Login ID: ${draft.loginId || member.user.loginId || ""}`,
-                              `Password: ${draft.password || "(rotate and set a new one)"}`,
+                              `Password: ${draft.password || "(not stored; rotate to share a new one)"}`,
                             ].join("\n"),
-                            "Credentials copied"
+                            "Login details copied"
                           )
                         }
                         className="inline-flex items-center gap-1 rounded-lg border border-gray-700 px-2.5 py-1.5 text-xs text-gray-300 hover:bg-gray-800"
                       >
                         <Copy className="h-3.5 w-3.5" />
-                        Copy
+                        Copy Login
                       </button>
                     </div>
 
@@ -364,9 +362,10 @@ export default function CustomerAccessManager({
                       />
                       <div className="md:col-span-2">
                         <Field
-                          label="Password"
+                          label="New Password"
                           type="text"
                           value={draft.password}
+                          placeholder="Leave blank to keep current password"
                           onChange={(value) =>
                             setDrafts((current) => ({
                               ...current,
@@ -529,12 +528,14 @@ function Field({
   onChange,
   type = "text",
   action,
+  placeholder,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
   action?: ReactNode;
+  placeholder?: string;
 }) {
   return (
     <div className="space-y-1">
@@ -545,6 +546,7 @@ function Field({
       <input
         type={type}
         value={value}
+        placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)}
         className="w-full rounded-lg border border-gray-800 bg-gray-900 px-3 py-2 text-sm text-white"
       />

@@ -72,6 +72,57 @@ function mapWhatsAppDeliveryStatus(status: string) {
   }
 }
 
+function verifyWebhookForPhoneId(input: {
+  rawBody: string;
+  signature: string | null;
+  phoneNumberId: string;
+  webhookSecret: string | null;
+  verifiedPhoneIds: Set<string>;
+  rejectedPhoneIds: Set<string>;
+  logger: ReturnType<typeof createLogger>;
+}) {
+  if (input.rejectedPhoneIds.has(input.phoneNumberId)) {
+    return false;
+  }
+
+  if (input.verifiedPhoneIds.has(input.phoneNumberId)) {
+    return true;
+  }
+
+  if (!input.webhookSecret) {
+    input.logger.error("webhooks.whatsapp.signatureRejected", undefined, {
+      reason: "missing_webhook_secret",
+    });
+    input.rejectedPhoneIds.add(input.phoneNumberId);
+    return false;
+  }
+
+  if (!input.signature) {
+    input.logger.error("webhooks.whatsapp.signatureRejected", undefined, {
+      reason: "missing_signature",
+    });
+    input.rejectedPhoneIds.add(input.phoneNumberId);
+    return false;
+  }
+
+  const isValid = WhatsAppClient.verifyWebhookSignature(
+    input.rawBody,
+    input.signature,
+    input.webhookSecret
+  );
+  if (!isValid) {
+    input.logger.error("webhooks.whatsapp.signatureRejected", undefined, {
+      reason: "invalid_signature",
+    });
+    input.rejectedPhoneIds.add(input.phoneNumberId);
+    return false;
+  }
+
+  input.verifiedPhoneIds.add(input.phoneNumberId);
+  input.logger.debug("webhooks.whatsapp.signatureVerified");
+  return true;
+}
+
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams;
   const mode = searchParams.get("hub.mode");
@@ -147,6 +198,20 @@ export async function POST(req: NextRequest) {
         phoneNumberId: statusUpdate.phoneNumberId,
         externalMessageId: statusUpdate.id,
       });
+
+      if (
+        !verifyWebhookForPhoneId({
+          rawBody,
+          signature,
+          phoneNumberId: statusUpdate.phoneNumberId,
+          webhookSecret: waConfig.webhookSecret,
+          verifiedPhoneIds,
+          rejectedPhoneIds,
+          logger: statusLogger,
+        })
+      ) {
+        continue;
+      }
 
       const providerEvent = await recordProviderEvent({
         workspaceId: waConfig.workspaceId,
@@ -224,38 +289,19 @@ export async function POST(req: NextRequest) {
         }
       );
 
-      if (!waConfig.webhookSecret) {
-        messageLogger.error("webhooks.whatsapp.signatureRejected", undefined, {
-          reason: "missing_webhook_secret",
-        });
-        rejectedPhoneIds.add(parsed.phoneNumberId);
-        continue;
-      }
-
-      if (!verifiedPhoneIds.has(parsed.phoneNumberId)) {
-        if (!signature) {
-          messageLogger.error("webhooks.whatsapp.signatureRejected", undefined, {
-            reason: "missing_signature",
-          });
-          rejectedPhoneIds.add(parsed.phoneNumberId);
-          continue;
-        }
-
-        const isValid = WhatsAppClient.verifyWebhookSignature(
+      if (
+        !verifyWebhookForPhoneId({
           rawBody,
           signature,
-          waConfig.webhookSecret
-        );
-        if (!isValid) {
-          messageLogger.error("webhooks.whatsapp.signatureRejected", undefined, {
-            reason: "invalid_signature",
-          });
-          rejectedPhoneIds.add(parsed.phoneNumberId);
-          continue;
-        }
-
-        verifiedPhoneIds.add(parsed.phoneNumberId);
-        messageLogger.debug("webhooks.whatsapp.signatureVerified");
+          phoneNumberId: parsed.phoneNumberId,
+          webhookSecret: waConfig.webhookSecret,
+          verifiedPhoneIds,
+          rejectedPhoneIds,
+          logger: messageLogger,
+        })
+      ) {
+        messageTimer.fail(new Error("WhatsApp webhook signature rejected"));
+        continue;
       }
 
       const workspaceId = waConfig.workspaceId;

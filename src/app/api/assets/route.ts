@@ -3,7 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
-import { buildBusinessAssetPublicUrl, uploadBusinessAssetFile } from "@/lib/business-assets";
+import {
+  buildBusinessAssetPublicUrl,
+  generateBusinessAssetPublicToken,
+  uploadBusinessAssetFile,
+} from "@/lib/business-assets";
 import { isMissingTableError } from "@/lib/prisma-errors";
 
 function parseTags(value: FormDataEntryValue | null) {
@@ -104,6 +108,7 @@ export async function POST(req: NextRequest) {
         fileName: uploaded.fileName,
         fileSize: uploaded.fileSize,
         mimeType: uploaded.mimeType,
+        publicToken: generateBusinessAssetPublicToken(),
         tags,
       },
     });

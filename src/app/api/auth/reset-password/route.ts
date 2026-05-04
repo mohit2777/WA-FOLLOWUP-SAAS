@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import crypto from "crypto";
-import { encryptAdminVisiblePassword } from "@/lib/admin-visible-credentials";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
 import { isReservedAdminLoginId } from "@/lib/admin-user";
 import {
@@ -59,7 +58,6 @@ export async function POST(req: NextRequest) {
 
     const hashedToken = hashToken(token);
     const hashedPassword = await hashPassword(password);
-    const adminPasswordCiphertext = encryptAdminVisiblePassword(password);
     const normalizedLoginId = loginIdResult.loginId;
 
     await prisma.$transaction(async (tx) => {
@@ -99,7 +97,7 @@ export async function POST(req: NextRequest) {
         data: {
           loginId: normalizedLoginId,
           hashedPassword,
-          adminPasswordCiphertext,
+          adminPasswordCiphertext: null,
           emailVerified: new Date(),
         },
       });

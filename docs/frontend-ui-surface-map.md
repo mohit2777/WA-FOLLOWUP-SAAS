@@ -1,6 +1,6 @@
 # Frontend UI Surface Map
 
-Last updated: April 29, 2026
+Last updated: May 4, 2026
 
 This is the current frontend inventory of the app based on the actual Next.js routes and dashboard navigation in the repository.
 
@@ -11,6 +11,7 @@ Build status:
 Important note:
 - This document is a UI surface inventory, not a full behavioral test report
 - It tells us what exists in the frontend, who can access it, and what each page is supposed to do
+- The backend production audit plan lives in [docs/production-function-audit-plan.md](/d:/follow%20up%20system/docs/production-function-audit-plan.md:1)
 
 ## 1. Entry, Auth, and Public Pages
 
@@ -207,6 +208,10 @@ UI actions:
 - Add usage guide text for retrieval behavior
 - View existing KBs and documents
 
+Production behavior:
+- File upload accepts only valid PDF, CSV, and TXT content
+- The backend now validates file content before storage, so a renamed or spoofed file should show a clear upload error
+
 ### `/dashboard/assets`
 Purpose:
 - Manage business images used by AI
@@ -218,6 +223,10 @@ UI actions:
 - Add description
 - Add usage notes
 - View uploaded assets
+
+Production behavior:
+- Image upload accepts only real JPG, PNG, and WEBP files
+- Existing public previews are served with safer headers and sanitized filenames
 
 ### `/dashboard/prompt-preview`
 Purpose:
@@ -232,6 +241,10 @@ UI actions:
   - Vapi prompt
   - resolved context
   - architecture JSON
+
+Production behavior:
+- This page is the transparency surface
+- It should show what the runtime will send to the AI, but it should not become a separate editable source of truth
 
 ### `/dashboard/bookings`
 Purpose:
@@ -294,6 +307,11 @@ Key UI actions:
 - Configure Vapi
 - Configure architecture toggles
 - Delete workspace
+
+Production behavior:
+- Settings is the editable source for provider credentials, model selection, and base prompt text
+- Prompt Preview is the place to inspect the resolved prompt layers, connected tools, and runtime context
+- GitHub/Copilot model auth should remain separate from embeddings because GitHub does not provide embeddings for this app flow
 
 Risk level:
 - Very high
@@ -359,6 +377,11 @@ UI actions:
 - Impersonate client workspace
 - Delete client
 
+Production behavior:
+- Client account passwords are no longer recoverable from the database
+- After creating or rotating a password, the UI can show the new password once from local form state
+- After refresh, the operator must rotate the password again if it needs to be shared
+
 Risk level:
 - Very high
 - This is the operator control surface for real client handling
@@ -407,10 +430,24 @@ These should be tested first before client onboarding:
 - Lead detail
 - Admin customer detail
 
-## 7. What We Should Do Next
+## 7. Production UI Verification Matrix
+
+Before onboarding real clients, verify these frontend-to-backend contracts:
+
+| UI Surface | What To Test | Expected Production Result |
+| --- | --- | --- |
+| Settings AI tab | Save provider, API key, model, embeddings provider/model | Saved config is used by the runtime pipeline and visible in Prompt Preview |
+| Prompt Preview | Select a real lead and refresh | Prompt, tools, architecture, and context match the current workspace settings |
+| Inbox thread | Send manual message and re-enable AI | Manual replies stay human-owned; re-enable AI flips the thread back to automation |
+| Knowledge Base | Upload valid and invalid files | Valid PDF/CSV/TXT works; spoofed files fail before storage |
+| Assets | Upload valid and invalid images | Valid JPG/PNG/WEBP works; HTML or wrong content renamed as image is rejected |
+| Admin customer detail | Create and rotate client login | New password is shown once, but existing passwords are not retrievable after refresh |
+| Test Simulator | Try production test endpoint | Production-only disabled endpoints stay blocked unless deliberately enabled |
+
+## 8. What We Should Do Next
 
 Next recommended step:
-- turn this UI map into a page-by-page verification matrix
+- execute the production UI verification matrix above against the deployed app and record pass/fail evidence
 
 Suggested verification order:
 1. Auth and session entry

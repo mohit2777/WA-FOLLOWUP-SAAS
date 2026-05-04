@@ -21,16 +21,34 @@ function getLocalStorageRoot() {
 }
 
 function normalizeRelativePath(relativePath: string) {
-  return relativePath
+  const normalized = relativePath
     .split("/")
     .map((segment) => segment.trim())
     .filter(Boolean)
     .join("/");
+
+  const segments = normalized.split("/").filter(Boolean);
+  if (
+    path.isAbsolute(relativePath) ||
+    segments.length === 0 ||
+    segments.some((segment) => segment === "." || segment === "..")
+  ) {
+    throw new Error("Invalid business asset storage path.");
+  }
+
+  return normalized;
 }
 
 function resolveAbsolutePath(relativePath: string) {
   const normalized = normalizeRelativePath(relativePath);
-  return path.join(getLocalStorageRoot(), ...normalized.split("/"));
+  const root = path.resolve(getLocalStorageRoot());
+  const absolutePath = path.resolve(root, ...normalized.split("/"));
+
+  if (absolutePath !== root && !absolutePath.startsWith(`${root}${path.sep}`)) {
+    throw new Error("Business asset storage path escapes the configured root.");
+  }
+
+  return absolutePath;
 }
 
 export function toLocalBusinessAssetUrl(relativePath: string) {

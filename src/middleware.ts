@@ -14,7 +14,19 @@ const exactPublicPaths = new Set([
   "/terms",
   "/privacy",
 ]);
-const publicPrefixes = ["/invite", "/api/webhooks", "/api/cron"];
+const publicPrefixes = [
+  "/invite",
+  "/api/webhooks",
+  "/api/cron",
+  "/api/vapi/tools",
+  "/api/assets/public",
+];
+const PUBLIC_STATIC_FILE_PATTERN =
+  /\.(?:ico|png|jpg|jpeg|webp|gif|svg|css|js|mjs|map|txt|xml|json|woff|woff2|ttf)$/i;
+
+function isPublicStaticFilePath(pathname: string) {
+  return !pathname.startsWith("/api/") && PUBLIC_STATIC_FILE_PATTERN.test(pathname);
+}
 
 function getCanonicalOrigin() {
   const configuredOrigin = process.env.APP_URL || process.env.NEXTAUTH_URL;
@@ -100,7 +112,7 @@ export default async function middleware(request: NextRequest) {
     (isDev && pathname.startsWith("/api/test")) ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/auth") ||
-    pathname.includes(".")
+    isPublicStaticFilePath(pathname)
   ) {
     return continueRequest(request, isDev);
   }

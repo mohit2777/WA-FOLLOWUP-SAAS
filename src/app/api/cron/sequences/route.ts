@@ -38,10 +38,14 @@ export async function GET(req: NextRequest) {
     component: "sequenceCron",
     requestId,
   });
-  // Verify cron secret via Authorization header (falls back to query param for backwards compat)
+  // Verify cron secret via Authorization header. Query-key fallback is dev-only
+  // because URLs can be captured in proxy and hosting logs.
   const authHeader = req.headers.get("authorization");
   const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
-  const queryKey = req.nextUrl.searchParams.get("key");
+  const queryKey =
+    process.env.NODE_ENV !== "production"
+      ? req.nextUrl.searchParams.get("key")
+      : null;
   const secret = bearerToken || queryKey;
 
   if (secret !== process.env.CRON_SECRET) {

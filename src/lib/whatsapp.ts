@@ -257,13 +257,20 @@ export class WhatsAppClient {
     signature: string,
     appSecret: string
   ): boolean {
+    if (!signature || !appSecret) {
+      return false;
+    }
+
     const expectedSignature = crypto
       .createHmac("sha256", appSecret)
       .update(payload)
       .digest("hex");
-    return crypto.timingSafeEqual(
-      Buffer.from(`sha256=${expectedSignature}`),
-      Buffer.from(signature)
+    const expected = Buffer.from(`sha256=${expectedSignature}`);
+    const actual = Buffer.from(signature);
+
+    return (
+      actual.length === expected.length &&
+      crypto.timingSafeEqual(expected, actual)
     );
   }
 
