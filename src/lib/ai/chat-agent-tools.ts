@@ -79,6 +79,8 @@ export function buildWhatsAppChatAgentToolGuidance(
   }
 
   lines.push(
+    "- Latency rule: reduce model round trips. When you already know the reply, call replyToLead and finalizeConversationTurn in the same tool-call response, in that order.",
+    "- If you used lookupKnowledgeBase, bookCustomerAppointment, listBusinessAssets, requestHumanHandoff, or enrollDefaultFollowUpSequence first, wait for that tool result, then call replyToLead and finalizeConversationTurn together in the next tool-call response.",
     "- Normal tool order: use retrieval or action tools as needed, then call replyToLead once, then call finalizeConversationTurn once.",
     "- Simple greeting order: replyToLead with a warm greeting and one qualifying question, then finalizeConversationTurn with NEEDS_MORE_INFO and ASK_MORE.",
     "- Factual question order: lookupKnowledgeBase, then replyToLead grounded in the retrieved context, then finalizeConversationTurn.",

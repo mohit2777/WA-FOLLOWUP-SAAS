@@ -30,6 +30,11 @@ import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "toolChatAgent" });
 
+type ToolModeRequest = {
+  toolChoice: "auto" | "required";
+  parallelToolCalls: boolean;
+};
+
 export async function runToolAgent<TFinalPayload>(
   input: ToolAgentRunInput<TFinalPayload>
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
@@ -118,6 +123,9 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
   const executedTools: AgentToolExecutionRecord[] = [];
   let lastAssistantText = "";
   let usedRepairTurn = false;
+  const toolChoice = input.toolChoice || "auto";
+  const parallelToolCalls = input.parallelToolCalls ?? false;
+  const maxOutputTokens = input.maxOutputTokens ?? 900;
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
     logger.info("runToolAgent.roundRequest", {
@@ -132,6 +140,9 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       systemPromptLength: input.systemPrompt.length,
       hasReferenceContext: Boolean(input.referenceContext?.trim()),
       usedRepairTurn,
+      toolChoice,
+      parallelToolCalls,
+      maxOutputTokens,
     });
     const response =
       input.provider === "GITHUB_MODELS"
@@ -141,23 +152,34 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
             messages,
             tools,
             temperature: input.temperature ?? 0.2,
+            toolChoice,
+            parallelToolCalls,
+            maxOutputTokens,
           })
-        : await executeWithOptionalTemperature({
+        : await executeWithOptionalToolMode({
             provider: input.provider,
             model: input.model,
-            temperature: input.temperature ?? 0.2,
+            toolChoice,
+            parallelToolCalls,
             operation: "tool.chat.completions",
-            execute: (includeTemperature) =>
-              client!.chat.completions.create({
+            execute: (toolMode) =>
+              executeWithOptionalTemperature({
+                provider: input.provider,
                 model: input.model,
-                messages: messages as any,
-                tools,
-                tool_choice: "auto",
-                parallel_tool_calls: false,
-                max_tokens: 900,
-                ...(includeTemperature
-                  ? { temperature: input.temperature ?? 0.2 }
-                  : {}),
+                temperature: input.temperature ?? 0.2,
+                operation: "tool.chat.completions",
+                execute: (includeTemperature) =>
+                  client!.chat.completions.create({
+                    model: input.model,
+                    messages: messages as any,
+                    tools,
+                    tool_choice: toolMode.toolChoice,
+                    parallel_tool_calls: toolMode.parallelToolCalls,
+                    max_tokens: maxOutputTokens,
+                    ...(includeTemperature
+                      ? { temperature: input.temperature ?? 0.2 }
+                      : {}),
+                  }),
               }),
           });
 
@@ -285,6 +307,11 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
   let previousResponseId: string | null = null;
   let pendingInput: Array<Record<string, unknown>> =
     buildGitHubCopilotResponsesInput(conversationMessages);
+  const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
+  const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const toolChoice = input.toolChoice || "auto";
+  const parallelToolCalls = input.parallelToolCalls ?? false;
+  const maxOutputTokens = input.maxOutputTokens ?? 900;
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
     logger.info("runToolAgent.roundRequest", {
@@ -301,9 +328,11 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
       hasReferenceContext: Boolean(input.referenceContext?.trim()),
       usedRepairTurn,
       hasPreviousResponseId: Boolean(previousResponseId),
+      toolChoice,
+      parallelToolCalls,
+      maxOutputTokens,
     });
 
-    const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
     const client: OpenAI = new OpenAI({
       apiKey: runtime.token,
       baseURL: runtime.apiBaseUrl,
@@ -316,26 +345,33 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
       timeout: 25000,
     });
 
-    const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
-    const response: any = await executeWithOptionalTemperature({
+    const response: any = await executeWithOptionalToolMode({
       provider: input.provider,
       model,
-      temperature: input.temperature ?? 0.2,
+      toolChoice,
+      parallelToolCalls,
       operation: "tool.responses.create",
-      execute: (includeTemperature) =>
-        client.responses.create({
+      execute: (toolMode) =>
+        executeWithOptionalTemperature({
+          provider: input.provider,
           model,
-          instructions: effectiveInstructions,
-          input: pendingInput as any,
-          ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
-          tools: tools as any,
-          tool_choice: "auto",
-          parallel_tool_calls: false,
-          ...(includeTemperature
-            ? { temperature: input.temperature ?? 0.2 }
-            : {}),
-          max_output_tokens: 900,
-        } as any),
+          temperature: input.temperature ?? 0.2,
+          operation: "tool.responses.create",
+          execute: (includeTemperature) =>
+            client.responses.create({
+              model,
+              instructions: effectiveInstructions,
+              input: pendingInput as any,
+              ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
+              tools: tools as any,
+              tool_choice: toolMode.toolChoice,
+              parallel_tool_calls: toolMode.parallelToolCalls,
+              ...(includeTemperature
+                ? { temperature: input.temperature ?? 0.2 }
+                : {}),
+              max_output_tokens: maxOutputTokens,
+            } as any),
+        }),
     });
 
     if (response.error?.message) {
@@ -473,6 +509,8 @@ async function runAnthropicToolAgent<TFinalPayload>(
   const executedTools: AgentToolExecutionRecord[] = [];
   let lastAssistantText = "";
   let usedRepairTurn = false;
+  const toolChoice = input.toolChoice || "auto";
+  const maxOutputTokens = input.maxOutputTokens ?? 1400;
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
     logger.info("runToolAgent.roundRequest", {
@@ -486,6 +524,8 @@ async function runAnthropicToolAgent<TFinalPayload>(
       availableTools: input.tools.map((tool) => tool.name),
       hasReferenceContext: Boolean(input.referenceContext?.trim()),
       usedRepairTurn,
+      toolChoice,
+      maxOutputTokens,
     });
     const response = await executeWithOptionalTemperature({
       provider: input.provider,
@@ -498,7 +538,9 @@ async function runAnthropicToolAgent<TFinalPayload>(
           system: effectiveSystemPrompt,
           messages: messages as any,
           tools: tools as any,
-          max_tokens: 1400,
+          tool_choice:
+            toolChoice === "required" ? ({ type: "any" } as any) : undefined,
+          max_tokens: maxOutputTokens,
           ...(includeTemperature
             ? { temperature: input.temperature ?? 0.2 }
             : {}),
@@ -657,7 +699,10 @@ async function runGeminiToolAgent<TFinalPayload>(
     ],
     toolConfig: {
       functionCallingConfig: {
-        mode: FunctionCallingMode.AUTO,
+        mode:
+          input.toolChoice === "required"
+            ? FunctionCallingMode.ANY
+            : FunctionCallingMode.AUTO,
       },
     },
     systemInstruction: input.referenceContext?.trim()
@@ -667,6 +712,7 @@ async function runGeminiToolAgent<TFinalPayload>(
       : input.systemPrompt,
     generationConfig: {
       temperature: input.temperature ?? 0.2,
+      maxOutputTokens: input.maxOutputTokens ?? 900,
     },
   });
 
@@ -689,6 +735,8 @@ async function runGeminiToolAgent<TFinalPayload>(
       availableTools: input.tools.map((tool) => tool.name),
       hasReferenceContext: Boolean(input.referenceContext?.trim()),
       usedRepairTurn,
+      toolChoice: input.toolChoice || "auto",
+      maxOutputTokens: input.maxOutputTokens ?? 900,
     });
     const result = await chat.sendMessage(pendingRequest as any);
     const response = result.response;
@@ -1264,16 +1312,121 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
   return new OpenAI({ apiKey, timeout: 25000 });
 }
 
+async function executeWithOptionalToolMode<T>(input: {
+  provider: string;
+  model: string | null | undefined;
+  operation: string;
+  toolChoice: "auto" | "required";
+  parallelToolCalls: boolean;
+  execute: (toolMode: ToolModeRequest) => Promise<T>;
+}) {
+  const requestedMode: ToolModeRequest = {
+    toolChoice: input.toolChoice,
+    parallelToolCalls: input.parallelToolCalls,
+  };
+
+  try {
+    return await input.execute(requestedMode);
+  } catch (error) {
+    if (
+      (requestedMode.toolChoice === "auto" &&
+        requestedMode.parallelToolCalls === false) ||
+      !isUnsupportedToolModeError(error)
+    ) {
+      throw error;
+    }
+
+    logger.warn("toolModeRejected.retryingConservativeMode", {
+      provider: input.provider,
+      model: input.model,
+      operation: input.operation,
+      requestedToolChoice: requestedMode.toolChoice,
+      requestedParallelToolCalls: requestedMode.parallelToolCalls,
+      errorPreview: previewText(collectToolModeErrorText(error), 260),
+    });
+
+    return input.execute({
+      toolChoice: "auto",
+      parallelToolCalls: false,
+    });
+  }
+}
+
+function isUnsupportedToolModeError(error: unknown) {
+  const message = collectToolModeErrorText(error).toLowerCase();
+  if (!message) {
+    return false;
+  }
+
+  const mentionsToolMode =
+    message.includes("tool_choice") ||
+    message.includes("tool choice") ||
+    message.includes("parallel_tool_calls") ||
+    message.includes("parallel tool");
+
+  return (
+    mentionsToolMode &&
+    (message.includes("unsupported") ||
+      message.includes("not supported") ||
+      message.includes("unknown parameter") ||
+      message.includes("invalid parameter") ||
+      message.includes("invalid value") ||
+      message.includes("unrecognized") ||
+      message.includes("does not support"))
+  );
+}
+
+function collectToolModeErrorText(error: unknown) {
+  const parts: string[] = [];
+
+  if (typeof error === "string") {
+    parts.push(error);
+  }
+
+  if (error instanceof Error && error.message) {
+    parts.push(error.message);
+  }
+
+  if (error && typeof error === "object") {
+    const record = error as Record<string, unknown>;
+    for (const key of ["message", "code", "type", "param"]) {
+      const value = record[key];
+      if (typeof value === "string") {
+        parts.push(value);
+      }
+    }
+
+    const nestedError = record.error;
+    if (nestedError && typeof nestedError === "object") {
+      const nested = nestedError as Record<string, unknown>;
+      for (const key of ["message", "code", "type", "param"]) {
+        const value = nested[key];
+        if (typeof value === "string") {
+          parts.push(value);
+        }
+      }
+    }
+  }
+
+  return parts.join(" ");
+}
+
 async function createGitHubModelsToolChatCompletion(input: {
   apiKey: string;
   model: string;
   messages: Array<Record<string, unknown>>;
   tools: Array<Record<string, unknown>>;
   temperature: number;
+  toolChoice: "auto" | "required";
+  parallelToolCalls: boolean;
+  maxOutputTokens: number;
 }) {
   const runtime = await resolveGitHubRuntime(input.apiKey, "models");
   const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
-  const runRequest = async (includeTemperature: boolean) => {
+  const runRequest = async (
+    includeTemperature: boolean,
+    toolMode: ToolModeRequest
+  ) => {
     const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
       method: "POST",
       headers: {
@@ -1284,10 +1437,10 @@ async function createGitHubModelsToolChatCompletion(input: {
         model,
         messages: input.messages,
         tools: input.tools,
-        tool_choice: "auto",
-        parallel_tool_calls: false,
+        tool_choice: toolMode.toolChoice,
+        parallel_tool_calls: toolMode.parallelToolCalls,
         ...(includeTemperature ? { temperature: input.temperature } : {}),
-        max_tokens: 900,
+        max_tokens: input.maxOutputTokens,
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(25000),
@@ -1312,12 +1465,21 @@ async function createGitHubModelsToolChatCompletion(input: {
     return result as any;
   };
 
-  return executeWithOptionalTemperature({
+  return executeWithOptionalToolMode({
     provider: "GITHUB_MODELS",
     model,
-    temperature: input.temperature,
     operation: "tool.chat.completions",
-    execute: runRequest,
+    toolChoice: input.toolChoice,
+    parallelToolCalls: input.parallelToolCalls,
+    execute: (toolMode) =>
+      executeWithOptionalTemperature({
+        provider: "GITHUB_MODELS",
+        model,
+        temperature: input.temperature,
+        operation: "tool.chat.completions",
+        execute: (includeTemperature) =>
+          runRequest(includeTemperature, toolMode),
+      }),
   });
 }
 

@@ -36,7 +36,10 @@ export type ToolAgentRunInput<TFinalPayload = unknown> = {
   conversationHistory: AgentConversationMessage[];
   tools: AgentToolDefinition<TFinalPayload>[];
   maxToolRounds?: number;
+  maxOutputTokens?: number;
   temperature?: number;
+  toolChoice?: "auto" | "required";
+  parallelToolCalls?: boolean;
   fallbackFinalizer: (plainText: string) => TFinalPayload;
   onToolExecuted?: (
     record: AgentToolExecutionRecord,

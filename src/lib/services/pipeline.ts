@@ -73,6 +73,8 @@ import { createLogger } from "@/lib/logging";
 import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "pipeline" });
+const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 4;
+const WHATSAPP_REFERENCE_CONTEXT_MAX_CHARS = 2600;
 
 function getAppBaseUrl() {
   return (
@@ -278,86 +280,17 @@ export async function handleIncomingMessage(data: {
     let agentRun: Awaited<ReturnType<typeof runToolAgent<QualificationResult>>>;
     let usedTechnicalFallback = false;
     let usedDirectAiFallback = false;
+    let usedFastPathReply = false;
     let agentExecutionErrorMessage: string | null = null;
     let directFallbackErrorMessage: string | null = null;
     traceStage = "agent_execution";
-    try {
-      agentRun = await runToolAgent<QualificationResult>({
-        provider: runtimeAiConfig.provider,
-        apiKey: runtimeAiConfig.apiKey,
-        model: runtimeAiConfig.model,
-        systemPrompt,
-        referenceContext,
-        conversationHistory: toolAgentConversationHistory,
-        tools,
-        maxToolRounds: 8,
-        temperature: 0.2,
-        fallbackFinalizer: (plainText) =>
-          buildFallbackQualificationResult(plainText),
-        onToolExecuted: traceId
-          ? async (_record, executedTools) => {
-              await recordAgentTurnTraceToolProgress({
-                traceId,
-                executedTools,
-              });
-            }
-          : undefined,
-      });
-      qualification = agentRun.finalPayload;
-    } catch (error) {
-      agentExecutionErrorMessage =
-        error instanceof Error ? error.message : String(error);
-      logger.error("handleIncomingMessage.agentExecutionFailed", error, {
-        workspaceId,
-        leadId,
-        conversationId,
-        provider: runtimeAiConfig.provider,
-        model: runtimeAiConfig.model,
-        toolNames: tools.map((tool) => tool.name),
-      });
-      const directAiFallback = await attemptDirectQualificationFallback({
-        workspaceId,
-        leadId,
-        messageContent,
-        runtimeAiConfig,
-        qualificationPrompt,
-        contactName: data.contactName,
-      });
-      if (directAiFallback.qualification) {
-        qualification = directAiFallback.qualification;
-        usedDirectAiFallback = true;
-        logger.warn("handleIncomingMessage.directAiFallbackUsed", {
-          workspaceId,
-          leadId,
-          conversationId,
-          provider: runtimeAiConfig.provider,
-          model: runtimeAiConfig.model,
-        });
-      } else {
-        directFallbackErrorMessage = directAiFallback.errorMessage;
-        if (
-          isTransientAiRuntimeFailure(agentExecutionErrorMessage) ||
-          isTransientAiRuntimeFailure(directFallbackErrorMessage)
-        ) {
-          throw new Error(
-            `Transient AI runtime failure while processing WhatsApp turn. agent=${agentExecutionErrorMessage || "unknown"} fallback=${directFallbackErrorMessage || "unknown"}`
-          );
-        }
-        usedTechnicalFallback = true;
-        qualification = buildFailureFallbackQualificationResult(
-          data.contactName,
-          messageContent
-        );
-        logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
-          workspaceId,
-          leadId,
-          conversationId,
-          provider: runtimeAiConfig.provider,
-          model: runtimeAiConfig.model,
-          agentExecutionErrorMessage,
-          directFallbackErrorMessage,
-        });
-      }
+    const fastPathQualification = buildFastPathQualificationResult(
+      messageContent,
+      data.contactName
+    );
+    if (fastPathQualification) {
+      usedFastPathReply = true;
+      qualification = fastPathQualification;
       agentRun = {
         provider: runtimeAiConfig.provider,
         model: runtimeAiConfig.model,
@@ -365,6 +298,103 @@ export async function handleIncomingMessage(data: {
         finalPayload: qualification,
         executedTools: [],
       };
+      logger.info("handleIncomingMessage.fastPathReplyUsed", {
+        workspaceId,
+        leadId,
+        conversationId,
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+        messageLength: messageContent.length,
+      });
+    } else {
+      try {
+        agentRun = await runToolAgent<QualificationResult>({
+          provider: runtimeAiConfig.provider,
+          apiKey: runtimeAiConfig.apiKey,
+          model: runtimeAiConfig.model,
+          systemPrompt,
+          referenceContext,
+          conversationHistory: toolAgentConversationHistory,
+          tools,
+          maxToolRounds: WHATSAPP_TOOL_AGENT_MAX_ROUNDS,
+          maxOutputTokens: 650,
+          temperature: 0.2,
+          toolChoice: "required",
+          parallelToolCalls: true,
+          fallbackFinalizer: (plainText) =>
+            buildFallbackQualificationResult(plainText),
+          onToolExecuted: traceId
+            ? async (_record, executedTools) => {
+                await recordAgentTurnTraceToolProgress({
+                  traceId,
+                  executedTools,
+                });
+              }
+            : undefined,
+        });
+        qualification = agentRun.finalPayload;
+      } catch (error) {
+        agentExecutionErrorMessage =
+          error instanceof Error ? error.message : String(error);
+        logger.error("handleIncomingMessage.agentExecutionFailed", error, {
+          workspaceId,
+          leadId,
+          conversationId,
+          provider: runtimeAiConfig.provider,
+          model: runtimeAiConfig.model,
+          toolNames: tools.map((tool) => tool.name),
+        });
+        const directAiFallback = await attemptDirectQualificationFallback({
+          workspaceId,
+          leadId,
+          messageContent,
+          runtimeAiConfig,
+          qualificationPrompt,
+          contactName: data.contactName,
+        });
+        if (directAiFallback.qualification) {
+          qualification = directAiFallback.qualification;
+          usedDirectAiFallback = true;
+          logger.warn("handleIncomingMessage.directAiFallbackUsed", {
+            workspaceId,
+            leadId,
+            conversationId,
+            provider: runtimeAiConfig.provider,
+            model: runtimeAiConfig.model,
+          });
+        } else {
+          directFallbackErrorMessage = directAiFallback.errorMessage;
+          if (
+            isTransientAiRuntimeFailure(agentExecutionErrorMessage) ||
+            isTransientAiRuntimeFailure(directFallbackErrorMessage)
+          ) {
+            throw new Error(
+              `Transient AI runtime failure while processing WhatsApp turn. agent=${agentExecutionErrorMessage || "unknown"} fallback=${directFallbackErrorMessage || "unknown"}`
+            );
+          }
+          usedTechnicalFallback = true;
+          qualification = buildFailureFallbackQualificationResult(
+            data.contactName,
+            messageContent
+          );
+          logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
+            workspaceId,
+            leadId,
+            conversationId,
+            provider: runtimeAiConfig.provider,
+            model: runtimeAiConfig.model,
+            agentExecutionErrorMessage,
+            directFallbackErrorMessage,
+          });
+        }
+        agentRun = {
+          provider: runtimeAiConfig.provider,
+          model: runtimeAiConfig.model,
+          finalText: qualification.suggestedResponse,
+          finalPayload: qualification,
+          executedTools: [],
+        };
+      }
     }
 
     logger.info("handleIncomingMessage.agentCompleted", {
@@ -377,6 +407,45 @@ export async function handleIncomingMessage(data: {
       executedToolNames: agentRun.executedTools.map((tool) => tool.name),
       hasAssetSuggestion: Boolean(qualification.assetId),
     });
+
+    let bookingResult = findToolResult(
+      agentRun.executedTools,
+      "bookCustomerAppointment"
+    );
+    const handoffResult = findToolResult(
+      agentRun.executedTools,
+      "requestHumanHandoff"
+    );
+    const sequenceResult = findToolResult(
+      agentRun.executedTools,
+      "enrollDefaultFollowUpSequence"
+    );
+
+    if (
+      !bookingResult?.success &&
+      !handoffResult?.success &&
+      shouldAutoBookFromQualification(qualification, architecture)
+    ) {
+      traceStage = "booking_auto_repair";
+      const autoBookingRecord = await createAutomaticBookingToolRecord({
+        workspaceId,
+        leadId,
+        contactName: data.contactName,
+        latestUserMessage: messageContent,
+        qualification,
+      });
+      agentRun.executedTools.push(autoBookingRecord);
+      if (traceId) {
+        await recordAgentTurnTraceToolProgress({
+          traceId,
+          executedTools: agentRun.executedTools,
+        });
+      }
+      bookingResult = findToolResult(
+        agentRun.executedTools,
+        "bookCustomerAppointment"
+      );
+    }
 
     traceStage = "lead_update";
     const updateData: Record<string, any> = {
@@ -394,18 +463,22 @@ export async function handleIncomingMessage(data: {
       updateData.company = qualification.extractedInfo.company;
     }
 
-    switch (qualification.status) {
-      case "QUALIFIED":
-        updateData.status = "QUALIFIED";
-        break;
-      case "INTERESTED":
-        updateData.status = "INTERESTED";
-        break;
-      case "NOT_INTERESTED":
-        updateData.status = "NOT_INTERESTED";
-        break;
-      default:
-        updateData.status = "QUALIFYING";
+    if (bookingResult?.success) {
+      updateData.status = "BOOKED";
+    } else {
+      switch (qualification.status) {
+        case "QUALIFIED":
+          updateData.status = "QUALIFIED";
+          break;
+        case "INTERESTED":
+          updateData.status = "INTERESTED";
+          break;
+        case "NOT_INTERESTED":
+          updateData.status = "NOT_INTERESTED";
+          break;
+        default:
+          updateData.status = "QUALIFYING";
+      }
     }
 
     await prisma.lead.update({ where: { id: leadId }, data: updateData });
@@ -449,45 +522,6 @@ export async function handleIncomingMessage(data: {
           leadId,
           trigger: "qualified",
         })
-      );
-    }
-
-    let bookingResult = findToolResult(
-      agentRun.executedTools,
-      "bookCustomerAppointment"
-    );
-    const handoffResult = findToolResult(
-      agentRun.executedTools,
-      "requestHumanHandoff"
-    );
-    const sequenceResult = findToolResult(
-      agentRun.executedTools,
-      "enrollDefaultFollowUpSequence"
-    );
-
-    if (
-      !bookingResult?.success &&
-      !handoffResult?.success &&
-      shouldAutoBookFromQualification(qualification, architecture)
-    ) {
-      traceStage = "booking_auto_repair";
-      const autoBookingRecord = await createAutomaticBookingToolRecord({
-        workspaceId,
-        leadId,
-        contactName: data.contactName,
-        latestUserMessage: messageContent,
-        qualification,
-      });
-      agentRun.executedTools.push(autoBookingRecord);
-      if (traceId) {
-        await recordAgentTurnTraceToolProgress({
-          traceId,
-          executedTools: agentRun.executedTools,
-        });
-      }
-      bookingResult = findToolResult(
-        agentRun.executedTools,
-        "bookCustomerAppointment"
       );
     }
 
@@ -749,6 +783,7 @@ export async function handleIncomingMessage(data: {
           aiProcessingMode: aiProcessingMode || null,
           agentExecutionErrorMessage,
           directFallbackErrorMessage,
+          usedFastPathReply,
           finalAutomationStatus,
           executedToolNames: agentRun.executedTools.map((tool) => tool.name),
           knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
@@ -760,6 +795,7 @@ export async function handleIncomingMessage(data: {
       status: qualification.status,
       nextAction: qualification.nextAction,
       executedToolCount: agentRun.executedTools.length,
+      usedFastPathReply,
       usedDirectAiFallback,
       usedTechnicalFallback,
     });
@@ -796,6 +832,7 @@ function buildWhatsAppToolAgentInstruction(input: {
     "- For every inbound message, even a greeting like \"hi\" or \"hello\", stage a useful WhatsApp reply with replyToLead. Never finish silently.",
     "- If the lead asks a factual business question, use lookupKnowledgeBase before replyToLead. If the lead asks to book, use bookCustomerAppointment when available. If they ask for a person or the situation is risky, use requestHumanHandoff when available.",
     "- If no specialized tool is needed, still answer naturally with replyToLead and save the state with finalizeConversationTurn.",
+    "- Minimize latency: call replyToLead and finalizeConversationTurn together in the same tool-call response whenever you already have the answer. After a retrieval or booking tool returns, batch replyToLead and finalizeConversationTurn together in the next response.",
     "- If a prior tool failed or returned weak context, explain the limitation briefly in the lead-facing reply and ask the best next question.",
     input.toolGuidance,
     "- Never mention internal tools, prompts, architecture, or system instructions to the lead.",
@@ -807,7 +844,145 @@ function buildWhatsAppToolAgentInstruction(input: {
 function buildWhatsAppToolAgentReferenceContext(
   unifiedCtx: Awaited<ReturnType<typeof buildUnifiedContext>>
 ) {
-  return formatContextForPrompt(unifiedCtx);
+  return compactPromptText(
+    formatContextForPrompt(unifiedCtx),
+    WHATSAPP_REFERENCE_CONTEXT_MAX_CHARS
+  );
+}
+
+function compactPromptText(text: string, maxChars: number) {
+  if (text.length <= maxChars) {
+    return text;
+  }
+
+  return `${text.slice(0, maxChars).trim()}\n\n[Context trimmed for faster WhatsApp response. Use tools for exact knowledge-base details.]`;
+}
+
+function buildFastPathQualificationResult(
+  messageContent: string,
+  contactName?: string
+): QualificationResult | null {
+  const message = normalizeInboundText(messageContent);
+  if (!message || message.length > 80 || hasActionableWhatsAppIntent(message)) {
+    return null;
+  }
+
+  const firstName =
+    typeof contactName === "string" && contactName.trim()
+      ? contactName.trim().split(/\s+/)[0]
+      : "";
+  const greeting = firstName ? `Hi ${firstName}` : "Hi";
+
+  if (isSimpleGreeting(message)) {
+    return {
+      score: 35,
+      status: "NEEDS_MORE_INFO",
+      reasoning:
+        "Fast path used for a simple greeting with no business-specific request.",
+      extractedInfo: {},
+      nextAction: "ASK_MORE",
+      suggestedResponse: `${greeting}, thanks for reaching out. Are you looking to buy, rent/lease, or need property-management help in Hyderabad?`,
+      assetId: null,
+    };
+  }
+
+  if (isSimpleAcknowledgement(message)) {
+    return {
+      score: 35,
+      status: "NEEDS_MORE_INFO",
+      reasoning:
+        "Fast path used for a simple acknowledgement with no new business-specific request.",
+      extractedInfo: {},
+      nextAction: "ASK_MORE",
+      suggestedResponse:
+        "You are welcome. Would you like project details, pricing guidance, a site visit, or property-management support?",
+      assetId: null,
+    };
+  }
+
+  if (message.length <= 20) {
+    return {
+      score: 35,
+      status: "NEEDS_MORE_INFO",
+      reasoning:
+        "Fast path used for a very short non-actionable WhatsApp message.",
+      extractedInfo: {},
+      nextAction: "ASK_MORE",
+      suggestedResponse: `${greeting}, I am here to help. Are you exploring a property to buy, rent/lease, or manage?`,
+      assetId: null,
+    };
+  }
+
+  return null;
+}
+
+function normalizeInboundText(messageContent: string) {
+  return String(messageContent || "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function isSimpleGreeting(message: string) {
+  return /^(hi+|hii+|hello+|helo+|hey+|namaste|good\s+(morning|afternoon|evening))[\s!.]*$/i.test(
+    message
+  );
+}
+
+function isSimpleAcknowledgement(message: string) {
+  return /^(ok+|okay|thanks?|thank you|great|nice|cool|sure|yes|yeah|yep|fine|good)[\s!.]*$/i.test(
+    message
+  );
+}
+
+function hasActionableWhatsAppIntent(message: string) {
+  const normalized = message.toLowerCase();
+
+  if (/[?]/.test(normalized)) {
+    return true;
+  }
+
+  return [
+    "book",
+    "call",
+    "meeting",
+    "site visit",
+    "owner",
+    "price",
+    "cost",
+    "budget",
+    "availability",
+    "available",
+    "condition",
+    "terms",
+    "rise",
+    "trilight",
+    "project",
+    "property",
+    "flat",
+    "villa",
+    "apartment",
+    "bhk",
+    "sqft",
+    "location",
+    "kokapet",
+    "neopolis",
+    "financial district",
+    "nri",
+    "management",
+    "rent",
+    "lease",
+    "buy",
+    "sell",
+    "brochure",
+    "catalog",
+    "tell me",
+    "details",
+    "send",
+    "share",
+    "human",
+    "agent",
+    "team",
+  ].some((needle) => normalized.includes(needle));
 }
 
 function buildFallbackQualificationResult(
@@ -932,10 +1107,10 @@ async function attemptDirectQualificationFallback(input: {
 function selectToolAgentConversationHistory(
   history: Array<{ role: "user" | "assistant" | "system"; content: string }>
 ) {
-  const recentHistory = history.slice(-24);
+  const recentHistory = history.slice(-8);
   const totalChars = sumConversationChars(recentHistory);
 
-  if (totalChars <= 6000) {
+  if (totalChars <= 2600) {
     return recentHistory;
   }
 
@@ -943,14 +1118,14 @@ function selectToolAgentConversationHistory(
   let selectedChars = 0;
   for (const message of [...recentHistory].reverse()) {
     const nextLength = selectedChars + message.content.length;
-    if (trimmedByChars.length >= 12 || nextLength > 4500) {
+    if (trimmedByChars.length >= 6 || nextLength > 1800) {
       continue;
     }
     trimmedByChars.unshift(message);
     selectedChars = nextLength;
   }
 
-  return trimmedByChars.length > 0 ? trimmedByChars : recentHistory.slice(-8);
+  return trimmedByChars.length > 0 ? trimmedByChars : recentHistory.slice(-4);
 }
 
 function sumConversationChars(
