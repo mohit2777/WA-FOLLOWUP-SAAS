@@ -30,6 +30,7 @@ export type ToolAgentRunInput<TFinalPayload = unknown> = {
   apiKey: string;
   model: string;
   systemPrompt: string;
+  referenceContext?: string;
   conversationHistory: AgentConversationMessage[];
   tools: AgentToolDefinition<TFinalPayload>[];
   maxToolRounds?: number;

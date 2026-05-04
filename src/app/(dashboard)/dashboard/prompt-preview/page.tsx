@@ -133,9 +133,9 @@ export default function PromptPreviewPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Prompt Preview</h1>
+        <h1 className="text-2xl font-bold">AI Runtime Preview</h1>
         <p className="text-sm text-muted-foreground">
-          Preview the exact WhatsApp and Vapi prompts this workspace would use.
+          See the real instruction text and the real runtime context the app prepares for WhatsApp and Vapi.
         </p>
       </div>
 
@@ -143,7 +143,7 @@ export default function PromptPreviewPage() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
           <div className="flex-1">
             <label className="text-sm font-medium text-muted-foreground">
-              Lead for Vapi runtime preview
+              Lead for runtime context preview
             </label>
             <select
               value={selectedLeadId}
@@ -182,29 +182,29 @@ export default function PromptPreviewPage() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <PreviewCard
-          title="WhatsApp Qualification Prompt"
+          title="WhatsApp Agent Instructions"
           content={preview?.whatsapp.qualificationPrompt || ""}
         />
         <PreviewCard
-          title="WhatsApp Follow-up Prompt"
+          title="Follow-up Writer Instructions"
           content={preview?.whatsapp.followUpPrompt || ""}
         />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
         <PreviewCard
-          title="Vapi System Prompt"
+          title="Live WhatsApp Runtime Context"
+          content={
+            preview?.context?.unifiedContext ||
+            "Select a lead to preview the business, memory, timeline, and knowledge context attached at runtime."
+          }
+        />
+        <PreviewCard
+          title="Vapi Voice Instructions"
           content={
             preview?.vapi?.renderedSystemPrompt ||
             preview?.vapi?.systemPromptTemplate ||
             "Vapi is not configured yet."
-          }
-        />
-        <PreviewCard
-          title="Unified Lead Context"
-          content={
-            preview?.context?.unifiedContext ||
-            "Select a lead to preview the unified context block passed into the agents."
           }
         />
       </div>
@@ -251,7 +251,7 @@ export default function PromptPreviewPage() {
       />
 
       <PreviewCard
-        title="Agent Architecture"
+        title="Agent Capability Policy"
         content={
           preview?.architecture
             ? JSON.stringify(preview.architecture, null, 2)

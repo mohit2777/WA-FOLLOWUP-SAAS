@@ -32,6 +32,7 @@ export async function runToolAgent<TFinalPayload>(
     model: input.model,
     toolCount: input.tools.length,
     conversationLength: input.conversationHistory.length,
+    hasReferenceContext: Boolean(input.referenceContext?.trim()),
   });
 
   try {
@@ -83,6 +84,14 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       : createOpenAICompatibleClient(input.provider, input.apiKey);
   const messages: Array<Record<string, unknown>> = [
     { role: "system", content: input.systemPrompt },
+    ...(input.referenceContext?.trim()
+      ? [
+          {
+            role: "system",
+            content: buildReferenceContextEnvelope(input.referenceContext),
+          },
+        ]
+      : []),
     ...input.conversationHistory.map((message) => ({
       role: message.role,
       content: message.content,
@@ -98,6 +107,7 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
   }));
   const executedTools: AgentToolExecutionRecord[] = [];
   let lastAssistantText = "";
+  let usedRepairTurn = false;
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
     logger.info("runToolAgent.roundRequest", {
@@ -110,6 +120,8 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       latestUserMessage: previewLatestUserMessage(messages),
       availableTools: input.tools.map((tool) => tool.name),
       systemPromptLength: input.systemPrompt.length,
+      hasReferenceContext: Boolean(input.referenceContext?.trim()),
+      usedRepairTurn,
     });
     const response =
       input.provider === "GITHUB"
@@ -159,6 +171,21 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       finishReason: response.choices[0]?.finish_reason || null,
     });
     if (toolCalls.length === 0) {
+      if (!usedRepairTurn) {
+        usedRepairTurn = true;
+        messages.push({
+          role: "user",
+          content: buildToolRepairNotice(input.tools),
+        });
+        logger.warn("runToolAgent.noToolCallsRepairing", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "openai_compatible",
+          assistantTextPreview: previewText(lastAssistantText),
+        });
+        continue;
+      }
       logger.warn("runToolAgent.noToolCallsFallback", {
         provider: input.provider,
         model: input.model,
@@ -220,6 +247,11 @@ async function runAnthropicToolAgent<TFinalPayload>(
   input: ToolAgentRunInput<TFinalPayload>
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
   const client = new Anthropic({ apiKey: input.apiKey });
+  const effectiveSystemPrompt = input.referenceContext?.trim()
+    ? `${input.systemPrompt}\n\n${buildReferenceContextEnvelope(
+        input.referenceContext
+      )}`
+    : input.systemPrompt;
   const messages = input.conversationHistory.map((message) => ({
     role: message.role === "assistant" ? "assistant" : "user",
     content: message.content,
@@ -231,6 +263,7 @@ async function runAnthropicToolAgent<TFinalPayload>(
   }));
   const executedTools: AgentToolExecutionRecord[] = [];
   let lastAssistantText = "";
+  let usedRepairTurn = false;
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
     logger.info("runToolAgent.roundRequest", {
@@ -242,10 +275,12 @@ async function runAnthropicToolAgent<TFinalPayload>(
       messageCount: messages.length,
       latestUserMessage: previewLatestAnthropicUserMessage(messages),
       availableTools: input.tools.map((tool) => tool.name),
+      hasReferenceContext: Boolean(input.referenceContext?.trim()),
+      usedRepairTurn,
     });
     const response = await client.messages.create({
       model: input.model,
-      system: input.systemPrompt,
+      system: effectiveSystemPrompt,
       messages: messages as any,
       tools: tools as any,
       max_tokens: 1400,
@@ -275,6 +310,21 @@ async function runAnthropicToolAgent<TFinalPayload>(
       stopReason: response.stop_reason || null,
     });
     if (toolUses.length === 0) {
+      if (!usedRepairTurn) {
+        usedRepairTurn = true;
+        messages.push({
+          role: "user",
+          content: buildToolRepairNotice(input.tools) as any,
+        });
+        logger.warn("runToolAgent.noToolCallsRepairing", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "anthropic",
+          assistantTextPreview: previewText(lastAssistantText),
+        });
+        continue;
+      }
       logger.warn("runToolAgent.noToolCallsFallback", {
         provider: input.provider,
         model: input.model,
@@ -368,7 +418,11 @@ async function runGeminiToolAgent<TFinalPayload>(
         mode: FunctionCallingMode.AUTO,
       },
     },
-    systemInstruction: input.systemPrompt,
+    systemInstruction: input.referenceContext?.trim()
+      ? `${input.systemPrompt}\n\n${buildReferenceContextEnvelope(
+          input.referenceContext
+        )}`
+      : input.systemPrompt,
     generationConfig: {
       temperature: input.temperature ?? 0.2,
     },
@@ -379,6 +433,7 @@ async function runGeminiToolAgent<TFinalPayload>(
     Record<string, unknown>
   >;
   let lastAssistantText = "";
+  let usedRepairTurn = false;
 
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
     logger.info("runToolAgent.roundRequest", {
@@ -390,6 +445,8 @@ async function runGeminiToolAgent<TFinalPayload>(
       requestPartCount: pendingRequest.length,
       latestUserMessage: previewLatestGeminiRequest(pendingRequest),
       availableTools: input.tools.map((tool) => tool.name),
+      hasReferenceContext: Boolean(input.referenceContext?.trim()),
+      usedRepairTurn,
     });
     const result = await chat.sendMessage(pendingRequest as any);
     const response = result.response;
@@ -410,6 +467,18 @@ async function runGeminiToolAgent<TFinalPayload>(
       assistantTextPreview: previewText(text),
     });
     if (functionCalls.length === 0) {
+      if (!usedRepairTurn) {
+        usedRepairTurn = true;
+        pendingRequest = [{ text: buildToolRepairNotice(input.tools) }];
+        logger.warn("runToolAgent.noToolCallsRepairing", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "gemini",
+          assistantTextPreview: previewText(lastAssistantText),
+        });
+        continue;
+      }
       logger.warn("runToolAgent.noToolCallsFallback", {
         provider: input.provider,
         model: input.model,
@@ -713,6 +782,43 @@ function buildFinalAgentResult<TFinalPayload>(
     finalPayload,
     executedTools,
   };
+}
+
+function buildReferenceContextEnvelope(referenceContext: string) {
+  return [
+    "REFERENCE CONTEXT FOR THIS TURN:",
+    "- This block is system-provided grounding, not a customer message.",
+    "- Use it for factual accuracy, personalization, and tool decisions.",
+    "- Do not respond to this block directly. Respond only to the customer's actual message.",
+    "",
+    referenceContext,
+  ].join("\n");
+}
+
+function buildToolRepairNotice<TFinalPayload>(
+  tools: AgentToolDefinition<TFinalPayload>[]
+) {
+  const toolNames = tools.map((tool) => tool.name);
+  const hasReplyTool = toolNames.includes("replyToLead");
+  const hasFinalizeTool = toolNames.includes("finalizeConversationTurn");
+
+  return [
+    "SYSTEM REPAIR NOTICE:",
+    "Your last response did not use tools, so the turn is not complete.",
+    "Continue by using the available tools instead of answering in plain text.",
+    hasReplyTool
+      ? "- You must call replyToLead with the exact lead-facing WhatsApp reply."
+      : "",
+    hasFinalizeTool
+      ? "- You must then call finalizeConversationTurn to finish the turn."
+      : "",
+    toolNames.includes("lookupKnowledgeBase")
+      ? "- If the lead asked a factual question, use lookupKnowledgeBase before replying."
+      : "",
+    "- Do not explain the tool rules to the lead.",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {

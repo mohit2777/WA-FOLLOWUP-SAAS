@@ -1983,10 +1983,10 @@ export default function SettingsPage() {
           <div className="space-y-5">
             <div className="flex items-center gap-2">
               <Cpu className="h-5 w-5 text-primary" />
-              <h3 className="font-semibold">AI Prompt Configuration</h3>
+              <h3 className="font-semibold">AI Agent Setup</h3>
             </div>
             <p className="text-sm text-muted-foreground">
-              Keep WhatsApp chatbot behavior separate from the Vapi voice agent prompt.
+              Set one instruction for live WhatsApp replies and one for automated follow-ups. Business profile, lead context, memory, knowledge-base matches, and tool rules are attached automatically by the app.
             </p>
 
             {!aiReady ? (
@@ -2303,11 +2303,11 @@ export default function SettingsPage() {
             </div>
 
             <PromptEditorField
-              label="WhatsApp Chat Prompt"
+              label="WhatsApp Agent Instructions"
               value={aiForm.chatSystemPrompt}
               rows={8}
               variableGroups={WHATSAPP_PROMPT_VARIABLE_GROUPS}
-              helperText="These workspace-level variables are rendered by the app before the prompt is sent to the LLM. Lead memory, timeline, assets, and knowledge base context are already attached automatically."
+              helperText="Used for live inbound WhatsApp replies. The app automatically adds business profile, lead context, memory, knowledge-base matches, and the tool contract."
               onChange={(value) =>
                 setAiForm((current) => ({
                   ...current,
@@ -2317,11 +2317,11 @@ export default function SettingsPage() {
             />
 
             <PromptEditorField
-              label="WhatsApp Follow-up Prompt"
+              label="Follow-up Writer Instructions"
               value={aiForm.followUpPrompt}
               rows={6}
               variableGroups={WHATSAPP_PROMPT_VARIABLE_GROUPS}
-              helperText="Use the picker for stable workspace placeholders like business type, offer summary, timezone, and current date."
+              helperText="Used only for automated sequence follow-up messages, not for live inbound WhatsApp replies."
               onChange={(value) =>
                 setAiForm((current) => ({
                   ...current,

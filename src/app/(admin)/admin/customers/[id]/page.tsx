@@ -531,14 +531,14 @@ export default function CustomerDetailPage() {
 
         {activeTab === "ai" && (
           <div className="space-y-4">
-            <SectionTitle icon={Cpu} title="AI Configuration" />
+            <SectionTitle icon={Cpu} title="AI Agent Setup" />
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Provider" value={aiForm.provider} onChange={(value) => setAiForm((current) => ({ ...current, provider: value }))} />
               <Field label="API Key" value={aiForm.apiKey} onChange={(value) => setAiForm((current) => ({ ...current, apiKey: value }))} />
               <Field label="Model" value={aiForm.model} onChange={(value) => setAiForm((current) => ({ ...current, model: value }))} />
             </div>
-            <TextArea label="WhatsApp Chat Prompt" value={aiForm.chatSystemPrompt} rows={8} onChange={(value) => setAiForm((current) => ({ ...current, chatSystemPrompt: value }))} />
-            <TextArea label="WhatsApp Follow-up Prompt" value={aiForm.followUpPrompt} rows={6} onChange={(value) => setAiForm((current) => ({ ...current, followUpPrompt: value }))} />
+            <TextArea label="WhatsApp Agent Instructions" value={aiForm.chatSystemPrompt} rows={8} onChange={(value) => setAiForm((current) => ({ ...current, chatSystemPrompt: value }))} />
+            <TextArea label="Follow-up Writer Instructions" value={aiForm.followUpPrompt} rows={6} onChange={(value) => setAiForm((current) => ({ ...current, followUpPrompt: value }))} />
             <SaveButton
               saving={saving}
               onClick={() => saveConfig("ai", aiForm)}

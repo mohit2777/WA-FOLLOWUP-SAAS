@@ -32,16 +32,32 @@ export function composeChannelSystemPrompt(input: {
   businessProfile: WorkspaceBusinessProfile;
   agentArchitecture?: WorkspaceAgentArchitecture;
 }) {
-  return buildChannelSystemPromptLayers(input)
-    .flatMap((layer, index) => {
-      const heading = `${layer.title.toUpperCase()}:`;
-      if (index === 0) {
-        return [layer.content];
-      }
+  const layers = buildChannelSystemPromptLayers(input);
+  const basePrompt = layers.find((layer) => layer.kind === "base_prompt")?.content || "";
+  const businessProfile =
+    layers.find((layer) => layer.kind === "business_profile")?.content || "";
+  const channelRules =
+    layers.find((layer) => layer.kind === "channel_rules")?.content || "";
+  const capabilityPolicy =
+    layers.find((layer) => layer.kind === "capability_policy")?.content || "";
+  const strictRules =
+    layers.find((layer) => layer.kind === "strict_rules")?.content || "";
 
-      return ["", heading, layer.content];
-    })
-    .join("\n");
+  return [
+    basePrompt,
+    "",
+    "Business context:",
+    businessProfile,
+    "",
+    "Channel behavior:",
+    channelRules,
+    "",
+    "Available capabilities and limits:",
+    capabilityPolicy,
+    "",
+    "Non-negotiable rules:",
+    strictRules,
+  ].join("\n");
 }
 
 export function buildChannelSystemPromptLayers(input: {
