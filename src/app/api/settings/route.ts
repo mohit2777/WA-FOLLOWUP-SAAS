@@ -12,6 +12,7 @@ import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { validateWhatsAppAgentRuntime } from "@/lib/ai/runtime-validation";
 import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logging";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
@@ -56,6 +57,71 @@ function getAppBaseUrl() {
   ).replace(/\/$/, "");
 }
 
+const logger = createLogger({ component: "settingsApi" });
+
+function getErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error || "");
+}
+
+function isDatabaseSchemaError(error: unknown) {
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code || "")
+      : "";
+  const message = getErrorMessage(error).toLowerCase();
+
+  return (
+    code === "P2021" ||
+    code === "P2022" ||
+    message.includes("does not exist") ||
+    message.includes("invalid input value for enum") ||
+    message.includes('type "embeddingprovider"') ||
+    message.includes('type "llmprovider"') ||
+    message.includes("githubmodelsaccesstoken") ||
+    message.includes("githubmodelsrefreshtokenciphertext")
+  );
+}
+
+function explainAISettingsError(
+  error: unknown,
+  provider: string,
+  model: string | null,
+) {
+  const message = getErrorMessage(error).trim();
+
+  if (isDatabaseSchemaError(error)) {
+    return "The production database schema is not up to date for the AI settings. Apply the latest Prisma/Supabase migrations first, then save the AI config again.";
+  }
+
+  if (
+    provider === "GITHUB" &&
+    message.includes("The server had an error while processing your request")
+  ) {
+    return [
+      "GitHub Copilot accepted the credential but rejected the validation request with a generic server error.",
+      "Reconnect with the GitHub Copilot device-login card, use a Copilot GPT/Gemini/Grok model such as gpt-5-mini, and do not paste a GitHub Models token into the GitHub Copilot provider.",
+      "If you want to use a pasted GitHub Models token, select the separate GitHub Models provider instead.",
+    ].join(" ");
+  }
+
+  if (
+    provider === "GITHUB" &&
+    (message.includes("could not be resolved to a Copilot runtime token") ||
+      message.includes("Copilot token exchange"))
+  ) {
+    return "This GitHub credential could not be used as a Copilot login. Use the GitHub Copilot device-login card with a Copilot-enabled GitHub account, or switch to GitHub Models if you are pasting a GitHub Models API token.";
+  }
+
+  if (provider === "GITHUB" && message.includes("Claude-family")) {
+    return message;
+  }
+
+  return (
+    message ||
+    `The selected AI provider/model${model ? ` (${model})` : ""} could not complete the WhatsApp chat agent validation flow.`
+  );
+}
+
 // Save workspace settings (WhatsApp, Vapi, AI, Calendar configs)
 export async function GET() {
   const user = await getCurrentUser();
@@ -65,12 +131,15 @@ export async function GET() {
 
   const { membership, error } = await getWorkspaceMembershipWithRole(
     user.id!,
-    "ADMIN"
+    "ADMIN",
   );
   if (!membership) {
     return NextResponse.json(
-      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
-      { status: error === "Forbidden" ? 403 : 404 }
+      {
+        error:
+          error === "Forbidden" ? "Insufficient permissions" : "No workspace",
+      },
+      { status: error === "Forbidden" ? 403 : 404 },
     );
   }
 
@@ -151,7 +220,9 @@ export async function GET() {
       ? resolveChatConfig(membership.workspaceId, aiConfig).catch(() => null)
       : Promise.resolve(null),
     aiConfig
-      ? resolveEmbeddingConfig(membership.workspaceId, aiConfig).catch(() => null)
+      ? resolveEmbeddingConfig(membership.workspaceId, aiConfig).catch(
+          () => null,
+        )
       : Promise.resolve(null),
   ]);
 
@@ -173,7 +244,7 @@ export async function GET() {
           hasAccessToken: Boolean(whatsappConfig.accessToken),
           hasVerifyToken: Boolean(whatsappConfig.verifyToken),
           hasWebhookSecret: Boolean(
-            whatsappConfig.webhookSecret || process.env.META_APP_SECRET
+            whatsappConfig.webhookSecret || process.env.META_APP_SECRET,
           ),
         }
       : null,
@@ -204,7 +275,7 @@ export async function GET() {
         aiConfig?.githubModelsTokenExpiresAt?.toISOString() || null,
       hasGitHubConnection: Boolean(
         aiConfig?.githubModelsAccessToken ||
-          aiConfig?.githubModelsRefreshTokenCiphertext
+        aiConfig?.githubModelsRefreshTokenCiphertext,
       ),
     },
   });
@@ -218,12 +289,15 @@ export async function PUT(req: NextRequest) {
 
   const { membership, error } = await getWorkspaceMembershipWithRole(
     user.id!,
-    "ADMIN"
+    "ADMIN",
   );
   if (!membership) {
     return NextResponse.json(
-      { error: error === "Forbidden" ? "Insufficient permissions" : "No workspace" },
-      { status: error === "Forbidden" ? 403 : 404 }
+      {
+        error:
+          error === "Forbidden" ? "Insufficient permissions" : "No workspace",
+      },
+      { status: error === "Forbidden" ? 403 : 404 },
     );
   }
 
@@ -246,15 +320,20 @@ export async function PUT(req: NextRequest) {
           businessAccountId: body.businessAccountId,
           accessToken: body.accessToken,
           verifyToken: body.verifyToken,
-          webhookSecret: trimOrNull(body.webhookSecret) || process.env.META_APP_SECRET || null,
+          webhookSecret:
+            trimOrNull(body.webhookSecret) ||
+            process.env.META_APP_SECRET ||
+            null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
           isActive: body.isActive ?? true,
         },
         update: {
           phoneNumberId: body.phoneNumberId,
           businessAccountId: body.businessAccountId,
-          accessToken: trimOrNull(body.accessToken) || existing?.accessToken || "",
-          verifyToken: trimOrNull(body.verifyToken) || existing?.verifyToken || "",
+          accessToken:
+            trimOrNull(body.accessToken) || existing?.accessToken || "",
+          verifyToken:
+            trimOrNull(body.verifyToken) || existing?.verifyToken || "",
           webhookSecret:
             trimOrNull(body.webhookSecret) ??
             existing?.webhookSecret ??
@@ -273,22 +352,22 @@ export async function PUT(req: NextRequest) {
         select: { id: true, name: true, metadata: true },
       });
       if (!workspace) {
-        return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
+        return NextResponse.json(
+          { error: "Workspace not found" },
+          { status: 404 },
+        );
       }
 
       const existing = await prisma.vapiConfig.findUnique({
         where: { workspaceId },
       });
 
-      const apiKey =
-        trimOrNull(body.apiKey) ||
-        existing?.apiKey ||
-        null;
+      const apiKey = trimOrNull(body.apiKey) || existing?.apiKey || null;
 
       if (!apiKey) {
         return NextResponse.json(
           { error: "Vapi API key is required for the initial save." },
-          { status: 400 }
+          { status: 400 },
         );
       }
 
@@ -307,7 +386,7 @@ export async function PUT(req: NextRequest) {
             error:
               "Assistant ID is required when Vapi is managed in the Vapi dashboard.",
           },
-          { status: 400 }
+          { status: 400 },
         );
       }
 
@@ -316,7 +395,8 @@ export async function PUT(req: NextRequest) {
         publicKey: trimOrNull(body.publicKey),
         phoneNumberId: trimOrNull(body.phoneNumberId),
         assistantName: trimOrNull(body.assistantName),
-        assistantId: trimOrNull(body.assistantId) || existing?.assistantId || null,
+        assistantId:
+          trimOrNull(body.assistantId) || existing?.assistantId || null,
         modelProvider: trimOrNull(body.modelProvider) || "openai",
         modelName: trimOrNull(body.modelName) || "gpt-4o",
         voiceProvider: trimOrNull(body.voiceProvider) || "vapi",
@@ -328,8 +408,12 @@ export async function PUT(req: NextRequest) {
         voicemailMessage: trimOrNull(body.voicemailMessage),
         endCallMessage: trimOrNull(body.endCallMessage),
         systemPrompt: trimOrNull(body.systemPrompt),
-        customKeywords: Array.isArray(body.customKeywords) ? body.customKeywords : [],
-        customKeyterms: Array.isArray(body.customKeyterms) ? body.customKeyterms : [],
+        customKeywords: Array.isArray(body.customKeywords)
+          ? body.customKeywords
+          : [],
+        customKeyterms: Array.isArray(body.customKeyterms)
+          ? body.customKeyterms
+          : [],
         isActive: body.isActive ?? true,
       };
 
@@ -416,175 +500,204 @@ export async function PUT(req: NextRequest) {
     }
 
     case "ai": {
-      const existing = await prisma.aIConfig.findUnique({
-        where: { workspaceId },
-        select: {
-          provider: true,
-          apiKey: true,
-          model: true,
-          embeddingProvider: true,
-          embeddingApiKey: true,
-          embeddingModel: true,
-          githubModelsAccessToken: true,
-          githubModelsRefreshTokenCiphertext: true,
-          githubModelsUserLogin: true,
-          githubModelsTokenExpiresAt: true,
-          githubModelsRefreshTokenExpiresAt: true,
-        },
-      });
-      const nextProvider = normalizeChatProvider(body.provider);
-      const providerChanged = Boolean(
-        existing?.provider && existing.provider !== nextProvider
-      );
-      const nextModel = normalizeChatModelForProvider(
-        nextProvider,
-        trimOrNull(body.model) || (!providerChanged ? existing?.model : null)
-      );
-      const githubRuntimeConfig =
-        nextProvider === "GITHUB"
-          ? {
-              ...existing,
-              provider: "GITHUB",
-              apiKey: existing?.provider === "GITHUB" ? existing.apiKey : null,
-              model: nextModel,
-            }
-          : existing;
-      const connectedGitHubApiKey =
-        nextProvider === "GITHUB" && !trimOrNull(body.apiKey)
-          ? await resolveChatConfig(workspaceId, githubRuntimeConfig).then(
-              (config) => config.apiKey
-            ).catch(() => null)
-          : null;
-      const apiKey =
-        trimOrNull(body.apiKey) ||
-        connectedGitHubApiKey ||
-        (!providerChanged ? existing?.apiKey || null : null);
-
-      if (!apiKey) {
-        return NextResponse.json(
-          { error: "LLM API key is required for the initial save." },
-          { status: 400 }
-        );
-      }
+      const requestedProvider = normalizeChatProvider(body.provider);
+      const requestedModel = trimOrNull(body.model);
 
       try {
-        const validation = await validateWhatsAppAgentRuntime({
-          provider: nextProvider,
-          apiKey,
-          model: nextModel,
-        });
-
-        responsePayload = {
-          ...responsePayload,
-          chatValidated: true,
-          chatValidationMode: validation.mode,
-          validatedProvider: validation.provider,
-          validatedModel: validation.model,
-          validatedToolNames: validation.toolNames,
-        };
-      } catch (error) {
-        return NextResponse.json(
-          {
-            error:
-              error instanceof Error
-                ? error.message
-                : "The selected AI provider/model could not complete the WhatsApp chat agent validation flow.",
+        const existing = await prisma.aIConfig.findUnique({
+          where: { workspaceId },
+          select: {
+            provider: true,
+            apiKey: true,
+            model: true,
+            embeddingProvider: true,
+            embeddingApiKey: true,
+            embeddingModel: true,
+            githubModelsAccessToken: true,
+            githubModelsRefreshTokenCiphertext: true,
+            githubModelsUserLogin: true,
+            githubModelsTokenExpiresAt: true,
+            githubModelsRefreshTokenExpiresAt: true,
           },
-          { status: 400 }
-        );
-      }
-
-      const nextEmbeddingProvider = normalizeEmbeddingProvider(
-        body.embeddingProvider
-      );
-      const embeddingProviderChanged = Boolean(
-        existing?.embeddingProvider &&
-          existing.embeddingProvider !== nextEmbeddingProvider
-      );
-      const nextEmbeddingModel = getEffectiveEmbeddingTarget({
-        embeddingProvider: nextEmbeddingProvider,
-        embeddingModel:
-          trimOrNull(body.embeddingModel) ||
-          (!embeddingProviderChanged ? existing?.embeddingModel : null) ||
-          getDefaultEmbeddingModel(nextEmbeddingProvider),
-      }).model;
-      const nextEmbeddingApiKey =
-        trimOrNull(body.embeddingApiKey) ||
-        (!embeddingProviderChanged ? existing?.embeddingApiKey || null : null);
-
-      try {
-        await resolveEmbeddingConfig(workspaceId, {
-          provider: nextProvider,
-          apiKey,
-          embeddingProvider: nextEmbeddingProvider,
-          embeddingApiKey: nextEmbeddingApiKey,
-          embeddingModel: nextEmbeddingModel,
-          githubModelsAccessToken: existing?.githubModelsAccessToken,
-          githubModelsRefreshTokenCiphertext:
-            existing?.githubModelsRefreshTokenCiphertext,
-          githubModelsUserLogin: existing?.githubModelsUserLogin,
-          githubModelsTokenExpiresAt: existing?.githubModelsTokenExpiresAt,
-          githubModelsRefreshTokenExpiresAt:
-            existing?.githubModelsRefreshTokenExpiresAt,
         });
-      } catch (error) {
-        return NextResponse.json(
-          {
-            error:
-              error instanceof Error
-                ? error.message
-                : "Embedding configuration is invalid.",
-          },
-          { status: 400 }
+        const nextProvider = requestedProvider;
+        const providerChanged = Boolean(
+          existing?.provider && existing.provider !== nextProvider,
         );
-      }
+        const nextModel = normalizeChatModelForProvider(
+          nextProvider,
+          trimOrNull(body.model) || (!providerChanged ? existing?.model : null),
+        );
+        const githubRuntimeConfig =
+          nextProvider === "GITHUB"
+            ? {
+                ...existing,
+                provider: "GITHUB",
+                apiKey:
+                  existing?.provider === "GITHUB" ? existing.apiKey : null,
+                model: nextModel,
+              }
+            : existing;
+        const connectedGitHubApiKey =
+          nextProvider === "GITHUB" && !trimOrNull(body.apiKey)
+            ? await resolveChatConfig(workspaceId, githubRuntimeConfig)
+                .then((config) => config.apiKey)
+                .catch(() => null)
+            : null;
+        const apiKey =
+          trimOrNull(body.apiKey) ||
+          connectedGitHubApiKey ||
+          (!providerChanged ? existing?.apiKey || null : null);
 
-      const previousEmbeddingTarget = getEffectiveEmbeddingTarget(existing);
-
-      await prisma.aIConfig.upsert({
-        where: { workspaceId },
-        create: {
-          workspaceId,
-          provider: nextProvider,
-          apiKey,
-          model: nextModel,
-          embeddingProvider: nextEmbeddingProvider,
-          embeddingApiKey: nextEmbeddingApiKey,
-          embeddingModel: nextEmbeddingModel,
-          chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
-          followUpPrompt: trimOrNull(body.followUpPrompt),
-        },
-        update: {
-          provider: nextProvider,
-          apiKey,
-          model: nextModel,
-          embeddingProvider: nextEmbeddingProvider,
-          embeddingApiKey: nextEmbeddingApiKey,
-          embeddingModel: nextEmbeddingModel,
-          chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
-          followUpPrompt: trimOrNull(body.followUpPrompt),
-        },
-      });
-
-      if (
-        previousEmbeddingTarget.provider !== nextEmbeddingProvider ||
-        previousEmbeddingTarget.model !== nextEmbeddingModel
-      ) {
-        const reindexResult = await reindexWorkspaceKnowledgeBase(workspaceId);
-
-        if (reindexResult.failed > 0) {
-          responsePayload = {
-            ...responsePayload,
-            warning: `Embedding target changed and ${reindexResult.succeeded}/${reindexResult.total} knowledge documents were reindexed. ${reindexResult.failed} document(s) need attention in Knowledge Base.`,
-          };
-        } else if (reindexResult.total > 0) {
-          responsePayload = {
-            ...responsePayload,
-            message: `Embedding target changed and ${reindexResult.total} knowledge document(s) were reindexed.`,
-          };
+        if (!apiKey) {
+          return NextResponse.json(
+            { error: "LLM API key is required for the initial save." },
+            { status: 400 },
+          );
         }
+
+        try {
+          const validation = await validateWhatsAppAgentRuntime({
+            provider: nextProvider,
+            apiKey,
+            model: nextModel,
+          });
+
+          responsePayload = {
+            ...responsePayload,
+            chatValidated: true,
+            chatValidationMode: validation.mode,
+            validatedProvider: validation.provider,
+            validatedModel: validation.model,
+            validatedToolNames: validation.toolNames,
+          };
+        } catch (error) {
+          logger.warn("settings.ai.validationFailed", {
+            workspaceId,
+            provider: nextProvider,
+            model: nextModel,
+            errorMessage: getErrorMessage(error),
+          });
+          return NextResponse.json(
+            {
+              error: explainAISettingsError(error, nextProvider, nextModel),
+            },
+            { status: 400 },
+          );
+        }
+
+        const nextEmbeddingProvider = normalizeEmbeddingProvider(
+          body.embeddingProvider,
+        );
+        const embeddingProviderChanged = Boolean(
+          existing?.embeddingProvider &&
+          existing.embeddingProvider !== nextEmbeddingProvider,
+        );
+        const nextEmbeddingModel = getEffectiveEmbeddingTarget({
+          embeddingProvider: nextEmbeddingProvider,
+          embeddingModel:
+            trimOrNull(body.embeddingModel) ||
+            (!embeddingProviderChanged ? existing?.embeddingModel : null) ||
+            getDefaultEmbeddingModel(nextEmbeddingProvider),
+        }).model;
+        const nextEmbeddingApiKey =
+          trimOrNull(body.embeddingApiKey) ||
+          (!embeddingProviderChanged
+            ? existing?.embeddingApiKey || null
+            : null);
+
+        try {
+          await resolveEmbeddingConfig(workspaceId, {
+            provider: nextProvider,
+            apiKey,
+            embeddingProvider: nextEmbeddingProvider,
+            embeddingApiKey: nextEmbeddingApiKey,
+            embeddingModel: nextEmbeddingModel,
+            githubModelsAccessToken: existing?.githubModelsAccessToken,
+            githubModelsRefreshTokenCiphertext:
+              existing?.githubModelsRefreshTokenCiphertext,
+            githubModelsUserLogin: existing?.githubModelsUserLogin,
+            githubModelsTokenExpiresAt: existing?.githubModelsTokenExpiresAt,
+            githubModelsRefreshTokenExpiresAt:
+              existing?.githubModelsRefreshTokenExpiresAt,
+          });
+        } catch (error) {
+          return NextResponse.json(
+            {
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Embedding configuration is invalid.",
+            },
+            { status: 400 },
+          );
+        }
+
+        const previousEmbeddingTarget = getEffectiveEmbeddingTarget(existing);
+
+        await prisma.aIConfig.upsert({
+          where: { workspaceId },
+          create: {
+            workspaceId,
+            provider: nextProvider,
+            apiKey,
+            model: nextModel,
+            embeddingProvider: nextEmbeddingProvider,
+            embeddingApiKey: nextEmbeddingApiKey,
+            embeddingModel: nextEmbeddingModel,
+            chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
+            followUpPrompt: trimOrNull(body.followUpPrompt),
+          },
+          update: {
+            provider: nextProvider,
+            apiKey,
+            model: nextModel,
+            embeddingProvider: nextEmbeddingProvider,
+            embeddingApiKey: nextEmbeddingApiKey,
+            embeddingModel: nextEmbeddingModel,
+            chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
+            followUpPrompt: trimOrNull(body.followUpPrompt),
+          },
+        });
+
+        if (
+          previousEmbeddingTarget.provider !== nextEmbeddingProvider ||
+          previousEmbeddingTarget.model !== nextEmbeddingModel
+        ) {
+          const reindexResult =
+            await reindexWorkspaceKnowledgeBase(workspaceId);
+
+          if (reindexResult.failed > 0) {
+            responsePayload = {
+              ...responsePayload,
+              warning: `Embedding target changed and ${reindexResult.succeeded}/${reindexResult.total} knowledge documents were reindexed. ${reindexResult.failed} document(s) need attention in Knowledge Base.`,
+            };
+          } else if (reindexResult.total > 0) {
+            responsePayload = {
+              ...responsePayload,
+              message: `Embedding target changed and ${reindexResult.total} knowledge document(s) were reindexed.`,
+            };
+          }
+        }
+        break;
+      } catch (error) {
+        logger.error("settings.ai.saveFailed", error, {
+          workspaceId,
+          provider: requestedProvider,
+          model: requestedModel,
+          databaseSchemaError: isDatabaseSchemaError(error),
+        });
+        return NextResponse.json(
+          {
+            error: explainAISettingsError(
+              error,
+              requestedProvider,
+              requestedModel,
+            ),
+          },
+          { status: isDatabaseSchemaError(error) ? 500 : 400 },
+        );
       }
-      break;
     }
 
     case "workspace": {
@@ -593,7 +706,10 @@ export async function PUT(req: NextRequest) {
         select: { metadata: true, name: true },
       });
       if (!existingWorkspace) {
-        return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
+        return NextResponse.json(
+          { error: "Workspace not found" },
+          { status: 404 },
+        );
       }
 
       const metadata = mergeWorkspaceMetadataWithBusinessProfile({
@@ -621,7 +737,9 @@ export async function PUT(req: NextRequest) {
       const vapiConfig = await prisma.vapiConfig.findUnique({
         where: { workspaceId },
       });
-      const vapiManagementMode = getWorkspaceVapiManagementMode(workspace.metadata);
+      const vapiManagementMode = getWorkspaceVapiManagementMode(
+        workspace.metadata,
+      );
 
       if (vapiConfig?.isActive && vapiManagementMode !== "managed_in_vapi") {
         try {
@@ -646,7 +764,9 @@ export async function PUT(req: NextRequest) {
             where: { workspaceId },
             data: {
               assistantSyncError:
-                error instanceof Error ? error.message : "Assistant sync failed",
+                error instanceof Error
+                  ? error.message
+                  : "Assistant sync failed",
             },
           });
         }
@@ -660,7 +780,10 @@ export async function PUT(req: NextRequest) {
         select: { metadata: true },
       });
       if (!existingWorkspace) {
-        return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
+        return NextResponse.json(
+          { error: "Workspace not found" },
+          { status: 404 },
+        );
       }
 
       const metadata = mergeWorkspaceMetadataWithBusinessProfile({

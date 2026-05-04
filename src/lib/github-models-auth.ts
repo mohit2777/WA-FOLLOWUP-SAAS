@@ -3,9 +3,10 @@ import crypto from "crypto";
 const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
 const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_VIEWER_URL = "https://api.github.com/user";
-// This is a public OAuth client id used only for GitHub's device flow.
-// Device flow does not require a client secret.
-const GITHUB_COPILOT_DEVICE_CLIENT_ID = "Iv23liZ15kK6RUtagWG7";
+// Public OAuth client id used by OpenClaw's GitHub Copilot device flow.
+// Device flow does not require a client secret, and the user approves access
+// directly on github.com/login/device with the one-time code.
+const GITHUB_COPILOT_DEVICE_CLIENT_ID = "Iv1.b507a08c87ecfe98";
 const GITHUB_COPILOT_DEVICE_SCOPE = "read:user";
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12;
@@ -81,7 +82,7 @@ function getGitHubModelsEncryptionKey() {
 
   if (!secret) {
     throw new Error(
-      "Missing GITHUB_TOKEN_ENCRYPTION_SECRET, ADMIN_CREDENTIALS_SECRET, or NEXTAUTH_SECRET for GitHub Models token encryption."
+      "Missing GITHUB_TOKEN_ENCRYPTION_SECRET, ADMIN_CREDENTIALS_SECRET, or NEXTAUTH_SECRET for GitHub Models token encryption.",
     );
   }
 
@@ -139,7 +140,7 @@ export async function startGitHubModelsDeviceFlow() {
 
   if (!deviceCode || !userCode || !verificationUri) {
     throw new Error(
-      "GitHub device flow did not return a complete verification payload."
+      "GitHub device flow did not return a complete verification payload.",
     );
   }
 
@@ -154,7 +155,7 @@ export async function startGitHubModelsDeviceFlow() {
 
 export async function pollGitHubModelsDeviceFlow(
   deviceCode: string,
-  currentIntervalSeconds?: number | null
+  currentIntervalSeconds?: number | null,
 ): Promise<GitHubDeviceFlowPollResult> {
   const response = await fetch(GITHUB_ACCESS_TOKEN_URL, {
     method: "POST",
@@ -171,7 +172,10 @@ export async function pollGitHubModelsDeviceFlow(
   });
 
   const result = (await response.json()) as GitHubTokenResponse;
-  if (result.error === "authorization_pending" || result.error === "slow_down") {
+  if (
+    result.error === "authorization_pending" ||
+    result.error === "slow_down"
+  ) {
     const interval =
       typeof result.interval === "number" && Number.isFinite(result.interval)
         ? result.interval
@@ -253,7 +257,7 @@ export function encryptGitHubRefreshToken(refreshToken: string) {
   const cipher = crypto.createCipheriv(
     ALGORITHM,
     getGitHubModelsEncryptionKey(),
-    iv
+    iv,
   );
   const encrypted = Buffer.concat([
     cipher.update(refreshToken, "utf8"),
@@ -267,7 +271,7 @@ export function encryptGitHubRefreshToken(refreshToken: string) {
 }
 
 export function decryptGitHubRefreshToken(
-  ciphertext: string | null | undefined
+  ciphertext: string | null | undefined,
 ) {
   if (!ciphertext) {
     return null;
@@ -282,7 +286,7 @@ export function decryptGitHubRefreshToken(
     const decipher = crypto.createDecipheriv(
       ALGORITHM,
       getGitHubModelsEncryptionKey(),
-      Buffer.from(ivPart, "base64url")
+      Buffer.from(ivPart, "base64url"),
     );
     decipher.setAuthTag(Buffer.from(authTagPart, "base64url"));
 
@@ -298,7 +302,11 @@ export function decryptGitHubRefreshToken(
 }
 
 export function expiresAtFromSeconds(seconds: number | null | undefined) {
-  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) {
+  if (
+    typeof seconds !== "number" ||
+    !Number.isFinite(seconds) ||
+    seconds <= 0
+  ) {
     return null;
   }
 
@@ -355,7 +363,7 @@ function mapGitHubTokenResponse(result: GitHubTokenResponse) {
     accessTokenExpiresAt: expiresAtFromSeconds(result.expires_in),
     refreshToken: trimOrNull(result.refresh_token),
     refreshTokenExpiresAt: expiresAtFromSeconds(
-      result.refresh_token_expires_in
+      result.refresh_token_expires_in,
     ),
     tokenType: trimOrNull(result.token_type),
     scope: trimOrNull(result.scope),

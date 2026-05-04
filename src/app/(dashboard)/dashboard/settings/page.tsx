@@ -134,13 +134,7 @@ type AIModelCatalogItem = {
   provider: string;
 };
 
-type Tab =
-  | "workspace"
-  | "whatsapp"
-  | "architecture"
-  | "vapi"
-  | "ai"
-  | "crm";
+type Tab = "workspace" | "whatsapp" | "architecture" | "vapi" | "ai" | "crm";
 
 const VALID_TABS: Tab[] = [
   "workspace",
@@ -167,12 +161,15 @@ export default function SettingsPage() {
   const [metaLoading, setMetaLoading] = useState(false);
   const [metaLoadedOnce, setMetaLoadedOnce] = useState(false);
   const [metaError, setMetaError] = useState("");
-  const [metaPhoneNumbers, setMetaPhoneNumbers] = useState<MetaPhoneNumberOption[]>([]);
+  const [metaPhoneNumbers, setMetaPhoneNumbers] = useState<
+    MetaPhoneNumberOption[]
+  >([]);
   const [metaTemplates, setMetaTemplates] = useState<MetaTemplateOption[]>([]);
   const [selectedMetaTemplateId, setSelectedMetaTemplateId] = useState("");
   const [pageError, setPageError] = useState("");
   const [showWhatsAppAccessToken, setShowWhatsAppAccessToken] = useState(false);
-  const [showWhatsAppWebhookSecret, setShowWhatsAppWebhookSecret] = useState(false);
+  const [showWhatsAppWebhookSecret, setShowWhatsAppWebhookSecret] =
+    useState(false);
   const [showAiApiKey, setShowAiApiKey] = useState(false);
   const [showEmbeddingApiKey, setShowEmbeddingApiKey] = useState(false);
   const [showCrmApiKey, setShowCrmApiKey] = useState(false);
@@ -259,7 +256,7 @@ export default function SettingsPage() {
       : "https://yourdomain.com";
   const whatsappWebhookUrl = useMemo(
     () => `${origin}/api/webhooks/whatsapp`,
-    [origin]
+    [origin],
   );
   const chatModelFingerprint = useMemo(
     () =>
@@ -269,7 +266,12 @@ export default function SettingsPage() {
         hasStoredKey: aiForm.hasApiKey,
         hasGitHubConnection: aiForm.hasGitHubConnection,
       }),
-    [aiForm.apiKey, aiForm.hasApiKey, aiForm.hasGitHubConnection, aiForm.provider]
+    [
+      aiForm.apiKey,
+      aiForm.hasApiKey,
+      aiForm.hasGitHubConnection,
+      aiForm.provider,
+    ],
   );
   const embeddingModelFingerprint = useMemo(
     () =>
@@ -284,14 +286,14 @@ export default function SettingsPage() {
       aiForm.embeddingProvider,
       aiForm.hasEmbeddingApiKey,
       aiForm.hasGitHubConnection,
-    ]
+    ],
   );
   const canFetchChatModels = useMemo(
     () =>
       Boolean(
         aiForm.apiKey.trim() ||
-          (aiForm.provider === "GITHUB" && aiForm.hasGitHubConnection) ||
-          (aiForm.provider === savedAiProvider && aiForm.hasApiKey)
+        (aiForm.provider === "GITHUB" && aiForm.hasGitHubConnection) ||
+        (aiForm.provider === savedAiProvider && aiForm.hasApiKey),
       ),
     [
       aiForm.apiKey,
@@ -299,17 +301,17 @@ export default function SettingsPage() {
       aiForm.hasGitHubConnection,
       aiForm.provider,
       savedAiProvider,
-    ]
+    ],
   );
   const canFetchEmbeddingModels = useMemo(
     () =>
       Boolean(
         aiForm.embeddingApiKey.trim() ||
-          (aiForm.embeddingProvider === aiForm.provider &&
-            (aiForm.apiKey.trim() ||
-              (aiForm.provider === savedAiProvider && aiForm.hasApiKey))) ||
-          (aiForm.embeddingProvider === savedEmbeddingProvider &&
-            aiForm.hasEmbeddingApiKey)
+        (aiForm.embeddingProvider === aiForm.provider &&
+          (aiForm.apiKey.trim() ||
+            (aiForm.provider === savedAiProvider && aiForm.hasApiKey))) ||
+        (aiForm.embeddingProvider === savedEmbeddingProvider &&
+          aiForm.hasEmbeddingApiKey),
       ),
     [
       aiForm.embeddingApiKey,
@@ -320,7 +322,7 @@ export default function SettingsPage() {
       aiForm.hasEmbeddingApiKey,
       savedAiProvider,
       savedEmbeddingProvider,
-    ]
+    ],
   );
   const effectiveChatModelOptions = useMemo(
     () =>
@@ -329,7 +331,7 @@ export default function SettingsPage() {
         aiForm.model,
         canFetchChatModels
           ? "Fetch models to choose"
-          : "Paste or connect credentials first"
+          : "Paste or connect credentials first",
       ),
     [
       aiForm.model,
@@ -337,7 +339,7 @@ export default function SettingsPage() {
       chatModelFingerprint,
       chatModelOptions,
       chatModelsLoadedFor,
-    ]
+    ],
   );
   const effectiveEmbeddingModelOptions = useMemo(
     () =>
@@ -348,7 +350,7 @@ export default function SettingsPage() {
         aiForm.embeddingModel,
         canFetchEmbeddingModels
           ? "Fetch embedding models to choose"
-          : "Paste or connect credentials first"
+          : "Paste or connect credentials first",
       ),
     [
       aiForm.embeddingModel,
@@ -356,7 +358,7 @@ export default function SettingsPage() {
       embeddingModelFingerprint,
       embeddingModelOptions,
       embeddingModelsLoadedFor,
-    ]
+    ],
   );
   const metaPhoneNumberOptions = useMemo(
     () =>
@@ -368,9 +370,9 @@ export default function SettingsPage() {
             label: buildMetaPhoneNumberLabel(phoneNumber),
           })),
         ],
-        whatsappForm.phoneNumberId
+        whatsappForm.phoneNumberId,
       ),
-    [metaPhoneNumbers, whatsappForm.phoneNumberId]
+    [metaPhoneNumbers, whatsappForm.phoneNumberId],
   );
   const metaTemplateOptions = useMemo(
     () => [
@@ -385,20 +387,21 @@ export default function SettingsPage() {
         label: buildMetaTemplateLabel(template),
       })),
     ],
-    [metaTemplates]
+    [metaTemplates],
   );
   const selectedMetaPhoneNumber = useMemo(
     () =>
       metaPhoneNumbers.find(
-        (phoneNumber) => phoneNumber.id === whatsappForm.phoneNumberId
+        (phoneNumber) => phoneNumber.id === whatsappForm.phoneNumberId,
       ) || null,
-    [metaPhoneNumbers, whatsappForm.phoneNumberId]
+    [metaPhoneNumbers, whatsappForm.phoneNumberId],
   );
   const selectedMetaTemplate = useMemo(
     () =>
-      metaTemplates.find((template) => template.id === selectedMetaTemplateId) ||
-      null,
-    [metaTemplates, selectedMetaTemplateId]
+      metaTemplates.find(
+        (template) => template.id === selectedMetaTemplateId,
+      ) || null,
+    [metaTemplates, selectedMetaTemplateId],
   );
 
   const loadPageData = useCallback(async () => {
@@ -412,11 +415,11 @@ export default function SettingsPage() {
       const [settings, crm] = await Promise.all([
         readJsonResponse<SettingsResponse>(
           settingsResponse,
-          "Failed to load settings"
+          "Failed to load settings",
         ),
         readJsonResponse<CrmConfigResponse>(
           crmResponse,
-          "Failed to load CRM settings"
+          "Failed to load CRM settings",
         ),
       ]);
 
@@ -429,13 +432,18 @@ export default function SettingsPage() {
         offerSummary: settings.businessProfile?.offerSummary || "",
         valueProposition: settings.businessProfile?.valueProposition || "",
         toneGuidelines: settings.businessProfile?.toneGuidelines || "",
-        bookingInstructions: settings.businessProfile?.bookingInstructions || "",
+        bookingInstructions:
+          settings.businessProfile?.bookingInstructions || "",
         escalationInstructions:
           settings.businessProfile?.escalationInstructions || "",
-        prohibitedClaims: Array.isArray(settings.businessProfile?.prohibitedClaims)
+        prohibitedClaims: Array.isArray(
+          settings.businessProfile?.prohibitedClaims,
+        )
           ? settings.businessProfile.prohibitedClaims.join("\n")
           : "",
-        supportedLanguages: Array.isArray(settings.businessProfile?.supportedLanguages)
+        supportedLanguages: Array.isArray(
+          settings.businessProfile?.supportedLanguages,
+        )
           ? settings.businessProfile.supportedLanguages.join(", ")
           : "",
         timezone: settings.businessProfile?.timezone || "",
@@ -462,12 +470,11 @@ export default function SettingsPage() {
         apiKey: "",
         model: normalizeChatModelForProvider(
           getNormalizedChatProvider(settings.ai?.provider || "OPENAI"),
-          settings.ai?.model
+          settings.ai?.model,
         ),
         embeddingProvider: settings.ai?.embeddingProvider || "OPENAI",
         embeddingApiKey: "",
-        embeddingModel:
-          settings.ai?.embeddingModel || "text-embedding-3-small",
+        embeddingModel: settings.ai?.embeddingModel || "text-embedding-3-small",
         chatSystemPrompt: settings.ai?.chatSystemPrompt || "",
         followUpPrompt: settings.ai?.followUpPrompt || "",
         hasApiKey: !!settings.ai?.hasApiKey,
@@ -522,7 +529,9 @@ export default function SettingsPage() {
       }
     } catch (loadError) {
       setPageError(
-        loadError instanceof Error ? loadError.message : "Failed to load settings"
+        loadError instanceof Error
+          ? loadError.message
+          : "Failed to load settings",
       );
     } finally {
       setLoading(false);
@@ -543,13 +552,13 @@ export default function SettingsPage() {
         setGitHubDeviceFlow(null);
         await loadPageData();
         toast.success(
-          result.message || "GitHub connection removed from this workspace."
+          result.message || "GitHub connection removed from this workspace.",
         );
       } catch (error) {
         toast.error(
           error instanceof Error
             ? error.message
-            : "GitHub connection could not be removed."
+            : "GitHub connection could not be removed.",
         );
       } finally {
         setGithubDisconnectLoading(false);
@@ -608,7 +617,9 @@ export default function SettingsPage() {
       setMetaLoading(true);
       setMetaError("");
       try {
-        const shouldUseDraftCredentials = Boolean(whatsappForm.accessToken.trim());
+        const shouldUseDraftCredentials = Boolean(
+          whatsappForm.accessToken.trim(),
+        );
         const response = await fetch("/api/integrations/whatsapp/metadata", {
           method: shouldUseDraftCredentials ? "POST" : "GET",
           headers: shouldUseDraftCredentials
@@ -636,7 +647,10 @@ export default function SettingsPage() {
         setMetaPhoneNumbers(nextPhoneNumbers);
         setMetaTemplates(nextTemplates);
         setSelectedMetaTemplateId((current) => {
-          if (current && nextTemplates.some((template) => template.id === current)) {
+          if (
+            current &&
+            nextTemplates.some((template) => template.id === current)
+          ) {
             return current;
           }
           return nextTemplates[0]?.id || "";
@@ -645,7 +659,7 @@ export default function SettingsPage() {
           const matchingPhoneNumber = nextPhoneNumbers.find(
             (phoneNumber) =>
               phoneNumber.id ===
-              (current.phoneNumberId || result.currentPhoneNumberId || "")
+              (current.phoneNumberId || result.currentPhoneNumberId || ""),
           );
 
           return {
@@ -660,7 +674,9 @@ export default function SettingsPage() {
         setMetaLoadedOnce(true);
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to load Meta metadata";
+          error instanceof Error
+            ? error.message
+            : "Failed to load Meta metadata";
         setMetaError(message);
         setMetaLoadedOnce(true);
         if (!silent) {
@@ -670,10 +686,7 @@ export default function SettingsPage() {
         setMetaLoading(false);
       }
     },
-    [
-      whatsappForm.accessToken,
-      whatsappForm.businessAccountId,
-    ]
+    [whatsappForm.accessToken, whatsappForm.businessAccountId],
   );
 
   useEffect(() => {
@@ -713,14 +726,13 @@ export default function SettingsPage() {
         });
         const result = await readJsonResponse<AIModelMetadataResponse>(
           response,
-          "Failed to load available chat models"
+          "Failed to load available chat models",
         );
 
         const nextOptions = Array.isArray(result.models)
           ? result.models
-              .filter(
-                (model): model is AIModelCatalogItem =>
-                  Boolean(model?.id?.trim() && model?.label?.trim())
+              .filter((model): model is AIModelCatalogItem =>
+                Boolean(model?.id?.trim() && model?.label?.trim()),
               )
               .map((model) => ({
                 value: model.id,
@@ -735,7 +747,7 @@ export default function SettingsPage() {
           setAiForm((current) =>
             current.model.trim()
               ? current
-              : { ...current, model: nextOptions[0]!.value }
+              : { ...current, model: nextOptions[0]!.value },
           );
         }
       } catch (error) {
@@ -752,7 +764,7 @@ export default function SettingsPage() {
         setChatModelsLoading(false);
       }
     },
-    [aiForm.apiKey, aiForm.model, aiForm.provider, chatModelFingerprint]
+    [aiForm.apiKey, aiForm.model, aiForm.provider, chatModelFingerprint],
   );
 
   const loadEmbeddingModels = useCallback(
@@ -774,14 +786,13 @@ export default function SettingsPage() {
         });
         const result = await readJsonResponse<AIModelMetadataResponse>(
           response,
-          "Failed to load available embedding models"
+          "Failed to load available embedding models",
         );
 
         const nextOptions = Array.isArray(result.models)
           ? result.models
-              .filter(
-                (model): model is AIModelCatalogItem =>
-                  Boolean(model?.id?.trim() && model?.label?.trim())
+              .filter((model): model is AIModelCatalogItem =>
+                Boolean(model?.id?.trim() && model?.label?.trim()),
               )
               .map((model) => ({
                 value: model.id,
@@ -796,7 +807,7 @@ export default function SettingsPage() {
           setAiForm((current) =>
             current.embeddingModel.trim()
               ? current
-              : { ...current, embeddingModel: nextOptions[0]!.value }
+              : { ...current, embeddingModel: nextOptions[0]!.value },
           );
         }
       } catch (error) {
@@ -820,7 +831,7 @@ export default function SettingsPage() {
       aiForm.embeddingProvider,
       aiForm.provider,
       embeddingModelFingerprint,
-    ]
+    ],
   );
 
   const handleGitHubConnect = useCallback(() => {
@@ -845,14 +856,18 @@ export default function SettingsPage() {
           status: "waiting",
           message: "Waiting for GitHub authorization to complete.",
         });
-        void navigator.clipboard.writeText(result.userCode).catch(() => undefined);
+        void navigator.clipboard
+          .writeText(result.userCode)
+          .catch(() => undefined);
         window.open(result.verificationUri, "_blank", "noopener,noreferrer");
-        toast.success("GitHub device login started. The one-time code was copied.");
+        toast.success(
+          "GitHub device login started. The one-time code was copied.",
+        );
       } catch (error) {
         toast.error(
           error instanceof Error
             ? error.message
-            : "GitHub device login could not be started."
+            : "GitHub device login could not be started.",
         );
       } finally {
         setGithubConnectLoading(false);
@@ -875,93 +890,106 @@ export default function SettingsPage() {
               message:
                 "GitHub device login expired before it completed. Start it again.",
             }
-          : current
+          : current,
       );
       return;
     }
 
-    const timeoutId = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const response = await fetch("/api/integrations/github/device/poll", {
-            method: "POST",
-          });
-          const result = await response.json();
+    const timeoutId = window.setTimeout(
+      () => {
+        void (async () => {
+          try {
+            const response = await fetch(
+              "/api/integrations/github/device/poll",
+              {
+                method: "POST",
+              },
+            );
+            const result = await response.json();
 
-          if (!response.ok) {
+            if (!response.ok) {
+              throw new Error(
+                typeof result?.error === "string"
+                  ? result.error
+                  : "GitHub device login could not be completed.",
+              );
+            }
+
+            if (result?.status === "pending") {
+              setGitHubDeviceFlow((current) =>
+                current
+                  ? {
+                      ...current,
+                      retryAfterSeconds:
+                        typeof result.retryAfterSeconds === "number"
+                          ? result.retryAfterSeconds
+                          : current.retryAfterSeconds,
+                      message:
+                        typeof result.message === "string"
+                          ? result.message
+                          : current.message,
+                    }
+                  : current,
+              );
+              return;
+            }
+
+            if (result?.status === "connected") {
+              setGitHubDeviceFlow((current) =>
+                current
+                  ? {
+                      ...current,
+                      status: "connected",
+                      message:
+                        typeof result.message === "string"
+                          ? result.message
+                          : "GitHub connected.",
+                    }
+                  : current,
+              );
+              await loadPageData();
+              toast.success(
+                typeof result.message === "string"
+                  ? result.message
+                  : "GitHub connected.",
+              );
+              return;
+            }
+
             throw new Error(
-              typeof result?.error === "string"
-                ? result.error
-                : "GitHub device login could not be completed."
+              "GitHub device login returned an unexpected response.",
             );
-          }
-
-          if (result?.status === "pending") {
+          } catch (error) {
+            const message =
+              error instanceof Error
+                ? error.message
+                : "GitHub device login could not be completed.";
             setGitHubDeviceFlow((current) =>
               current
                 ? {
                     ...current,
-                    retryAfterSeconds:
-                      typeof result.retryAfterSeconds === "number"
-                        ? result.retryAfterSeconds
-                        : current.retryAfterSeconds,
-                    message:
-                      typeof result.message === "string"
-                        ? result.message
-                        : current.message,
+                    status: "error",
+                    message,
                   }
-                : current
+                : current,
             );
-            return;
+            toast.error(message);
           }
-
-          if (result?.status === "connected") {
-            setGitHubDeviceFlow((current) =>
-              current
-                ? {
-                    ...current,
-                    status: "connected",
-                    message:
-                      typeof result.message === "string"
-                        ? result.message
-                        : "GitHub connected.",
-                  }
-                : current
-            );
-            await loadPageData();
-            toast.success(
-              typeof result.message === "string"
-                ? result.message
-                : "GitHub connected."
-            );
-            return;
-          }
-
-          throw new Error("GitHub device login returned an unexpected response.");
-        } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "GitHub device login could not be completed.";
-          setGitHubDeviceFlow((current) =>
-            current
-              ? {
-                  ...current,
-                  status: "error",
-                  message,
-                }
-              : current
-          );
-          toast.error(message);
-        }
-      })();
-    }, Math.max(1, githubDeviceFlow.retryAfterSeconds) * 1000);
+        })();
+      },
+      Math.max(1, githubDeviceFlow.retryAfterSeconds) * 1000,
+    );
 
     return () => window.clearTimeout(timeoutId);
   }, [githubDeviceFlow, loadPageData]);
 
   useEffect(() => {
-    if (activeTab !== "ai" || loading || chatModelsLoading || !canFetchChatModels) {
+    if (
+      activeTab !== "ai" ||
+      loading ||
+      chatModelsLoading ||
+      !canFetchChatModels
+    ) {
       return;
     }
 
@@ -1018,7 +1046,9 @@ export default function SettingsPage() {
         bookingInstructions: businessProfile.bookingInstructions,
         escalationInstructions: businessProfile.escalationInstructions,
         prohibitedClaims: parseLines(businessProfile.prohibitedClaims),
-        supportedLanguages: parseDelimitedList(businessProfile.supportedLanguages),
+        supportedLanguages: parseDelimitedList(
+          businessProfile.supportedLanguages,
+        ),
         timezone: businessProfile.timezone,
       },
     });
@@ -1035,8 +1065,10 @@ export default function SettingsPage() {
       accessToken: "",
       verifyToken: "",
       webhookSecret: "",
-      hasAccessToken: current.hasAccessToken || Boolean(current.accessToken.trim()),
-      hasVerifyToken: current.hasVerifyToken || Boolean(current.verifyToken.trim()),
+      hasAccessToken:
+        current.hasAccessToken || Boolean(current.accessToken.trim()),
+      hasVerifyToken:
+        current.hasVerifyToken || Boolean(current.verifyToken.trim()),
       hasWebhookSecret:
         current.hasWebhookSecret || Boolean(current.webhookSecret.trim()),
     }));
@@ -1063,25 +1095,27 @@ export default function SettingsPage() {
             ? current.hasGitHubConnection || Boolean(current.apiKey.trim())
             : current.hasApiKey || Boolean(current.apiKey.trim()),
         hasEmbeddingApiKey:
-          current.hasEmbeddingApiKey ||
-          Boolean(current.embeddingApiKey.trim()),
+          current.hasEmbeddingApiKey || Boolean(current.embeddingApiKey.trim()),
       }));
       setSavedAiProvider(aiForm.provider);
       setSavedEmbeddingProvider(aiForm.embeddingProvider);
       setSavedAiHasCredential(
         aiForm.provider === "GITHUB"
           ? aiForm.hasGitHubConnection || Boolean(aiForm.apiKey.trim())
-          : aiForm.hasApiKey || Boolean(aiForm.apiKey.trim())
+          : aiForm.hasApiKey || Boolean(aiForm.apiKey.trim()),
       );
       setSavedEmbeddingHasCredential(
-        aiForm.hasEmbeddingApiKey || Boolean(aiForm.embeddingApiKey.trim())
+        aiForm.hasEmbeddingApiKey || Boolean(aiForm.embeddingApiKey.trim()),
       );
       setChatModelsLoadedFor("");
       setEmbeddingModelsLoadedFor("");
     }
   }
 
-  async function saveSettingsSection(section: string, payload: Record<string, unknown>) {
+  async function saveSettingsSection(
+    section: string,
+    payload: Record<string, unknown>,
+  ) {
     setSaving(section);
     try {
       const response = await fetch("/api/settings", {
@@ -1089,10 +1123,10 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ section, ...payload }),
       });
-      const result = await readJsonResponse<{ warning?: string; message?: string }>(
-        response,
-        "Failed to save settings"
-      );
+      const result = await readJsonResponse<{
+        warning?: string;
+        message?: string;
+      }>(response, "Failed to save settings");
 
       if (result.warning) {
         toast.warning(result.warning);
@@ -1129,7 +1163,9 @@ export default function SettingsPage() {
       }));
       toast.success("CRM settings saved");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save CRM");
+      toast.error(
+        error instanceof Error ? error.message : "Failed to save CRM",
+      );
     } finally {
       setSaving(null);
     }
@@ -1184,15 +1220,18 @@ export default function SettingsPage() {
         }),
       });
 
-      const result = await readJsonResponse<{ nextWorkspaceId?: string | null }>(
-        response,
-        "Failed to delete workspace"
-      );
+      const result = await readJsonResponse<{
+        nextWorkspaceId?: string | null;
+      }>(response, "Failed to delete workspace");
 
       toast.success("Workspace deleted");
-      window.location.href = result.nextWorkspaceId ? "/dashboard" : "/admin/customers";
+      window.location.href = result.nextWorkspaceId
+        ? "/dashboard"
+        : "/admin/customers";
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to delete workspace");
+      toast.error(
+        error instanceof Error ? error.message : "Failed to delete workspace",
+      );
       setDeletingWorkspace(false);
     }
   }
@@ -1270,7 +1309,7 @@ export default function SettingsPage() {
             toast.error(
               error instanceof Error
                 ? error.message
-                : "Failed to complete WhatsApp signup"
+                : "Failed to complete WhatsApp signup",
             );
           } finally {
             setEmbeddedSignupLoading(false);
@@ -1285,7 +1324,7 @@ export default function SettingsPage() {
             featureType: "",
             sessionInfoVersion: "3",
           },
-        }
+        },
       );
     } catch {
       toast.error("Failed to start WhatsApp Embedded Signup");
@@ -1304,7 +1343,8 @@ export default function SettingsPage() {
           <div>
             <h1 className="text-2xl font-bold">Settings</h1>
             <p className="text-sm text-muted-foreground">
-              Configure the internal orchestration tool for WhatsApp, Vapi, AI prompts, and CRM sync.
+              Configure the internal orchestration tool for WhatsApp, Vapi, AI
+              prompts, and CRM sync.
             </p>
           </div>
           <button
@@ -1326,66 +1366,68 @@ export default function SettingsPage() {
 
   const workspaceReady = Boolean(
     workspaceName.trim() &&
-      businessProfile.businessType.trim() &&
-      businessProfile.timezone.trim()
+    businessProfile.businessType.trim() &&
+    businessProfile.timezone.trim(),
   );
   const workspaceCanSave = Boolean(workspaceName.trim());
   const whatsappHasAccessToken = Boolean(
-    whatsappForm.hasAccessToken || whatsappForm.accessToken.trim()
+    whatsappForm.hasAccessToken || whatsappForm.accessToken.trim(),
   );
   const whatsappHasVerification = Boolean(
     whatsappForm.embeddedSignupCompleted ||
-      whatsappForm.hasVerifyToken ||
-      whatsappForm.verifyToken.trim()
+    whatsappForm.hasVerifyToken ||
+    whatsappForm.verifyToken.trim(),
   );
   const whatsappHasWebhookSecret = Boolean(
-    whatsappForm.hasWebhookSecret || whatsappForm.webhookSecret.trim()
+    whatsappForm.hasWebhookSecret || whatsappForm.webhookSecret.trim(),
   );
   const whatsappReady = Boolean(
     !whatsappForm.isActive ||
-      (whatsappHasAccessToken &&
-        whatsappHasWebhookSecret &&
-        whatsappForm.phoneNumberId.trim() &&
-        whatsappForm.businessAccountId.trim() &&
-        whatsappHasVerification)
+    (whatsappHasAccessToken &&
+      whatsappHasWebhookSecret &&
+      whatsappForm.phoneNumberId.trim() &&
+      whatsappForm.businessAccountId.trim() &&
+      whatsappHasVerification),
   );
   const whatsappCanSave = Boolean(
     !whatsappForm.isActive ||
-      (whatsappHasAccessToken &&
-        whatsappHasWebhookSecret &&
-        whatsappForm.phoneNumberId.trim() &&
-        whatsappForm.businessAccountId.trim() &&
-        whatsappHasVerification)
+    (whatsappHasAccessToken &&
+      whatsappHasWebhookSecret &&
+      whatsappForm.phoneNumberId.trim() &&
+      whatsappForm.businessAccountId.trim() &&
+      whatsappHasVerification),
   );
   const aiReady = Boolean(
     aiForm.provider &&
-      aiForm.model &&
-      (aiForm.hasApiKey || aiForm.apiKey.trim()) &&
-      aiForm.embeddingProvider &&
-      aiForm.embeddingModel &&
-      (aiForm.hasEmbeddingApiKey ||
-        aiForm.embeddingApiKey.trim() ||
-        (aiForm.embeddingProvider === aiForm.provider &&
-          (aiForm.hasApiKey || aiForm.apiKey.trim())))
+    aiForm.model &&
+    (aiForm.hasApiKey || aiForm.apiKey.trim()) &&
+    aiForm.embeddingProvider &&
+    aiForm.embeddingModel &&
+    (aiForm.hasEmbeddingApiKey ||
+      aiForm.embeddingApiKey.trim() ||
+      (aiForm.embeddingProvider === aiForm.provider &&
+        (aiForm.hasApiKey || aiForm.apiKey.trim()))),
   );
   const aiCanSave = aiReady;
   const crmReady = Boolean(
     !crmForm.isActive ||
-      (crmForm.provider.trim() &&
-        (crmForm.apiKey.trim() ||
-          crmForm.accessToken.trim() ||
-          crmForm.hasApiKey ||
-          crmForm.hasAccessToken))
+    (crmForm.provider.trim() &&
+      (crmForm.apiKey.trim() ||
+        crmForm.accessToken.trim() ||
+        crmForm.hasApiKey ||
+        crmForm.hasAccessToken)),
   );
   const crmCanSave = Boolean(
     !crmForm.isActive ||
-      (crmForm.provider.trim() &&
-        (crmForm.apiKey.trim() ||
-          crmForm.accessToken.trim() ||
-          crmForm.hasApiKey ||
-          crmForm.hasAccessToken))
+    (crmForm.provider.trim() &&
+      (crmForm.apiKey.trim() ||
+        crmForm.accessToken.trim() ||
+        crmForm.hasApiKey ||
+        crmForm.hasAccessToken)),
   );
-  const crmCanTest = Boolean(crmForm.provider.trim() && (crmForm.apiKey.trim() || crmForm.hasApiKey));
+  const crmCanTest = Boolean(
+    crmForm.provider.trim() && (crmForm.apiKey.trim() || crmForm.hasApiKey),
+  );
 
   return (
     <div className="space-y-6">
@@ -1393,7 +1435,8 @@ export default function SettingsPage() {
         <div>
           <h1 className="text-2xl font-bold">Settings</h1>
           <p className="text-sm text-muted-foreground">
-            Configure the internal orchestration tool for WhatsApp, Vapi, AI prompts, and CRM sync.
+            Configure the internal orchestration tool for WhatsApp, Vapi, AI
+            prompts, and CRM sync.
           </p>
         </div>
         <button
@@ -1476,7 +1519,9 @@ export default function SettingsPage() {
           <div className="space-y-5">
             {!workspaceReady ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                Complete the workspace name, business type, and timezone so the chat, follow-up, and Vapi layers all receive stable business context.
+                Complete the workspace name, business type, and timezone so the
+                chat, follow-up, and Vapi layers all receive stable business
+                context.
               </div>
             ) : null}
 
@@ -1510,7 +1555,10 @@ export default function SettingsPage() {
                 label="Business Type"
                 value={businessProfile.businessType}
                 onChange={(value) =>
-                  setBusinessProfile((current) => ({ ...current, businessType: value }))
+                  setBusinessProfile((current) => ({
+                    ...current,
+                    businessType: value,
+                  }))
                 }
               />
               <SelectField
@@ -1518,10 +1566,13 @@ export default function SettingsPage() {
                 value={businessProfile.timezone}
                 options={mergeCurrentOption(
                   WORKSPACE_TIMEZONE_OPTIONS,
-                  businessProfile.timezone
+                  businessProfile.timezone,
                 )}
                 onChange={(value) =>
-                  setBusinessProfile((current) => ({ ...current, timezone: value }))
+                  setBusinessProfile((current) => ({
+                    ...current,
+                    timezone: value,
+                  }))
                 }
               />
             </div>
@@ -1531,7 +1582,10 @@ export default function SettingsPage() {
               value={businessProfile.targetAudience}
               rows={3}
               onChange={(value) =>
-                setBusinessProfile((current) => ({ ...current, targetAudience: value }))
+                setBusinessProfile((current) => ({
+                  ...current,
+                  targetAudience: value,
+                }))
               }
               placeholder="Who the ideal customer is, what role they have, and what they care about."
             />
@@ -1541,7 +1595,10 @@ export default function SettingsPage() {
               value={businessProfile.offerSummary}
               rows={3}
               onChange={(value) =>
-                setBusinessProfile((current) => ({ ...current, offerSummary: value }))
+                setBusinessProfile((current) => ({
+                  ...current,
+                  offerSummary: value,
+                }))
               }
               placeholder="What products or services are being offered."
             />
@@ -1551,7 +1608,10 @@ export default function SettingsPage() {
               value={businessProfile.valueProposition}
               rows={3}
               onChange={(value) =>
-                setBusinessProfile((current) => ({ ...current, valueProposition: value }))
+                setBusinessProfile((current) => ({
+                  ...current,
+                  valueProposition: value,
+                }))
               }
               placeholder="Why customers choose this business and what outcomes it delivers."
             />
@@ -1561,7 +1621,10 @@ export default function SettingsPage() {
               value={businessProfile.toneGuidelines}
               rows={3}
               onChange={(value) =>
-                setBusinessProfile((current) => ({ ...current, toneGuidelines: value }))
+                setBusinessProfile((current) => ({
+                  ...current,
+                  toneGuidelines: value,
+                }))
               }
               placeholder="How the agents should sound in chat, follow-up, and calls."
             />
@@ -1640,12 +1703,15 @@ export default function SettingsPage() {
                   <div>
                     <h3 className="font-semibold">Delete Workspace</h3>
                     <p className="text-sm text-muted-foreground">
-                      This removes leads, conversations, bookings, sequences, knowledge bases, and integration settings.
+                      This removes leads, conversations, bookings, sequences,
+                      knowledge bases, and integration settings.
                     </p>
                   </div>
                   <input
                     value={deleteConfirmation}
-                    onChange={(event) => setDeleteConfirmation(event.target.value)}
+                    onChange={(event) =>
+                      setDeleteConfirmation(event.target.value)
+                    }
                     placeholder='Type "DELETE WORKSPACE"'
                     className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
                   />
@@ -1676,7 +1742,8 @@ export default function SettingsPage() {
                   <h3 className="font-semibold">WhatsApp Configuration</h3>
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Connect the client WhatsApp number and enable the AI chatbot channel.
+                  Connect the client WhatsApp number and enable the AI chatbot
+                  channel.
                 </p>
               </div>
               <button
@@ -1695,7 +1762,9 @@ export default function SettingsPage() {
 
             {whatsappForm.isActive && !whatsappReady ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                Finish the phone number ID, WhatsApp Business Account ID, access token, webhook secret, and verification setup before leaving this channel active.
+                Finish the phone number ID, WhatsApp Business Account ID, access
+                token, webhook secret, and verification setup before leaving
+                this channel active.
               </div>
             ) : null}
 
@@ -1704,7 +1773,10 @@ export default function SettingsPage() {
                 label="Phone Number ID"
                 value={whatsappForm.phoneNumberId}
                 onChange={(value) =>
-                  setWhatsappForm((current) => ({ ...current, phoneNumberId: value }))
+                  setWhatsappForm((current) => ({
+                    ...current,
+                    phoneNumberId: value,
+                  }))
                 }
               />
               <Field
@@ -1787,13 +1859,15 @@ export default function SettingsPage() {
                 <div>
                   <h4 className="font-medium">Meta Discovery</h4>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Pull phone numbers and approved templates from Meta, then select
-                    them here instead of copying IDs by hand.
+                    Pull phone numbers and approved templates from Meta, then
+                    select them here instead of copying IDs by hand.
                   </p>
                 </div>
                 <button
                   onClick={() => void loadWhatsAppMetadata()}
-                  disabled={metaLoading || !whatsappForm.businessAccountId.trim()}
+                  disabled={
+                    metaLoading || !whatsappForm.businessAccountId.trim()
+                  }
                   className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
                 >
                   {metaLoading ? (
@@ -1812,7 +1886,7 @@ export default function SettingsPage() {
                   options={metaPhoneNumberOptions}
                   onChange={(value) => {
                     const phoneNumber = metaPhoneNumbers.find(
-                      (item) => item.id === value
+                      (item) => item.id === value,
                     );
                     setWhatsappForm((current) => ({
                       ...current,
@@ -1841,11 +1915,13 @@ export default function SettingsPage() {
                     {selectedMetaPhoneNumber.displayPhoneNumber}
                   </p>
                   <p className="mt-1 text-muted-foreground">
-                    Verified name: {selectedMetaPhoneNumber.verifiedName || "Not available"}
+                    Verified name:{" "}
+                    {selectedMetaPhoneNumber.verifiedName || "Not available"}
                   </p>
                   <p className="text-muted-foreground">
-                    Quality: {selectedMetaPhoneNumber.qualityRating || "Unknown"} | Status:{" "}
-                    {selectedMetaPhoneNumber.status || "Unknown"}
+                    Quality:{" "}
+                    {selectedMetaPhoneNumber.qualityRating || "Unknown"} |
+                    Status: {selectedMetaPhoneNumber.status || "Unknown"}
                   </p>
                 </div>
               ) : null}
@@ -1853,7 +1929,9 @@ export default function SettingsPage() {
               {selectedMetaTemplate ? (
                 <div className="space-y-3 rounded-xl bg-accent/50 p-4 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{selectedMetaTemplate.name}</span>
+                    <span className="font-medium">
+                      {selectedMetaTemplate.name}
+                    </span>
                     <span className="rounded-full bg-background px-2 py-1 text-xs">
                       {selectedMetaTemplate.status || "Unknown status"}
                     </span>
@@ -1986,21 +2064,32 @@ export default function SettingsPage() {
               <h3 className="font-semibold">AI Agent Setup</h3>
             </div>
             <p className="text-sm text-muted-foreground">
-              Set one instruction for live WhatsApp replies and one for automated follow-ups. Business profile, lead context, memory, knowledge-base matches, and tool rules are attached automatically by the app.
+              Set one instruction for live WhatsApp replies and one for
+              automated follow-ups. Business profile, lead context, memory,
+              knowledge-base matches, and tool rules are attached automatically
+              by the app.
             </p>
 
             {!aiReady ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                Choose the provider and model, then save a primary LLM API key before relying on the WhatsApp AI flows.
+                Choose the provider and model, then save a primary LLM API key
+                before relying on the WhatsApp AI flows.
               </div>
             ) : null}
 
             <div className="rounded-2xl border bg-card/60 p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div>
-                  <h4 className="text-sm font-semibold">GitHub Copilot Sign In</h4>
+                  <h4 className="text-sm font-semibold">
+                    GitHub Copilot Sign In
+                  </h4>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Connect GitHub Copilot the same simple way OpenClaw does: start the device login, copy the short one-time code, open GitHub, paste it, and approve the account you want to use for this workspace. This connection is used for the GitHub Copilot provider. GitHub Models stays a separate API-key provider.
+                    Connect GitHub Copilot the same simple way OpenClaw does:
+                    start the device login, copy the short one-time code, open
+                    GitHub, paste it, and approve the account you want to use
+                    for this workspace. This connection is used for the GitHub
+                    Copilot provider. GitHub Models stays a separate API-key
+                    provider.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -2066,7 +2155,7 @@ export default function SettingsPage() {
                   <p className="mt-1 text-sm font-medium">
                     {aiForm.githubModelsTokenExpiresAt
                       ? `Expires ${formatDateTimeLabel(
-                          aiForm.githubModelsTokenExpiresAt
+                          aiForm.githubModelsTokenExpiresAt,
                         )}`
                       : aiForm.hasGitHubConnection
                         ? "Managed by the saved GitHub connection"
@@ -2081,7 +2170,10 @@ export default function SettingsPage() {
                     Device login
                   </p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    This is the direct GitHub Copilot device-code login flow. Each workspace admin can connect their own GitHub account here, and the resulting token is stored for this workspace instead of relying on deployment env vars.
+                    This is the direct GitHub Copilot device-code login flow.
+                    Each workspace admin can connect their own GitHub account
+                    here, and the resulting token is stored for this workspace
+                    instead of relying on deployment env vars.
                   </p>
                   <div className="mt-3 space-y-3">
                     {githubDeviceFlow ? (
@@ -2097,7 +2189,7 @@ export default function SettingsPage() {
                           helperText={
                             githubDeviceFlow.status === "waiting"
                               ? `Polling automatically until ${formatDateTimeLabel(
-                                  githubDeviceFlow.expiresAt
+                                  githubDeviceFlow.expiresAt,
                                 )}.`
                               : githubDeviceFlow.message
                           }
@@ -2109,7 +2201,7 @@ export default function SettingsPage() {
                               window.open(
                                 githubDeviceFlow.verificationUri,
                                 "_blank",
-                                "noopener,noreferrer"
+                                "noopener,noreferrer",
                               )
                             }
                             className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
@@ -2123,10 +2215,12 @@ export default function SettingsPage() {
                               void navigator.clipboard
                                 .writeText(githubDeviceFlow.userCode)
                                 .then(() =>
-                                  toast.success("GitHub device code copied.")
+                                  toast.success("GitHub device code copied."),
                                 )
                                 .catch(() =>
-                                  toast.error("Failed to copy the GitHub code.")
+                                  toast.error(
+                                    "Failed to copy the GitHub code.",
+                                  ),
                                 )
                             }
                             className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
@@ -2138,7 +2232,8 @@ export default function SettingsPage() {
                       </>
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        No GitHub device login is running right now. Start one above and the app will show the short code here.
+                        No GitHub device login is running right now. Start one
+                        above and the app will show the short code here.
                       </p>
                     )}
                   </div>
@@ -2159,7 +2254,8 @@ export default function SettingsPage() {
                       hasApiKey:
                         value === savedAiProvider
                           ? value === "GITHUB"
-                            ? current.hasGitHubConnection || savedAiHasCredential
+                            ? current.hasGitHubConnection ||
+                              savedAiHasCredential
                             : savedAiHasCredential
                           : value === "GITHUB"
                             ? current.hasGitHubConnection
@@ -2173,7 +2269,8 @@ export default function SettingsPage() {
                   value={aiForm.model}
                   options={effectiveChatModelOptions}
                   disabled={
-                    chatModelsLoading || (!canFetchChatModels && !aiForm.model.trim())
+                    chatModelsLoading ||
+                    (!canFetchChatModels && !aiForm.model.trim())
                   }
                   helperText="Paste or connect the provider credential, then fetch the live model list and choose from it."
                   onChange={(value) =>
@@ -2186,7 +2283,10 @@ export default function SettingsPage() {
                 <SecretField
                   label="LLM API Key"
                   value={aiForm.apiKey}
-                  placeholder={getAiApiKeyPlaceholder(aiForm.provider, aiForm.hasApiKey)}
+                  placeholder={getAiApiKeyPlaceholder(
+                    aiForm.provider,
+                    aiForm.hasApiKey,
+                  )}
                   helperText={getAiApiKeyHelperText(aiForm.provider)}
                   shown={showAiApiKey}
                   onToggle={() => setShowAiApiKey((current) => !current)}
@@ -2210,17 +2310,24 @@ export default function SettingsPage() {
               </div>
 
               {chatModelsError ? (
-                <p className="mt-3 text-sm text-destructive">{chatModelsError}</p>
+                <p className="mt-3 text-sm text-destructive">
+                  {chatModelsError}
+                </p>
               ) : null}
             </div>
 
             <div className="rounded-2xl border bg-card/60 p-4">
               <div className="flex items-center gap-2">
                 <Cpu className="h-4 w-4 text-primary" />
-                <h4 className="text-sm font-semibold">Knowledge Base Embeddings</h4>
+                <h4 className="text-sm font-semibold">
+                  Knowledge Base Embeddings
+                </h4>
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
-                These settings control document indexing and RAG retrieval. Only OpenAI and OpenRouter embeddings are supported here. Changing the embedding provider or model will reindex existing knowledge-base documents for this workspace.
+                These settings control document indexing and RAG retrieval. Only
+                OpenAI and OpenRouter embeddings are supported here. Changing
+                the embedding provider or model will reindex existing
+                knowledge-base documents for this workspace.
               </p>
 
               <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -2270,9 +2377,7 @@ export default function SettingsPage() {
                         : "Enter the OpenAI API key"
                   }
                   shown={showEmbeddingApiKey}
-                  onToggle={() =>
-                    setShowEmbeddingApiKey((current) => !current)
-                  }
+                  onToggle={() => setShowEmbeddingApiKey((current) => !current)}
                   onChange={(value) =>
                     setAiForm((current) => ({
                       ...current,
@@ -2350,7 +2455,8 @@ export default function SettingsPage() {
 
             {crmForm.isActive && !crmReady ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                Add the provider and at least one valid credential before keeping CRM sync active.
+                Add the provider and at least one valid credential before
+                keeping CRM sync active.
               </div>
             ) : null}
 
@@ -2475,7 +2581,9 @@ export default function SettingsPage() {
               {crmTestResult ? (
                 <span
                   className={`text-sm ${
-                    crmTestResult.connected ? "text-emerald-600" : "text-destructive"
+                    crmTestResult.connected
+                      ? "text-emerald-600"
+                      : "text-destructive"
                   }`}
                 >
                   {crmTestResult.connected
@@ -2519,7 +2627,9 @@ function Field({
 }) {
   return (
     <div className="space-y-1">
-      <label className="text-sm font-medium text-muted-foreground">{label}</label>
+      <label className="text-sm font-medium text-muted-foreground">
+        {label}
+      </label>
       <input
         type={type}
         value={value}
@@ -2550,7 +2660,9 @@ function SecretField({
 }) {
   return (
     <div className="space-y-1">
-      <label className="text-sm font-medium text-muted-foreground">{label}</label>
+      <label className="text-sm font-medium text-muted-foreground">
+        {label}
+      </label>
       <div className="relative">
         <input
           type={shown ? "text" : "password"}
@@ -2580,7 +2692,7 @@ function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
   }
 
   if (provider === "GITHUB") {
-    return "Connect GitHub Copilot above, or paste a Copilot-enabled GitHub token";
+    return "Recommended: use device login above. Advanced: paste a Copilot-enabled GitHub token";
   }
 
   if (provider === "GITHUB_MODELS") {
@@ -2614,7 +2726,7 @@ function getNormalizedChatProvider(provider: string): ChatProvider {
 
 function getAiApiKeyHelperText(provider: string) {
   if (provider === "GITHUB") {
-    return "Use the GitHub Copilot login card above, or paste a Copilot-enabled GitHub token here, then fetch the live Copilot model list and choose the model you want.";
+    return "GitHub Copilot is best connected with the device-login card above. Do not paste a GitHub Models API token here; choose GitHub Models as the provider for that.";
   }
 
   if (provider === "GITHUB_MODELS") {
@@ -2659,7 +2771,9 @@ function TextAreaField({
 }) {
   return (
     <div className="space-y-1">
-      <label className="text-sm font-medium text-muted-foreground">{label}</label>
+      <label className="text-sm font-medium text-muted-foreground">
+        {label}
+      </label>
       <textarea
         rows={rows}
         value={value}
@@ -2688,7 +2802,9 @@ function SelectField({
 }) {
   return (
     <div className="space-y-1">
-      <label className="text-sm font-medium text-muted-foreground">{label}</label>
+      <label className="text-sm font-medium text-muted-foreground">
+        {label}
+      </label>
       <select
         value={value}
         disabled={disabled}
@@ -2733,7 +2849,11 @@ function StatusCard({
               : "bg-amber-500/10 text-amber-700"
           }`}
         >
-          {ready ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+          {ready ? (
+            <CheckCircle2 className="h-3.5 w-3.5" />
+          ) : (
+            <AlertTriangle className="h-3.5 w-3.5" />
+          )}
           {ready ? "Ready" : "Needs attention"}
         </span>
       </div>
@@ -2763,7 +2883,9 @@ function RouteBlock({
     <div className="rounded-xl bg-background p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
+          <p className="mb-1 text-xs font-medium text-muted-foreground">
+            {label}
+          </p>
           <code className="block break-all text-[11px]">{value}</code>
           {helperText ? (
             <p className="mt-2 text-xs text-muted-foreground">{helperText}</p>
@@ -2825,7 +2947,7 @@ function buildModelFetchFingerprint(input: {
 function buildLiveModelSelectOptions(
   liveOptions: SelectOption[],
   currentValue: string,
-  emptyLabel: string
+  emptyLabel: string,
 ) {
   const current = currentValue.trim();
   if (!liveOptions.length) {
