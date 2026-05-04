@@ -660,9 +660,22 @@ function buildQualificationTools(
         : "disabled",
       modelCallable: true,
       description:
-        "The WhatsApp agent can inspect the active workspace image catalog before choosing which single image asset should accompany the reply.",
+        "The WhatsApp agent can search the active workspace image catalog by title, description, usage guide, and tags before choosing a visual asset.",
       trigger: "Tool agent function call",
       endpoint: "Internal tool registry -> listWorkspaceAssetCatalog",
+    },
+    {
+      id: "qualification-send-image-tool",
+      name: "sendBusinessImage",
+      kind: "model_callable",
+      availability: architecture.whatsappQualification.allowAssetSelection
+        ? "enabled"
+        : "disabled",
+      modelCallable: true,
+      description:
+        "The WhatsApp agent can stage a selected image asset for WhatsApp delivery, then send a separate confirmation text through replyToLead.",
+      trigger: "Tool agent function call after listBusinessAssets",
+      endpoint: "Internal tool registry -> sendBusinessAssetMessage",
     },
     {
       id: "qualification-booking-tool",
@@ -710,7 +723,7 @@ function buildQualificationTools(
       availability: "enabled",
       modelCallable: true,
       description:
-        "The WhatsApp agent stages the exact outbound reply and optional image asset through this tool before the server sends it.",
+        "The WhatsApp agent stages the exact outbound text reply. If sendBusinessImage was used, this text is sent as a separate confirmation after the image.",
       trigger: "Tool agent function call before finalization",
     },
     {

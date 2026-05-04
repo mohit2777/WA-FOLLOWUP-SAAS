@@ -558,6 +558,7 @@ export async function handleIncomingMessage(data: {
         qualification.assetId &&
         architecture.whatsappQualification.allowAssetSelection
       ) {
+        const assetCaption = readQualificationAssetCaption(qualification);
         await sendBusinessAssetMessage({
           workspaceId,
           leadId,
@@ -565,7 +566,7 @@ export async function handleIncomingMessage(data: {
           assetId: qualification.assetId,
           to: contactPhone,
           client: waClient,
-          caption: qualification.suggestedResponse,
+          caption: assetCaption,
           sendMode: "chatbot_asset",
         });
         logger.info("handleIncomingMessage.assetReplySent", {
@@ -573,6 +574,45 @@ export async function handleIncomingMessage(data: {
           leadId,
           conversationId,
           assetId: qualification.assetId,
+          hasAssetCaption: Boolean(assetCaption),
+          toolAgent: true,
+        });
+
+        const confirmationMsgId = await waClient.sendTextMessage(
+          contactPhone,
+          qualification.suggestedResponse
+        );
+        await prisma.message.create({
+          data: {
+            conversationId,
+            role: "ASSISTANT",
+            content: qualification.suggestedResponse,
+            whatsappMsgId: confirmationMsgId,
+            metadata: {
+              source: "chatbot_asset_confirmation",
+              assetId: qualification.assetId,
+            },
+          },
+        });
+        await createOutboundMessageRecord({
+          workspaceId,
+          leadId,
+          conversationId,
+          externalMessageId: confirmationMsgId,
+          sendMode: "chatbot_asset_confirmation",
+          content: qualification.suggestedResponse,
+          variableData: {
+            assetId: qualification.assetId,
+            pairedMedia: true,
+          },
+        });
+        logger.info("handleIncomingMessage.assetConfirmationTextSent", {
+          workspaceId,
+          leadId,
+          conversationId,
+          outboundMessageId: confirmationMsgId,
+          assetId: qualification.assetId,
+          responseLength: qualification.suggestedResponse.length,
           toolAgent: true,
         });
       } else {
@@ -830,7 +870,7 @@ function buildWhatsAppToolAgentInstruction(input: {
     "- The turn is only complete after you call replyToLead and then finalizeConversationTurn.",
     "- In this tool-agent mode, ignore any older instruction that asks you to answer with raw JSON. Never write JSON as assistant text and never put JSON in replyToLead. Put structured fields only inside finalizeConversationTurn.",
     "- For every inbound message, even a greeting like \"hi\" or \"hello\", stage a useful WhatsApp reply with replyToLead. Never finish silently.",
-    "- If the lead asks a factual business question, use lookupKnowledgeBase before replyToLead. If the lead asks to book, use bookCustomerAppointment when available. If they ask for a person or the situation is risky, use requestHumanHandoff when available.",
+    "- If the lead asks a factual business question, use lookupKnowledgeBase before replyToLead. If the lead asks for an image, logo, brochure, photo, or visual, use listBusinessAssets and sendBusinessImage when available. If the lead asks to book, use bookCustomerAppointment when available. If they ask for a person or the situation is risky, use requestHumanHandoff when available.",
     "- If no specialized tool is needed, still answer naturally with replyToLead and save the state with finalizeConversationTurn.",
     "- Minimize latency: call replyToLead and finalizeConversationTurn together in the same tool-call response whenever you already have the answer. After a retrieval or booking tool returns, batch replyToLead and finalizeConversationTurn together in the next response.",
     "- If a prior tool failed or returned weak context, explain the limitation briefly in the lead-facing reply and ask the best next question.",
@@ -997,18 +1037,19 @@ function buildFallbackQualificationResult(
     ) ||
     "Thanks for your message. Could you share a little more so I can help properly?";
 
-  return {
-    score: parsed?.score ?? 50,
-    status: parsed?.status || "NEEDS_MORE_INFO",
+    return {
+      score: parsed?.score ?? 50,
+      status: parsed?.status || "NEEDS_MORE_INFO",
     reasoning:
       parsed?.reasoning ||
       "Tool agent returned plain text without structured finalization.",
     extractedInfo: parsed?.extractedInfo || {},
     nextAction: parsed?.nextAction || "ASK_MORE",
-    suggestedResponse: response,
-    assetId: parsed?.assetId || null,
-  };
-}
+      suggestedResponse: response,
+      assetId: parsed?.assetId || null,
+      assetCaption: parsed?.assetCaption || null,
+    };
+  }
 
 function buildFailureFallbackQualificationResult(
   contactName?: string,
@@ -1186,6 +1227,14 @@ function findToolResult(
   return match.result as Record<string, any>;
 }
 
+function readQualificationAssetCaption(qualification: QualificationResult) {
+  const value = (qualification as QualificationResult & {
+    assetCaption?: unknown;
+  }).assetCaption;
+
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 function mapQualificationToAutomationStatus(
   qualification: QualificationResult
 ) {
@@ -1239,6 +1288,10 @@ function parseQualificationJsonFromText(text: string) {
       assetId:
         typeof parsed.assetId === "string" && parsed.assetId.trim()
           ? parsed.assetId.trim()
+          : null,
+      assetCaption:
+        typeof parsed.assetCaption === "string" && parsed.assetCaption.trim()
+          ? parsed.assetCaption.trim()
           : null,
     } satisfies QualificationResult;
   } catch {

@@ -26,6 +26,11 @@ export type WhatsAppAgentFinalPayload = QualificationResult;
 type WhatsAppReplyDraft = {
   message: string;
   assetId: string | null;
+  assetCaption: string | null;
+};
+type WhatsAppImageDraft = {
+  assetId: string;
+  caption: string | null;
 };
 
 export function buildWhatsAppChatAgentToolGuidance(
@@ -44,7 +49,13 @@ export function buildWhatsAppChatAgentToolGuidance(
 
   if (availableTools.has("listBusinessAssets")) {
     lines.push(
-      "- listBusinessAssets: Use this only when an image would materially help the lead. If you want to send an image, choose the assetId from this tool and pass it to replyToLead."
+      "- listBusinessAssets: Use this whenever the lead explicitly asks for an image, logo, brochure, photo, visual, floor plan, or creative asset. Search by the exact requested words, then choose the best asset from title, description, usage guide, and tags."
+    );
+  }
+
+  if (availableTools.has("sendBusinessImage")) {
+    lines.push(
+      "- sendBusinessImage: Use this after listBusinessAssets when the lead asks to receive a specific image. It stages the selected image for WhatsApp delivery. After this, call replyToLead with a separate confirmation text such as \"I sent the logo above.\""
     );
   }
 
@@ -84,7 +95,8 @@ export function buildWhatsAppChatAgentToolGuidance(
     "- Normal tool order: use retrieval or action tools as needed, then call replyToLead once, then call finalizeConversationTurn once.",
     "- Simple greeting order: replyToLead with a warm greeting and one qualifying question, then finalizeConversationTurn with NEEDS_MORE_INFO and ASK_MORE.",
     "- Factual question order: lookupKnowledgeBase, then replyToLead grounded in the retrieved context, then finalizeConversationTurn.",
-    "- Booking intent order: bookCustomerAppointment if possible, then replyToLead with the confirmed result or next step, then finalizeConversationTurn."
+    "- Booking intent order: bookCustomerAppointment if possible, then replyToLead with the confirmed result or next step, then finalizeConversationTurn.",
+    "- Image request order: listBusinessAssets using the requested image name, sendBusinessImage with the selected assetId, replyToLead with a short confirmation text, then finalizeConversationTurn."
   );
 
   return lines.join("\n");
@@ -108,6 +120,7 @@ export function createWhatsAppChatAgentTools(input: {
     input.availableBusinessAssets.map((asset) => asset.id)
   );
   let stagedReply: WhatsAppReplyDraft | null = null;
+  let stagedImage: WhatsAppImageDraft | null = null;
 
   if (
     input.architecture.orchestration.useKnowledgeBase &&
@@ -244,14 +257,19 @@ export function createWhatsAppChatAgentTools(input: {
     tools.push({
       name: "listBusinessAssets",
       description:
-        "Inspect the active workspace image assets before choosing a visual to send with the WhatsApp reply. Use this when a brochure image, project visual, or trust-building image would help the customer. Only select an asset ID that this tool returns.",
+        "Search the active workspace image assets by title, description, usage guide, and tags before choosing a visual to send. Use this when the lead explicitly asks for a logo, photo, image, brochure, floor plan, creative, or any visual asset. Only select an asset ID that this tool returns.",
       parameters: {
         type: "object",
         properties: {
+          query: {
+            type: "string",
+            description:
+              "The exact visual the lead asked for, such as logo, company logo, brochure, project image, floor plan, or site photo.",
+          },
           tagHints: {
             type: "array",
             description:
-              "Optional tags or themes to filter by, such as brochure, kokapet, luxury, 3bhk, nri, or investment.",
+              "Optional tags or themes to filter by, such as logo, brochure, kokapet, luxury, 3bhk, nri, or investment.",
             items: {
               type: "string",
             },
@@ -265,6 +283,7 @@ export function createWhatsAppChatAgentTools(input: {
         additionalProperties: false,
       },
       execute: async (args) => {
+        const query = typeof args.query === "string" ? args.query.trim() : "";
         const tagHints = Array.isArray(args.tagHints)
           ? args.tagHints
               .map((value) => String(value).trim().toLowerCase())
@@ -279,29 +298,18 @@ export function createWhatsAppChatAgentTools(input: {
           workspaceId: input.workspaceId,
           leadId: input.leadId,
           conversationId: input.conversationId,
+          query: query || null,
           tagHints,
           maxResults,
         });
 
-        const assets = await listWorkspaceAssetCatalog(input.workspaceId);
-        const filtered = assets.filter((asset) => {
-          if (tagHints.length === 0) {
-            return true;
-          }
-
-          const haystack = [
-            asset.title,
-            asset.description || "",
-            asset.usageGuide || "",
-            ...(asset.tags || []),
-          ]
-            .join(" ")
-            .toLowerCase();
-
-          return tagHints.some((hint) => haystack.includes(hint));
+        const selected = await listWorkspaceAssetCatalog(input.workspaceId, {
+          query,
+          tagHints,
+          limit: maxResults,
         });
 
-        const selected = filtered.slice(0, maxResults).map((asset) => {
+        const resultAssets = selected.map((asset) => {
           knownAssetIds.add(asset.id);
           return {
             id: asset.id,
@@ -316,14 +324,82 @@ export function createWhatsAppChatAgentTools(input: {
           workspaceId: input.workspaceId,
           leadId: input.leadId,
           conversationId: input.conversationId,
+          query: query || null,
           tagHints,
-          assetCount: selected.length,
-          assetIds: selected.map((asset) => asset.id),
+          assetCount: resultAssets.length,
+          assetIds: resultAssets.map((asset) => asset.id),
         });
 
         return {
           result: {
-            assets: selected,
+            assets: resultAssets,
+          },
+        };
+      },
+    });
+
+    tools.push({
+      name: "sendBusinessImage",
+      description:
+        "Stage a specific workspace image asset to be sent to the lead on WhatsApp. Use this only after listBusinessAssets returns the exact asset to send. The server sends this image before the confirmation text staged through replyToLead.",
+      parameters: {
+        type: "object",
+        properties: {
+          assetId: {
+            type: "string",
+            description:
+              "The exact image asset ID returned by listBusinessAssets.",
+          },
+          caption: {
+            type: "string",
+            description:
+              "Optional short image caption. Keep empty when the separate replyToLead confirmation explains what was sent.",
+          },
+        },
+        required: ["assetId"],
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const assetId =
+          typeof args.assetId === "string" ? args.assetId.trim() : "";
+        const caption =
+          typeof args.caption === "string" && args.caption.trim()
+            ? args.caption.trim()
+            : null;
+
+        if (!assetId || !knownAssetIds.has(assetId)) {
+          logger.warn("createWhatsAppChatAgentTools.sendBusinessImageRejected", {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            assetId: assetId || null,
+            reason: "unknown_asset_id",
+          });
+          return {
+            result: {
+              accepted: false,
+              error:
+                "Use listBusinessAssets first and pass one of the returned asset IDs.",
+            },
+          };
+        }
+
+        stagedImage = { assetId, caption };
+        logger.info("createWhatsAppChatAgentTools.sendBusinessImageStaged", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          assetId,
+          hasCaption: Boolean(caption),
+        });
+
+        return {
+          result: {
+            accepted: true,
+            assetId,
+            hasCaption: Boolean(caption),
+            message:
+              "Image staged. Now call replyToLead with the separate confirmation text.",
           },
         };
       },
@@ -618,7 +694,7 @@ export function createWhatsAppChatAgentTools(input: {
   tools.push({
     name: "replyToLead",
     description:
-      "Stage the exact WhatsApp reply that should be sent to the lead for this turn. Call this once after you have gathered any needed facts or completed any needed business action tools. The server sends exactly this reply after successful finalization. If you want to send an image, pass an assetId returned by listBusinessAssets or already present in the workspace asset catalog.",
+      "Stage the exact text WhatsApp reply that should be sent to the lead for this turn. Call this once after you have gathered any needed facts or completed any needed business action tools. If an image was requested, use sendBusinessImage first, then put the separate confirmation text here.",
     parameters: {
       type: "object",
       properties: {
@@ -630,7 +706,12 @@ export function createWhatsAppChatAgentTools(input: {
         assetId: {
           type: "string",
           description:
-            "Optional asset ID to send with this reply. Use only an asset returned by listBusinessAssets or already present in the workspace asset catalog.",
+            "Backward-compatible optional asset ID to send. Prefer sendBusinessImage for explicit image requests.",
+        },
+        assetCaption: {
+          type: "string",
+          description:
+            "Optional short caption for the image if assetId is used here. Prefer leaving this empty and using message as the separate confirmation text.",
         },
       },
       required: ["message"],
@@ -641,6 +722,10 @@ export function createWhatsAppChatAgentTools(input: {
       const rawAssetId = typeof args.assetId === "string" ? args.assetId : null;
       const assetId =
         rawAssetId && knownAssetIds.has(rawAssetId) ? rawAssetId : null;
+      const assetCaption =
+        typeof args.assetCaption === "string" && args.assetCaption.trim()
+          ? args.assetCaption.trim()
+          : null;
 
       if (!message) {
         logger.warn("createWhatsAppChatAgentTools.replyToLeadRejected", {
@@ -660,6 +745,7 @@ export function createWhatsAppChatAgentTools(input: {
       stagedReply = {
         message,
         assetId,
+        assetCaption,
       };
 
       logger.info("createWhatsAppChatAgentTools.replyToLeadStaged", {
@@ -668,6 +754,7 @@ export function createWhatsAppChatAgentTools(input: {
         conversationId: input.conversationId,
         replyLength: message.length,
         assetId,
+        hasAssetCaption: Boolean(assetCaption),
         invalidRequestedAssetId:
           rawAssetId && !knownAssetIds.has(rawAssetId) ? rawAssetId : null,
       });
@@ -763,7 +850,7 @@ export function createWhatsAppChatAgentTools(input: {
         };
       }
 
-      const finalPayload = normalizeFinalPayload(args, stagedReply);
+      const finalPayload = normalizeFinalPayload(args, stagedReply, stagedImage);
       logger.info(
         "createWhatsAppChatAgentTools.finalizeConversationTurnCompleted",
         {
@@ -795,11 +882,14 @@ export function createWhatsAppChatAgentTools(input: {
 
 function normalizeFinalPayload(
   args: Record<string, unknown>,
-  stagedReply: WhatsAppReplyDraft
+  stagedReply: WhatsAppReplyDraft,
+  stagedImage: WhatsAppImageDraft | null
 ): WhatsAppAgentFinalPayload {
   const status = normalizeStatus(args.status);
   const nextAction = normalizeNextAction(args.nextAction);
   const extractedInfo = normalizeExtractedInfo(args.extractedInfo);
+  const assetId = stagedImage?.assetId || stagedReply.assetId;
+  const assetCaption = stagedImage?.caption || stagedReply.assetCaption;
 
   return {
     score: clampScore(args.score),
@@ -808,7 +898,8 @@ function normalizeFinalPayload(
     extractedInfo,
     nextAction,
     suggestedResponse: stagedReply.message,
-    assetId: stagedReply.assetId,
+    assetId,
+    assetCaption,
   };
 }
 

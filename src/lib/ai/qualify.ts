@@ -16,6 +16,7 @@ export interface QualificationResult {
   nextAction: "BOOK_CALL" | "FOLLOW_UP" | "DISQUALIFY" | "ASK_MORE";
   suggestedResponse: string;
   assetId?: string | null;
+  assetCaption?: string | null;
 }
 
 type QualificationPromptOptions = {
@@ -56,7 +57,8 @@ RESPONSE FORMAT (always respond with valid JSON):
   },
   "nextAction": "BOOK_CALL" | "FOLLOW_UP" | "DISQUALIFY" | "ASK_MORE",
   "suggestedResponse": "<the WhatsApp message to send to the lead>",
-  "assetId": "<one asset id from catalog or null>"
+  "assetId": "<one asset id from catalog or null>",
+  "assetCaption": "<optional short image caption or null>"
 }`;
 
 export async function qualifyLead(
@@ -131,6 +133,7 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
       nextAction: "ASK_MORE",
       suggestedResponse: response.content,
       assetId: null,
+      assetCaption: null,
     };
   }
 }
@@ -167,6 +170,10 @@ function normalizeQualificationResult(
     assetId:
       typeof result.assetId === "string" && result.assetId.trim()
         ? result.assetId.trim()
+        : null,
+    assetCaption:
+      typeof result.assetCaption === "string" && result.assetCaption.trim()
+        ? result.assetCaption.trim()
         : null,
   };
 }

@@ -1115,6 +1115,7 @@ async function tryBuildToolBackedFallbackResult<TFinalPayload>(
     {
       message: fallbackReply,
       assetId: readNullableStringField(fallbackPayload, "assetId"),
+      assetCaption: readNullableStringField(fallbackPayload, "assetCaption"),
     },
     executedTools,
     input.onToolExecuted

@@ -106,9 +106,23 @@ export function generateBusinessAssetPublicToken() {
   return crypto.randomBytes(24).toString("base64url");
 }
 
-export async function listWorkspaceAssetCatalog(workspaceId: string) {
+export async function listWorkspaceAssetCatalog(
+  workspaceId: string,
+  options: {
+    query?: string;
+    tagHints?: string[];
+    limit?: number;
+  } = {}
+) {
+  const query = normalizeAssetSearchText(options.query);
+  const tagHints = (options.tagHints || [])
+    .map((tag) => normalizeAssetSearchText(tag))
+    .filter(Boolean);
+  const hasSearch = Boolean(query || tagHints.length > 0);
+  const limit = Math.max(1, Math.min(50, options.limit || (hasSearch ? 12 : 20)));
+
   try {
-    return await prisma.businessAsset.findMany({
+    const assets = await prisma.businessAsset.findMany({
       where: {
         workspaceId,
         isActive: true,
@@ -124,8 +138,22 @@ export async function listWorkspaceAssetCatalog(workspaceId: string) {
         publicToken: true,
       },
       orderBy: { createdAt: "desc" },
-      take: 8,
+      take: hasSearch ? 100 : limit,
     });
+
+    if (!hasSearch) {
+      return assets;
+    }
+
+    return assets
+      .map((asset) => ({
+        asset,
+        score: scoreAssetSearchMatch(asset, query, tagHints),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score)
+      .slice(0, limit)
+      .map((entry) => entry.asset);
   } catch (error) {
     if (isMissingTableError(error, "BusinessAsset")) {
       logger.warn("listWorkspaceAssetCatalog.skippedMissingTable", {
@@ -136,6 +164,59 @@ export async function listWorkspaceAssetCatalog(workspaceId: string) {
 
     throw error;
   }
+}
+
+function normalizeAssetSearchText(value: unknown) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+function scoreAssetSearchMatch(
+  asset: {
+    title: string;
+    description: string | null;
+    usageGuide: string | null;
+    tags: string[];
+  },
+  query: string,
+  tagHints: string[]
+) {
+  const normalizedTitle = normalizeAssetSearchText(asset.title);
+  const normalizedTags = asset.tags.map((tag) => normalizeAssetSearchText(tag));
+  const haystack = normalizeAssetSearchText(
+    [
+      asset.title,
+      asset.description || "",
+      asset.usageGuide || "",
+      ...asset.tags,
+    ].join(" ")
+  );
+
+  let score = 0;
+
+  if (query) {
+    if (normalizedTitle === query) score += 8;
+    if (normalizedTitle.includes(query)) score += 5;
+    if (normalizedTags.some((tag) => tag === query)) score += 4;
+    if (haystack.includes(query)) score += 3;
+
+    for (const token of query.split(" ").filter((part) => part.length > 2)) {
+      if (normalizedTitle.includes(token)) score += 2;
+      if (normalizedTags.some((tag) => tag.includes(token))) score += 1.5;
+      if (haystack.includes(token)) score += 1;
+    }
+  }
+
+  for (const hint of tagHints) {
+    if (normalizedTags.some((tag) => tag === hint)) score += 4;
+    if (normalizedTitle.includes(hint)) score += 3;
+    if (haystack.includes(hint)) score += 2;
+  }
+
+  return score;
 }
 
 export function buildAssetCatalogText(
