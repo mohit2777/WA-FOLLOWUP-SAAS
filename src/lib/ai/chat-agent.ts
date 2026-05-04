@@ -12,6 +12,9 @@ import {
   normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
 } from "@/lib/ai/github-runtime";
+import {
+  executeWithOptionalTemperature,
+} from "@/lib/ai/temperature";
 import type {
   AgentConversationMessage,
   AgentToolDefinition,
@@ -138,14 +141,23 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
             tools,
             temperature: input.temperature ?? 0.2,
           })
-        : await client!.chat.completions.create({
+        : await executeWithOptionalTemperature({
+            provider: input.provider,
             model: input.model,
-            messages: messages as any,
-            tools,
-            tool_choice: "auto",
-            parallel_tool_calls: false,
             temperature: input.temperature ?? 0.2,
-            max_tokens: 900,
+            operation: "tool.chat.completions",
+            execute: (includeTemperature) =>
+              client!.chat.completions.create({
+                model: input.model,
+                messages: messages as any,
+                tools,
+                tool_choice: "auto",
+                parallel_tool_calls: false,
+                max_tokens: 900,
+                ...(includeTemperature
+                  ? { temperature: input.temperature ?? 0.2 }
+                  : {}),
+              }),
           });
 
     const assistantMessage = response.choices[0]?.message;
@@ -303,17 +315,27 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
       timeout: 25000,
     });
 
-    const response: any = await client.responses.create({
-      model: normalizeGitHubRuntimeModelId(input.model, runtime, "chat"),
-      instructions: effectiveInstructions,
-      input: pendingInput as any,
-      ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
-      tools: tools as any,
-      tool_choice: "auto",
-      parallel_tool_calls: false,
+    const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+    const response: any = await executeWithOptionalTemperature({
+      provider: input.provider,
+      model,
       temperature: input.temperature ?? 0.2,
-      max_output_tokens: 900,
-    } as any);
+      operation: "tool.responses.create",
+      execute: (includeTemperature) =>
+        client.responses.create({
+          model,
+          instructions: effectiveInstructions,
+          input: pendingInput as any,
+          ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
+          tools: tools as any,
+          tool_choice: "auto",
+          parallel_tool_calls: false,
+          ...(includeTemperature
+            ? { temperature: input.temperature ?? 0.2 }
+            : {}),
+          max_output_tokens: 900,
+        } as any),
+    });
 
     if (response.error?.message) {
       throw new Error(response.error.message);
@@ -464,13 +486,22 @@ async function runAnthropicToolAgent<TFinalPayload>(
       hasReferenceContext: Boolean(input.referenceContext?.trim()),
       usedRepairTurn,
     });
-    const response = await client.messages.create({
+    const response = await executeWithOptionalTemperature({
+      provider: input.provider,
       model,
-      system: effectiveSystemPrompt,
-      messages: messages as any,
-      tools: tools as any,
-      max_tokens: 1400,
       temperature: input.temperature ?? 0.2,
+      operation: "tool.messages.create",
+      execute: (includeTemperature) =>
+        client.messages.create({
+          model,
+          system: effectiveSystemPrompt,
+          messages: messages as any,
+          tools: tools as any,
+          max_tokens: 1400,
+          ...(includeTemperature
+            ? { temperature: input.temperature ?? 0.2 }
+            : {}),
+        }),
     });
 
     const responseBlocks = response.content || [];
@@ -1238,42 +1269,53 @@ async function createGitHubModelsToolChatCompletion(input: {
   temperature: number;
 }) {
   const runtime = await resolveGitHubRuntime(input.apiKey, "models");
-  const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${runtime.token}`,
-      ...runtime.headers,
-    },
-    body: JSON.stringify({
-      model: normalizeGitHubRuntimeModelId(input.model, runtime, "chat"),
-      messages: input.messages,
-      tools: input.tools,
-      tool_choice: "auto",
-      parallel_tool_calls: false,
-      temperature: input.temperature,
-      max_tokens: 900,
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(25000),
+  const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const runRequest = async (includeTemperature: boolean) => {
+    const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${runtime.token}`,
+        ...runtime.headers,
+      },
+      body: JSON.stringify({
+        model,
+        messages: input.messages,
+        tools: input.tools,
+        tool_choice: "auto",
+        parallel_tool_calls: false,
+        ...(includeTemperature ? { temperature: input.temperature } : {}),
+        max_tokens: 900,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(25000),
+    });
+
+    const rawBody = await response.text();
+    const result = tryParseJson(rawBody);
+    if (!response.ok) {
+      const message =
+        readProviderErrorMessage(result) ||
+        rawBody.trim() ||
+        `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} tool request failed (${response.status})`;
+      throw new Error(message);
+    }
+
+    if (!result || typeof result !== "object") {
+      throw new Error(
+        `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} tool request returned an invalid response body.`
+      );
+    }
+
+    return result as any;
+  };
+
+  return executeWithOptionalTemperature({
+    provider: "GITHUB_MODELS",
+    model,
+    temperature: input.temperature,
+    operation: "tool.chat.completions",
+    execute: runRequest,
   });
-
-  const rawBody = await response.text();
-  const result = tryParseJson(rawBody);
-  if (!response.ok) {
-    const message =
-      readProviderErrorMessage(result) ||
-      rawBody.trim() ||
-      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} tool request failed (${response.status})`;
-    throw new Error(message);
-  }
-
-  if (!result || typeof result !== "object") {
-    throw new Error(
-      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} tool request returned an invalid response body.`
-    );
-  }
-
-  return result as any;
 }
 
 function buildGitHubCopilotResponsesInput(

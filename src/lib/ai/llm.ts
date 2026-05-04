@@ -7,6 +7,7 @@ import {
   normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
 } from "@/lib/ai/github-runtime";
+import { executeWithOptionalTemperature } from "@/lib/ai/temperature";
 import { createCorrelationId, createLogger } from "@/lib/logging";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
@@ -120,10 +121,17 @@ async function openAIChat(
   temperature: number
 ): Promise<LLMResponse> {
   const client = new OpenAI({ apiKey });
-  const response = await client.chat.completions.create({
+  const response = await executeWithOptionalTemperature({
+    provider: "OPENAI",
     model,
-    messages,
     temperature,
+    operation: "chat.completions",
+    execute: (includeTemperature) =>
+      client.chat.completions.create({
+        model,
+        messages,
+        ...(includeTemperature ? { temperature } : {}),
+      }),
   });
 
   return {
@@ -209,10 +217,18 @@ async function openRouterChat(
     apiKey,
     baseURL: "https://openrouter.ai/api/v1",
   });
-  const response = await client.chat.completions.create({
-    model: model || "openai/gpt-5-mini",
-    messages,
+  const effectiveModel = model || "openai/gpt-5-mini";
+  const response = await executeWithOptionalTemperature({
+    provider: "OPENROUTER",
+    model: effectiveModel,
     temperature,
+    operation: "chat.completions",
+    execute: (includeTemperature) =>
+      client.chat.completions.create({
+        model: effectiveModel,
+        messages,
+        ...(includeTemperature ? { temperature } : {}),
+      }),
   });
 
   return {
@@ -232,11 +248,19 @@ async function groqChat(
     baseURL: "https://api.groq.com/openai/v1",
     timeout: 25000,
   });
-  const response = await client.chat.completions.create({
-    model: model || "openai/gpt-oss-120b",
-    messages,
+  const effectiveModel = model || "openai/gpt-oss-120b";
+  const response = await executeWithOptionalTemperature({
+    provider: "GROQ",
+    model: effectiveModel,
     temperature,
-    max_tokens: 900,
+    operation: "chat.completions",
+    execute: (includeTemperature) =>
+      client.chat.completions.create({
+        model: effectiveModel,
+        messages,
+        max_tokens: 900,
+        ...(includeTemperature ? { temperature } : {}),
+      }),
   });
 
   return {
@@ -274,16 +298,23 @@ async function githubChat(
       },
       timeout: 25000,
     });
-    const response = await client.responses.create({
+    const response = await executeWithOptionalTemperature({
+      provider: "GITHUB",
       model: normalizedModel,
-      instructions:
-        messages.find((message) => message.role === "system")?.content || undefined,
-      input: buildGitHubResponsesInput(
-        messages.filter((message) => message.role !== "system")
-      ) as any,
       temperature: _temperature,
-      max_output_tokens: 900,
-    } as any);
+      operation: "responses.create",
+      execute: (includeTemperature) =>
+        client.responses.create({
+          model: normalizedModel,
+          instructions:
+            messages.find((message) => message.role === "system")?.content || undefined,
+          input: buildGitHubResponsesInput(
+            messages.filter((message) => message.role !== "system")
+          ) as any,
+          ...(includeTemperature ? { temperature: _temperature } : {}),
+          max_output_tokens: 900,
+        } as any),
+    });
 
     if (response.error?.message) {
       throw new Error(response.error.message);
