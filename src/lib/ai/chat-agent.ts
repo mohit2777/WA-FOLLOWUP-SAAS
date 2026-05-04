@@ -29,6 +29,7 @@ import { shouldUseMockService } from "@/lib/mock-mode";
 import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "toolChatAgent" });
+const TOOL_AGENT_PROVIDER_TIMEOUT_MS = 18_000;
 
 type ToolModeRequest = {
   toolChoice: "auto" | "required";
@@ -342,7 +343,7 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
           previousResponseId ? [{ role: "tool", content: "" }] : conversationMessages
         ),
       },
-      timeout: 25000,
+      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
     });
 
     const response: any = await executeWithOptionalToolMode({
@@ -661,7 +662,7 @@ async function runGitHubCopilotAnthropicToolAgent<TFinalPayload>(
       "anthropic-dangerous-direct-browser-access": "true",
       ...buildGitHubCopilotDynamicHeaders(input.conversationHistory),
     },
-    timeout: 25000,
+    timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
   });
 
   return runAnthropicToolAgent(input, {
@@ -1286,7 +1287,7 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
     return new OpenAI({
       apiKey,
       baseURL: "https://openrouter.ai/api/v1",
-      timeout: 25000,
+      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
     });
   }
 
@@ -1294,7 +1295,7 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
     return new OpenAI({
       apiKey,
       baseURL: "https://api.groq.com/openai/v1",
-      timeout: 25000,
+      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
     });
   }
 
@@ -1306,11 +1307,11 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2026-03-10",
       },
-      timeout: 25000,
+      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
     });
   }
 
-  return new OpenAI({ apiKey, timeout: 25000 });
+  return new OpenAI({ apiKey, timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS });
 }
 
 async function executeWithOptionalToolMode<T>(input: {
@@ -1444,7 +1445,7 @@ async function createGitHubModelsToolChatCompletion(input: {
         max_tokens: input.maxOutputTokens,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(TOOL_AGENT_PROVIDER_TIMEOUT_MS),
     });
 
     const rawBody = await response.text();

@@ -37,7 +37,11 @@ import {
 export const maxDuration = 60;
 
 function shouldProcessInlineWhatsAppJobs() {
-  return process.env.WHATSAPP_WEBHOOK_INLINE_PROCESSING !== "false";
+  if (process.env.WHATSAPP_WEBHOOK_INLINE_PROCESSING) {
+    return process.env.WHATSAPP_WEBHOOK_INLINE_PROCESSING === "true";
+  }
+
+  return process.env.NODE_ENV !== "production";
 }
 
 function getInlineWhatsAppJobLimit() {

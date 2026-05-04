@@ -78,7 +78,7 @@ import { createLogger } from "@/lib/logging";
 import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "pipeline" });
-const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 3;
+const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 2;
 const WHATSAPP_REFERENCE_CONTEXT_MAX_CHARS = 2600;
 
 function getAppBaseUrl() {
