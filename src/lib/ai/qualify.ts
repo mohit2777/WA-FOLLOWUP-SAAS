@@ -120,10 +120,7 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
     }
     const result = JSON.parse(jsonStr.trim()) as QualificationResult;
 
-    // Clamp score
-    result.score = Math.max(0, Math.min(100, result.score));
-
-    return result;
+    return normalizeQualificationResult(result);
   } catch {
     // Fallback if LLM doesn't return valid JSON
     return {
@@ -136,6 +133,82 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
       assetId: null,
     };
   }
+}
+
+function normalizeQualificationResult(
+  result: Partial<QualificationResult>
+): QualificationResult {
+  const score = Number(result.score);
+  const status = normalizeStatus(result.status);
+  const nextAction = normalizeNextAction(result.nextAction);
+  const suggestedResponse =
+    typeof result.suggestedResponse === "string" &&
+    result.suggestedResponse.trim()
+      ? result.suggestedResponse.trim()
+      : buildDefaultSuggestedResponse(nextAction);
+
+  return {
+    score: Number.isFinite(score)
+      ? Math.max(0, Math.min(100, Math.round(score)))
+      : 50,
+    status,
+    reasoning:
+      typeof result.reasoning === "string" && result.reasoning.trim()
+        ? result.reasoning.trim()
+        : "Normalized qualification result.",
+    extractedInfo:
+      result.extractedInfo &&
+      typeof result.extractedInfo === "object" &&
+      !Array.isArray(result.extractedInfo)
+        ? result.extractedInfo
+        : {},
+    nextAction,
+    suggestedResponse,
+    assetId:
+      typeof result.assetId === "string" && result.assetId.trim()
+        ? result.assetId.trim()
+        : null,
+  };
+}
+
+function normalizeStatus(value: unknown): QualificationResult["status"] {
+  const normalized = String(value || "").toUpperCase();
+  if (
+    normalized === "QUALIFIED" ||
+    normalized === "INTERESTED" ||
+    normalized === "NOT_INTERESTED" ||
+    normalized === "NEEDS_MORE_INFO"
+  ) {
+    return normalized;
+  }
+
+  return "NEEDS_MORE_INFO";
+}
+
+function normalizeNextAction(
+  value: unknown
+): QualificationResult["nextAction"] {
+  const normalized = String(value || "").toUpperCase();
+  if (
+    normalized === "BOOK_CALL" ||
+    normalized === "FOLLOW_UP" ||
+    normalized === "DISQUALIFY" ||
+    normalized === "ASK_MORE"
+  ) {
+    return normalized;
+  }
+
+  return "ASK_MORE";
+}
+
+function buildDefaultSuggestedResponse(
+  nextAction: QualificationResult["nextAction"]
+) {
+  if (nextAction === "BOOK_CALL") {
+    return "Thanks, I have noted your preferred call details. Our team will get in touch to confirm the meeting shortly.";
+  }
+
+  return "Thanks, I have noted that. Could you share one more detail so I can guide you properly?";
 }
 
 function looksLikeKnowledgeQuestion(message: string) {

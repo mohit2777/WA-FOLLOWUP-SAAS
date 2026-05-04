@@ -491,16 +491,17 @@ export async function handleIncomingMessage(data: {
       );
     }
 
+    const leadFacingReply = buildLeadFacingReply({
+      qualification,
+      bookingResult,
+      contactName: data.contactName,
+      latestUserMessage: messageContent,
+      knowledgeMatches: unifiedCtx.knowledgeMatches,
+    });
     qualification = {
       ...qualification,
-      suggestedResponse: buildLeadFacingReply({
-        qualification,
-        bookingResult,
-        contactName: data.contactName,
-      }),
-      assetId: isInternalJsonPayload(qualification.suggestedResponse)
-        ? null
-        : qualification.assetId,
+      suggestedResponse: leadFacingReply,
+      assetId: isInternalJsonPayload(leadFacingReply) ? null : qualification.assetId,
     };
 
     traceStage = "whatsapp_reply_send";
@@ -1261,23 +1262,114 @@ function buildLeadFacingReply(input: {
   qualification: QualificationResult;
   bookingResult: Record<string, any> | null;
   contactName?: string;
+  latestUserMessage?: string;
+  knowledgeMatches?: Array<{
+    title?: string | null;
+    content?: string | null;
+    label?: string | null;
+  }>;
 }) {
+  const rawReply =
+    typeof input.qualification.suggestedResponse === "string"
+      ? input.qualification.suggestedResponse.trim()
+      : "";
+
   if (input.bookingResult?.success) {
-    return formatBookingReply(input.bookingResult, input.contactName);
-  }
-
-  if (isInternalJsonPayload(input.qualification.suggestedResponse)) {
-    if (input.qualification.nextAction === "BOOK_CALL") {
-      return "Thanks, I have your preferred call details noted. Our team will get in touch to confirm the meeting shortly.";
-    }
-
-    return (
-      buildReplyForParsedQualification(input.qualification) ||
-      "Thanks, I have noted that. Could you share a little more so I can help properly?"
+    return ensureLeadFacingReply(
+      formatBookingReply(input.bookingResult, input.contactName),
+      input
     );
   }
 
-  return input.qualification.suggestedResponse;
+  if (isInternalJsonPayload(rawReply)) {
+    if (input.qualification.nextAction === "BOOK_CALL") {
+      return ensureLeadFacingReply(
+        "Thanks, I have your preferred call details noted. Our team will get in touch to confirm the meeting shortly.",
+        input
+      );
+    }
+
+    return ensureLeadFacingReply(
+      buildReplyForParsedQualification(input.qualification),
+      input
+    );
+  }
+
+  return ensureLeadFacingReply(rawReply, input);
+}
+
+function ensureLeadFacingReply(
+  reply: string,
+  input: {
+    qualification: QualificationResult;
+    latestUserMessage?: string;
+    knowledgeMatches?: Array<{
+      title?: string | null;
+      content?: string | null;
+      label?: string | null;
+    }>;
+  }
+) {
+  const cleaned = redactSensitiveText(String(reply || "").trim());
+  if (cleaned && !isInternalJsonPayload(cleaned)) {
+    return cleaned;
+  }
+
+  const knowledgeReply = buildKnowledgeBackedFallbackReply(
+    input.latestUserMessage || "",
+    input.knowledgeMatches || []
+  );
+  if (knowledgeReply) {
+    return knowledgeReply;
+  }
+
+  if (input.qualification.nextAction === "BOOK_CALL") {
+    return "Thanks, I have your preferred call details noted. Our team will get in touch to confirm the meeting shortly.";
+  }
+
+  return "Thanks for your message. I have received it. Could you share one more detail so I can guide you properly?";
+}
+
+function buildKnowledgeBackedFallbackReply(
+  latestUserMessage: string,
+  knowledgeMatches: Array<{
+    title?: string | null;
+    content?: string | null;
+    label?: string | null;
+  }>
+) {
+  const meaningfulMatches = knowledgeMatches
+    .filter((match) => match.content?.trim())
+    .slice(0, 2);
+  if (meaningfulMatches.length === 0) {
+    return "";
+  }
+
+  const topic = extractShortTopic(latestUserMessage);
+  const title = meaningfulMatches[0].title || meaningfulMatches[0].label || topic;
+  const snippet = meaningfulMatches
+    .map((match) => String(match.content || "").replace(/\s+/g, " ").trim())
+    .join(" ")
+    .slice(0, 420)
+    .trim();
+
+  if (!snippet) {
+    return "";
+  }
+
+  return `${title ? `${title}: ` : ""}${snippet}${
+    snippet.length >= 420 ? "..." : ""
+  }\n\nWould you like pricing, layout, amenities, or availability details next?`;
+}
+
+function extractShortTopic(message: string) {
+  const cleaned = message
+    .replace(/\b(tell me about|what is|what are|details of|about)\b/gi, "")
+    .replace(/[?.!,]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return cleaned.slice(0, 80);
 }
 
 function formatBookingReply(

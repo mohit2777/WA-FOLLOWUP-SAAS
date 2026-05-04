@@ -163,6 +163,11 @@ export class WhatsAppClient {
   }
 
   async sendTextMessage(to: string, text: string): Promise<string> {
+    const body = String(text || "").trim();
+    if (!body) {
+      throw new Error("WhatsApp text send blocked: message body is empty");
+    }
+
     try {
       const response = await this.client.post(
         `/${this.phoneNumberId}/messages`,
@@ -170,7 +175,7 @@ export class WhatsAppClient {
           messaging_product: "whatsapp",
           to,
           type: "text",
-          text: { body: text },
+          text: { body },
         }
       );
       return response.data.messages[0].id;
