@@ -69,6 +69,7 @@ export async function processDueAutomationJobsBatch(input?: {
 export function kickAutomationQueueProcessing(input?: {
   limit?: number;
   source?: string;
+  timeoutMs?: number;
 }) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
@@ -81,6 +82,10 @@ export function kickAutomationQueueProcessing(input?: {
 
   const url = `${getAppBaseUrl()}/api/cron/sequences`;
   const source = input?.source || "unspecified";
+  const timeoutMs = Math.max(
+    5000,
+    Math.min(60000, input?.timeoutMs ?? Number(process.env.AUTOMATION_KICK_TIMEOUT_MS || "45000"))
+  );
 
   void fetch(url, {
     method: "POST",
@@ -94,7 +99,7 @@ export function kickAutomationQueueProcessing(input?: {
       source,
     }),
     cache: "no-store",
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
     .then(async (response) => {
       if (!response.ok) {
@@ -110,6 +115,7 @@ export function kickAutomationQueueProcessing(input?: {
       logger.debug("kickAutomationQueueProcessing.requested", {
         source,
         url,
+        timeoutMs,
       });
     })
     .catch((error) => {
@@ -121,4 +127,3 @@ export function kickAutomationQueueProcessing(input?: {
 
   return true;
 }
-

@@ -24,12 +24,30 @@ import {
   recordProviderEvent,
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
-import { kickAutomationQueueProcessing } from "@/lib/automation/runner";
+import {
+  kickAutomationQueueProcessing,
+  processDueAutomationJobsBatch,
+} from "@/lib/automation/runner";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
 import {
   recordLeadTimelineEvent,
   refreshLeadMemory,
 } from "@/lib/automation/memory";
+
+export const maxDuration = 60;
+
+function shouldProcessInlineWhatsAppJobs() {
+  return process.env.WHATSAPP_WEBHOOK_INLINE_PROCESSING !== "false";
+}
+
+function getInlineWhatsAppJobLimit() {
+  const configured = Number(process.env.WHATSAPP_WEBHOOK_INLINE_JOB_LIMIT || "2");
+  if (!Number.isFinite(configured)) {
+    return 2;
+  }
+
+  return Math.max(0, Math.min(5, Math.round(configured)));
+}
 
 function collectStatusUpdates(body: WhatsAppWebhookPayload) {
   const updates: Array<{
@@ -180,6 +198,7 @@ export async function POST(req: NextRequest) {
     const signature = req.headers.get("x-hub-signature-256");
     const verifiedPhoneIds = new Set<string>();
     const rejectedPhoneIds = new Set<string>();
+    let queuedAiJobCount = 0;
 
     for (const statusUpdate of statusUpdates) {
       if (rejectedPhoneIds.has(statusUpdate.phoneNumberId)) continue;
@@ -496,6 +515,7 @@ export async function POST(req: NextRequest) {
             await attachAutomationJobToTrace(trace.id, job?.id || null);
 
             providerEventProcessDeferred = true;
+            queuedAiJobCount += job ? 1 : 0;
             messageLogger.info("webhooks.whatsapp.aiQueued", {
               leadId: lead.id,
               conversationId: conversation.id,
@@ -521,10 +541,13 @@ export async function POST(req: NextRequest) {
               },
             });
 
-            kickAutomationQueueProcessing({
-              limit: 1,
-              source: "whatsapp_webhook_inbound",
-            });
+            if (!shouldProcessInlineWhatsAppJobs()) {
+              kickAutomationQueueProcessing({
+                limit: 1,
+                source: "whatsapp_webhook_inbound",
+                timeoutMs: 45000,
+              });
+            }
           } catch (error) {
             await recordAgentTurnTraceFailed({
               traceId: trace.id,
@@ -598,11 +621,51 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (queuedAiJobCount > 0 && shouldProcessInlineWhatsAppJobs()) {
+      const inlineLimit = Math.min(queuedAiJobCount, getInlineWhatsAppJobLimit());
+      if (inlineLimit > 0) {
+        logger.info("webhooks.whatsapp.inlineAutomationProcessingStarting", {
+          queuedAiJobCount,
+          inlineLimit,
+        });
+        try {
+          const inlineResult = await processDueAutomationJobsBatch({
+            limit: inlineLimit,
+            source: "whatsapp_webhook_inline",
+            leaseMs: 2 * 60 * 1000,
+          });
+          logger.info("webhooks.whatsapp.inlineAutomationProcessingCompleted", {
+            queuedAiJobCount,
+            leasedCount: inlineResult.leasedCount,
+            processed: inlineResult.processed,
+          });
+          if (inlineResult.leasedCount < queuedAiJobCount) {
+            kickAutomationQueueProcessing({
+              limit: queuedAiJobCount - inlineResult.leasedCount,
+              source: "whatsapp_webhook_inline_overflow",
+              timeoutMs: 45000,
+            });
+          }
+        } catch (error) {
+          logger.error("webhooks.whatsapp.inlineAutomationProcessingFailed", error, {
+            queuedAiJobCount,
+            inlineLimit,
+          });
+          kickAutomationQueueProcessing({
+            limit: Math.max(1, queuedAiJobCount),
+            source: "whatsapp_webhook_inline_failed",
+            timeoutMs: 45000,
+          });
+        }
+      }
+    }
+
     timer.success({
       parsedMessageCount: parsedMessages.length,
       statusUpdateCount: statusUpdates.length,
       verifiedPhoneCount: verifiedPhoneIds.size,
       rejectedPhoneCount: rejectedPhoneIds.size,
+      queuedAiJobCount,
     });
     return NextResponse.json({ status: "ok" });
   } catch (error) {

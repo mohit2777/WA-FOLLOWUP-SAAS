@@ -145,7 +145,7 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
             messages: messages as any,
             tools,
             tool_choice: "auto",
-            parallel_tool_calls: true,
+            parallel_tool_calls: false,
             temperature: input.temperature ?? 0.2,
             max_tokens: 900,
           });
@@ -311,7 +311,7 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
       ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
       tools: tools as any,
       tool_choice: "auto",
-      parallel_tool_calls: true,
+      parallel_tool_calls: false,
       temperature: input.temperature ?? 0.2,
       max_output_tokens: 900,
     } as any);
@@ -913,11 +913,11 @@ async function executeTool<TFinalPayload>(
   }
 }
 
-function buildFallbackAgentResult<TFinalPayload>(
+async function buildFallbackAgentResult<TFinalPayload>(
   input: ToolAgentRunInput<TFinalPayload>,
   executedTools: AgentToolExecutionRecord[],
   plainText: string
-): ToolAgentRunResult<TFinalPayload> {
+): Promise<ToolAgentRunResult<TFinalPayload>> {
   logger.warn("runToolAgent.buildFallbackResult", {
     provider: input.provider,
     model: input.model,
@@ -927,6 +927,15 @@ function buildFallbackAgentResult<TFinalPayload>(
   const finalPayload = input.fallbackFinalizer(
     plainText || "Thanks for your message. Could you share a little more so I can help properly?"
   );
+  const toolBackedResult = await tryBuildToolBackedFallbackResult(
+    input,
+    executedTools,
+    finalPayload
+  );
+
+  if (toolBackedResult) {
+    return toolBackedResult;
+  }
 
   return buildFinalAgentResult(
     input,
@@ -934,6 +943,125 @@ function buildFallbackAgentResult<TFinalPayload>(
     finalPayload,
     extractSuggestedResponse(finalPayload) || plainText
   );
+}
+
+async function tryBuildToolBackedFallbackResult<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>,
+  executedTools: AgentToolExecutionRecord[],
+  fallbackPayload: TFinalPayload
+) {
+  const toolNames = input.tools.map((tool) => tool.name);
+  if (
+    !toolNames.includes("replyToLead") ||
+    !toolNames.includes("finalizeConversationTurn")
+  ) {
+    return null;
+  }
+
+  const fallbackReply =
+    extractSuggestedResponse(fallbackPayload) ||
+    "Thanks for your message. Could you share a little more so I can help properly?";
+
+  const replyExecution = await executeTool(
+    input.tools,
+    "replyToLead",
+    {
+      message: fallbackReply,
+      assetId: readNullableStringField(fallbackPayload, "assetId"),
+    },
+    executedTools
+  );
+  const replyAccepted =
+    replyExecution.result &&
+    typeof replyExecution.result === "object" &&
+    (replyExecution.result as Record<string, unknown>).accepted === true;
+
+  if (!replyAccepted) {
+    logger.warn("runToolAgent.toolBackedFallbackReplyRejected", {
+      provider: input.provider,
+      model: input.model,
+      replyResult: replyExecution.result,
+    });
+    return null;
+  }
+
+  const finalizeExecution = await executeTool(
+    input.tools,
+    "finalizeConversationTurn",
+    buildFinalizeArgumentsFromPayload(fallbackPayload),
+    executedTools
+  );
+
+  if (!finalizeExecution.stop) {
+    logger.warn("runToolAgent.toolBackedFallbackFinalizeRejected", {
+      provider: input.provider,
+      model: input.model,
+      finalizeResult: finalizeExecution.result,
+    });
+    return null;
+  }
+
+  const finalPayload = requireFinalPayload(
+    finalizeExecution.finalPayload,
+    "finalizeConversationTurn"
+  );
+
+  logger.info("runToolAgent.toolBackedFallbackFinalized", {
+    provider: input.provider,
+    model: input.model,
+    executedToolCount: executedTools.length,
+    finalTextPreview: previewText(
+      extractSuggestedResponse(finalPayload) || fallbackReply
+    ),
+  });
+
+  return buildFinalAgentResult(
+    input,
+    executedTools,
+    finalPayload,
+    extractSuggestedResponse(finalPayload) || fallbackReply
+  );
+}
+
+function buildFinalizeArgumentsFromPayload(payload: unknown) {
+  const record =
+    payload && typeof payload === "object"
+      ? (payload as Record<string, unknown>)
+      : {};
+
+  return {
+    score: normalizeFallbackNumber(record.score, 50),
+    status: normalizeFallbackString(record.status, "NEEDS_MORE_INFO"),
+    reasoning: normalizeFallbackString(
+      record.reasoning,
+      "Tool-backed fallback finalization after the model did not call tools."
+    ),
+    extractedInfo:
+      record.extractedInfo &&
+      typeof record.extractedInfo === "object" &&
+      !Array.isArray(record.extractedInfo)
+        ? (record.extractedInfo as Record<string, unknown>)
+        : {},
+    nextAction: normalizeFallbackString(record.nextAction, "ASK_MORE"),
+  };
+}
+
+function normalizeFallbackString(value: unknown, fallback: string) {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+function normalizeFallbackNumber(value: unknown, fallback: number) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : fallback;
+}
+
+function readNullableStringField(value: unknown, key: string) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
+  const field = (value as Record<string, unknown>)[key];
+  return typeof field === "string" && field.trim() ? field.trim() : null;
 }
 
 function buildFinalAgentResult<TFinalPayload>(
@@ -994,6 +1122,9 @@ function buildToolRepairNotice<TFinalPayload>(
     toolNames.includes("lookupKnowledgeBase")
       ? "- If the lead asked a factual question, use lookupKnowledgeBase before replying."
       : "",
+    hasReplyTool && hasFinalizeTool
+      ? "- For a simple greeting or unclear message, call replyToLead with a warm acknowledgement and one helpful qualifying question, then finalizeConversationTurn with status NEEDS_MORE_INFO and nextAction ASK_MORE."
+      : "",
     "- Do not explain the tool rules to the lead.",
   ]
     .filter(Boolean)
@@ -1043,6 +1174,7 @@ async function createGitHubModelsToolChatCompletion(input: {
       messages: input.messages,
       tools: input.tools,
       tool_choice: "auto",
+      parallel_tool_calls: false,
       temperature: input.temperature,
       max_tokens: 900,
     }),

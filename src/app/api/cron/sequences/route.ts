@@ -23,6 +23,8 @@ import {
   getWorkspaceBusinessProfile,
 } from "@/lib/workspace-profile";
 
+export const maxDuration = 60;
+
 /**
  * Cron endpoint to process scheduled sequence nodes (WAIT delays).
  * 

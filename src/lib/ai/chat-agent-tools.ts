@@ -68,7 +68,7 @@ export function buildWhatsAppChatAgentToolGuidance(
 
   if (availableTools.has("replyToLead")) {
     lines.push(
-      "- replyToLead: Required once per inbound message. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools. If you want to send an image, pass the assetId from listBusinessAssets here. Do not leave the reply text inside finalizeConversationTurn."
+      "- replyToLead: Required once per inbound message, including simple greetings. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools. If you want to send an image, pass the assetId from listBusinessAssets here. Do not leave the reply text inside finalizeConversationTurn."
     );
   }
 
@@ -79,7 +79,10 @@ export function buildWhatsAppChatAgentToolGuidance(
   }
 
   lines.push(
-    "- Normal tool order: use retrieval or action tools as needed, then call replyToLead once, then call finalizeConversationTurn once."
+    "- Normal tool order: use retrieval or action tools as needed, then call replyToLead once, then call finalizeConversationTurn once.",
+    "- Simple greeting order: replyToLead with a warm greeting and one qualifying question, then finalizeConversationTurn with NEEDS_MORE_INFO and ASK_MORE.",
+    "- Factual question order: lookupKnowledgeBase, then replyToLead grounded in the retrieved context, then finalizeConversationTurn.",
+    "- Booking intent order: bookCustomerAppointment if possible, then replyToLead with the confirmed result or next step, then finalizeConversationTurn."
   );
 
   return lines.join("\n");
