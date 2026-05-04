@@ -4,14 +4,16 @@ import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import { prisma } from "@/lib/db";
 import { verifyVapiRequest } from "@/lib/vapi";
+import {
+  getVapiToolArgs,
+  getVapiToolCalls,
+  getVapiToolName,
+  vapiToolError,
+  vapiToolErrorResponse,
+  vapiToolResult,
+  vapiToolResultsResponse,
+} from "@/lib/vapi-tooling";
 import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
-
-type VapiToolCall = {
-  id?: string;
-  name?: string;
-  arguments?: Record<string, unknown>;
-  parameters?: Record<string, unknown>;
-};
 
 function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
@@ -30,12 +32,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unsupported message type" }, { status: 400 });
   }
 
+  const toolCalls = getVapiToolCalls(message);
   const workspaceId = message.call?.metadata?.workspaceId;
   const leadId = message.call?.metadata?.leadId;
   if (!workspaceId || !leadId) {
-    return NextResponse.json(
-      { error: "workspaceId or leadId missing from call metadata" },
-      { status: 400 }
+    return vapiToolErrorResponse(
+      toolCalls,
+      "requestHumanHandoff",
+      "workspaceId or leadId missing from call metadata"
     );
   }
 
@@ -44,104 +48,111 @@ export async function POST(req: NextRequest) {
     select: { metadata: true },
   });
   const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
-  const toolCalls: VapiToolCall[] = Array.isArray(message.toolCallList)
-    ? message.toolCallList
-    : [];
   const results = [];
 
   for (const toolCall of toolCalls) {
-    if (toolCall.name !== "requestHumanHandoff") {
+    if (getVapiToolName(toolCall) !== "requestHumanHandoff") {
       continue;
     }
 
     if (!architecture.vapiVoice.allowHumanHandoffTool) {
-      results.push({
-        name: "requestHumanHandoff",
-        toolCallId: toolCall.id,
-        result: {
-          success: false,
-          message: "Human handoff tool is disabled for this workspace.",
-        },
-      });
+      results.push(
+        vapiToolError(
+          toolCall,
+          "Human handoff tool is disabled for this workspace.",
+          "requestHumanHandoff"
+        )
+      );
       continue;
     }
 
-    const args =
-      (toolCall.arguments as Record<string, unknown>) ||
-      (toolCall.parameters as Record<string, unknown>) ||
-      {};
-    const reason =
-      typeof args.reason === "string" ? args.reason : "customer_requested_human";
-    const note = typeof args.note === "string" ? args.note.trim() : "";
-    const handoffReason = mapHandoffReason(reason);
+    try {
+      const args = getVapiToolArgs(toolCall);
+      const reason =
+        typeof args.reason === "string" ? args.reason : "customer_requested_human";
+      const note = typeof args.note === "string" ? args.note.trim() : "";
+      const handoffReason = mapHandoffReason(reason);
 
-    const conversation = await prisma.conversation.findFirst({
-      where: {
+      const conversation = await prisma.conversation.findFirst({
+        where: {
+          workspaceId,
+          leadId,
+          channel: "WHATSAPP",
+        },
+        orderBy: { updatedAt: "desc" },
+      });
+
+      if (conversation) {
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { isAiEnabled: false },
+        });
+      }
+
+      await touchLeadAutomationState({
         workspaceId,
         leadId,
-        channel: "WHATSAPP",
-      },
-      orderBy: { updatedAt: "desc" },
-    });
-
-    if (conversation) {
-      await prisma.conversation.update({
-        where: { id: conversation.id },
-        data: { isAiEnabled: false },
+        status: "HANDOFF_REQUIRED",
+        patch: {
+          handoffReason,
+          replyRequired: false,
+          lastAiDecision: {
+            source: "vapi_tool",
+            tool: "requestHumanHandoff",
+            reason,
+            note: note || null,
+          },
+        },
       });
-    }
 
-    await touchLeadAutomationState({
-      workspaceId,
-      leadId,
-      status: "HANDOFF_REQUIRED",
-      patch: {
-        handoffReason,
-        replyRequired: false,
-        lastAiDecision: {
-          source: "vapi_tool",
-          tool: "requestHumanHandoff",
+      await recordLeadTimelineEvent({
+        workspaceId,
+        leadId,
+        type: "HANDOFF_CHANGED",
+        source: "VAPI_TOOL",
+        summary: note
+          ? `Vapi requested human handoff: ${note}`
+          : `Vapi requested human handoff (${reason}).`,
+        conversationId: conversation?.id || null,
+        details: {
           reason,
+          handoffReason,
           note: note || null,
         },
-      },
-    });
+      });
 
-    await recordLeadTimelineEvent({
-      workspaceId,
-      leadId,
-      type: "HANDOFF_CHANGED",
-      source: "VAPI_TOOL",
-      summary: note
-        ? `Vapi requested human handoff: ${note}`
-        : `Vapi requested human handoff (${reason}).`,
-      conversationId: conversation?.id || null,
-      details: {
-        reason,
-        handoffReason,
-        note: note || null,
-      },
-    });
+      await refreshLeadMemory({
+        workspaceId,
+        leadId,
+        mode: "light",
+      });
 
-    await refreshLeadMemory({
-      workspaceId,
-      leadId,
-      mode: "light",
-    });
-
-    results.push({
-      name: "requestHumanHandoff",
-      toolCallId: toolCall.id,
-      result: {
-        success: true,
-        handoffReason,
-        conversationId: conversation?.id || null,
-        message: "Human handoff requested successfully.",
-      },
-    });
+      results.push(
+        vapiToolResult(
+          toolCall,
+          {
+            success: true,
+            handoffReason,
+            conversationId: conversation?.id || null,
+            message: "Human handoff requested successfully.",
+          },
+          "requestHumanHandoff"
+        )
+      );
+    } catch (error) {
+      results.push(
+        vapiToolError(
+          toolCall,
+          error instanceof Error
+            ? `Human handoff failed: ${error.message}`
+            : "Human handoff failed.",
+          "requestHumanHandoff"
+        )
+      );
+    }
   }
 
-  return NextResponse.json({ results });
+  return vapiToolResultsResponse(results);
 }
 
 function mapHandoffReason(reason: string) {

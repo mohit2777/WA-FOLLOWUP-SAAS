@@ -6,8 +6,11 @@ import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { POST as vapiRagToolPost } from "@/app/api/vapi/tools/rag/route";
 import { POST as vapiBookToolPost } from "@/app/api/vapi/tools/book/route";
+import { POST as vapiMemoryToolPost } from "@/app/api/vapi/tools/interaction-memory/route";
+import { POST as vapiLeadStatusToolPost } from "@/app/api/vapi/tools/lead-status/route";
 import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
 import { GET as sequenceCronGet } from "@/app/api/cron/sequences/route";
+import { processVapiServerMessage } from "@/lib/vapi-events";
 import { getCurrentUser } from "@/lib/session";
 import { hasWorkspaceRole } from "@/lib/permissions";
 import { isMockValue } from "@/lib/mock-mode";
@@ -455,55 +458,60 @@ async function handleVapiSimulation(body: {
     });
   }
 
-  // Process based on event type
-  switch (callEvent) {
-    case "call_started":
-      await prisma.callLog.update({
-        where: { id: callLog.id },
-        data: { status: "IN_PROGRESS" },
-      });
-      break;
-
-    case "call_ended":
-      await prisma.callLog.update({
-        where: { id: callLog.id },
-        data: {
-          status: "COMPLETED",
-          endedAt: new Date(),
-          duration: body.duration || 120,
-          transcript:
-            body.transcript ||
-            "Agent: Hi, this is a follow-up call about your inquiry. How are you today?\nCustomer: I'm doing well, thanks for calling.\nAgent: I wanted to discuss our services. Could you tell me about your needs?\nCustomer: We're looking for a solution to automate our follow-ups.\nAgent: That's exactly what we specialize in. Let me tell you about our platform...\nCustomer: That sounds interesting. Can we schedule a demo?\nAgent: Absolutely! I'll send you a booking link right after this call.",
-          recordingUrl: "https://example.com/sim-recording.mp3",
-        },
-      });
-      break;
-
-    case "call_analyzed":
-      await prisma.callLog.update({
-        where: { id: callLog.id },
-        data: {
-          summary:
-            body.summary ||
-            "Lead expressed strong interest in the follow-up automation platform. They are looking for WhatsApp-based lead qualification. Agreed to schedule a demo call.",
-          outcome: (body.sentiment === "Negative"
-            ? "NOT_INTERESTED"
-            : "INTERESTED") as any,
-        },
-      });
-
-      // Update lead status
-      if (callLog.leadId) {
-        await prisma.lead.update({
-          where: { id: callLog.leadId },
-          data: {
-            status:
-              body.sentiment === "Negative" ? "NOT_INTERESTED" : "INTERESTED",
+  const defaultTranscript =
+    body.transcript ||
+    "Agent: Hi, this is a follow-up call about your inquiry. How are you today?\nCustomer: I'm doing well, thanks for calling.\nAgent: I wanted to discuss our services. Could you tell me about your needs?\nCustomer: We're looking for a solution to automate our follow-ups.\nAgent: That's exactly what we specialize in. Let me tell you about our platform.\nCustomer: That sounds interesting. Please send the next steps.\nAgent: Absolutely, I will keep the follow-up moving.";
+  const outcome = body.sentiment === "Negative" ? "NOT_INTERESTED" : "INTERESTED";
+  const vapiMessage =
+    callEvent === "call_started"
+      ? {
+          type: "status-update",
+          status: "in-progress",
+          call: {
+            id: callId,
+            metadata: {
+              workspaceId,
+              leadId: callLog.leadId,
+            },
           },
-        });
-      }
-      break;
-  }
+        }
+      : {
+          type: "end-of-call-report",
+          endedReason: "completed",
+          analysis: {
+            summary:
+              body.summary ||
+              "Lead expressed interest during the simulated Vapi call and should receive the next follow-up.",
+            structuredData: {
+              outcome,
+              booked: false,
+              followUpNeeded: true,
+              nextStep: "Continue follow-up after the simulated call.",
+              notes: "Simulator exercised the same Vapi event processor used by production webhooks.",
+            },
+            successEvaluation: "pass",
+          },
+          call: {
+            id: callId,
+            endedAt: new Date().toISOString(),
+            metadata: {
+              workspaceId,
+              leadId: callLog.leadId,
+            },
+          },
+          artifact: {
+            transcript: defaultTranscript,
+            messages: [
+              { role: "assistant", message: "Following up on your inquiry." },
+              { role: "user", message: "Please send the next steps." },
+            ],
+            recording: {
+              url: "https://example.com/sim-recording.mp3",
+            },
+          },
+        };
+
+  const processed = await processVapiServerMessage(vapiMessage);
 
   const updatedCallLog = await prisma.callLog.findUnique({
     where: { id: callLog.id },
@@ -515,6 +523,7 @@ async function handleVapiSimulation(body: {
     simulation: "vapi_call",
     data: {
       callLog: updatedCallLog,
+      processed,
       note: `Simulated ${callEvent} event for call ${callId}`,
     },
   });
@@ -834,6 +843,33 @@ async function handleFullCustomerJourney(body: { workspaceId?: string }) {
     );
   }
 
+  const memoryResponse = await callVapiToolRoute(
+    vapiMemoryToolPost,
+    "/api/vapi/tools/interaction-memory",
+    {
+      message: {
+        type: "tool-calls",
+        call: {
+          id: callLog.providerCallId,
+          metadata: {
+            workspaceId: workspace.id,
+            leadId,
+          },
+        },
+        toolCallList: [
+          {
+            id: "memory_tool_1",
+            name: "lookupInteractionMemory",
+            arguments: {
+              query:
+                "What WhatsApp messages and previous call context should I remember before this call?",
+            },
+          },
+        ],
+      },
+    }
+  );
+
   const ragResponse = await callVapiToolRoute(vapiRagToolPost, "/api/vapi/tools/rag", {
     message: {
       type: "tool-calls",
@@ -883,6 +919,35 @@ async function handleFullCustomerJourney(body: { workspaceId?: string }) {
               attendeeName: name,
               attendeeEmail: email,
               notes: "Customer prefers a short onboarding call after reviewing policies.",
+            },
+          },
+        ],
+      },
+    }
+  );
+
+  const leadStatusResponse = await callVapiToolRoute(
+    vapiLeadStatusToolPost,
+    "/api/vapi/tools/lead-status",
+    {
+      message: {
+        type: "tool-calls",
+        call: {
+          id: callLog.providerCallId,
+          metadata: {
+            workspaceId: workspace.id,
+            leadId,
+          },
+        },
+        toolCallList: [
+          {
+            id: "lead_status_tool_1",
+            name: "updateLeadStatus",
+            arguments: {
+              status: "INTERESTED",
+              note:
+                "Customer requested a voice follow-up and provided booking details during the simulated journey.",
+              confidence: 0.9,
             },
           },
         ],
@@ -994,7 +1059,9 @@ async function handleFullCustomerJourney(body: { workspaceId?: string }) {
           : null,
       },
       toolCalling: {
+        memory: memoryResponse,
         rag: ragResponse,
+        leadStatus: leadStatusResponse,
         booking: bookingResponse,
         webhook: webhookResponse,
       },

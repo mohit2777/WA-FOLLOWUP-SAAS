@@ -320,10 +320,15 @@ export function VapiSettingsPanel() {
 
           const toolCalls = Array.isArray(message.toolCallList) ? message.toolCallList : [];
           for (const toolCall of toolCalls) {
-            const functionName = toolCall.function?.name;
+            const functionName = toolCall.name || toolCall.function?.name;
             if (functionName !== "updatePlaygroundStatus") continue;
 
-            const args = parseToolArguments(toolCall.function?.arguments);
+            const args = parseToolArguments(
+              toolCall.arguments ||
+                toolCall.parameters ||
+                toolCall.function?.arguments ||
+                toolCall.function?.parameters
+            );
             if (args.message) {
               setBrowserStatus(String(args.message));
             }
@@ -352,7 +357,12 @@ export function VapiSettingsPanel() {
     setBrowserStatus("Stopped");
   }
 
+  const memoryToolUrl = useMemo(
+    () => `${origin}/api/vapi/tools/interaction-memory`,
+    [origin]
+  );
   const toolUrl = useMemo(() => `${origin}/api/vapi/tools/rag`, [origin]);
+  const bookToolUrl = useMemo(() => `${origin}/api/vapi/tools/book`, [origin]);
   const handoffToolUrl = useMemo(
     () => `${origin}/api/vapi/tools/handoff`,
     [origin]
@@ -1022,12 +1032,14 @@ export function VapiSettingsPanel() {
               <Wand2 className="h-4 w-4 text-primary" />
               <h4 className="font-medium">Server Routes</h4>
             </div>
+            <RouteBlock label="Interaction Memory Tool URL" value={memoryToolUrl} />
             <RouteBlock label="Knowledge Tool URL" value={toolUrl} />
+            <RouteBlock label="Booking Tool URL" value={bookToolUrl} />
             <RouteBlock label="Handoff Tool URL" value={handoffToolUrl} />
             <RouteBlock label="Lead Status Tool URL" value={leadStatusToolUrl} />
             <RouteBlock label="Webhook URL" value={webhookUrl} />
             <p className="text-xs text-muted-foreground">
-              The saved assistant uses these routes for knowledge lookup, handoff requests, lead status changes, and Vapi call events.
+              The saved assistant uses these routes for interaction memory, knowledge lookup, bookings, handoff requests, lead status changes, and Vapi call events.
             </p>
           </section>
         </div>

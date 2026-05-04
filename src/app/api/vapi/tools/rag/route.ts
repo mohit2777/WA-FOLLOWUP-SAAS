@@ -5,14 +5,17 @@ import { formatKnowledgeMatches, searchKnowledgeBaseDetailed } from "@/lib/ai/ra
 import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { verifyVapiRequest } from "@/lib/vapi";
 import { prisma } from "@/lib/db";
+import {
+  getVapiToolArgs,
+  getVapiToolCalls,
+  getVapiToolName,
+  vapiToolError,
+  vapiToolErrorResponse,
+  vapiToolResult,
+  vapiToolResultsResponse,
+  type VapiToolCall,
+} from "@/lib/vapi-tooling";
 import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
-
-type VapiToolCall = {
-  id?: string;
-  name?: string;
-  arguments?: Record<string, unknown>;
-  parameters?: Record<string, unknown>;
-};
 
 function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
@@ -59,9 +62,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unsupported message type" }, { status: 400 });
   }
 
+  const toolCalls = getVapiToolCalls(message);
   const workspaceId = message.call?.metadata?.workspaceId;
   if (!workspaceId) {
-    return NextResponse.json({ error: "workspaceId missing from call metadata" }, { status: 400 });
+    return vapiToolErrorResponse(
+      toolCalls,
+      "lookupKnowledgeBase",
+      "workspaceId missing from call metadata"
+    );
   }
 
   const workspace = await prisma.workspace.findUnique({
@@ -70,69 +78,83 @@ export async function POST(req: NextRequest) {
   });
   const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
   if (!architecture.vapiVoice.allowKnowledgeBaseTool) {
-    return NextResponse.json({
-      results: toolCallsToDisabledResults(message.toolCallList, "lookupKnowledgeBase", "Knowledge lookup tool is disabled for this workspace."),
-    });
+    return vapiToolResultsResponse(
+      toolCallsToDisabledResults(
+        toolCalls,
+        "lookupKnowledgeBase",
+        "Knowledge lookup tool is disabled for this workspace."
+      )
+    );
   }
 
-  const embeddingConfig = await resolveEmbeddingConfig(workspaceId);
-  const toolCalls: VapiToolCall[] = Array.isArray(message.toolCallList)
-    ? message.toolCallList
-    : [];
+  let embeddingConfig;
+  try {
+    embeddingConfig = await resolveEmbeddingConfig(workspaceId);
+  } catch (error) {
+    return vapiToolErrorResponse(
+      toolCalls,
+      "lookupKnowledgeBase",
+      error instanceof Error
+        ? `Knowledge-base embedding configuration failed: ${error.message}`
+        : "Knowledge-base embedding configuration failed."
+    );
+  }
 
   const results = [];
 
   for (const toolCall of toolCalls) {
-    const name = toolCall.name;
+    const name = getVapiToolName(toolCall);
     if (name !== "lookupKnowledgeBase") {
       continue;
     }
 
-    const args =
-      (toolCall.arguments as Record<string, unknown>) ||
-      (toolCall.parameters as Record<string, unknown>) ||
-      {};
+    const args = getVapiToolArgs(toolCall);
     const query = String(args.query || "").trim();
     const labelHints = Array.isArray(args.labelHints)
       ? args.labelHints.map((value) => String(value))
       : [];
     const maxResults = Number(args.maxResults) || 4;
 
-    const matches = query
-      ? await searchKnowledgeBaseDetailed(workspaceId, query, embeddingConfig, {
-          labels: labelHints,
-          topK: maxResults,
-        })
-      : [];
+    try {
+      const matches = query
+        ? await searchKnowledgeBaseDetailed(workspaceId, query, embeddingConfig, {
+            labels: labelHints,
+            topK: maxResults,
+          })
+        : [];
 
-    results.push({
-      name: "lookupKnowledgeBase",
-      toolCallId: toolCall.id,
-      result: {
-        matches,
-        context: formatKnowledgeMatches(matches),
-      },
-    });
+      results.push(
+        vapiToolResult(
+          toolCall,
+          {
+            matches,
+            context: formatKnowledgeMatches(matches),
+          },
+          "lookupKnowledgeBase"
+        )
+      );
+    } catch (error) {
+      results.push(
+        vapiToolError(
+          toolCall,
+          error instanceof Error
+            ? `Knowledge lookup failed: ${error.message}`
+            : "Knowledge lookup failed.",
+          "lookupKnowledgeBase"
+        )
+      );
+    }
   }
 
-  return NextResponse.json({ results });
+  return vapiToolResultsResponse(results);
 }
 
 function toolCallsToDisabledResults(
-  input: unknown,
+  toolCalls: VapiToolCall[],
   toolName: string,
   message: string
 ) {
-  const toolCalls: VapiToolCall[] = Array.isArray(input) ? input : [];
   return toolCalls
-    .filter((toolCall) => toolCall.name === toolName)
-    .map((toolCall) => ({
-      name: toolName,
-      toolCallId: toolCall.id,
-      result: {
-        matches: [],
-        context: "",
-        error: message,
-      },
-    }));
+    .filter((toolCall) => getVapiToolName(toolCall) === toolName)
+    .map((toolCall) => vapiToolError(toolCall, message, toolName));
 }

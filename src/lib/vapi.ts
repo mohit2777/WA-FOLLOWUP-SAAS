@@ -8,6 +8,9 @@ import {
 } from "@/lib/workspace-profile";
 
 const VAPI_API_BASE = "https://api.vapi.ai";
+const VAPI_TOOL_TIMEOUT_SECONDS = 20;
+const VAPI_MEMORY_TOOL_TIMEOUT_SECONDS = 15;
+const VAPI_TOOL_MAX_TOKENS = 900;
 
 export type LeadContext = {
   id: string;
@@ -439,7 +442,7 @@ async function buildSavedAssistant(input: ProvisionAssistantInput) {
       url: `${input.appBaseUrl}/api/webhooks/vapi`,
       ...(input.serverSecret ? { secret: input.serverSecret } : {}),
     },
-    serverMessages: ["status-update", "end-of-call-report"],
+    serverMessages: ["status-update", "tool-calls", "end-of-call-report"],
     artifactPlan: {
       recordingEnabled: true,
       loggingEnabled: true,
@@ -642,7 +645,9 @@ async function vapiRequest(
 function buildKnowledgeLookupTool(appBaseUrl: string, serverSecret?: string) {
   return {
     type: "function",
-    async: true,
+    async: false,
+    strict: true,
+    maxTokens: VAPI_TOOL_MAX_TOKENS,
     function: {
       name: "lookupKnowledgeBase",
       description:
@@ -672,7 +677,7 @@ function buildKnowledgeLookupTool(appBaseUrl: string, serverSecret?: string) {
     },
     server: {
       url: `${appBaseUrl}/api/vapi/tools/rag`,
-      timeoutSeconds: 20,
+      timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
     messages: [
@@ -699,7 +704,9 @@ function buildKnowledgeLookupTool(appBaseUrl: string, serverSecret?: string) {
 function buildInteractionMemoryTool(appBaseUrl: string, serverSecret?: string) {
   return {
     type: "function",
-    async: true,
+    async: false,
+    strict: true,
+    maxTokens: VAPI_TOOL_MAX_TOKENS,
     function: {
       name: "lookupInteractionMemory",
       description:
@@ -718,7 +725,7 @@ function buildInteractionMemoryTool(appBaseUrl: string, serverSecret?: string) {
     },
     server: {
       url: `${appBaseUrl}/api/vapi/tools/interaction-memory`,
-      timeoutSeconds: 15,
+      timeoutSeconds: VAPI_MEMORY_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
     messages: [
@@ -745,7 +752,9 @@ function buildInteractionMemoryTool(appBaseUrl: string, serverSecret?: string) {
 function buildBookingTool(appBaseUrl: string, serverSecret?: string) {
   return {
     type: "function",
-    async: true,
+    async: false,
+    strict: true,
+    maxTokens: VAPI_TOOL_MAX_TOKENS,
     function: {
       name: "bookCustomerAppointment",
       description:
@@ -781,7 +790,7 @@ function buildBookingTool(appBaseUrl: string, serverSecret?: string) {
     },
     server: {
       url: `${appBaseUrl}/api/vapi/tools/book`,
-      timeoutSeconds: 20,
+      timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
     messages: [
@@ -807,7 +816,9 @@ function buildBookingTool(appBaseUrl: string, serverSecret?: string) {
 function buildHumanHandoffTool(appBaseUrl: string, serverSecret?: string) {
   return {
     type: "function",
-    async: true,
+    async: false,
+    strict: true,
+    maxTokens: VAPI_TOOL_MAX_TOKENS,
     function: {
       name: "requestHumanHandoff",
       description:
@@ -836,7 +847,7 @@ function buildHumanHandoffTool(appBaseUrl: string, serverSecret?: string) {
     },
     server: {
       url: `${appBaseUrl}/api/vapi/tools/handoff`,
-      timeoutSeconds: 20,
+      timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
     messages: [
@@ -857,7 +868,9 @@ function buildHumanHandoffTool(appBaseUrl: string, serverSecret?: string) {
 function buildLeadStatusTool(appBaseUrl: string, serverSecret?: string) {
   return {
     type: "function",
-    async: true,
+    async: false,
+    strict: true,
+    maxTokens: VAPI_TOOL_MAX_TOKENS,
     function: {
       name: "updateLeadStatus",
       description:
@@ -895,7 +908,7 @@ function buildLeadStatusTool(appBaseUrl: string, serverSecret?: string) {
     },
     server: {
       url: `${appBaseUrl}/api/vapi/tools/lead-status`,
-      timeoutSeconds: 20,
+      timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
     messages: [
