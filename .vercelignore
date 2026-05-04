@@ -6,3 +6,4 @@ coverage
 storage
 supabase/.temp
 *.log
+tmp_*
