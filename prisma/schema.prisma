@@ -119,6 +119,7 @@ model Workspace {
   conversations     Conversation[]
   sequences         Sequence[]
   whatsappTemplates WhatsAppTemplate[]
+  whatsappTemplateLearnings WhatsAppTemplateLearning[]
   businessAssets    BusinessAsset[]
   knowledgeBases    KnowledgeBase[]
   bookings          Booking[]
@@ -513,13 +514,42 @@ model WhatsAppTemplate {
   metaTemplateId  String? // Meta's template ID after submission
   rejectionReason String? // Reason if rejected by Meta
   isPrebuilt      Boolean          @default(false) // Pre-built by system vs custom
+  generatedByAgent Boolean         @default(false)
+  agentRationale String?           @db.Text
+  approvalAttemptCount Int         @default(0)
+  lastSubmittedAt DateTime?
+  lastSyncedAt    DateTime?
+  sourceTemplateId String?
+  metadata        Json?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  learningEntries WhatsAppTemplateLearning[]
 
   @@unique([workspaceId, name])
   @@index([workspaceId, status])
+  @@index([workspaceId, generatedByAgent])
+}
+
+model WhatsAppTemplateLearning {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  templateId      String?
+  source          String
+  title           String
+  lesson          String   @db.Text
+  correction      String?  @db.Text
+  rejectionReason String?  @db.Text
+  metadata        Json?
+  createdAt       DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  template WhatsAppTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, source])
+  @@index([templateId])
 }
 
 enum TemplateCategory {

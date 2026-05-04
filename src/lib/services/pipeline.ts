@@ -12,6 +12,7 @@ import {
 import type { LLMProvider } from "@/lib/ai/llm";
 import { buildUnifiedContext, formatContextForPrompt } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
+import { runFollowUpTemplateAgent } from "@/lib/ai/follow-up-template-agent";
 import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { runToolAgent } from "@/lib/ai/chat-agent";
@@ -25,6 +26,7 @@ import {
   isWithin24HourWindow,
   generateTemplateVariables,
   sendTemplateMessage,
+  syncTemplateStatus,
 } from "@/lib/whatsapp-templates";
 import {
   buildOutboundAssistantOverrides,
@@ -1608,10 +1610,197 @@ export async function executeSequenceNode(data: {
         return;
       }
 
-      // If a templateId is configured on this node, use template-based sending
-      if (config.templateId) {
+      let effectiveTemplateId =
+        typeof config.templateId === "string" && config.templateId.trim()
+          ? config.templateId.trim()
+          : null;
+      const enrollmentMeta = (enrollment.metadata || {}) as Record<string, any>;
+      const pendingTemplateId =
+        typeof enrollmentMeta.pendingFollowUpTemplateId === "string"
+          ? enrollmentMeta.pendingFollowUpTemplateId
+          : null;
+
+      if (!effectiveTemplateId && pendingTemplateId && !within24h) {
+        const syncResult = await syncTemplateStatus(pendingTemplateId).catch(
+          (error) => {
+            logger.warn("executeSequenceNode.pendingTemplateSyncFailed", {
+              workspaceId,
+              enrollmentId,
+              leadId: lead.id,
+              nodeId,
+              pendingTemplateId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+            return null;
+          }
+        );
+        const pendingTemplate = await prisma.whatsAppTemplate.findFirst({
+          where: { id: pendingTemplateId, workspaceId },
+          select: { id: true, status: true, rejectionReason: true },
+        });
+
+        if (pendingTemplate?.status === "APPROVED") {
+          effectiveTemplateId = pendingTemplate.id;
+        } else if (pendingTemplate?.status === "PENDING") {
+          const executeAt = new Date(Date.now() + 10 * 60 * 1000);
+          await prisma.sequenceEnrollment.update({
+            where: { id: enrollmentId },
+            data: {
+              metadata: {
+                ...enrollmentMeta,
+                scheduledNodeId: nodeId,
+                executeAt: executeAt.toISOString(),
+                pendingFollowUpTemplateId: pendingTemplateId,
+                pendingFollowUpTemplateStatus: pendingTemplate.status,
+                pendingFollowUpTemplateLastSync: new Date().toISOString(),
+              },
+            },
+          });
+          timer.success({
+            nodeType: node.type,
+            action: "waiting_for_template_approval",
+            pendingTemplateId,
+            syncStatus: syncResult?.status || pendingTemplate.status,
+            retryAt: executeAt,
+          });
+          return;
+        } else if (
+          pendingTemplate?.status === "REJECTED" &&
+          Number(enrollmentMeta.pendingFollowUpTemplateAttemptCount || 0) >= 2
+        ) {
+          await markSequenceFailure(
+            pendingTemplate.rejectionReason ||
+              "Meta rejected the generated follow-up template after the allowed retry attempts.",
+            architecture.whatsappFollowUp.allowHumanHandoff
+              ? "TEMPLATE_NOT_APPROVED"
+              : null
+          );
+          return;
+        }
+      }
+
+      if (
+        !effectiveTemplateId &&
+        !within24h &&
+        architecture.orchestration.requireApprovedTemplateOutside24h &&
+        runtimeAiConfig?.apiKey
+      ) {
+        const allNodes = await prisma.sequenceNode.findMany({
+          where: { sequenceId: enrollment.sequenceId },
+        });
+        const sendNodes = allNodes.filter((n) => n.type === "SEND_MESSAGE");
+        const currentIndex = sendNodes.findIndex((n) => n.nodeId === nodeId);
+        const lastMsg = await prisma.message.findFirst({
+          where: {
+            conversation: { leadId: lead.id, workspaceId },
+            role: "ASSISTANT",
+          },
+          orderBy: { createdAt: "desc" },
+        });
+        const daysSinceLastContact = lastMsg
+          ? Math.floor((Date.now() - lastMsg.createdAt.getTime()) / 86400000)
+          : 0;
+        const unifiedCtx = await buildUnifiedContext(workspaceId, lead.id);
+        const conversation = await prisma.conversation.findFirst({
+          where: { leadId: lead.id, workspaceId },
+          orderBy: { updatedAt: "desc" },
+          select: { id: true },
+        });
+        const baseFollowUpPrompt = workspace
+          ? composeChannelSystemPrompt({
+              channel: "WHATSAPP_FOLLOW_UP",
+              basePrompt: aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+              workspaceName: workspace.name,
+              businessProfile: getWorkspaceBusinessProfile(workspace.metadata),
+              agentArchitecture: architecture,
+            })
+          : aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT;
+
+        const plan = await runFollowUpTemplateAgent({
+          workspaceId,
+          leadId: lead.id,
+          conversationId: conversation?.id || null,
+          provider: runtimeAiConfig.provider as LLMProvider,
+          apiKey: runtimeAiConfig.apiKey,
+          model: runtimeAiConfig.model,
+          unifiedContext: unifiedCtx,
+          baseFollowUpPrompt,
+          sequenceContext: {
+            step: Math.max(0, currentIndex) + 1,
+            totalSteps: Math.max(1, sendNodes.length),
+            daysSinceLastContact,
+          },
+          staticMessage: config.message || "",
+          allowFreeText: false,
+          triggerSource: "sequence_send_message_outside_window",
+        });
+
+        logger.info("executeSequenceNode.followUpTemplateAgentCompleted", {
+          workspaceId,
+          enrollmentId,
+          leadId: lead.id,
+          nodeId,
+          traceId: plan.traceId,
+          mode: plan.mode,
+          templateId: plan.templateId || null,
+        });
+
+        if (plan.mode === "SEND_APPROVED_TEMPLATE" && plan.templateId) {
+          effectiveTemplateId = plan.templateId;
+        } else if (
+          plan.mode === "WAITING_FOR_TEMPLATE_APPROVAL" &&
+          plan.templateId
+        ) {
+          const executeAt = new Date(Date.now() + 10 * 60 * 1000);
+          await prisma.sequenceEnrollment.update({
+            where: { id: enrollmentId },
+            data: {
+              metadata: {
+                ...enrollmentMeta,
+                scheduledNodeId: nodeId,
+                executeAt: executeAt.toISOString(),
+                pendingFollowUpTemplateId: plan.templateId,
+                pendingFollowUpTemplateName: plan.templateName || null,
+                pendingFollowUpTemplateReason: plan.reason,
+                pendingFollowUpTemplateAttemptCount:
+                  Number(enrollmentMeta.pendingFollowUpTemplateAttemptCount || 0) + 1,
+              },
+            },
+          });
+          await touchLeadAutomationState({
+            workspaceId,
+            leadId: lead.id,
+            status: "ACTIVE",
+            patch: {
+              currentStepKey: nodeId,
+              replyRequired: false,
+              handoffReason: null,
+            },
+          });
+          timer.success({
+            nodeType: node.type,
+            action: "template_submitted_waiting_for_approval",
+            templateId: plan.templateId,
+            retryAt: executeAt,
+          });
+          return;
+        } else {
+          await markSequenceFailure(
+            plan.humanHandoffReason ||
+              plan.reason ||
+              "The follow-up template agent could not produce an approved template plan.",
+            architecture.whatsappFollowUp.allowHumanHandoff
+              ? "TEMPLATE_NOT_APPROVED"
+              : null
+          );
+          return;
+        }
+      }
+
+      // If a templateId is configured or selected by the agent, use template-based sending
+      if (effectiveTemplateId) {
         const template = await prisma.whatsAppTemplate.findUnique({
-          where: { id: config.templateId },
+          where: { id: effectiveTemplateId },
         });
 
         if (!template) {
@@ -1742,6 +1931,20 @@ export async function executeSequenceNode(data: {
             patch: {
               lastOutboundAt: new Date(),
               replyRequired: true,
+            },
+          });
+          await prisma.sequenceEnrollment.update({
+            where: { id: enrollmentId },
+            data: {
+              metadata: {
+                ...(enrollment.metadata as any || {}),
+                pendingFollowUpTemplateId: null,
+                pendingFollowUpTemplateName: null,
+                pendingFollowUpTemplateReason: null,
+                pendingFollowUpTemplateStatus: null,
+                pendingFollowUpTemplateLastSync: null,
+                pendingFollowUpTemplateAttemptCount: null,
+              },
             },
           });
           shouldAdvance = true;

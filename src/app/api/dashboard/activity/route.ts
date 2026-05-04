@@ -338,6 +338,12 @@ function toolDisplayName(toolName: string) {
     requestHumanHandoff: "handoff tool",
     enrollDefaultFollowUpSequence: "follow-up sequence tool",
     listBusinessAssets: "asset lookup tool",
+    inspectAvailableTemplates: "template inventory tool",
+    useExistingTemplate: "approved template selection tool",
+    draftNewMetaTemplate: "template drafting tool",
+    submitTemplateForApproval: "Meta approval submission tool",
+    recordTemplateLearning: "template learning tool",
+    finalizeFollowUpPlan: "follow-up plan finalizer",
   };
   return labels[toolName] || `${toolName} tool`;
 }
@@ -373,6 +379,49 @@ function toolDescription(toolName: string, result: Record<string, unknown> | nul
     return [status ? `status: ${status}` : null, nextAction ? `next: ${nextAction}` : null]
       .filter(Boolean)
       .join(" | ");
+  }
+
+  if (toolName === "inspectAvailableTemplates") {
+    const approvedCount =
+      typeof result.approvedCount === "number" ? result.approvedCount : null;
+    return approvedCount === null
+      ? "Template inventory loaded."
+      : `Template inventory loaded with ${approvedCount} approved template(s).`;
+  }
+
+  if (toolName === "useExistingTemplate") {
+    return typeof result.fitReason === "string"
+      ? result.fitReason
+      : "Approved template selected for this follow-up.";
+  }
+
+  if (toolName === "draftNewMetaTemplate") {
+    const template = asRecord(result.template);
+    return template?.name
+      ? `Draft created: ${String(template.name)}`
+      : "Template draft action completed.";
+  }
+
+  if (toolName === "submitTemplateForApproval") {
+    if (result.success === false && typeof result.error === "string") {
+      return result.error;
+    }
+    return result.metaTemplateId
+      ? `Submitted to Meta: ${String(result.metaTemplateId)}`
+      : "Template submission action completed.";
+  }
+
+  if (toolName === "recordTemplateLearning") {
+    return result.learningId
+      ? `Learning saved: ${String(result.learningId)}`
+      : "Template learning saved.";
+  }
+
+  if (toolName === "finalizeFollowUpPlan") {
+    const plan = asRecord(result.plan);
+    const mode = typeof plan?.mode === "string" ? plan.mode : null;
+    const reason = typeof plan?.reason === "string" ? plan.reason : null;
+    return [mode ? `mode: ${mode}` : null, reason].filter(Boolean).join(" | ");
   }
 
   return result.message && typeof result.message === "string"

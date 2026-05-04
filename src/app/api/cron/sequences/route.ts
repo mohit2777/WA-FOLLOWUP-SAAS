@@ -5,6 +5,7 @@ import { executeSequenceNode } from "@/lib/services/pipeline";
 import { createWhatsAppClient } from "@/lib/whatsapp";
 import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
+import { runFollowUpTemplateAgent } from "@/lib/ai/follow-up-template-agent";
 import type { LLMProvider } from "@/lib/ai/llm";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { sendBusinessAssetMessage } from "@/lib/business-assets";
@@ -12,6 +13,7 @@ import {
   isWithin24HourWindow,
   generateTemplateVariables,
   sendTemplateMessage,
+  syncTemplateStatus,
 } from "@/lib/whatsapp-templates";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
@@ -163,6 +165,7 @@ export async function GET(req: NextRequest) {
       // Handle scheduled message nodes — send the message before advancing
       let deliveryFailedReason: string | null = null;
       let deliverySucceeded = false;
+      let deliveryDeferred = false;
 
       if (meta.scheduledMessage || meta.scheduledTemplateId) {
         try {
@@ -205,15 +208,64 @@ export async function GET(req: NextRequest) {
               });
 
               if (template) {
-                let variables: Record<string, string> = {};
-                if (runtimeAiConfig?.apiKey && template.variables) {
+                const latestTemplate =
+                  template.status === "APPROVED"
+                    ? template
+                    : await syncTemplateStatus(template.id)
+                        .then(() =>
+                          prisma.whatsAppTemplate.findUnique({
+                            where: { id: template.id },
+                          })
+                        )
+                        .catch((error) => {
+                          logger.warn("cron.sequences.templateStatusSyncFailed", {
+                            enrollmentId: enrollment.id,
+                            leadId: lead.id,
+                            workspaceId: lead.workspaceId,
+                            templateId: template.id,
+                            error:
+                              error instanceof Error
+                                ? error.message
+                                : String(error),
+                          });
+                          return template;
+                        });
+
+                if (latestTemplate?.status === "PENDING") {
+                  const retryAt = new Date(Date.now() + 10 * 60 * 1000);
+                  await prisma.sequenceEnrollment.update({
+                    where: { id: enrollment.id },
+                    data: {
+                      metadata: {
+                        ...(meta || {}),
+                        executeAt: retryAt.toISOString(),
+                        scheduledTemplateId: latestTemplate.id,
+                        scheduledTemplateName: latestTemplate.name,
+                        pendingFollowUpTemplateId: latestTemplate.id,
+                        pendingFollowUpTemplateStatus: "PENDING",
+                        pendingFollowUpTemplateLastSync:
+                          new Date().toISOString(),
+                      },
+                    },
+                  });
+                  deliveryDeferred = true;
+                } else if (
+                  latestTemplate?.status === "REJECTED" &&
+                  Number(meta.pendingFollowUpTemplateAttemptCount || 0) >= 2
+                ) {
+                  deliveryFailedReason =
+                    latestTemplate.rejectionReason ||
+                    "Meta rejected the scheduled template after retry attempts.";
+                } else {
+                  let variables: Record<string, string> = {};
+                if (runtimeAiConfig?.apiKey && latestTemplate?.variables) {
                   try {
                     logger.info("cron.sequences.templateVariableGenerationRequested", {
                       enrollmentId: enrollment.id,
                       leadId: lead.id,
                       workspaceId: lead.workspaceId,
-                      templateId: template.id,
-                      templateName: template.name,
+                      templateId: latestTemplate.id,
+                      templateName: latestTemplate.name,
                       provider: runtimeAiConfig.provider,
                       model: runtimeAiConfig.model,
                     });
@@ -222,7 +274,7 @@ export async function GET(req: NextRequest) {
                       runtimeAiConfig.provider as LLMProvider,
                       runtimeAiConfig.apiKey,
                       runtimeAiConfig.model,
-                      template as any,
+                      latestTemplate as any,
                       ctx,
                       { step: 1, totalSteps: 1, daysSinceLastContact: meta.days || 0 }
                     );
@@ -237,15 +289,15 @@ export async function GET(req: NextRequest) {
                 const result = await sendTemplateMessage({
                   workspaceId: lead.workspaceId,
                   leadId: lead.id,
-                  templateId: template.id,
+                  templateId: latestTemplate?.id || template.id,
                   variableOverrides: variables,
                 });
                 logger.info("cron.sequences.templateSendAttempted", {
                   enrollmentId: enrollment.id,
                   leadId: lead.id,
                   workspaceId: lead.workspaceId,
-                  templateId: template.id,
-                  templateName: template.name,
+                  templateId: latestTemplate?.id || template.id,
+                  templateName: latestTemplate?.name || template.name,
                   variableKeys: Object.keys(variables),
                   success: result.success,
                 });
@@ -264,7 +316,7 @@ export async function GET(req: NextRequest) {
                     templateId: template.id,
                     templateName: template.name,
                     sendMode: "scheduled_template",
-                    content: result.sentText || template.bodyText,
+                    content: result.sentText || latestTemplate?.bodyText || template.bodyText,
                     variableData: variables,
                   });
                 }
@@ -273,13 +325,13 @@ export async function GET(req: NextRequest) {
                     data: {
                       conversationId: conversation.id,
                       role: "ASSISTANT",
-                      content: result.sentText || template.bodyText,
+                      content: result.sentText || latestTemplate?.bodyText || template.bodyText,
                       whatsappMsgId: result.messageId,
                       metadata: {
                         source: "scheduled_template_message",
                         nodeId: meta.waitNodeId,
-                        templateId: template.id,
-                        templateName: template.name,
+                        templateId: latestTemplate?.id || template.id,
+                        templateName: latestTemplate?.name || template.name,
                       },
                     },
                   });
@@ -308,6 +360,7 @@ export async function GET(req: NextRequest) {
                   );
                   deliveryFailedReason =
                     result.error || "The scheduled WhatsApp template could not be sent.";
+                  }
                 }
               } else {
                 deliveryFailedReason =
@@ -330,8 +383,92 @@ export async function GET(req: NextRequest) {
                   leadId: lead.id,
                   workspaceId: lead.workspaceId,
                 });
-                deliveryFailedReason =
-                  "Scheduled free-text cannot be sent outside the 24-hour WhatsApp window without an approved template.";
+                const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+                if (runtimeAiConfig?.apiKey) {
+                  const ctx = await buildUnifiedContext(lead.workspaceId, lead.id);
+                  const conversation = await prisma.conversation.findFirst({
+                    where: { leadId: lead.id, workspaceId: lead.workspaceId },
+                    orderBy: { updatedAt: "desc" },
+                    select: { id: true },
+                  });
+                  const plan = await runFollowUpTemplateAgent({
+                    workspaceId: lead.workspaceId,
+                    leadId: lead.id,
+                    conversationId: conversation?.id || null,
+                    provider: runtimeAiConfig.provider as LLMProvider,
+                    apiKey: runtimeAiConfig.apiKey,
+                    model: runtimeAiConfig.model,
+                    unifiedContext: ctx,
+                    baseFollowUpPrompt: workspace
+                      ? composeChannelSystemPrompt({
+                          channel: "WHATSAPP_FOLLOW_UP",
+                          basePrompt:
+                            aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+                          workspaceName: workspace.name,
+                          businessProfile: getWorkspaceBusinessProfile(
+                            workspace.metadata
+                          ),
+                          agentArchitecture: architecture,
+                        })
+                      : aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+                    sequenceContext: {
+                      step: 1,
+                      totalSteps: 1,
+                      daysSinceLastContact: meta.days || 0,
+                    },
+                    staticMessage: meta.scheduledMessage || "",
+                    allowFreeText: false,
+                    triggerSource: "scheduled_message_outside_window",
+                  });
+
+                  if (
+                    plan.mode === "SEND_APPROVED_TEMPLATE" &&
+                    plan.templateId
+                  ) {
+                    await prisma.sequenceEnrollment.update({
+                      where: { id: enrollment.id },
+                      data: {
+                        metadata: {
+                          ...(meta || {}),
+                          executeAt: new Date(Date.now() + 1000).toISOString(),
+                          scheduledTemplateId: plan.templateId,
+                          scheduledTemplateName: plan.templateName || null,
+                          pendingFollowUpTemplateId: null,
+                        },
+                      },
+                    });
+                    deliveryDeferred = true;
+                  } else if (
+                    plan.mode === "WAITING_FOR_TEMPLATE_APPROVAL" &&
+                    plan.templateId
+                  ) {
+                    const retryAt = new Date(Date.now() + 10 * 60 * 1000);
+                    await prisma.sequenceEnrollment.update({
+                      where: { id: enrollment.id },
+                      data: {
+                        metadata: {
+                          ...(meta || {}),
+                          executeAt: retryAt.toISOString(),
+                          pendingFollowUpTemplateId: plan.templateId,
+                          pendingFollowUpTemplateName:
+                            plan.templateName || null,
+                          pendingFollowUpTemplateReason: plan.reason,
+                          pendingFollowUpTemplateAttemptCount:
+                            Number(meta.pendingFollowUpTemplateAttemptCount || 0) + 1,
+                        },
+                      },
+                    });
+                    deliveryDeferred = true;
+                  } else {
+                    deliveryFailedReason =
+                      plan.humanHandoffReason ||
+                      plan.reason ||
+                      "The follow-up template agent could not create an approved-template path.";
+                  }
+                } else {
+                  deliveryFailedReason =
+                    "Scheduled free-text cannot be sent outside the 24-hour WhatsApp window without an approved template.";
+                }
               } else {
                 let message = meta.scheduledMessage;
                 let assetId: string | null = null;
@@ -472,6 +609,20 @@ export async function GET(req: NextRequest) {
               ? e.message
               : "The scheduled sequence step failed before the message could be sent.";
         }
+      }
+
+      if (deliveryDeferred) {
+        logger.info("cron.sequences.deliveryDeferred", {
+          enrollmentId: enrollment.id,
+          leadId: lead.id,
+          workspaceId: lead.workspaceId,
+          nextExecuteAt: ((await prisma.sequenceEnrollment.findUnique({
+            where: { id: enrollment.id },
+            select: { metadata: true },
+          }))?.metadata as Record<string, any> | null)?.executeAt || null,
+        });
+        processed++;
+        continue;
       }
 
       if ((meta.scheduledMessage || meta.scheduledTemplateId) && !deliverySucceeded) {
