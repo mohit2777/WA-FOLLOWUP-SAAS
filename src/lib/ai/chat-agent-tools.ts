@@ -12,6 +12,10 @@ import type { QualificationResult } from "@/lib/ai/qualify";
 import {
   listWorkspaceAssetCatalog,
 } from "@/lib/business-assets";
+import {
+  formatLeadInteractionMemoryForPrompt,
+  getLeadInteractionMemory,
+} from "@/lib/lead-interaction-memory";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import {
   recordLeadTimelineEvent,
@@ -44,6 +48,12 @@ export function buildWhatsAppChatAgentToolGuidance(
   if (availableTools.has("lookupKnowledgeBase")) {
     lines.push(
       "- lookupKnowledgeBase: Use this before answering pricing, policy, availability, process, amenity, inventory, timeline, or other factual business questions. If the tool does not give enough support, say that briefly instead of inventing facts."
+    );
+  }
+
+  if (availableTools.has("lookupInteractionMemory")) {
+    lines.push(
+      "- lookupInteractionMemory: Use this whenever the lead asks what was just sent, what happened earlier, whether you remember past conversations, old preferences, prior follow-ups, previous WhatsApp messages, previous call summaries/transcripts, or booking history. Use it before asking the lead to repeat details."
     );
   }
 
@@ -121,6 +131,73 @@ export function createWhatsAppChatAgentTools(input: {
   );
   let stagedReply: WhatsAppReplyDraft | null = null;
   let stagedImage: WhatsAppImageDraft | null = null;
+
+  if (input.architecture.orchestration.useLeadMemory) {
+    tools.push({
+      name: "lookupInteractionMemory",
+      description:
+        "Retrieve the lead's cross-channel interaction memory: earliest and recent WhatsApp messages, prior assistant replies, media/image sends, outbound follow-ups, Vapi call summaries/transcripts, bookings, and durable lead summary. Use this for continuity questions like what was just sent, what happened before, or what the lead previously asked.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description:
+              "The lead's continuity or memory question, such as 'what did you send just now?' or 'what did we discuss before?'.",
+          },
+        },
+        required: ["query"],
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const query =
+          typeof args.query === "string" && args.query.trim()
+            ? args.query.trim()
+            : "Retrieve prior interaction memory for this lead.";
+
+        logger.info("createWhatsAppChatAgentTools.lookupInteractionMemoryRequested", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          query,
+        });
+
+        const memory = await getLeadInteractionMemory({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          recentMessageLimit: 50,
+          oldestMessageLimit: 10,
+          outboundLimit: 15,
+          callLimit: 6,
+          bookingLimit: 6,
+          timelineLimit: 12,
+        });
+        const context = formatLeadInteractionMemoryForPrompt(memory, {
+          recentMessageLimit: 18,
+          oldestMessageLimit: 8,
+        });
+
+        logger.info("createWhatsAppChatAgentTools.lookupInteractionMemoryCompleted", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          totalMessages: memory.totals.messageCount,
+          totalCalls: memory.totals.callCount,
+          hasLastAssistantAction: Boolean(memory.lastAssistantAction),
+        });
+
+        return {
+          result: {
+            query,
+            context,
+            totals: memory.totals,
+            lastAssistantAction: memory.lastAssistantAction,
+            durableMemory: memory.durableMemory,
+          },
+        };
+      },
+    });
+  }
 
   if (
     input.architecture.orchestration.useKnowledgeBase &&

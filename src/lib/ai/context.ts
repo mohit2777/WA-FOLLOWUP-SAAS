@@ -15,6 +15,11 @@ import { buildAssetCatalogText } from "@/lib/business-assets";
 import { createLogger } from "@/lib/logging";
 import { isMissingTableError } from "@/lib/prisma-errors";
 import {
+  formatLeadInteractionMemoryForPrompt,
+  getLeadInteractionMemory,
+  type LeadInteractionMemory,
+} from "@/lib/lead-interaction-memory";
+import {
   getWorkspaceAgentArchitecture,
   getWorkspaceBusinessProfile,
 } from "@/lib/workspace-profile";
@@ -64,6 +69,9 @@ export interface UnifiedContext {
     lastCallAt?: string;
     lastCallOutcome?: string;
   } | null;
+  /** Structured cross-channel memory: messages, media sends, follow-ups, bookings, calls */
+  interactionMemory: LeadInteractionMemory | null;
+  interactionMemoryContext: string;
   temporalContext: {
     currentDateTime: string;
     currentDate: string;
@@ -113,7 +121,15 @@ export async function buildUnifiedContext(
   }
 ): Promise<UnifiedContext> {
   // Fetch lead, recent messages, call logs, and workspace context in parallel.
-  const [lead, recentMessages, callLogs, aiConfig, workspace, businessAssets] = await Promise.all([
+  const [
+    lead,
+    recentMessages,
+    callLogs,
+    aiConfig,
+    workspace,
+    businessAssets,
+    interactionMemory,
+  ] = await Promise.all([
     loadLeadWithOptionalMemory(leadId),
     prisma.message.findMany({
       where: {
@@ -135,6 +151,23 @@ export async function buildUnifiedContext(
       select: { metadata: true },
     }),
     listBusinessAssetsSafely(workspaceId),
+    getLeadInteractionMemory({
+      workspaceId,
+      leadId,
+      recentMessageLimit: 32,
+      oldestMessageLimit: 8,
+      outboundLimit: 10,
+      callLimit: 5,
+      bookingLimit: 5,
+      timelineLimit: 8,
+    }).catch((error) => {
+      logger.warn("buildUnifiedContext.interactionMemoryFailed", {
+        workspaceId,
+        leadId,
+        error,
+      });
+      return null;
+    }),
   ]);
 
   if (!lead) throw new Error("Lead not found");
@@ -261,6 +294,13 @@ export async function buildUnifiedContext(
         lastCallOutcome: lead.memory.lastCallOutcome || undefined,
       }
     : null;
+  const interactionMemoryContext =
+    architecture.orchestration.useLeadMemory && interactionMemory
+      ? formatLeadInteractionMemoryForPrompt(interactionMemory, {
+          recentMessageLimit: 14,
+          oldestMessageLimit: 6,
+        })
+      : "";
 
   const timezone =
     getWorkspaceBusinessProfile(workspace?.metadata).timezone || "UTC";
@@ -299,6 +339,10 @@ export async function buildUnifiedContext(
     chatHistory,
     callContext,
     leadMemory,
+    interactionMemory: architecture.orchestration.useLeadMemory
+      ? interactionMemory
+      : null,
+    interactionMemoryContext,
     temporalContext,
     businessAssets: architecture.orchestration.useBusinessAssets
       ? businessAssets
@@ -420,6 +464,12 @@ export function formatContextForPrompt(ctx: UnifiedContext): string {
     ].filter(Boolean);
 
     sections.push(`LEAD MEMORY:\n${memoryLines.join("\n")}`);
+  }
+
+  if (ctx.interactionMemoryContext) {
+    sections.push(
+      `INTERACTION MEMORY:\n${ctx.interactionMemoryContext}\n\nUse this for continuity questions such as what was sent, what was discussed before, previous call outcomes, old preferences, follow-up history, and bookings. Do not ask the lead to repeat information already present here.`
+    );
   }
 
   sections.push(

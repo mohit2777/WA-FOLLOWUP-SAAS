@@ -48,6 +48,10 @@ import {
   listWorkspaceAssetCatalog,
   sendBusinessAssetMessage,
 } from "@/lib/business-assets";
+import {
+  getLeadInteractionMemory,
+  type LeadInteractionMemory,
+} from "@/lib/lead-interaction-memory";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
@@ -286,13 +290,23 @@ export async function handleIncomingMessage(data: {
     let usedTechnicalFallback = false;
     let usedDirectAiFallback = false;
     let usedFastPathReply = false;
+    let usedDeterministicMemoryPath = false;
     let usedDeterministicAssetPath = false;
     let agentExecutionErrorMessage: string | null = null;
     let directFallbackErrorMessage: string | null = null;
     traceStage = "agent_execution";
+    const deterministicMemoryTurn = await buildDeterministicMemoryRecallTurn({
+      workspaceId,
+      leadId,
+      conversationId,
+      messageContent,
+      contactName: data.contactName,
+    });
     const deterministicAssetTurn =
-      architecture.orchestration.useBusinessAssets &&
-      architecture.whatsappQualification.allowAssetSelection
+      deterministicMemoryTurn
+        ? null
+        : architecture.orchestration.useBusinessAssets &&
+            architecture.whatsappQualification.allowAssetSelection
         ? await buildDeterministicAssetTurn({
             workspaceId,
             leadId,
@@ -302,14 +316,38 @@ export async function handleIncomingMessage(data: {
             conversationHistory: toolAgentConversationHistory,
           })
         : null;
-    const fastPathQualification = deterministicAssetTurn
+    const fastPathQualification = deterministicMemoryTurn || deterministicAssetTurn
       ? null
       : buildFastPathQualificationResult(
           messageContent,
           data.contactName,
           toolAgentConversationHistory
         );
-    if (deterministicAssetTurn) {
+    if (deterministicMemoryTurn) {
+      usedDeterministicMemoryPath = true;
+      qualification = deterministicMemoryTurn.qualification;
+      agentRun = {
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+        finalText: qualification.suggestedResponse,
+        finalPayload: qualification,
+        executedTools: deterministicMemoryTurn.executedTools,
+      };
+      if (traceId) {
+        await recordAgentTurnTraceToolProgress({
+          traceId,
+          executedTools: agentRun.executedTools,
+        });
+      }
+      logger.info("handleIncomingMessage.deterministicMemoryPathUsed", {
+        workspaceId,
+        leadId,
+        conversationId,
+        lastActionKind:
+          deterministicMemoryTurn.memory.lastAssistantAction?.kind || null,
+        executedToolNames: agentRun.executedTools.map((tool) => tool.name),
+      });
+    } else if (deterministicAssetTurn) {
       usedDeterministicAssetPath = true;
       qualification = deterministicAssetTurn.qualification;
       agentRun = {
@@ -868,6 +906,7 @@ export async function handleIncomingMessage(data: {
           agentExecutionErrorMessage,
           directFallbackErrorMessage,
           usedFastPathReply,
+          usedDeterministicMemoryPath,
           usedDeterministicAssetPath,
           finalAutomationStatus,
           executedToolNames: agentRun.executedTools.map((tool) => tool.name),
@@ -881,6 +920,7 @@ export async function handleIncomingMessage(data: {
       nextAction: qualification.nextAction,
       executedToolCount: agentRun.executedTools.length,
       usedFastPathReply,
+      usedDeterministicMemoryPath,
       usedDeterministicAssetPath,
       usedDirectAiFallback,
       usedTechnicalFallback,
@@ -916,6 +956,7 @@ function buildWhatsAppToolAgentInstruction(input: {
     "- The turn is only complete after you call replyToLead and then finalizeConversationTurn.",
     "- In this tool-agent mode, ignore any older instruction that asks you to answer with raw JSON. Never write JSON as assistant text and never put JSON in replyToLead. Put structured fields only inside finalizeConversationTurn.",
     "- For every inbound message, even a greeting like \"hi\" or \"hello\", stage a useful WhatsApp reply with replyToLead. Never finish silently.",
+    "- If the lead asks what was just sent, what happened earlier, whether you remember prior chats, previous follow-ups, call history, or bookings, use lookupInteractionMemory before replyToLead.",
     "- If the lead asks a factual business question, use lookupKnowledgeBase before replyToLead. If the lead asks for an image, logo, brochure, photo, or visual, use listBusinessAssets and sendBusinessImage when available. If the lead asks to book, use bookCustomerAppointment when available. If they ask for a person or the situation is risky, use requestHumanHandoff when available.",
     "- If no specialized tool is needed, still answer naturally with replyToLead and save the state with finalizeConversationTurn.",
     "- Minimize latency: call replyToLead and finalizeConversationTurn together in the same tool-call response whenever you already have the answer. After a retrieval or booking tool returns, batch replyToLead and finalizeConversationTurn together in the next response.",
@@ -1072,6 +1113,216 @@ function buildSyntheticToolRecord(
     executedAt: new Date().toISOString(),
     durationMs: 0,
   };
+}
+
+async function buildDeterministicMemoryRecallTurn(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  messageContent: string;
+  contactName?: string;
+}): Promise<{
+  qualification: QualificationResult;
+  executedTools: AgentToolExecutionRecord[];
+  memory: LeadInteractionMemory;
+} | null> {
+  const memoryIntent = detectInteractionMemoryIntent(input.messageContent);
+  if (!memoryIntent) {
+    return null;
+  }
+
+  const startedAt = Date.now();
+  let memory: LeadInteractionMemory;
+  try {
+    memory = await getLeadInteractionMemory({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId:
+        memoryIntent === "last_sent" ? input.conversationId : undefined,
+      recentMessageLimit: 50,
+      oldestMessageLimit: 10,
+      outboundLimit: 15,
+      callLimit: 6,
+      bookingLimit: 6,
+      timelineLimit: 12,
+    });
+  } catch (error) {
+    logger.warn("handleIncomingMessage.deterministicMemoryPathFailed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      error,
+    });
+    return null;
+  }
+
+  const reply = buildInteractionMemoryReply({
+    memory,
+    intent: memoryIntent,
+    contactName: input.contactName,
+  });
+  if (!reply) {
+    return null;
+  }
+
+  const qualification: QualificationResult = {
+    score: 45,
+    status: "INTERESTED",
+    reasoning:
+      "The lead asked about prior interaction context, so the server retrieved saved interaction memory and answered from the stored conversation/action history.",
+    extractedInfo: {},
+    nextAction: "ASK_MORE",
+    suggestedResponse: reply,
+    assetId: null,
+  };
+
+  const executedTools: AgentToolExecutionRecord[] = [
+    {
+      name: "lookupInteractionMemory",
+      arguments: {
+        query: input.messageContent,
+        deterministic: true,
+      },
+      result: {
+        deterministic: true,
+        totals: memory.totals,
+        lastAssistantAction: memory.lastAssistantAction,
+        recentMessageCount: memory.recentMessages.length,
+        oldestMessageCount: memory.oldestMessages.length,
+      },
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    },
+    buildSyntheticToolRecord(
+      "replyToLead",
+      {
+        message: reply,
+        deterministic: true,
+      },
+      {
+        accepted: true,
+        replyLength: reply.length,
+        deterministic: true,
+      }
+    ),
+    buildSyntheticToolRecord(
+      "finalizeConversationTurn",
+      {
+        score: qualification.score,
+        status: qualification.status,
+        reasoning: qualification.reasoning,
+        extractedInfo: qualification.extractedInfo,
+        nextAction: qualification.nextAction,
+        deterministic: true,
+      },
+      {
+        accepted: true,
+        status: qualification.status,
+        nextAction: qualification.nextAction,
+        deterministic: true,
+      }
+    ),
+  ];
+
+  return {
+    qualification,
+    executedTools,
+    memory,
+  };
+}
+
+function detectInteractionMemoryIntent(messageContent: string) {
+  const message = normalizeInboundText(messageContent).toLowerCase();
+  if (!message) {
+    return null;
+  }
+
+  const asksAboutLastSent =
+    /\b(what|which|where|when)\b.{0,50}\b(send|sent|share|shared|show|shown|showed)\b/i.test(
+      message
+    ) ||
+    /\b(send|sent|share|shared|show|shown|showed)\b.{0,50}\b(just now|above|last|previous|before|earlier)\b/i.test(
+      message
+    ) ||
+    /\b(last|previous|above)\b.{0,30}\b(image|photo|picture|logo|brochure|message|reply)\b/i.test(
+      message
+    );
+
+  if (asksAboutLastSent) {
+    return "last_sent" as const;
+  }
+
+  const asksAboutConversationMemory =
+    /\b(remember|memory|past conversation|previous conversation|older conversation|old conversation|past chats?|previous chats?|earlier chats?|chat history|what did we discuss|what we discussed|before this|earlier)\b/i.test(
+      message
+    );
+
+  if (asksAboutConversationMemory) {
+    return "conversation_summary" as const;
+  }
+
+  return null;
+}
+
+function buildInteractionMemoryReply(input: {
+  memory: LeadInteractionMemory;
+  intent: "last_sent" | "conversation_summary";
+  contactName?: string;
+}) {
+  const firstName =
+    typeof input.contactName === "string" && input.contactName.trim()
+      ? input.contactName.trim().split(/\s+/)[0]
+      : input.memory.lead.name.split(/\s+/)[0] || "";
+
+  if (input.intent === "last_sent") {
+    const action = input.memory.lastAssistantAction;
+    if (!action) {
+      return `${firstName ? `${firstName}, ` : ""}I do not see any previous assistant message or media sent in this chat yet.`;
+    }
+
+    if (action.kind === "image_sent") {
+      const assetTitle = action.assetTitle || action.content || "the image";
+      const normalizedTitle = assetTitle.toLowerCase().includes("logo")
+        ? "the brand logo"
+        : `the ${assetTitle}`;
+      return `${firstName ? `${firstName}, ` : ""}I just sent ${normalizedTitle} here on WhatsApp.`;
+    }
+
+    if (action.kind === "text_sent" && action.content) {
+      return `${firstName ? `${firstName}, ` : ""}my last message was: "${truncateForLeadReply(action.content, 220)}"`;
+    }
+
+    return `${firstName ? `${firstName}, ` : ""}I can see the previous interaction, but I do not have a clean label for the last sent item.`;
+  }
+
+  const summaryParts: string[] = [];
+  if (input.memory.durableMemory?.summary) {
+    summaryParts.push(input.memory.durableMemory.summary);
+  }
+
+  const latestUserMessages = input.memory.recentMessages
+    .filter((message) => message.role === "USER")
+    .slice(-3)
+    .map((message) => message.content);
+  if (latestUserMessages.length > 0) {
+    summaryParts.push(`Recently, you said: ${latestUserMessages.join(" | ")}`);
+  }
+
+  if (input.memory.lastAssistantAction?.description) {
+    summaryParts.push(`My last action: ${input.memory.lastAssistantAction.description}`);
+  }
+
+  if (input.memory.callLogs[0]?.summary) {
+    summaryParts.push(`Latest call summary: ${input.memory.callLogs[0].summary}`);
+  }
+
+  if (summaryParts.length === 0) {
+    return `${firstName ? `${firstName}, ` : ""}I can see this WhatsApp thread, but I do not have enough older context saved yet.`;
+  }
+
+  return `${firstName ? `${firstName}, ` : ""}yes, I can refer to our saved WhatsApp and call context. ${summaryParts
+    .map((part) => truncateForLeadReply(part, 180))
+    .join(" ")}`;
 }
 
 function detectAssetSendIntent(
@@ -1258,6 +1509,14 @@ function normalizeInboundText(messageContent: string) {
   return String(messageContent || "")
     .trim()
     .replace(/\s+/g, " ");
+}
+
+function truncateForLeadReply(value: string, maxLength: number) {
+  if (value.length <= maxLength) {
+    return value;
+  }
+
+  return `${value.slice(0, maxLength).trim()}...`;
 }
 
 function isSimpleGreeting(message: string) {
@@ -3584,6 +3843,11 @@ export async function triggerAICall(data: {
   }
 
   const unifiedCtx = await buildUnifiedContext(workspaceId, leadId);
+  const latestConversation = await prisma.conversation.findFirst({
+    where: { workspaceId, leadId },
+    select: { id: true },
+    orderBy: { updatedAt: "desc" },
+  });
   const assistantOverrides = await buildOutboundAssistantOverrides({
     workspaceId,
     workspaceName: workspace.name,
@@ -3595,6 +3859,7 @@ export async function triggerAICall(data: {
     leadId,
     hasKnowledgeContext: Boolean(unifiedCtx.knowledgeContext),
     hasCallContext: Boolean(unifiedCtx.callContext),
+    hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
     chatHistoryCount: unifiedCtx.chatHistory.length,
   });
 
@@ -3609,6 +3874,7 @@ export async function triggerAICall(data: {
     metadata: {
       workspaceId,
       leadId,
+      conversationId: latestConversation?.id || "",
       enrollmentId: data.enrollmentId || "",
       provider: "VAPI",
     },
@@ -3627,6 +3893,7 @@ export async function triggerAICall(data: {
         context: {
           leadProfile: unifiedCtx.leadProfile,
           callContext: unifiedCtx.callContext,
+          interactionMemoryContext: unifiedCtx.interactionMemoryContext,
           knowledgeContext: unifiedCtx.knowledgeContext,
         },
       },

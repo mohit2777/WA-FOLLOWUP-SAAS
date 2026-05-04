@@ -31,6 +31,7 @@ export type TraceRuntimeContext = {
   chatHistory: AgentConversationMessage[];
   callContext: string | null;
   leadMemory: UnifiedContext["leadMemory"];
+  interactionMemoryContext: string | null;
   temporalContext: UnifiedContext["temporalContext"];
   businessAssets: UnifiedContext["businessAssets"];
   knowledgeContext: string;
@@ -198,6 +199,7 @@ export function buildTraceRuntimeContextSnapshot(input: {
     chatHistory: conversationHistory,
     callContext: unifiedCtx.callContext || null,
     leadMemory: unifiedCtx.leadMemory,
+    interactionMemoryContext: unifiedCtx.interactionMemoryContext || null,
     temporalContext: unifiedCtx.temporalContext,
     businessAssets: unifiedCtx.businessAssets,
     knowledgeContext: unifiedCtx.knowledgeContext,

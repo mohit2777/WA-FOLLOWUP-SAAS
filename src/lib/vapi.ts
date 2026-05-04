@@ -69,6 +69,7 @@ export type UnifiedContextShape = {
     daysSinceLastCall?: number;
   };
   knowledgeContext: string;
+  interactionMemoryContext?: string;
   leadProfile: {
     name: string;
     company: string;
@@ -409,7 +410,10 @@ async function buildSavedAssistant(input: ProvisionAssistantInput) {
   const tools: Array<Record<string, unknown>> = [];
 
   if (agentArchitecture.vapiVoice.allowKnowledgeBaseTool) {
+    tools.push(buildInteractionMemoryTool(input.appBaseUrl, input.serverSecret));
     tools.push(buildKnowledgeLookupTool(input.appBaseUrl, input.serverSecret));
+  } else {
+    tools.push(buildInteractionMemoryTool(input.appBaseUrl, input.serverSecret));
   }
   if (agentArchitecture.vapiVoice.allowBookingTool) {
     tools.push(buildBookingTool(input.appBaseUrl, input.serverSecret));
@@ -692,6 +696,52 @@ function buildKnowledgeLookupTool(appBaseUrl: string, serverSecret?: string) {
   };
 }
 
+function buildInteractionMemoryTool(appBaseUrl: string, serverSecret?: string) {
+  return {
+    type: "function",
+    async: true,
+    function: {
+      name: "lookupInteractionMemory",
+      description:
+        "Use this read-only tool to retrieve the lead's saved interaction memory: WhatsApp messages, media/images sent, outbound follow-ups, previous Vapi call summaries/transcripts, bookings, and durable lead summary.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description:
+              "The caller's memory or continuity question, such as what happened before, what was sent, or previous call context.",
+          },
+        },
+        required: ["query"],
+      },
+    },
+    server: {
+      url: `${appBaseUrl}/api/vapi/tools/interaction-memory`,
+      timeoutSeconds: 15,
+      ...(serverSecret ? { secret: serverSecret } : {}),
+    },
+    messages: [
+      {
+        type: "request-start",
+        content: "Let me check our previous interaction history.",
+        blocking: false,
+      },
+      {
+        type: "request-complete",
+        content: "I found the previous interaction context.",
+        blocking: false,
+      },
+      {
+        type: "request-failed",
+        content:
+          "I couldn't retrieve the previous interaction context right now.",
+        blocking: false,
+      },
+    ],
+  };
+}
+
 function buildBookingTool(appBaseUrl: string, serverSecret?: string) {
   return {
     type: "function",
@@ -906,6 +956,9 @@ export function buildVoiceToolRules(
 
   if (architecture?.vapiVoice.allowKnowledgeBaseTool !== false) {
     rules.push(
+      "- Use the lookupInteractionMemory tool early when the caller asks about prior WhatsApp messages, follow-ups, previous calls, bookings, or what was sent before. It is read-only and gives structured interaction history."
+    );
+    rules.push(
       "- Use the lookupKnowledgeBase tool whenever the caller asks about business facts, pricing, policies, procedures, offers, FAQs, or any factual detail."
     );
   } else {
@@ -957,6 +1010,12 @@ function buildConversationExcerpt(context: UnifiedContextShape) {
   const blocks = [
     context.leadMemory?.summary
       ? `Lead memory:\n${context.leadMemory.summary}`
+      : "",
+    context.interactionMemoryContext
+      ? `Structured interaction memory:\n${truncateText(
+          context.interactionMemoryContext,
+          3500
+        )}`
       : "",
     context.callContext ? `Previous call outcomes:\n${context.callContext}` : "",
     messageLines.length > 0 ? `Recent conversation:\n${messageLines.join("\n")}` : "",
