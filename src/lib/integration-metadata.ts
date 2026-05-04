@@ -425,6 +425,17 @@ export async function listGitHubModels(
               item.supportedEndpoints
             ))
     )
+    .filter((item) => {
+      if (kind !== "chat") {
+        return true;
+      }
+
+      const normalizedId = item.id.toLowerCase();
+      return providerMode === "GITHUB"
+        ? normalizedId === "gpt-5-mini"
+        : normalizedId === "openai/gpt-5-mini" ||
+            normalizedId === "gpt-5-mini";
+    })
     .sort((left, right) => left.id.localeCompare(right.id))
     .map((item) => ({
       id: item.id,

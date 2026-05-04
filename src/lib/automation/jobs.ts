@@ -139,6 +139,80 @@ export async function leaseDueAutomationJobs(limit = 10, leaseMs = DEFAULT_LEASE
   return leased;
 }
 
+export async function leaseAutomationJobsByIds(
+  jobIds: string[],
+  leaseMs = DEFAULT_LEASE_MS
+) {
+  const uniqueJobIds = Array.from(
+    new Set(jobIds.map((jobId) => jobId.trim()).filter(Boolean))
+  );
+  const timer = logger.startTimer("leaseAutomationJobsByIds", {
+    requestedJobCount: jobIds.length,
+    uniqueJobCount: uniqueJobIds.length,
+    leaseMs,
+  });
+
+  if (uniqueJobIds.length === 0) {
+    timer.success({ candidateCount: 0, leasedCount: 0 });
+    return [];
+  }
+
+  const now = new Date();
+  const candidates = await prisma.automationJob.findMany({
+    where: {
+      id: { in: uniqueJobIds },
+      OR: [
+        { status: "PENDING" },
+        {
+          status: "LEASED",
+          leaseExpiresAt: { lte: now },
+        },
+      ],
+    },
+  });
+  const order = new Map(uniqueJobIds.map((jobId, index) => [jobId, index]));
+  candidates.sort(
+    (left, right) =>
+      (order.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+      (order.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  const leased: AutomationJob[] = [];
+  logger.debug("leaseAutomationJobsByIds.candidates", {
+    requestedJobIds: uniqueJobIds,
+    candidateCount: candidates.length,
+    candidateIds: candidates.map((candidate) => candidate.id),
+  });
+
+  for (const candidate of candidates) {
+    const leaseExpiresAt = new Date(Date.now() + leaseMs);
+    const result = await prisma.automationJob.updateMany({
+      where: {
+        id: candidate.id,
+        OR: [
+          { status: "PENDING" },
+          { status: "LEASED", leaseExpiresAt: { lte: now } },
+        ],
+      },
+      data: {
+        status: "LEASED",
+        leaseExpiresAt,
+      },
+    });
+
+    if (result.count === 1) {
+      leased.push({ ...candidate, status: "LEASED", leaseExpiresAt });
+    }
+  }
+
+  timer.success({
+    candidateCount: candidates.length,
+    leasedCount: leased.length,
+    leasedJobIds: leased.map((job) => job.id),
+  });
+  return leased;
+}
+
 export async function completeAutomationJob(jobId: string) {
   const timer = logger.startTimer("completeAutomationJob", { jobId });
   await prisma.automationJob.update({

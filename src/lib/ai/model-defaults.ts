@@ -30,26 +30,11 @@ export function normalizeChatModelForProvider(
   }
 
   if (provider === "GITHUB") {
-    const lower = trimmed.toLowerCase();
-
-    // Older app saves could leave GitHub Copilot workspaces on generic defaults.
-    if (lower === "gpt-4o" || lower === "gpt-4o-mini") {
-      return getDefaultChatModel(provider);
-    }
-
-    return trimmed.replace(/^[^/]+\//, "");
+    return getDefaultChatModel(provider);
   }
 
   if (provider === "GITHUB_MODELS") {
-    const lower = trimmed.toLowerCase();
-
-    if (lower === "gpt-4o" || lower === "gpt-4o-mini") {
-      return getDefaultChatModel(provider);
-    }
-
-    if (!trimmed.includes("/") && /^(gpt|chatgpt|o1|o3|o4)(?:[-\w.]*)$/i.test(trimmed)) {
-      return `openai/${trimmed}`;
-    }
+    return getDefaultChatModel(provider);
   }
 
   return trimmed;

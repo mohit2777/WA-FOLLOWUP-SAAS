@@ -50,7 +50,7 @@ export async function connectWorkspaceToGitHubModels(
       workspaceId: input.workspaceId,
       provider: "GITHUB",
       apiKey: input.accessToken,
-      model: preferredChatModel || "openai/gpt-5-mini",
+      model: preferredChatModel || "gpt-5-mini",
       embeddingProvider: "OPENAI",
       embeddingApiKey: null,
       embeddingModel: "text-embedding-3-small",
@@ -135,7 +135,6 @@ function pickPreferredGitHubChatModel(
   return (
     models.find((model) => model.id === "gpt-5-mini")?.id ||
     models.find((model) => model.id === "openai/gpt-5-mini")?.id ||
-    models[0]?.id ||
     null
   );
 }

@@ -26,7 +26,7 @@ import {
 } from "@/lib/automation/jobs";
 import {
   kickAutomationQueueProcessing,
-  processDueAutomationJobsBatch,
+  processAutomationJobsByIds,
 } from "@/lib/automation/runner";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
 import {
@@ -199,6 +199,7 @@ export async function POST(req: NextRequest) {
     const verifiedPhoneIds = new Set<string>();
     const rejectedPhoneIds = new Set<string>();
     let queuedAiJobCount = 0;
+    const queuedAiJobIds: string[] = [];
 
     for (const statusUpdate of statusUpdates) {
       if (rejectedPhoneIds.has(statusUpdate.phoneNumberId)) continue;
@@ -515,7 +516,10 @@ export async function POST(req: NextRequest) {
             await attachAutomationJobToTrace(trace.id, job?.id || null);
 
             providerEventProcessDeferred = true;
-            queuedAiJobCount += job ? 1 : 0;
+            if (job) {
+              queuedAiJobCount += 1;
+              queuedAiJobIds.push(job.id);
+            }
             messageLogger.info("webhooks.whatsapp.aiQueued", {
               leadId: lead.id,
               conversationId: conversation.id,
@@ -621,16 +625,21 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (queuedAiJobCount > 0 && shouldProcessInlineWhatsAppJobs()) {
-      const inlineLimit = Math.min(queuedAiJobCount, getInlineWhatsAppJobLimit());
+    if (queuedAiJobIds.length > 0 && shouldProcessInlineWhatsAppJobs()) {
+      const inlineLimit = Math.min(
+        queuedAiJobIds.length,
+        getInlineWhatsAppJobLimit()
+      );
       if (inlineLimit > 0) {
+        const inlineJobIds = queuedAiJobIds.slice(0, inlineLimit);
         logger.info("webhooks.whatsapp.inlineAutomationProcessingStarting", {
           queuedAiJobCount,
           inlineLimit,
+          inlineJobIds,
         });
         try {
-          const inlineResult = await processDueAutomationJobsBatch({
-            limit: inlineLimit,
+          const inlineResult = await processAutomationJobsByIds({
+            jobIds: inlineJobIds,
             source: "whatsapp_webhook_inline",
             leaseMs: 2 * 60 * 1000,
           });
@@ -638,10 +647,18 @@ export async function POST(req: NextRequest) {
             queuedAiJobCount,
             leasedCount: inlineResult.leasedCount,
             processed: inlineResult.processed,
+            inlineJobIds,
           });
-          if (inlineResult.leasedCount < queuedAiJobCount) {
+          if (inlineResult.leasedCount < inlineJobIds.length) {
             kickAutomationQueueProcessing({
-              limit: queuedAiJobCount - inlineResult.leasedCount,
+              limit: inlineJobIds.length - inlineResult.leasedCount,
+              source: "whatsapp_webhook_inline_missed",
+              timeoutMs: 45000,
+            });
+          }
+          if (queuedAiJobIds.length > inlineLimit) {
+            kickAutomationQueueProcessing({
+              limit: queuedAiJobIds.length - inlineLimit,
               source: "whatsapp_webhook_inline_overflow",
               timeoutMs: 45000,
             });
@@ -650,6 +667,7 @@ export async function POST(req: NextRequest) {
           logger.error("webhooks.whatsapp.inlineAutomationProcessingFailed", error, {
             queuedAiJobCount,
             inlineLimit,
+            inlineJobIds,
           });
           kickAutomationQueueProcessing({
             limit: Math.max(1, queuedAiJobCount),

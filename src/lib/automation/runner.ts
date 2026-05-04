@@ -1,8 +1,46 @@
-import { completeAutomationJob, failAutomationJob, leaseDueAutomationJobs } from "@/lib/automation/jobs";
+import {
+  completeAutomationJob,
+  failAutomationJob,
+  leaseAutomationJobsByIds,
+  leaseDueAutomationJobs,
+} from "@/lib/automation/jobs";
+import type { AutomationJob } from "@prisma/client";
 import { processAutomationJob } from "@/lib/automation/process";
 import { createLogger } from "@/lib/logging";
 
 const logger = createLogger({ component: "automationRunner" });
+
+async function processLeasedAutomationJobs(input: {
+  leasedJobs: AutomationJob[];
+  source: string;
+}) {
+  let processed = 0;
+
+  logger.info("processAutomationJobs.jobsLeased", {
+    source: input.source,
+    leasedJobCount: input.leasedJobs.length,
+    leasedJobIds: input.leasedJobs.map((job) => job.id),
+  });
+
+  for (const job of input.leasedJobs) {
+    try {
+      await processAutomationJob(job);
+      await completeAutomationJob(job.id);
+      processed += 1;
+    } catch (error) {
+      logger.error("processAutomationJobs.jobFailed", error, {
+        source: input.source,
+        jobId: job.id,
+        jobType: job.type,
+        workspaceId: job.workspaceId,
+        leadId: job.leadId,
+      });
+      await failAutomationJob(job, error);
+    }
+  }
+
+  return processed;
+}
 
 function getAppBaseUrl() {
   const baseUrl =
@@ -28,33 +66,45 @@ export async function processDueAutomationJobsBatch(input?: {
     leaseMs === undefined
       ? await leaseDueAutomationJobs(limit)
       : await leaseDueAutomationJobs(limit, leaseMs);
-  let processed = 0;
-
-  logger.info("processDueAutomationJobsBatch.jobsLeased", {
-    source,
-    leasedJobCount: leasedJobs.length,
-    leasedJobIds: leasedJobs.map((job) => job.id),
-  });
-
-  for (const job of leasedJobs) {
-    try {
-      await processAutomationJob(job);
-      await completeAutomationJob(job.id);
-      processed += 1;
-    } catch (error) {
-      logger.error("processDueAutomationJobsBatch.jobFailed", error, {
-        source,
-        jobId: job.id,
-        jobType: job.type,
-        workspaceId: job.workspaceId,
-        leadId: job.leadId,
-      });
-      await failAutomationJob(job, error);
-    }
-  }
+  const processed = await processLeasedAutomationJobs({ leasedJobs, source });
 
   timer.success({
     source,
+    leasedJobCount: leasedJobs.length,
+    processed,
+  });
+
+  return {
+    leasedJobs,
+    leasedCount: leasedJobs.length,
+    processed,
+  };
+}
+
+export async function processAutomationJobsByIds(input: {
+  jobIds: string[];
+  leaseMs?: number;
+  source?: string;
+}) {
+  const jobIds = input.jobIds.map((jobId) => jobId.trim()).filter(Boolean);
+  const leaseMs = input.leaseMs;
+  const source = input.source || "unspecified";
+  const timer = logger.startTimer("processAutomationJobsByIds", {
+    requestedJobCount: input.jobIds.length,
+    jobCount: jobIds.length,
+    leaseMs: leaseMs ?? null,
+    source,
+  });
+
+  const leasedJobs =
+    leaseMs === undefined
+      ? await leaseAutomationJobsByIds(jobIds)
+      : await leaseAutomationJobsByIds(jobIds, leaseMs);
+  const processed = await processLeasedAutomationJobs({ leasedJobs, source });
+
+  timer.success({
+    source,
+    requestedJobCount: input.jobIds.length,
     leasedJobCount: leasedJobs.length,
     processed,
   });

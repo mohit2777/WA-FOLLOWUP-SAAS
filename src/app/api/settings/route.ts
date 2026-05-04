@@ -99,7 +99,7 @@ function explainAISettingsError(
   ) {
     return [
       "GitHub Copilot accepted the credential but rejected the validation request with a generic server error.",
-      "Reconnect with the GitHub Copilot device-login card, use a Copilot GPT/Gemini/Grok model such as gpt-5-mini, and do not paste a GitHub Models token into the GitHub Copilot provider.",
+      "Reconnect with the GitHub Copilot device-login card and use gpt-5-mini. This app now locks GitHub Copilot chat to gpt-5-mini for reliability.",
       "If you want to use a pasted GitHub Models token, select the separate GitHub Models provider instead.",
     ].join(" ");
   }
@@ -110,10 +110,6 @@ function explainAISettingsError(
       message.includes("Copilot token exchange"))
   ) {
     return "This GitHub credential could not be used as a Copilot login. Use the GitHub Copilot device-login card with a Copilot-enabled GitHub account, or switch to GitHub Models if you are pasting a GitHub Models API token.";
-  }
-
-  if (provider === "GITHUB" && message.includes("Claude-family")) {
-    return message;
   }
 
   return (
@@ -260,7 +256,10 @@ export async function GET() {
       ? {
           id: aiConfig.id,
           provider: aiConfig.provider,
-          model: aiConfig.model,
+          model: normalizeChatModelForProvider(
+            aiConfig.provider,
+            aiConfig.model,
+          ),
           embeddingProvider: effectiveEmbeddingTarget.provider,
           embeddingModel: effectiveEmbeddingTarget.model,
           chatSystemPrompt: aiConfig.chatSystemPrompt,
