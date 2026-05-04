@@ -2,9 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 
 import type { AgentToolExecutionRecord } from "@/lib/ai/chat-agent-types";
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logging";
+import { redactSensitiveText } from "@/lib/redaction";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
+
+const logger = createLogger({ component: "dashboardActivity" });
 
 type LeadSnapshot = {
   id: string | null;
@@ -25,34 +29,75 @@ type DashboardActivityItem = {
   source: string;
 };
 
+type ActivitySourceError = {
+  source: string;
+  message: string;
+};
+
+type ActivitySourceResult<T> = {
+  data: T;
+  error: ActivitySourceError | null;
+};
+
 export async function GET(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
-  const membership = await getWorkspaceForAPI(user.id!);
-  if (!membership) {
-    return NextResponse.json({ error: "No workspace" }, { status: 404 });
-  }
+    const membership = await getWorkspaceForAPI(user.id!);
+    if (!membership) {
+      return NextResponse.json({ error: "No workspace" }, { status: 404 });
+    }
 
-  const workspaceId = membership.workspaceId;
-  const rawLimit = Number(req.nextUrl.searchParams.get("limit") || "40");
-  const limit = Math.max(10, Math.min(80, Number.isFinite(rawLimit) ? rawLimit : 40));
-  const queryLimit = Math.max(limit, 40);
+    const workspaceId = membership.workspaceId;
+    const rawLimit = Number(req.nextUrl.searchParams.get("limit") || "40");
+    const limit = Math.max(10, Math.min(80, Number.isFinite(rawLimit) ? rawLimit : 40));
+    const queryLimit = Math.max(limit, 40);
 
-  const [messages, traces, jobs, outboundMessages] = await Promise.all([
-    prisma.message.findMany({
-      where: {
-        role: { in: ["USER", "ASSISTANT"] },
-        conversation: { workspaceId },
-      },
-      orderBy: { createdAt: "desc" },
-      take: queryLimit,
-      include: {
-        conversation: {
-          select: {
-            id: true,
+    const [
+      messagesResult,
+      tracesResult,
+      jobsResult,
+      outboundMessagesResult,
+    ] = await Promise.all([
+      loadActivitySource(
+        "messages",
+        workspaceId,
+        prisma.message.findMany({
+          where: {
+            role: { in: ["USER", "ASSISTANT"] },
+            conversation: { workspaceId },
+          },
+          orderBy: { createdAt: "desc" },
+          take: queryLimit,
+          include: {
+            conversation: {
+              select: {
+                id: true,
+                lead: {
+                  select: {
+                    id: true,
+                    name: true,
+                    whatsappName: true,
+                    whatsappPhone: true,
+                  },
+                },
+              },
+            },
+          },
+        }),
+        []
+      ),
+      loadActivitySource(
+        "agent_traces",
+        workspaceId,
+        prisma.agentTurnTrace.findMany({
+          where: { workspaceId },
+          orderBy: { updatedAt: "desc" },
+          take: queryLimit,
+          include: {
             lead: {
               select: {
                 id: true,
@@ -62,58 +107,73 @@ export async function GET(req: NextRequest) {
               },
             },
           },
-        },
-      },
-    }),
-    prisma.agentTurnTrace.findMany({
-      where: { workspaceId },
-      orderBy: { updatedAt: "desc" },
-      take: queryLimit,
-      include: {
-        lead: {
-          select: {
-            id: true,
-            name: true,
-            whatsappName: true,
-            whatsappPhone: true,
-          },
-        },
-      },
-    }),
-    prisma.automationJob.findMany({
-      where: { workspaceId },
-      orderBy: { updatedAt: "desc" },
-      take: queryLimit,
-    }),
-    prisma.outboundMessage.findMany({
-      where: { workspaceId },
-      orderBy: { updatedAt: "desc" },
-      take: queryLimit,
-    }),
-  ]);
+        }),
+        []
+      ),
+      loadActivitySource(
+        "automation_jobs",
+        workspaceId,
+        prisma.automationJob.findMany({
+          where: { workspaceId },
+          orderBy: { updatedAt: "desc" },
+          take: queryLimit,
+        }),
+        []
+      ),
+      loadActivitySource(
+        "outbound_messages",
+        workspaceId,
+        prisma.outboundMessage.findMany({
+          where: { workspaceId },
+          orderBy: { updatedAt: "desc" },
+          take: queryLimit,
+        }),
+        []
+      ),
+    ]);
 
-  const leadIds = Array.from(
-    new Set(
-      [
-        ...jobs.map((job) => job.leadId),
-        ...outboundMessages.map((message) => message.leadId),
-      ].filter((leadId): leadId is string => Boolean(leadId))
-    )
-  );
-  const leads = leadIds.length
-    ? await prisma.lead.findMany({
-        where: { workspaceId, id: { in: leadIds } },
-        select: {
-          id: true,
-          name: true,
-          whatsappName: true,
-          whatsappPhone: true,
-        },
-      })
-    : [];
-  const leadMap = new Map(leads.map((lead) => [lead.id, leadSnapshot(lead)]));
+    const messages = messagesResult.data;
+    const traces = tracesResult.data;
+    const jobs = jobsResult.data;
+    const outboundMessages = outboundMessagesResult.data;
+    const sourceErrors = [
+      messagesResult.error,
+      tracesResult.error,
+      jobsResult.error,
+      outboundMessagesResult.error,
+    ].filter((error): error is ActivitySourceError => Boolean(error));
 
-  const items: DashboardActivityItem[] = [];
+    const leadIds = Array.from(
+      new Set(
+        [
+          ...jobs.map((job) => job.leadId),
+          ...outboundMessages.map((message) => message.leadId),
+        ].filter((leadId): leadId is string => Boolean(leadId))
+      )
+    );
+    const leadsResult = leadIds.length
+      ? await loadActivitySource(
+          "lead_snapshots",
+          workspaceId,
+          prisma.lead.findMany({
+            where: { workspaceId, id: { in: leadIds } },
+            select: {
+              id: true,
+              name: true,
+              whatsappName: true,
+              whatsappPhone: true,
+            },
+          }),
+          []
+        )
+      : null;
+    if (leadsResult?.error) {
+      sourceErrors.push(leadsResult.error);
+    }
+    const leads = leadsResult?.data || [];
+    const leadMap = new Map(leads.map((lead) => [lead.id, leadSnapshot(lead)]));
+
+    const items: DashboardActivityItem[] = [];
 
   for (const message of messages) {
     const lead = leadSnapshot(message.conversation.lead);
@@ -142,7 +202,7 @@ export async function GET(req: NextRequest) {
       severity: jobState.severity,
       title: jobState.title,
       description:
-        job.lastError ||
+        (job.lastError ? redactSensitiveText(job.lastError) : null) ||
         `Job ${job.type} is ${job.status.toLowerCase()} after ${job.attempts} attempt(s).`,
       timestamp:
         job.status === "PENDING" ? job.createdAt.toISOString() : job.updatedAt.toISOString(),
@@ -161,7 +221,7 @@ export async function GET(req: NextRequest) {
       severity: traceState.severity,
       title: traceState.title,
       description:
-        trace.errorMessage ||
+        (trace.errorMessage ? redactSensitiveText(trace.errorMessage) : null) ||
         [
           trace.provider && trace.model
             ? `${trace.provider} / ${trace.model}`
@@ -206,7 +266,9 @@ export async function GET(req: NextRequest) {
       title: failed
         ? `WhatsApp reply failed for ${leadLabel(lead)}`
         : `WhatsApp reply ${outbound.status.toLowerCase()} for ${leadLabel(lead)}`,
-      description: outbound.failedReason || previewText(outbound.content, 180),
+      description: outbound.failedReason
+        ? redactSensitiveText(outbound.failedReason)
+        : previewText(outbound.content, 180),
       timestamp: outbound.updatedAt.toISOString(),
       lead,
       href: outbound.conversationId
@@ -222,17 +284,53 @@ export async function GET(req: NextRequest) {
     .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
     .slice(0, limit);
 
-  return NextResponse.json(
-    {
-      items: sorted,
-      generatedAt: new Date().toISOString(),
-    },
-    {
-      headers: {
-        "Cache-Control": "no-store",
+    return NextResponse.json(
+      {
+        items: sorted,
+        generatedAt: new Date().toISOString(),
+        partial: sourceErrors.length > 0,
+        sourceErrors,
       },
-    }
-  );
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  } catch (error) {
+    logger.error("dashboardActivity.unhandledError", error);
+    return NextResponse.json(
+      { error: "Failed to load live activity" },
+      { status: 500 }
+    );
+  }
+}
+
+async function loadActivitySource<T>(
+  source: string,
+  workspaceId: string,
+  query: Promise<T>,
+  fallback: T
+): Promise<ActivitySourceResult<T>> {
+  try {
+    return {
+      data: await query,
+      error: null,
+    };
+  } catch (error) {
+    logger.warn("dashboardActivity.sourceFailed", {
+      workspaceId,
+      source,
+      error,
+    });
+    return {
+      data: fallback,
+      error: {
+        source,
+        message: "This activity source could not be loaded during this refresh.",
+      },
+    };
+  }
 }
 
 function leadSnapshot(lead: {
@@ -461,7 +559,7 @@ function readToolTimestamp(tool: AgentToolExecutionRecord) {
 }
 
 function previewText(value: string, maxLength: number) {
-  const normalized = value.replace(/\s+/g, " ").trim();
+  const normalized = redactSensitiveText(value).replace(/\s+/g, " ").trim();
   if (normalized.length <= maxLength) {
     return normalized;
   }

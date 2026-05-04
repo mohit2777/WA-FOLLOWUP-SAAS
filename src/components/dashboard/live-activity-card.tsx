@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -39,6 +39,11 @@ type DashboardActivityItem = {
 type ActivityResponse = {
   items: DashboardActivityItem[];
   generatedAt: string;
+  partial?: boolean;
+  sourceErrors?: Array<{
+    source: string;
+    message: string;
+  }>;
 };
 
 const severityClasses: Record<ActivitySeverity, string> = {
@@ -62,16 +67,18 @@ export function LiveActivityCard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [refreshIssue, setRefreshIssue] = useState("");
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const hasLoadedItemsRef = useRef(false);
 
   const loadActivity = useCallback(
     async (mode: "initial" | "refresh" = "initial") => {
       if (mode === "initial") {
         setLoading(true);
+        setError("");
       } else {
         setRefreshing(true);
       }
-      setError("");
 
       try {
         const response = await fetch("/api/dashboard/activity?limit=45", {
@@ -81,14 +88,32 @@ export function LiveActivityCard() {
           response,
           "Failed to load live activity"
         );
-        setItems(Array.isArray(result.items) ? result.items : []);
+        const nextItems = Array.isArray(result.items) ? result.items : [];
+        setItems(nextItems);
+        hasLoadedItemsRef.current = nextItems.length > 0;
         setLastUpdated(result.generatedAt);
+        setError("");
+        const delayedSourceCount = result.sourceErrors?.length || 1;
+        setRefreshIssue(
+          result.partial
+            ? `Live activity is partially updated; ${delayedSourceCount} ${
+                delayedSourceCount === 1 ? "source is" : "sources are"
+              } delayed. Showing everything that loaded successfully.`
+            : ""
+        );
       } catch (loadError) {
-        setError(
+        const message =
           loadError instanceof Error
             ? loadError.message
-            : "Failed to load live activity"
-        );
+            : "Failed to load live activity";
+        if (mode === "refresh" && hasLoadedItemsRef.current) {
+          setRefreshIssue(
+            "Latest live refresh was delayed. Showing the last successful activity feed."
+          );
+        } else {
+          setError(message);
+          setRefreshIssue("");
+        }
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -173,6 +198,12 @@ export function LiveActivityCard() {
         {error ? (
           <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {error}
+          </div>
+        ) : null}
+
+        {!error && refreshIssue ? (
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            {refreshIssue}
           </div>
         ) : null}
 
