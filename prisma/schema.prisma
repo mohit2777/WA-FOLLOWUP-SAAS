@@ -262,7 +262,6 @@ model AIConfig {
   // WhatsApp chatbot prompts
   chatSystemPrompt      String? @db.Text
   followUpPrompt        String? @db.Text
-  qualificationCriteria Json? // { budget: true, timeline: true, ... }
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }

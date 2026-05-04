@@ -341,7 +341,6 @@ export async function PUT(
           embeddingModel: nextEmbeddingModel,
           chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
           followUpPrompt: trimOrNull(body.followUpPrompt),
-          qualificationCriteria: body.qualificationCriteria || null,
         },
         update: {
           provider: nextProvider,
@@ -352,7 +351,6 @@ export async function PUT(
           embeddingModel: nextEmbeddingModel,
           chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
           followUpPrompt: trimOrNull(body.followUpPrompt),
-          qualificationCriteria: body.qualificationCriteria || null,
         },
       });
 
@@ -411,7 +409,6 @@ export async function GET(
           githubModelsRefreshTokenCiphertext: true,
           chatSystemPrompt: true,
           followUpPrompt: true,
-          qualificationCriteria: true,
         },
       },
     },
@@ -479,7 +476,6 @@ export async function GET(
         ),
         chatSystemPrompt: workspace.aiConfig.chatSystemPrompt,
         followUpPrompt: workspace.aiConfig.followUpPrompt,
-        qualificationCriteria: workspace.aiConfig.qualificationCriteria,
       }
     : null;
 

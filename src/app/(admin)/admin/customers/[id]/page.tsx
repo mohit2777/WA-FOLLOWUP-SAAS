@@ -90,7 +90,6 @@ interface ConfigData {
     model: string;
     chatSystemPrompt: string | null;
     followUpPrompt: string | null;
-    qualificationCriteria: string | null;
   } | null;
 }
 
@@ -150,7 +149,6 @@ export default function CustomerDetailPage() {
     model: "gpt-4o",
     chatSystemPrompt: "",
     followUpPrompt: "",
-    qualificationCriteria: "",
   });
 
   useEffect(() => {
@@ -213,10 +211,6 @@ export default function CustomerDetailPage() {
             model: configData.ai.model || "gpt-4o",
             chatSystemPrompt: configData.ai.chatSystemPrompt || "",
             followUpPrompt: configData.ai.followUpPrompt || "",
-            qualificationCriteria:
-              typeof configData.ai.qualificationCriteria === "string"
-                ? configData.ai.qualificationCriteria
-                : JSON.stringify(configData.ai.qualificationCriteria || "", null, 2),
           });
         }
       })
@@ -545,15 +539,9 @@ export default function CustomerDetailPage() {
             </div>
             <TextArea label="WhatsApp Chat Prompt" value={aiForm.chatSystemPrompt} rows={8} onChange={(value) => setAiForm((current) => ({ ...current, chatSystemPrompt: value }))} />
             <TextArea label="WhatsApp Follow-up Prompt" value={aiForm.followUpPrompt} rows={6} onChange={(value) => setAiForm((current) => ({ ...current, followUpPrompt: value }))} />
-            <TextArea label="Qualification Criteria (JSON or notes)" value={aiForm.qualificationCriteria} rows={4} onChange={(value) => setAiForm((current) => ({ ...current, qualificationCriteria: value }))} />
             <SaveButton
               saving={saving}
-              onClick={() =>
-                saveConfig("ai", {
-                  ...aiForm,
-                  qualificationCriteria: parseQualificationCriteria(aiForm.qualificationCriteria),
-                })
-              }
+              onClick={() => saveConfig("ai", aiForm)}
             />
           </div>
         )}
@@ -711,16 +699,4 @@ function commaSeparatedList(value: string) {
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
-}
-
-function parseQualificationCriteria(value: string) {
-  if (!value.trim()) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
 }

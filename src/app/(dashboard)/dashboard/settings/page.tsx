@@ -68,7 +68,6 @@ type SettingsResponse = {
     embeddingModel: string;
     chatSystemPrompt?: string | null;
     followUpPrompt?: string | null;
-    qualificationCriteria?: unknown;
     hasApiKey?: boolean;
     hasEmbeddingApiKey?: boolean;
   } | null;
@@ -236,7 +235,6 @@ export default function SettingsPage() {
     embeddingModel: "text-embedding-3-small",
     chatSystemPrompt: "",
     followUpPrompt: "",
-    qualificationCriteria: "",
     hasApiKey: false,
     hasEmbeddingApiKey: false,
     githubModelsUserLogin: "",
@@ -472,10 +470,6 @@ export default function SettingsPage() {
           settings.ai?.embeddingModel || "text-embedding-3-small",
         chatSystemPrompt: settings.ai?.chatSystemPrompt || "",
         followUpPrompt: settings.ai?.followUpPrompt || "",
-        qualificationCriteria:
-          typeof settings.ai?.qualificationCriteria === "string"
-            ? settings.ai.qualificationCriteria
-            : JSON.stringify(settings.ai?.qualificationCriteria || "", null, 2),
         hasApiKey: !!settings.ai?.hasApiKey,
         hasEmbeddingApiKey: !!settings.ai?.hasEmbeddingApiKey,
         githubModelsUserLogin:
@@ -1058,7 +1052,6 @@ export default function SettingsPage() {
       embeddingModel: aiForm.embeddingModel,
       chatSystemPrompt: aiForm.chatSystemPrompt,
       followUpPrompt: aiForm.followUpPrompt,
-      qualificationCriteria: parseQualificationCriteria(aiForm.qualificationCriteria),
     });
     if (saved) {
       setAiForm((current) => ({
@@ -2336,19 +2329,6 @@ export default function SettingsPage() {
                 }))
               }
             />
-
-            <TextAreaField
-              label="Qualification Criteria"
-              value={aiForm.qualificationCriteria}
-              rows={4}
-              onChange={(value) =>
-                setAiForm((current) => ({
-                  ...current,
-                  qualificationCriteria: value,
-                }))
-              }
-            />
-
             <button
               onClick={saveAI}
               disabled={saving === "ai" || !aiCanSave}
@@ -2800,18 +2780,6 @@ function RouteBlock({
       </div>
     </div>
   );
-}
-
-function parseQualificationCriteria(input: string) {
-  if (!input.trim()) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(input);
-  } catch {
-    return input;
-  }
 }
 
 function parseLines(value: string) {

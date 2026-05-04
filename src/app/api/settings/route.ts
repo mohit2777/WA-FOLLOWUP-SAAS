@@ -132,7 +132,6 @@ export async function GET() {
           githubModelsRefreshTokenCiphertext: true,
           chatSystemPrompt: true,
           followUpPrompt: true,
-          qualificationCriteria: true,
         },
       },
       calendarConfigs: {
@@ -195,7 +194,6 @@ export async function GET() {
           embeddingModel: effectiveEmbeddingTarget.model,
           chatSystemPrompt: aiConfig.chatSystemPrompt,
           followUpPrompt: aiConfig.followUpPrompt,
-          qualificationCriteria: aiConfig.qualificationCriteria,
           hasApiKey: Boolean(resolvedChatConfig?.apiKey),
           hasEmbeddingApiKey: Boolean(resolvedEmbeddingConfig?.apiKey),
         }
@@ -555,7 +553,6 @@ export async function PUT(req: NextRequest) {
           embeddingModel: nextEmbeddingModel,
           chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
           followUpPrompt: trimOrNull(body.followUpPrompt),
-          qualificationCriteria: body.qualificationCriteria || null,
         },
         update: {
           provider: nextProvider,
@@ -566,7 +563,6 @@ export async function PUT(req: NextRequest) {
           embeddingModel: nextEmbeddingModel,
           chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
           followUpPrompt: trimOrNull(body.followUpPrompt),
-          qualificationCriteria: body.qualificationCriteria || null,
         },
       });
 

@@ -1088,11 +1088,6 @@ async function ensureSimulationFixture(workspaceId: string) {
       model: "gpt-4o",
       chatSystemPrompt: null,
       followUpPrompt: null,
-      qualificationCriteria: {
-        budget: true,
-        timeline: true,
-        fit: true,
-      },
     },
     update: {
       provider: "OPENAI",
@@ -1100,11 +1095,6 @@ async function ensureSimulationFixture(workspaceId: string) {
       model: "gpt-4o",
       chatSystemPrompt: null,
       followUpPrompt: null,
-      qualificationCriteria: {
-        budget: true,
-        timeline: true,
-        fit: true,
-      },
     },
   });
 
