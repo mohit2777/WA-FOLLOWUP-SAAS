@@ -2516,6 +2516,7 @@ export async function processKnowledgeDocument(data: {
   workspaceId: string;
   fileBuffer?: Buffer;
   requestId?: string;
+  preserveExistingOnFailure?: boolean;
 }) {
   const timer = logger.startTimer("processKnowledgeDocument", {
     requestId: data.requestId,
@@ -2523,13 +2524,22 @@ export async function processKnowledgeDocument(data: {
     documentId: data.documentId,
     hasInlineFileBuffer: Boolean(data.fileBuffer),
     inlineFileBufferBytes: data.fileBuffer?.byteLength || 0,
+    preserveExistingOnFailure: Boolean(data.preserveExistingOnFailure),
   });
+  let previousDocumentState: {
+    status: "PROCESSING" | "READY" | "FAILED";
+    chunkCount: number;
+  } | null = null;
   try {
     const doc = await prisma.knowledgeDocument.findUnique({
       where: { id: data.documentId },
       include: { knowledgeBase: true },
     });
     if (!doc) throw new Error("Document not found");
+    previousDocumentState = {
+      status: doc.status,
+      chunkCount: doc.chunkCount,
+    };
     logger.info("processKnowledgeDocument.documentLoaded", {
       requestId: data.requestId,
       workspaceId: data.workspaceId,
@@ -2744,14 +2754,27 @@ export async function processKnowledgeDocument(data: {
 
     throw new Error("Document content is missing or unsupported for processing.");
   } catch (error) {
+    const shouldRestoreExisting =
+      data.preserveExistingOnFailure &&
+      previousDocumentState?.status === "READY" &&
+      previousDocumentState.chunkCount > 0;
+    const restoredDocumentState = shouldRestoreExisting
+      ? previousDocumentState
+      : null;
     await prisma.knowledgeDocument.updateMany({
       where: { id: data.documentId },
-      data: { status: "FAILED" },
+      data: restoredDocumentState
+        ? {
+            status: restoredDocumentState.status,
+            chunkCount: restoredDocumentState.chunkCount,
+          }
+        : { status: "FAILED" },
     });
     logger.error("processKnowledgeDocument.failed", error, {
       requestId: data.requestId,
       workspaceId: data.workspaceId,
       documentId: data.documentId,
+      preservedExistingChunks: shouldRestoreExisting,
     });
     timer.fail(error, {
       requestId: data.requestId,

@@ -509,10 +509,12 @@ export async function generateEmbeddings(
         ? { baseURL: "https://openrouter.ai/api/v1" }
         : {}),
     });
-    const response = await client.embeddings.create({
-      model: config.model,
-      input: texts,
-    });
+    const response = await retryEmbeddingRequest(() =>
+      client.embeddings.create({
+        model: config.model,
+        input: texts,
+      })
+    );
 
     const responseData = Array.isArray(response.data) ? response.data : [];
     if (responseData.length === 0) {
@@ -545,6 +547,51 @@ export async function generateEmbeddings(
     });
     throw error;
   }
+}
+
+async function retryEmbeddingRequest<T>(operation: () => Promise<T>) {
+  const maxAttempts = 3;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= maxAttempts || !isTransientEmbeddingError(error)) {
+        throw error;
+      }
+      await delay(400 * attempt * attempt);
+    }
+  }
+
+  throw lastError;
+}
+
+function isTransientEmbeddingError(error: unknown) {
+  const status =
+    error && typeof error === "object" && "status" in error
+      ? Number((error as { status?: unknown }).status)
+      : null;
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+
+  return (
+    status === 408 ||
+    status === 409 ||
+    status === 425 ||
+    status === 429 ||
+    Boolean(status && status >= 500) ||
+    message.includes("fetch failed") ||
+    message.includes("timeout") ||
+    message.includes("timed out") ||
+    message.includes("temporarily unavailable") ||
+    message.includes("rate limit")
+  );
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function readChatMessageContent(content: unknown): string {

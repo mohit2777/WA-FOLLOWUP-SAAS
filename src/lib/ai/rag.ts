@@ -71,32 +71,34 @@ export async function processTextDocument(
       embeddingDimensions: embeddings[0]?.length || 0,
     });
 
-    await prisma.documentChunk.deleteMany({
-      where: { documentId },
-    });
+    await prisma.$transaction(async (tx) => {
+      await tx.documentChunk.deleteMany({
+        where: { documentId },
+      });
 
-    for (let i = 0; i < chunks.length; i += 1) {
-      const vectorLiteral = toVectorLiteral(embeddings[i]);
+      for (let i = 0; i < chunks.length; i += 1) {
+        const vectorLiteral = toVectorLiteral(embeddings[i]);
 
-      await prisma.$executeRaw`
-        INSERT INTO "DocumentChunk" (id, "documentId", content, embedding, metadata, "chunkIndex")
-        VALUES (
-          ${`chunk_${documentId}_${i}`},
-          ${documentId},
-          ${chunks[i]},
-          ${vectorLiteral}::vector,
-          ${JSON.stringify(buildChunkMetadata(i, chunks.length, options))}::jsonb,
-          ${i}
-        )
-      `;
-    }
+        await tx.$executeRaw`
+          INSERT INTO "DocumentChunk" (id, "documentId", content, embedding, metadata, "chunkIndex")
+          VALUES (
+            ${`chunk_${documentId}_${i}`},
+            ${documentId},
+            ${chunks[i]},
+            ${vectorLiteral}::vector,
+            ${JSON.stringify(buildChunkMetadata(i, chunks.length, options))}::jsonb,
+            ${i}
+          )
+        `;
+      }
 
-    await prisma.knowledgeDocument.update({
-      where: { id: documentId },
-      data: {
-        status: "READY",
-        chunkCount: chunks.length,
-      },
+      await tx.knowledgeDocument.update({
+        where: { id: documentId },
+        data: {
+          status: "READY",
+          chunkCount: chunks.length,
+        },
+      });
     });
     timer.success({
       documentId,

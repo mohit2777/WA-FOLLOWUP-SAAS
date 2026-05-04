@@ -15,6 +15,8 @@ export async function reindexWorkspaceKnowledgeBase(workspaceId: string) {
     select: {
       id: true,
       title: true,
+      status: true,
+      chunkCount: true,
     },
     orderBy: { createdAt: "asc" },
   });
@@ -28,36 +30,26 @@ export async function reindexWorkspaceKnowledgeBase(workspaceId: string) {
     };
   }
 
-  const documentIds = documents.map((document) => document.id);
-
-  await prisma.documentChunk.deleteMany({
-    where: {
-      documentId: {
-        in: documentIds,
-      },
-    },
-  });
-
-  await prisma.knowledgeDocument.updateMany({
-    where: {
-      id: {
-        in: documentIds,
-      },
-    },
-    data: {
-      status: "PROCESSING",
-      chunkCount: 0,
-    },
-  });
-
   const failures: ReindexFailure[] = [];
   let succeeded = 0;
 
   for (const document of documents) {
     try {
+      if (document.status !== "READY" || document.chunkCount === 0) {
+        await prisma.knowledgeDocument.update({
+          where: { id: document.id },
+          data: {
+            status: "PROCESSING",
+            chunkCount: 0,
+          },
+        });
+      }
+
       await processKnowledgeDocument({
         documentId: document.id,
         workspaceId,
+        preserveExistingOnFailure:
+          document.status === "READY" && document.chunkCount > 0,
       });
       succeeded += 1;
     } catch (error) {
