@@ -9,6 +9,22 @@ It is designed for this app's current capabilities:
 - WhatsApp works best with inbound text for demo testing
 - Vapi can handle live voice, booking, handoff, and knowledge lookup
 
+## Automated Seed
+
+From the repo root, run this to create the demo login, workspace profile,
+prompts, knowledge documents, image assets, Vapi shell config, and sample leads:
+
+```bash
+npm run demo:seed:thinkbig -- \
+  --email demo@thinkbigpropmgmt.in \
+  --login-id thinkbig-demo \
+  --password "replace-with-a-secure-password" \
+  --embedding-api-key "sk-replace-with-openai-key"
+```
+
+See `setup/01-demo-setup-guide.md` for production-safe provider options,
+GitHub Copilot connection notes, and the manual fallback setup.
+
 ## Folder Map
 
 - `knowledge-base/document-manifest.csv`

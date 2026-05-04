@@ -633,6 +633,21 @@ export async function PUT(req: NextRequest) {
         }
 
         const previousEmbeddingTarget = getEffectiveEmbeddingTarget(existing);
+        const previousEmbeddingCredential =
+          trimOrNull(existing?.embeddingApiKey) ||
+          (existing?.embeddingProvider === existing?.provider &&
+          (existing?.provider === "OPENAI" || existing?.provider === "OPENROUTER")
+            ? trimOrNull(existing.apiKey)
+            : null);
+        const nextEmbeddingCredential =
+          nextEmbeddingApiKey ||
+          (nextEmbeddingProvider === nextProvider &&
+          (nextProvider === "OPENAI" || nextProvider === "OPENROUTER")
+            ? apiKey
+            : null);
+        const embeddingCredentialBecameAvailable = Boolean(
+          !previousEmbeddingCredential && nextEmbeddingCredential,
+        );
 
         await prisma.aIConfig.upsert({
           where: { workspaceId },
@@ -659,22 +674,26 @@ export async function PUT(req: NextRequest) {
           },
         });
 
-        if (
+        const embeddingTargetChanged =
           previousEmbeddingTarget.provider !== nextEmbeddingProvider ||
-          previousEmbeddingTarget.model !== nextEmbeddingModel
-        ) {
+          previousEmbeddingTarget.model !== nextEmbeddingModel;
+
+        if (embeddingTargetChanged || embeddingCredentialBecameAvailable) {
           const reindexResult =
             await reindexWorkspaceKnowledgeBase(workspaceId);
+          const reindexReason = embeddingTargetChanged
+            ? "Embedding target changed"
+            : "Embedding credentials were added";
 
           if (reindexResult.failed > 0) {
             responsePayload = {
               ...responsePayload,
-              warning: `Embedding target changed and ${reindexResult.succeeded}/${reindexResult.total} knowledge documents were reindexed. ${reindexResult.failed} document(s) need attention in Knowledge Base.`,
+              warning: `${reindexReason} and ${reindexResult.succeeded}/${reindexResult.total} knowledge documents were reindexed. ${reindexResult.failed} document(s) need attention in Knowledge Base.`,
             };
           } else if (reindexResult.total > 0) {
             responsePayload = {
               ...responsePayload,
-              message: `Embedding target changed and ${reindexResult.total} knowledge document(s) were reindexed.`,
+              message: `${reindexReason} and ${reindexResult.total} knowledge document(s) were reindexed.`,
             };
           }
         }

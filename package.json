@@ -12,6 +12,7 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
+    "demo:seed:thinkbig": "node scripts/seed-thinkbig-demo.js",
     "db:studio": "prisma studio"
   },
   "dependencies": {

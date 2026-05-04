@@ -1,5 +1,51 @@
 # ThinkBig Demo Setup Guide
 
+## 0. Automated Demo Account Seed
+
+Use this when you want the app to create the demo login, workspace profile,
+prompts, knowledge documents, business assets, Vapi prompt shell, and test leads
+from the files in this folder.
+
+Prerequisites:
+
+- Apply the latest Prisma/Supabase migrations first.
+- Set `DATABASE_URL` in `.env` or in the shell running the command.
+- If you want to seed against a specific pulled env file, pass
+  `--demo-env-file .env.vercel.production`.
+- Use a real OpenAI or OpenRouter embedding key if you want the knowledge base
+  indexed immediately.
+- Use the dashboard GitHub device-login card after seeding if GitHub Copilot is
+  the chat provider.
+
+Recommended production-style seed:
+
+```bash
+npm run demo:seed:thinkbig -- \
+  --email demo@thinkbigpropmgmt.in \
+  --login-id thinkbig-demo \
+  --password "replace-with-a-secure-password" \
+  --provider GITHUB \
+  --model gpt-5-mini \
+  --embedding-provider OPENAI \
+  --embedding-model text-embedding-3-small \
+  --embedding-api-key "sk-replace-with-openai-key"
+```
+
+Local dry/demo seed with mock providers:
+
+```bash
+npm run demo:seed:thinkbig -- \
+  --email demo@thinkbigpropmgmt.in \
+  --login-id thinkbig-demo \
+  --password "replace-with-a-secure-password" \
+  --use-mock-providers
+```
+
+The script intentionally leaves WhatsApp and Vapi inactive unless real
+credentials are supplied. That keeps the demo account honest: seeded content is
+ready, but production messaging only starts after real provider credentials are
+connected.
+
 ## 1. Workspace Profile
 
 Open `Dashboard -> Settings -> Workspace` and set the workspace profile before any AI testing.

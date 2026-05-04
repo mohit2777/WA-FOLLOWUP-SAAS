@@ -2605,6 +2605,58 @@ export async function processKnowledgeDocument(data: {
       return;
     }
 
+    if (doc.sourceType === "CSV" && doc.content && !data.fileBuffer && !doc.fileUrl) {
+      logger.info("processKnowledgeDocument.csvContentFallbackStart", {
+        requestId: data.requestId,
+        workspaceId: data.workspaceId,
+        documentId: data.documentId,
+        sourceType: doc.sourceType,
+        contentLength: doc.content.length,
+        fileName: doc.fileName || null,
+        mimeType: doc.mimeType || null,
+      });
+      await processCSVDocument(
+        doc.id,
+        Buffer.from(doc.content, "utf8"),
+        embeddingConfig,
+        processOptions
+      );
+      timer.success({
+        requestId: data.requestId,
+        workspaceId: data.workspaceId,
+        documentId: data.documentId,
+        sourceType: doc.sourceType,
+        fallbackMode: "inline_csv_content",
+      });
+      return;
+    }
+
+    if (doc.sourceType === "TXT" && doc.content && !data.fileBuffer && !doc.fileUrl) {
+      logger.info("processKnowledgeDocument.txtContentFallbackStart", {
+        requestId: data.requestId,
+        workspaceId: data.workspaceId,
+        documentId: data.documentId,
+        sourceType: doc.sourceType,
+        contentLength: doc.content.length,
+        fileName: doc.fileName || null,
+        mimeType: doc.mimeType || null,
+      });
+      await processTXTDocument(
+        doc.id,
+        Buffer.from(doc.content, "utf8"),
+        embeddingConfig,
+        processOptions
+      );
+      timer.success({
+        requestId: data.requestId,
+        workspaceId: data.workspaceId,
+        documentId: data.documentId,
+        sourceType: doc.sourceType,
+        fallbackMode: "inline_txt_content",
+      });
+      return;
+    }
+
     if (doc.sourceType === "PDF" && (data.fileBuffer || doc.fileUrl)) {
       const buffer =
         data.fileBuffer ||
