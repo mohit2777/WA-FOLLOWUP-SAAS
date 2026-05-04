@@ -32,6 +32,11 @@ export type GitHubRuntimeConfig = {
 
 export type GitHubRuntimePreference = "auto" | "copilot" | "models";
 
+type GitHubCopilotHeaderMessage = {
+  role?: unknown;
+  content?: unknown;
+};
+
 const logger = createLogger({ component: "githubAiRuntime" });
 const copilotRuntimeCache = new Map<string, CachedCopilotRuntime>();
 const copilotNegativeCache = new Map<string, number>();
@@ -108,6 +113,41 @@ export function deriveCopilotApiBaseUrlFromToken(token: string) {
 
 function normalizeBaseUrl(url: string) {
   return url.replace(/\/+$/, "");
+}
+
+function containsGitHubCopilotImageContent(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some((entry) => containsGitHubCopilotImageContent(entry));
+  }
+
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const record = value as Record<string, unknown>;
+  return (
+    record.type === "image" ||
+    record.type === "input_image" ||
+    record.type === "image_url" ||
+    containsGitHubCopilotImageContent(record.content)
+  );
+}
+
+export function buildGitHubCopilotDynamicHeaders(
+  messages: GitHubCopilotHeaderMessage[]
+) {
+  const lastMessage = messages[messages.length - 1];
+  const initiator = lastMessage?.role === "user" ? "user" : "agent";
+  const hasImages = messages.some((message) =>
+    containsGitHubCopilotImageContent(message?.content)
+  );
+
+  return {
+    "Copilot-Integration-Id": "vscode-chat",
+    "Openai-Organization": "github-copilot",
+    "x-initiator": initiator,
+    ...(hasImages ? { "Copilot-Vision-Request": "true" } : {}),
+  } satisfies Record<string, string>;
 }
 
 function parseCopilotTokenResponse(value: unknown) {
@@ -263,4 +303,11 @@ export function normalizeGitHubRuntimeModelId(
   }
 
   return trimmed.replace(/^[^/]+\//, "");
+}
+
+export function isGitHubCopilotAnthropicModel(
+  model: string | null | undefined
+) {
+  const normalized = trimOrNull(model)?.toLowerCase();
+  return Boolean(normalized?.startsWith("claude"));
 }

@@ -2,6 +2,8 @@ import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import {
+  buildGitHubCopilotDynamicHeaders,
+  isGitHubCopilotAnthropicModel,
   normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
 } from "@/lib/ai/github-runtime";
@@ -223,6 +225,45 @@ async function githubChat(
   runtimePreference: "copilot" | "models"
 ): Promise<LLMResponse> {
   const runtime = await resolveGitHubRuntime(apiKey, runtimePreference);
+  const normalizedModel = normalizeGitHubRuntimeModelId(model, runtime, "chat");
+
+  if (runtime.mode === "copilot") {
+    if (isGitHubCopilotAnthropicModel(normalizedModel)) {
+      throw new Error(
+        "Claude-family GitHub Copilot models are not supported in this app yet. Use a Copilot GPT/Gemini/Grok model such as gpt-5-mini for now."
+      );
+    }
+
+    const client = new OpenAI({
+      apiKey: runtime.token,
+      baseURL: runtime.apiBaseUrl,
+      defaultHeaders: {
+        ...runtime.headers,
+        ...buildGitHubCopilotDynamicHeaders(messages),
+      },
+      timeout: 25000,
+    });
+    const response = await client.responses.create({
+      model: normalizedModel,
+      instructions:
+        messages.find((message) => message.role === "system")?.content || undefined,
+      input: buildGitHubResponsesInput(
+        messages.filter((message) => message.role !== "system")
+      ) as any,
+      temperature: _temperature,
+      max_output_tokens: 900,
+    } as any);
+
+    if (response.error?.message) {
+      throw new Error(response.error.message);
+    }
+
+    return {
+      content: readResponsesOutputText(response),
+      usage: mapTokenUsage(response.usage),
+    };
+  }
+
   const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -230,7 +271,7 @@ async function githubChat(
       ...runtime.headers,
     },
     body: JSON.stringify({
-      model: normalizeGitHubRuntimeModelId(model, runtime, "chat"),
+      model: normalizedModel,
       messages,
     }),
     cache: "no-store",
@@ -242,7 +283,7 @@ async function githubChat(
     const message =
       readProviderErrorMessage(result) ||
       rawBody.trim() ||
-      `GitHub ${runtime.mode === "copilot" ? "Copilot" : "Models"} request failed (${response.status})`;
+      `GitHub Models request failed (${response.status})`;
     throw new Error(message);
   }
 
@@ -250,6 +291,60 @@ async function githubChat(
     content: readChatMessageContent(result?.choices?.[0]?.message?.content),
     usage: mapTokenUsage(result?.usage),
   };
+}
+
+function buildGitHubResponsesInput(messages: ChatMessage[]) {
+  return messages.map((message) =>
+    message.role === "assistant"
+      ? ({
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: message.content }],
+        } as const)
+      : ({
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: message.content }],
+        } as const)
+  );
+}
+
+function readResponsesOutputText(response: {
+  output_text?: unknown;
+  output?: unknown;
+}) {
+  if (typeof response.output_text === "string" && response.output_text.trim()) {
+    return response.output_text.trim();
+  }
+
+  if (!Array.isArray(response.output)) {
+    return "";
+  }
+
+  return response.output
+    .flatMap((item) => {
+      if (!item || typeof item !== "object") {
+        return [];
+      }
+
+      const record = item as Record<string, unknown>;
+      if (record.type !== "message" || !Array.isArray(record.content)) {
+        return [];
+      }
+
+      return record.content
+        .map((part) =>
+          part &&
+          typeof part === "object" &&
+          (part as Record<string, unknown>).type === "output_text" &&
+          typeof (part as Record<string, unknown>).text === "string"
+            ? String((part as Record<string, unknown>).text)
+            : ""
+        )
+        .filter(Boolean);
+    })
+    .join("\n")
+    .trim();
 }
 
 // Embedding generation is intentionally limited to OpenAI and OpenRouter.

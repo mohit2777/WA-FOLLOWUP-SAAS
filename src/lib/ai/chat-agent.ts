@@ -7,6 +7,8 @@ import {
 import OpenAI from "openai";
 
 import {
+  buildGitHubCopilotDynamicHeaders,
+  isGitHubCopilotAnthropicModel,
   normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
 } from "@/lib/ai/github-runtime";
@@ -61,9 +63,15 @@ async function runProviderToolAgent<TFinalPayload>(
   input: ToolAgentRunInput<TFinalPayload>
 ) {
   switch (input.provider) {
+    case "GITHUB":
+      if (isGitHubCopilotAnthropicModel(input.model)) {
+        throw new Error(
+          "Claude-family GitHub Copilot models are not supported in this app yet. Use a Copilot GPT/Gemini/Grok model such as gpt-5-mini for now."
+        );
+      }
+      return runGitHubCopilotResponsesToolAgent(input);
     case "OPENAI":
     case "OPENROUTER":
-    case "GITHUB":
     case "GITHUB_MODELS":
       return runOpenAICompatibleToolAgent(input);
     case "ANTHROPIC":
@@ -124,10 +132,8 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       usedRepairTurn,
     });
     const response =
-      input.provider === "GITHUB"
-        || input.provider === "GITHUB_MODELS"
-        ? await createGitHubToolChatCompletion({
-            provider: input.provider,
+      input.provider === "GITHUB_MODELS"
+        ? await createGitHubModelsToolChatCompletion({
             apiKey: input.apiKey,
             model: input.model,
             messages,
@@ -238,6 +244,179 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
         content: JSON.stringify(execution.result),
       });
     }
+  }
+
+  return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+}
+
+async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const conversationMessages: AgentConversationMessage[] = [
+    ...input.conversationHistory,
+  ];
+  const tools = input.tools.map((tool) => ({
+    type: "function" as const,
+    name: tool.name,
+    description: tool.description,
+    parameters: tool.parameters,
+    strict: true,
+  }));
+  const executedTools: AgentToolExecutionRecord[] = [];
+  const effectiveInstructions = input.referenceContext?.trim()
+    ? `${input.systemPrompt}\n\n${buildReferenceContextEnvelope(
+        input.referenceContext
+      )}`
+    : input.systemPrompt;
+  let lastAssistantText = "";
+  let usedRepairTurn = false;
+  let previousResponseId: string | null = null;
+  let pendingInput: Array<Record<string, unknown>> =
+    buildGitHubCopilotResponsesInput(conversationMessages);
+
+  for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
+    logger.info("runToolAgent.roundRequest", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      maxRounds: input.maxToolRounds || 8,
+      protocol: "github_copilot_responses",
+      messageCount: conversationMessages.length,
+      latestUserMessage: previewLatestConversationUserMessage(
+        conversationMessages
+      ),
+      availableTools: input.tools.map((tool) => tool.name),
+      hasReferenceContext: Boolean(input.referenceContext?.trim()),
+      usedRepairTurn,
+      hasPreviousResponseId: Boolean(previousResponseId),
+    });
+
+    const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
+    const client: OpenAI = new OpenAI({
+      apiKey: runtime.token,
+      baseURL: runtime.apiBaseUrl,
+      defaultHeaders: {
+        ...runtime.headers,
+        ...buildGitHubCopilotDynamicHeaders(
+          previousResponseId ? [{ role: "tool", content: "" }] : conversationMessages
+        ),
+      },
+      timeout: 25000,
+    });
+
+    const response: any = await client.responses.create({
+      model: normalizeGitHubRuntimeModelId(input.model, runtime, "chat"),
+      instructions: effectiveInstructions,
+      input: pendingInput as any,
+      ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
+      tools: tools as any,
+      tool_choice: "auto",
+      parallel_tool_calls: true,
+      temperature: input.temperature ?? 0.2,
+      max_output_tokens: 900,
+    } as any);
+
+    if (response.error?.message) {
+      throw new Error(response.error.message);
+    }
+
+    const assistantText = readResponsesOutputText(response);
+    if (assistantText) {
+      lastAssistantText = assistantText;
+    }
+
+    const toolCalls = Array.isArray((response as any).output)
+      ? ((response as any).output as Array<Record<string, unknown>>).filter(
+          (item) => item?.type === "function_call"
+        )
+      : [];
+    logger.info("runToolAgent.roundResponse", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      protocol: "github_copilot_responses",
+      toolCallCount: toolCalls.length,
+      toolNames: toolCalls.map((toolCall) =>
+        typeof toolCall.name === "string" ? toolCall.name : ""
+      ),
+      assistantTextPreview: previewText(assistantText),
+    });
+
+    if (toolCalls.length === 0) {
+      if (!usedRepairTurn) {
+        usedRepairTurn = true;
+        previousResponseId = null;
+        conversationMessages.push({
+          role: "user",
+          content: buildToolRepairNotice(input.tools),
+        });
+        pendingInput = buildGitHubCopilotResponsesInput(conversationMessages);
+        logger.warn("runToolAgent.noToolCallsRepairing", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "github_copilot_responses",
+          assistantTextPreview: previewText(lastAssistantText),
+        });
+        continue;
+      }
+      logger.warn("runToolAgent.noToolCallsFallback", {
+        provider: input.provider,
+        model: input.model,
+        round: round + 1,
+        protocol: "github_copilot_responses",
+        assistantTextPreview: previewText(lastAssistantText),
+      });
+      return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+    }
+
+    const nextPendingInput: Array<Record<string, unknown>> = [];
+    for (const toolCall of toolCalls) {
+      const toolName =
+        typeof toolCall.name === "string" ? toolCall.name : "";
+      const args = safeParseToolArguments(toolCall.arguments);
+      const execution = await executeTool(
+        input.tools,
+        toolName,
+        args,
+        executedTools
+      );
+
+      if (execution.stop) {
+        const finalPayload = requireFinalPayload(
+          execution.finalPayload,
+          toolName
+        );
+        logger.info("runToolAgent.finalized", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "github_copilot_responses",
+          terminalToolName: toolName,
+          executedToolCount: executedTools.length,
+          finalTextPreview: previewText(
+            extractSuggestedResponse(finalPayload) || lastAssistantText
+          ),
+        });
+        return buildFinalAgentResult(
+          input,
+          executedTools,
+          finalPayload,
+          extractSuggestedResponse(finalPayload) || lastAssistantText
+        );
+      }
+
+      nextPendingInput.push({
+        type: "function_call_output",
+        call_id:
+          typeof toolCall.call_id === "string" ? toolCall.call_id : "",
+        output: JSON.stringify(execution.result),
+      });
+    }
+
+    previousResponseId =
+      typeof (response as any).id === "string" ? (response as any).id : null;
+    pendingInput = nextPendingInput;
   }
 
   return buildFallbackAgentResult(input, executedTools, lastAssistantText);
@@ -845,18 +1024,14 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
   return new OpenAI({ apiKey, timeout: 25000 });
 }
 
-async function createGitHubToolChatCompletion(input: {
-  provider: "GITHUB" | "GITHUB_MODELS";
+async function createGitHubModelsToolChatCompletion(input: {
   apiKey: string;
   model: string;
   messages: Array<Record<string, unknown>>;
   tools: Array<Record<string, unknown>>;
   temperature: number;
 }) {
-  const runtime = await resolveGitHubRuntime(
-    input.apiKey,
-    input.provider === "GITHUB" ? "copilot" : "models"
-  );
+  const runtime = await resolveGitHubRuntime(input.apiKey, "models");
   const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -892,6 +1067,71 @@ async function createGitHubToolChatCompletion(input: {
   }
 
   return result as any;
+}
+
+function buildGitHubCopilotResponsesInput(
+  messages: AgentConversationMessage[]
+) {
+  return messages.map((message) =>
+    message.role === "assistant"
+      ? ({
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: message.content }],
+        } as const)
+      : ({
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: message.content }],
+        } as const)
+  );
+}
+
+function previewLatestConversationUserMessage(
+  messages: AgentConversationMessage[]
+) {
+  return previewText(
+    [...messages].reverse().find((message) => message.role === "user")?.content ||
+      ""
+  );
+}
+
+function readResponsesOutputText(response: {
+  output_text?: unknown;
+  output?: unknown;
+}) {
+  if (typeof response.output_text === "string" && response.output_text.trim()) {
+    return response.output_text.trim();
+  }
+
+  if (!Array.isArray(response.output)) {
+    return "";
+  }
+
+  return response.output
+    .flatMap((item) => {
+      if (!item || typeof item !== "object") {
+        return [];
+      }
+
+      const record = item as Record<string, unknown>;
+      if (record.type !== "message" || !Array.isArray(record.content)) {
+        return [];
+      }
+
+      return record.content
+        .map((part) =>
+          part &&
+          typeof part === "object" &&
+          (part as Record<string, unknown>).type === "output_text" &&
+          typeof (part as Record<string, unknown>).text === "string"
+            ? String((part as Record<string, unknown>).text)
+            : ""
+        )
+        .filter(Boolean);
+    })
+    .join("\n")
+    .trim();
 }
 
 function readOpenAIMessageContent(content: unknown) {
