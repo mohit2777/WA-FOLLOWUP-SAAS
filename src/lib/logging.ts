@@ -1,5 +1,7 @@
 import crypto from "crypto";
 
+import { redactSensitiveText } from "@/lib/redaction";
+
 type LogLevel = "debug" | "info" | "warn" | "error";
 
 type JsonValue =
@@ -137,7 +139,7 @@ function sanitizeValue(
       return maskEmail(value);
     }
 
-    return truncateString(value);
+    return truncateString(redactSensitiveText(value));
   }
 
   if (Array.isArray(value)) {

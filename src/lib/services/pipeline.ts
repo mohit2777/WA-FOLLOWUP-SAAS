@@ -69,6 +69,7 @@ import {
 } from "@/lib/workspace-profile";
 import { validateSequenceDefinition } from "@/lib/sequences/validation";
 import { createLogger } from "@/lib/logging";
+import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "pipeline" });
 
@@ -772,7 +773,7 @@ function buildFallbackQualificationResult(
   plainText: string
 ): QualificationResult {
   const response =
-    plainText.trim() ||
+    redactSensitiveText(plainText.trim()) ||
     "Thanks for your message. Could you share a little more so I can help properly?";
 
   return {
@@ -794,7 +795,13 @@ function buildFailureFallbackQualificationResult(
     typeof contactName === "string" && contactName.trim()
       ? ` ${contactName.trim().split(/\s+/)[0]}`
       : "";
-  const topicHint = buildLatestMessageHint(latestUserMessage);
+  const sanitizedLatestUserMessage = latestUserMessage
+    ? redactSensitiveText(latestUserMessage)
+    : latestUserMessage;
+  const topicHint =
+    sanitizedLatestUserMessage && sanitizedLatestUserMessage !== latestUserMessage
+      ? " I was working on your message."
+      : buildLatestMessageHint(sanitizedLatestUserMessage);
 
   return {
     score: 40,

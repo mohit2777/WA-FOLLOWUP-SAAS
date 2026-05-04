@@ -9,6 +9,7 @@ import type {
 import type { SystemPromptLayer } from "@/lib/ai/prompting";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
+import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "agentTurnTrace" });
 
@@ -156,6 +157,10 @@ function sanitizeJsonValue(value: unknown): unknown {
     typeof value === "number" ||
     typeof value === "boolean"
   ) {
+    if (typeof value === "string") {
+      return redactSensitiveText(value);
+    }
+
     return value;
   }
 
@@ -225,6 +230,10 @@ export async function upsertQueuedAgentTurnTrace(input: {
   messageContent?: string | null;
   diagnostics?: Record<string, unknown> | null;
 }) {
+  const messageContent =
+    typeof input.messageContent === "string"
+      ? redactSensitiveText(input.messageContent)
+      : input.messageContent;
   const timer = logger.startTimer("upsertQueuedAgentTurnTrace", {
     workspaceId: input.workspaceId,
     leadId: input.leadId || null,
@@ -251,7 +260,7 @@ export async function upsertQueuedAgentTurnTrace(input: {
             providerEventId: input.providerEventId || existing.providerEventId,
             inboundExternalMessageId:
               input.inboundExternalMessageId || existing.inboundExternalMessageId,
-            messageContent: input.messageContent || existing.messageContent,
+            messageContent: messageContent || existing.messageContent,
             diagnostics: input.diagnostics
               ? jsonObject({
                   ...(asRecord(existing.diagnostics) || {}),
@@ -272,7 +281,7 @@ export async function upsertQueuedAgentTurnTrace(input: {
             dedupeKey: input.dedupeKey,
             providerEventId: input.providerEventId || null,
             inboundExternalMessageId: input.inboundExternalMessageId || null,
-            messageContent: input.messageContent || null,
+            messageContent: messageContent || null,
             diagnostics: input.diagnostics ? jsonObject(input.diagnostics) : undefined,
           },
         });
@@ -366,7 +375,10 @@ export async function recordAgentTurnTraceSucceeded(input: {
       status: "SUCCEEDED",
       executedTools: jsonObject(input.executedTools),
       finalPayload: jsonObject(input.finalPayload),
-      finalReplyText: input.finalReplyText,
+      finalReplyText:
+        typeof input.finalReplyText === "string"
+          ? redactSensitiveText(input.finalReplyText)
+          : input.finalReplyText,
       usedDirectAiFallback: input.usedDirectAiFallback,
       usedTechnicalFallback: input.usedTechnicalFallback,
       diagnostics: input.diagnostics ? jsonObject(input.diagnostics) : undefined,
@@ -385,13 +397,14 @@ export async function recordAgentTurnTraceFailed(input: {
 }) {
   const message =
     input.error instanceof Error ? input.error.message : String(input.error);
+  const redactedMessage = redactSensitiveText(message);
 
   await prisma.agentTurnTrace.update({
     where: { id: input.traceId },
     data: {
       status: "FAILED",
       errorStage: input.errorStage,
-      errorMessage: message,
+      errorMessage: redactedMessage,
       diagnostics: input.diagnostics ? jsonObject(input.diagnostics) : undefined,
       completedAt: new Date(),
     },
@@ -430,8 +443,10 @@ export async function listAgentTurnTraces(workspaceId: string, limit = 40) {
     usedDirectAiFallback: trace.usedDirectAiFallback,
     usedTechnicalFallback: trace.usedTechnicalFallback,
     errorStage: trace.errorStage,
-    errorMessage: trace.errorMessage,
-    finalReplyPreview: trace.finalReplyText?.slice(0, 220) || null,
+    errorMessage: trace.errorMessage ? redactSensitiveText(trace.errorMessage) : null,
+    finalReplyPreview: trace.finalReplyText
+      ? redactSensitiveText(trace.finalReplyText).slice(0, 220)
+      : null,
     lead: {
       id: trace.lead?.id || null,
       name: trace.lead?.name || null,
@@ -499,7 +514,9 @@ export async function getAgentTurnTraceDetail(workspaceId: string, traceId: stri
     completedAt: trace.completedAt?.toISOString() || null,
     usedDirectAiFallback: trace.usedDirectAiFallback,
     usedTechnicalFallback: trace.usedTechnicalFallback,
-    messageContent: trace.messageContent,
+    messageContent: trace.messageContent
+      ? redactSensitiveText(trace.messageContent)
+      : trace.messageContent,
     systemPrompt: trace.systemPrompt,
     promptLayers: asArray<TracePromptLayer>(trace.promptLayers),
     runtimeContext: (asRecord(trace.runtimeContext) as TraceRuntimeContext | null) || null,
@@ -507,9 +524,11 @@ export async function getAgentTurnTraceDetail(workspaceId: string, traceId: stri
     availableTools: asArray<TraceToolCatalogEntry>(trace.availableTools),
     executedTools: asArray<AgentToolExecutionRecord>(trace.executedTools),
     finalPayload: asRecord(trace.finalPayload),
-    finalReplyText: trace.finalReplyText,
+    finalReplyText: trace.finalReplyText
+      ? redactSensitiveText(trace.finalReplyText)
+      : trace.finalReplyText,
     diagnostics: asRecord(trace.diagnostics),
     errorStage: trace.errorStage,
-    errorMessage: trace.errorMessage,
+    errorMessage: trace.errorMessage ? redactSensitiveText(trace.errorMessage) : null,
   } satisfies AgentTurnTraceDetail;
 }

@@ -27,19 +27,6 @@ export async function connectWorkspaceToGitHubModels(
     );
   }
 
-  const existing = await prisma.aIConfig.findUnique({
-    where: { workspaceId: input.workspaceId },
-    select: {
-      workspaceId: true,
-      provider: true,
-      apiKey: true,
-      model: true,
-      embeddingProvider: true,
-      embeddingApiKey: true,
-      embeddingModel: true,
-    },
-  });
-
   const refreshTokenCiphertext = input.refreshToken
     ? encryptGitHubRefreshToken(input.refreshToken)
     : null;
@@ -61,13 +48,9 @@ export async function connectWorkspaceToGitHubModels(
       githubModelsRefreshTokenExpiresAt: input.refreshTokenExpiresAt || null,
     },
     update: {
-      ...(existing?.provider === "GITHUB" || !existing?.apiKey
-        ? { apiKey: input.accessToken }
-        : {}),
-      ...((existing?.provider === "GITHUB" || !existing?.model) &&
-      preferredChatModel
-        ? { model: preferredChatModel }
-        : {}),
+      provider: "GITHUB",
+      apiKey: input.accessToken,
+      model: preferredChatModel || "gpt-5-mini",
       githubModelsAccessToken: input.accessToken,
       githubModelsRefreshTokenCiphertext: input.clearRefreshState
         ? null

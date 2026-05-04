@@ -26,6 +26,7 @@ import type {
 import type { LLMProvider } from "@/lib/ai/llm";
 import { createLogger } from "@/lib/logging";
 import { shouldUseMockService } from "@/lib/mock-mode";
+import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "toolChatAgent" });
 
@@ -1014,14 +1015,16 @@ async function buildFallbackAgentResult<TFinalPayload>(
   executedTools: AgentToolExecutionRecord[],
   plainText: string
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const safePlainText = redactSensitiveText(plainText);
   logger.warn("runToolAgent.buildFallbackResult", {
     provider: input.provider,
     model: input.model,
     executedToolCount: executedTools.length,
-    plainTextPreview: previewText(plainText),
+    plainTextPreview: previewText(safePlainText),
   });
   const finalPayload = input.fallbackFinalizer(
-    plainText || "Thanks for your message. Could you share a little more so I can help properly?"
+    safePlainText ||
+      "Thanks for your message. Could you share a little more so I can help properly?"
   );
   const toolBackedResult = await tryBuildToolBackedFallbackResult(
     input,
@@ -1037,7 +1040,7 @@ async function buildFallbackAgentResult<TFinalPayload>(
     input,
     executedTools,
     finalPayload,
-    extractSuggestedResponse(finalPayload) || plainText
+    extractSuggestedResponse(finalPayload) || safePlainText
   );
 }
 
@@ -1055,7 +1058,7 @@ async function tryBuildToolBackedFallbackResult<TFinalPayload>(
   }
 
   const fallbackReply =
-    extractSuggestedResponse(fallbackPayload) ||
+    redactSensitiveText(extractSuggestedResponse(fallbackPayload) || "") ||
     "Thanks for your message. Could you share a little more so I can help properly?";
 
   const replyExecution = await executeTool(
