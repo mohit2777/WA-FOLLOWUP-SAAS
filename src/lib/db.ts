@@ -44,7 +44,7 @@ function resolveRuntimeDatabaseUrl() {
         );
       }
 
-      logger.info("prisma.runtimeUrlRewrittenForSupabasePooler", {
+      logger.debug("prisma.runtimeUrlRewrittenForSupabasePooler", {
         hostname: parsed.hostname,
         port: parsed.port,
         connectionLimit: parsed.searchParams.get("connection_limit"),

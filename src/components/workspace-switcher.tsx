@@ -5,41 +5,47 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Building2, Check } from "lucide-react";
 import { toast } from "sonner";
 
-interface Workspace {
-  id: string;
-  name: string;
-  slug: string;
-  role: "OWNER" | "ADMIN" | "MEMBER";
-  active?: boolean;
-  _count?: { members: number; leads: number };
-}
+import type { DashboardWorkspaceSummary } from "@/lib/dashboard-bootstrap";
 
-export default function WorkspaceSwitcher({ collapsed }: { collapsed: boolean }) {
+type Workspace = DashboardWorkspaceSummary;
+
+export default function WorkspaceSwitcher({
+  collapsed,
+  initialWorkspaces,
+}: {
+  collapsed: boolean;
+  initialWorkspaces: Workspace[];
+}) {
   const router = useRouter();
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [active, setActive] = useState<Workspace | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>(initialWorkspaces);
+  const [active, setActive] = useState<Workspace | null>(
+    initialWorkspaces.find((item) => item.active) || initialWorkspaces[0] || null
+  );
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    fetch("/api/workspaces")
-      .then((r) => r.json())
-      .then((data) => {
-        const items = Array.isArray(data) ? data : data.workspaces || [];
-        setWorkspaces(items);
-        if (items.length > 0) {
-          setActive(items.find((item: Workspace) => item.active) || items[0]);
-        }
-      });
-  }, []);
+    setWorkspaces(initialWorkspaces);
+    setActive(
+      initialWorkspaces.find((item) => item.active) || initialWorkspaces[0] || null
+    );
+  }, [initialWorkspaces]);
 
   async function switchWorkspace(ws: Workspace) {
     try {
-      await fetch("/api/workspaces/switch", {
+      const response = await fetch("/api/workspaces/switch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ workspaceId: ws.id }),
       });
-      setActive(ws);
+
+      if (!response.ok) {
+        throw new Error("Workspace switch failed");
+      }
+
+      setWorkspaces((items) =>
+        items.map((item) => ({ ...item, active: item.id === ws.id }))
+      );
+      setActive({ ...ws, active: true });
       setOpen(false);
       router.refresh();
     } catch {

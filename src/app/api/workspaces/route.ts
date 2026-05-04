@@ -1,45 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getDashboardBootstrap } from "@/lib/dashboard-bootstrap";
 import { getCurrentUser } from "@/lib/session";
 import { createAuditLog } from "@/lib/audit";
-import { getActiveWorkspaceId, setActiveWorkspaceId } from "@/lib/workspace";
+import { setActiveWorkspaceId } from "@/lib/workspace";
 import { deleteWorkspaceCascade } from "@/lib/workspace-admin";
 
 // GET /api/workspaces — list all workspaces the user belongs to
 export async function GET() {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const bootstrap = await getDashboardBootstrap();
+  if (!bootstrap) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const memberships = await prisma.workspaceMember.findMany({
-    where: { userId: user.id },
-    include: {
-      workspace: {
-        include: {
-          _count: { select: { members: true, leads: true } },
-        },
-      },
-    },
-    orderBy: { createdAt: "asc" },
-  });
-
-  const activeWorkspaceId = getActiveWorkspaceId();
-  const resolvedActiveWorkspaceId =
-    memberships.some((membership) => membership.workspaceId === activeWorkspaceId)
-      ? activeWorkspaceId
-      : memberships[0]?.workspaceId;
-
-  const workspaces = memberships.map((m) => ({
-    id: m.workspace.id,
-    name: m.workspace.name,
-    slug: m.workspace.slug,
-    role: m.role,
-    active: m.workspace.id === resolvedActiveWorkspaceId,
-    memberCount: m.workspace._count.members,
-    leadCount: m.workspace._count.leads,
-    createdAt: m.workspace.createdAt,
-  }));
-
-  return NextResponse.json(workspaces);
+  return NextResponse.json(bootstrap.workspaces);
 }
 
 // POST /api/workspaces — create a new workspace
