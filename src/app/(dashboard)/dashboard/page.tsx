@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { readJsonResponse } from "@/lib/http";
+import { LiveActivityCard } from "@/components/dashboard/live-activity-card";
 
 interface DashboardData {
   stats: {
@@ -186,6 +187,8 @@ export default function DashboardPage() {
           </div>
         ))}
       </div>
+
+      <LiveActivityCard />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent leads */}

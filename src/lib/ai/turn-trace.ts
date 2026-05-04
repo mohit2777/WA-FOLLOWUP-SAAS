@@ -338,6 +338,19 @@ export async function recordAgentTurnTracePrepared(input: {
   });
 }
 
+export async function recordAgentTurnTraceToolProgress(input: {
+  traceId: string;
+  executedTools: AgentToolExecutionRecord[];
+}) {
+  await prisma.agentTurnTrace.update({
+    where: { id: input.traceId },
+    data: {
+      status: "RUNNING",
+      executedTools: jsonObject(input.executedTools),
+    },
+  });
+}
+
 export async function recordAgentTurnTraceSucceeded(input: {
   traceId: string;
   executedTools: AgentToolExecutionRecord[];

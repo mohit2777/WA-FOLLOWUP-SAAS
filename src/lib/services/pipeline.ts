@@ -58,6 +58,7 @@ import {
   recordAgentTurnTraceFailed,
   recordAgentTurnTracePrepared,
   recordAgentTurnTraceSucceeded,
+  recordAgentTurnTraceToolProgress,
 } from "@/lib/ai/turn-trace";
 import {
   getWorkspaceAgentArchitecture,
@@ -289,6 +290,14 @@ export async function handleIncomingMessage(data: {
         temperature: 0.2,
         fallbackFinalizer: (plainText) =>
           buildFallbackQualificationResult(plainText),
+        onToolExecuted: traceId
+          ? async (_record, executedTools) => {
+              await recordAgentTurnTraceToolProgress({
+                traceId,
+                executedTools,
+              });
+            }
+          : undefined,
       });
       qualification = agentRun.finalPayload;
     } catch (error) {

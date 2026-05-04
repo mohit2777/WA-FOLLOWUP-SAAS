@@ -211,7 +211,8 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
         input.tools,
         toolCall.function?.name || "",
         args,
-        executedTools
+        executedTools,
+        input.onToolExecuted
       );
 
       if (execution.stop) {
@@ -376,7 +377,8 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
         input.tools,
         toolName,
         args,
-        executedTools
+        executedTools,
+        input.onToolExecuted
       );
 
       if (execution.stop) {
@@ -523,7 +525,8 @@ async function runAnthropicToolAgent<TFinalPayload>(
         input.tools,
         toolUse.name,
         args,
-        executedTools
+        executedTools,
+        input.onToolExecuted
       );
 
       if (execution.stop) {
@@ -672,7 +675,8 @@ async function runGeminiToolAgent<TFinalPayload>(
         input.tools,
         functionCall.name || "",
         safeObject(functionCall.args),
-        executedTools
+        executedTools,
+        input.onToolExecuted
       );
 
       if (execution.stop) {
@@ -746,7 +750,8 @@ async function runMockToolAgent<TFinalPayload>(
       input.tools,
       "lookupKnowledgeBase",
       { query: mockLatestUserMessage, maxResults: 3 },
-      mockExecutedTools
+      mockExecutedTools,
+      input.onToolExecuted
     );
     const mockContext =
       safeObject(mockExecution.result).context &&
@@ -775,7 +780,8 @@ async function runMockToolAgent<TFinalPayload>(
         message: mockFallbackText,
         assetId: null,
       },
-      mockExecutedTools
+      mockExecutedTools,
+      input.onToolExecuted
     );
 
     const mockFinalExecution = await executeTool(
@@ -788,7 +794,8 @@ async function runMockToolAgent<TFinalPayload>(
         extractedInfo: {},
         nextAction: "ASK_MORE",
       },
-      mockExecutedTools
+      mockExecutedTools,
+      input.onToolExecuted
     );
 
     if (mockFinalExecution.stop) {
@@ -831,7 +838,8 @@ async function runMockToolAgent<TFinalPayload>(
       input.tools,
       "lookupKnowledgeBase",
       { query: latestUserMessage, maxResults: 3 },
-      executedTools
+      executedTools,
+      input.onToolExecuted
     );
     const context =
       safeObject(execution.result).context &&
@@ -850,20 +858,26 @@ async function executeTool<TFinalPayload>(
   tools: AgentToolDefinition<TFinalPayload>[],
   toolName: string,
   args: Record<string, unknown>,
-  executedTools: AgentToolExecutionRecord[]
+  executedTools: AgentToolExecutionRecord[],
+  onToolExecuted?: ToolAgentRunInput<TFinalPayload>["onToolExecuted"]
 ) {
   const tool = tools.find((candidate) => candidate.name === toolName);
   if (!tool) {
     throw new Error(`Tool agent attempted unknown tool: ${toolName}`);
   }
 
+  const startedAt = Date.now();
   try {
     const execution = await tool.execute(args);
-    executedTools.push({
+    const record: AgentToolExecutionRecord = {
       name: toolName,
       arguments: args,
       result: execution.result,
-    });
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    };
+    executedTools.push(record);
+    await notifyToolProgress(onToolExecuted, record, executedTools);
     logger.info("runToolAgent.toolExecuted", {
       toolName,
       argumentKeys: Object.keys(args),
@@ -897,16 +911,39 @@ async function executeTool<TFinalPayload>(
       success: false,
       error: error instanceof Error ? error.message : String(error),
     };
-    executedTools.push({
+    const record: AgentToolExecutionRecord = {
       name: toolName,
       arguments: args,
       result,
-    });
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    };
+    executedTools.push(record);
+    await notifyToolProgress(onToolExecuted, record, executedTools);
     logger.error("runToolAgent.toolFailed", error, {
       toolName,
       argumentKeys: Object.keys(args),
     });
     return { result };
+  }
+}
+
+async function notifyToolProgress(
+  onToolExecuted: ToolAgentRunInput<unknown>["onToolExecuted"] | undefined,
+  record: AgentToolExecutionRecord,
+  executedTools: AgentToolExecutionRecord[]
+) {
+  if (!onToolExecuted) {
+    return;
+  }
+
+  try {
+    await onToolExecuted(record, [...executedTools]);
+  } catch (error) {
+    logger.warn("runToolAgent.toolProgressCallbackFailed", {
+      toolName: record.name,
+      error,
+    });
   }
 }
 
@@ -966,7 +1003,8 @@ async function tryBuildToolBackedFallbackResult<TFinalPayload>(
       message: fallbackReply,
       assetId: readNullableStringField(fallbackPayload, "assetId"),
     },
-    executedTools
+    executedTools,
+    input.onToolExecuted
   );
   const replyAccepted =
     replyExecution.result &&
@@ -986,7 +1024,8 @@ async function tryBuildToolBackedFallbackResult<TFinalPayload>(
     input.tools,
     "finalizeConversationTurn",
     buildFinalizeArgumentsFromPayload(fallbackPayload),
-    executedTools
+    executedTools,
+    input.onToolExecuted
   );
 
   if (!finalizeExecution.stop) {

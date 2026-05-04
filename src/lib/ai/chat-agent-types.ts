@@ -23,6 +23,8 @@ export type AgentToolExecutionRecord = {
   name: string;
   arguments: Record<string, unknown>;
   result: unknown;
+  executedAt?: string;
+  durationMs?: number;
 };
 
 export type ToolAgentRunInput<TFinalPayload = unknown> = {
@@ -36,6 +38,10 @@ export type ToolAgentRunInput<TFinalPayload = unknown> = {
   maxToolRounds?: number;
   temperature?: number;
   fallbackFinalizer: (plainText: string) => TFinalPayload;
+  onToolExecuted?: (
+    record: AgentToolExecutionRecord,
+    executedTools: AgentToolExecutionRecord[]
+  ) => void | Promise<void>;
 };
 
 export type ToolAgentRunResult<TFinalPayload = unknown> = {
