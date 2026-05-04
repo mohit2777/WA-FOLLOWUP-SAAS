@@ -9,6 +9,7 @@ import {
   qualifyLead,
   type QualificationResult,
 } from "@/lib/ai/qualify";
+import type { AgentToolExecutionRecord } from "@/lib/ai/chat-agent-types";
 import type { LLMProvider } from "@/lib/ai/llm";
 import { buildUnifiedContext, formatContextForPrompt } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
@@ -451,6 +452,57 @@ export async function handleIncomingMessage(data: {
       );
     }
 
+    let bookingResult = findToolResult(
+      agentRun.executedTools,
+      "bookCustomerAppointment"
+    );
+    const handoffResult = findToolResult(
+      agentRun.executedTools,
+      "requestHumanHandoff"
+    );
+    const sequenceResult = findToolResult(
+      agentRun.executedTools,
+      "enrollDefaultFollowUpSequence"
+    );
+
+    if (
+      !bookingResult?.success &&
+      !handoffResult?.success &&
+      shouldAutoBookFromQualification(qualification, architecture)
+    ) {
+      traceStage = "booking_auto_repair";
+      const autoBookingRecord = await createAutomaticBookingToolRecord({
+        workspaceId,
+        leadId,
+        contactName: data.contactName,
+        latestUserMessage: messageContent,
+        qualification,
+      });
+      agentRun.executedTools.push(autoBookingRecord);
+      if (traceId) {
+        await recordAgentTurnTraceToolProgress({
+          traceId,
+          executedTools: agentRun.executedTools,
+        });
+      }
+      bookingResult = findToolResult(
+        agentRun.executedTools,
+        "bookCustomerAppointment"
+      );
+    }
+
+    qualification = {
+      ...qualification,
+      suggestedResponse: buildLeadFacingReply({
+        qualification,
+        bookingResult,
+        contactName: data.contactName,
+      }),
+      assetId: isInternalJsonPayload(qualification.suggestedResponse)
+        ? null
+        : qualification.assetId,
+    };
+
     traceStage = "whatsapp_reply_send";
     const waClient = createWhatsAppClient(
       waConfig.accessToken,
@@ -532,19 +584,6 @@ export async function handleIncomingMessage(data: {
         }`
       );
     }
-
-    const bookingResult = findToolResult(
-      agentRun.executedTools,
-      "bookCustomerAppointment"
-    );
-    const handoffResult = findToolResult(
-      agentRun.executedTools,
-      "requestHumanHandoff"
-    );
-    const sequenceResult = findToolResult(
-      agentRun.executedTools,
-      "enrollDefaultFollowUpSequence"
-    );
 
     traceStage = "automation_state";
     let finalAutomationStatus: string;
@@ -752,6 +791,7 @@ function buildWhatsAppToolAgentInstruction(input: {
     "- You are a tool-using WhatsApp qualification agent for this workspace.",
     "- The server will send exactly the reply that you stage through replyToLead after the turn is finalized.",
     "- The turn is only complete after you call replyToLead and then finalizeConversationTurn.",
+    "- In this tool-agent mode, ignore any older instruction that asks you to answer with raw JSON. Never write JSON as assistant text and never put JSON in replyToLead. Put structured fields only inside finalizeConversationTurn.",
     "- For every inbound message, even a greeting like \"hi\" or \"hello\", stage a useful WhatsApp reply with replyToLead. Never finish silently.",
     "- If the lead asks a factual business question, use lookupKnowledgeBase before replyToLead. If the lead asks to book, use bookCustomerAppointment when available. If they ask for a person or the situation is risky, use requestHumanHandoff when available.",
     "- If no specialized tool is needed, still answer naturally with replyToLead and save the state with finalizeConversationTurn.",
@@ -772,18 +812,25 @@ function buildWhatsAppToolAgentReferenceContext(
 function buildFallbackQualificationResult(
   plainText: string
 ): QualificationResult {
+  const parsed = parseQualificationJsonFromText(plainText);
   const response =
-    redactSensitiveText(plainText.trim()) ||
+    redactSensitiveText(
+      parsed?.suggestedResponse ||
+        buildReplyForParsedQualification(parsed) ||
+        plainText.trim()
+    ) ||
     "Thanks for your message. Could you share a little more so I can help properly?";
 
   return {
-    score: 50,
-    status: "NEEDS_MORE_INFO",
-    reasoning: "Tool agent returned plain text without structured finalization.",
-    extractedInfo: {},
-    nextAction: "ASK_MORE",
+    score: parsed?.score ?? 50,
+    status: parsed?.status || "NEEDS_MORE_INFO",
+    reasoning:
+      parsed?.reasoning ||
+      "Tool agent returned plain text without structured finalization.",
+    extractedInfo: parsed?.extractedInfo || {},
+    nextAction: parsed?.nextAction || "ASK_MORE",
     suggestedResponse: response,
-    assetId: null,
+    assetId: parsed?.assetId || null,
   };
 }
 
@@ -976,6 +1023,348 @@ function mapQualificationToAutomationStatus(
   return "ACTIVE";
 }
 
+function parseQualificationJsonFromText(text: string) {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
+  if (!candidate.startsWith("{")) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(candidate) as Record<string, unknown>;
+    const hasQualificationShape =
+      "score" in parsed ||
+      "status" in parsed ||
+      "reasoning" in parsed ||
+      "extractedInfo" in parsed ||
+      "nextAction" in parsed ||
+      "suggestedResponse" in parsed;
+
+    if (!hasQualificationShape) {
+      return null;
+    }
+
+    return {
+      score: clampQualificationScore(parsed.score),
+      status: normalizeQualificationStatus(parsed.status),
+      reasoning:
+        typeof parsed.reasoning === "string" ? parsed.reasoning.trim() : "",
+      extractedInfo: normalizeQualificationExtractedInfo(parsed.extractedInfo),
+      nextAction: normalizeQualificationNextAction(parsed.nextAction),
+      suggestedResponse:
+        typeof parsed.suggestedResponse === "string"
+          ? parsed.suggestedResponse.trim()
+          : "",
+      assetId:
+        typeof parsed.assetId === "string" && parsed.assetId.trim()
+          ? parsed.assetId.trim()
+          : null,
+    } satisfies QualificationResult;
+  } catch {
+    return null;
+  }
+}
+
+function buildReplyForParsedQualification(
+  parsed: QualificationResult | null
+) {
+  if (!parsed) {
+    return "";
+  }
+
+  if (parsed.nextAction === "BOOK_CALL") {
+    return "Thanks, I have your preferred call details noted. Our team will get in touch to confirm the meeting shortly.";
+  }
+
+  if (parsed.status === "QUALIFIED" || parsed.status === "INTERESTED") {
+    return "Thanks, I have noted your details. What would you like to know next?";
+  }
+
+  return "Thanks for sharing that. Could you share a little more so I can help properly?";
+}
+
+function clampQualificationScore(value: unknown) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric)
+    ? Math.max(0, Math.min(100, Math.round(numeric)))
+    : 50;
+}
+
+function normalizeQualificationStatus(
+  value: unknown
+): QualificationResult["status"] {
+  const normalized = String(value || "").toUpperCase();
+  if (
+    normalized === "QUALIFIED" ||
+    normalized === "INTERESTED" ||
+    normalized === "NOT_INTERESTED" ||
+    normalized === "NEEDS_MORE_INFO"
+  ) {
+    return normalized;
+  }
+
+  return "NEEDS_MORE_INFO";
+}
+
+function normalizeQualificationNextAction(
+  value: unknown
+): QualificationResult["nextAction"] {
+  const normalized = String(value || "").toUpperCase();
+  if (
+    normalized === "BOOK_CALL" ||
+    normalized === "FOLLOW_UP" ||
+    normalized === "DISQUALIFY" ||
+    normalized === "ASK_MORE"
+  ) {
+    return normalized;
+  }
+
+  return "ASK_MORE";
+}
+
+function normalizeQualificationExtractedInfo(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+
+  const record = value as Record<string, unknown>;
+  const extractedInfo: QualificationResult["extractedInfo"] = {};
+  for (const key of ["name", "email", "company", "budget", "timeline"] as const) {
+    const field = record[key];
+    if (typeof field === "string" && field.trim()) {
+      extractedInfo[key] = field.trim();
+    }
+  }
+
+  for (const key of ["needs", "objections"] as const) {
+    const field = record[key];
+    if (Array.isArray(field)) {
+      extractedInfo[key] = field
+        .map((entry) => String(entry).trim())
+        .filter(Boolean);
+    }
+  }
+
+  return extractedInfo;
+}
+
+function shouldAutoBookFromQualification(
+  qualification: QualificationResult,
+  architecture: Awaited<ReturnType<typeof getWorkspaceAgentArchitecture>>
+) {
+  return (
+    architecture.whatsappQualification.allowAutoBooking &&
+    qualification.nextAction === "BOOK_CALL" &&
+    (qualification.status === "QUALIFIED" ||
+      qualification.status === "INTERESTED" ||
+      qualification.score >= 70)
+  );
+}
+
+async function createAutomaticBookingToolRecord(input: {
+  workspaceId: string;
+  leadId: string;
+  contactName?: string;
+  latestUserMessage: string;
+  qualification: QualificationResult;
+}): Promise<AgentToolExecutionRecord> {
+  const startedAt = Date.now();
+  const bookingArgs = buildBookingArgumentsFromQualification(input);
+  try {
+    const bookingResult = await bookLeadUsingCalendar({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      attendeeName: bookingArgs.attendeeName,
+      attendeeEmail: bookingArgs.attendeeEmail,
+      preferredDate: bookingArgs.preferredDate,
+      preferredTimeWindow: bookingArgs.preferredTimeWindow,
+      preferredTime: bookingArgs.preferredTime,
+      notes: bookingArgs.notes,
+      source: "WHATSAPP",
+    });
+
+    return {
+      name: "bookCustomerAppointment",
+      arguments: bookingArgs,
+      result: {
+        success: bookingResult.success,
+        alreadyBooked: bookingResult.alreadyBooked || false,
+        autoRepaired: true,
+        booking: bookingResult.booking
+          ? {
+              id: bookingResult.booking.id,
+              startTime: bookingResult.booking.startTime,
+              endTime: bookingResult.booking.endTime,
+              meetingLink: bookingResult.booking.meetingLink,
+            }
+          : null,
+        message:
+          bookingResult.success && bookingResult.booking
+            ? `Booked for ${bookingResult.booking.startTime.toISOString()}.`
+            : bookingResult.reason || "Booking could not be completed.",
+      },
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    };
+  } catch (error) {
+    logger.error("handleIncomingMessage.autoBookingRepairFailed", error, {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+    });
+    return {
+      name: "bookCustomerAppointment",
+      arguments: bookingArgs,
+      result: {
+        success: false,
+        autoRepaired: true,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      executedAt: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+    };
+  }
+}
+
+function buildBookingArgumentsFromQualification(input: {
+  contactName?: string;
+  latestUserMessage: string;
+  qualification: QualificationResult;
+}) {
+  const timeline = input.qualification.extractedInfo.timeline || "";
+  const combined = `${timeline}\n${input.latestUserMessage}`;
+  const attendeeName =
+    input.qualification.extractedInfo.name || input.contactName || undefined;
+  const attendeeEmail = input.qualification.extractedInfo.email || undefined;
+
+  return {
+    preferredDate: extractPreferredDate(combined) || undefined,
+    preferredTimeWindow: inferPreferredTimeWindow(combined),
+    preferredTime: extractPreferredTime(combined) || undefined,
+    attendeeName,
+    attendeeEmail,
+    notes: [
+      "Auto-created after the WhatsApp agent identified booking intent but did not call the booking tool.",
+      input.qualification.reasoning,
+      input.latestUserMessage ? `Latest message: ${input.latestUserMessage}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
+
+function buildLeadFacingReply(input: {
+  qualification: QualificationResult;
+  bookingResult: Record<string, any> | null;
+  contactName?: string;
+}) {
+  if (input.bookingResult?.success) {
+    return formatBookingReply(input.bookingResult, input.contactName);
+  }
+
+  if (isInternalJsonPayload(input.qualification.suggestedResponse)) {
+    if (input.qualification.nextAction === "BOOK_CALL") {
+      return "Thanks, I have your preferred call details noted. Our team will get in touch to confirm the meeting shortly.";
+    }
+
+    return (
+      buildReplyForParsedQualification(input.qualification) ||
+      "Thanks, I have noted that. Could you share a little more so I can help properly?"
+    );
+  }
+
+  return input.qualification.suggestedResponse;
+}
+
+function formatBookingReply(
+  bookingResult: Record<string, any>,
+  contactName?: string
+) {
+  const firstName =
+    typeof contactName === "string" && contactName.trim()
+      ? ` ${contactName.trim().split(/\s+/)[0]}`
+      : "";
+  const booking =
+    bookingResult.booking && typeof bookingResult.booking === "object"
+      ? (bookingResult.booking as Record<string, any>)
+      : null;
+  const startTime = booking?.startTime ? new Date(booking.startTime) : null;
+  const when =
+    startTime && !Number.isNaN(startTime.getTime())
+      ? ` for ${startTime.toLocaleDateString("en-IN", {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+        })} at ${startTime.toLocaleTimeString("en-IN", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })}`
+      : "";
+
+  return `Done${firstName} - your call is booked${when}. Our team will get in touch with the details shortly.`;
+}
+
+function isInternalJsonPayload(value: string) {
+  if (parseQualificationJsonFromText(value)) {
+    return true;
+  }
+
+  return (
+    value.trim().startsWith("{") &&
+    /"?\b(score|status|reasoning|extractedInfo|nextAction|suggestedResponse)\b"?\s*:/i.test(
+      value
+    )
+  );
+}
+
+function inferPreferredTimeWindow(text: string) {
+  if (/\bmorning\b|9\s*(?:-|to)\s*12/i.test(text)) {
+    return "morning";
+  }
+  if (/\bafternoon\b|1\s*(?:-|to)\s*4/i.test(text)) {
+    return "afternoon";
+  }
+  if (/\bevening\b|6\s*(?:-|to)\s*8/i.test(text)) {
+    return "evening";
+  }
+
+  return "anytime";
+}
+
+function extractPreferredDate(text: string) {
+  const isoMatch = text.match(/\b(20\d{2}-[01]\d-[0-3]\d)\b/);
+  return isoMatch?.[1] || "";
+}
+
+function extractPreferredTime(text: string) {
+  const match = text.match(
+    /\b([01]?\d|2[0-3])(?:[:.,\s]([0-5]\d))?\s*(am|pm)?\b/i
+  );
+  if (!match) {
+    return "";
+  }
+
+  let hour = Number(match[1]);
+  const minute = Number(match[2] || 0);
+  const meridian = match[3]?.toLowerCase();
+  if (meridian === "pm" && hour < 12) {
+    hour += 12;
+  }
+  if (meridian === "am" && hour === 12) {
+    hour = 0;
+  }
+
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
+    return "";
+  }
+
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 export async function bookLeadUsingCalendar(input: {
   workspaceId: string;
   leadId: string;
@@ -983,6 +1372,7 @@ export async function bookLeadUsingCalendar(input: {
   attendeeEmail?: string;
   preferredDate?: string;
   preferredTimeWindow?: string;
+  preferredTime?: string;
   notes?: string;
   title?: string;
   source: "WHATSAPP" | "VAPI" | "MANUAL";
@@ -993,6 +1383,7 @@ export async function bookLeadUsingCalendar(input: {
     source: input.source,
     preferredDate: input.preferredDate || null,
     preferredTimeWindow: input.preferredTimeWindow || null,
+    preferredTime: input.preferredTime || null,
   });
   const [lead, calConfig, existingBooking] = await Promise.all([
     prisma.lead.findUnique({ where: { id: input.leadId } }),
@@ -1022,28 +1413,36 @@ export async function bookLeadUsingCalendar(input: {
     };
   }
 
-  if (!lead || !calConfig) {
+  if (!lead) {
     timer.success({
       success: false,
-      reason: !lead ? "lead_not_found" : "calendar_not_configured",
+      reason: "lead_not_found",
     });
     return {
       success: false,
-      reason: !lead ? "Lead not found" : "Calendar is not configured",
+      reason: "Lead not found",
     };
   }
 
-  const calClient = createCalendarClient(
-    calConfig.provider as CalendarProvider,
-    calConfig.accessToken,
-    calConfig.refreshToken,
-    calConfig.calendarId || undefined
-  );
-
-  const slot = await findBestBookingSlot(calClient, {
-    preferredDate: input.preferredDate,
-    preferredTimeWindow: input.preferredTimeWindow,
-  });
+  const slot = calConfig
+    ? await findBestBookingSlot(
+        createCalendarClient(
+          calConfig.provider as CalendarProvider,
+          calConfig.accessToken,
+          calConfig.refreshToken,
+          calConfig.calendarId || undefined
+        ),
+        {
+          preferredDate: input.preferredDate,
+          preferredTimeWindow: input.preferredTimeWindow,
+          preferredTime: input.preferredTime,
+        }
+      )
+    : findLocalFallbackBookingSlot({
+        preferredDate: input.preferredDate,
+        preferredTimeWindow: input.preferredTimeWindow,
+        preferredTime: input.preferredTime,
+      });
 
   if (!slot) {
     timer.success({
@@ -1064,30 +1463,40 @@ export async function bookLeadUsingCalendar(input: {
     input.notes ? `Notes: ${input.notes}` : "",
   ].filter(Boolean);
 
-  const bookingResult = await calClient.createBooking({
-    title,
-    description: descriptionLines.join("\n"),
-    startTime: slot.start,
-    endTime: slot.end,
-    attendeeEmail: input.attendeeEmail || lead.email || undefined,
-    attendeeName:
-      input.attendeeName || lead.name || lead.whatsappName || undefined,
-  });
+  const bookingResult = calConfig
+    ? await createCalendarClient(
+        calConfig.provider as CalendarProvider,
+        calConfig.accessToken,
+        calConfig.refreshToken,
+        calConfig.calendarId || undefined
+      ).createBooking({
+        title,
+        description: descriptionLines.join("\n"),
+        startTime: slot.start,
+        endTime: slot.end,
+        attendeeEmail: input.attendeeEmail || lead.email || undefined,
+        attendeeName:
+          input.attendeeName || lead.name || lead.whatsappName || undefined,
+      })
+    : null;
 
   const booking = await prisma.booking.create({
     data: {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
-      calendarEventId: bookingResult.eventId,
+      calendarEventId: bookingResult?.eventId || null,
       title,
       startTime: slot.start,
       endTime: slot.end,
-      meetingLink: bookingResult.meetingLink || bookingResult.htmlLink,
+      meetingLink: bookingResult?.meetingLink || bookingResult?.htmlLink || null,
       notes: input.notes || null,
       source: input.source,
       metadata: {
         preferredDate: input.preferredDate || null,
         preferredTimeWindow: input.preferredTimeWindow || null,
+        preferredTime: input.preferredTime || null,
+        calendarConfigured: Boolean(calConfig),
+        calendarProvider: calConfig?.provider || "LOCAL",
       },
     },
   });
@@ -1176,9 +1585,11 @@ async function findBestBookingSlot(
   options: {
     preferredDate?: string;
     preferredTimeWindow?: string;
+    preferredTime?: string;
   }
 ) {
   const requestedDate = parsePreferredDate(options.preferredDate);
+  const requestedTime = parsePreferredTime(options.preferredTime);
 
   for (let offset = 0; offset < 7; offset += 1) {
     const day = requestedDate ? new Date(requestedDate) : new Date();
@@ -1186,9 +1597,13 @@ async function findBestBookingSlot(
     day.setDate(day.getDate() + offset);
 
     const slots = await calClient.getAvailableSlots(day, 30);
-    const matchingSlot = slots.find((slot) =>
-      matchesTimeWindow(slot.start, options.preferredTimeWindow)
-    );
+    const matchingSlot =
+      (requestedTime
+        ? slots.find((slot) => matchesPreferredTime(slot.start, requestedTime))
+        : null) ||
+      slots.find((slot) =>
+        matchesTimeWindow(slot.start, options.preferredTimeWindow)
+      );
 
     if (matchingSlot) {
       return matchingSlot;
@@ -1202,6 +1617,44 @@ async function findBestBookingSlot(
   return null;
 }
 
+function findLocalFallbackBookingSlot(options: {
+  preferredDate?: string;
+  preferredTimeWindow?: string;
+  preferredTime?: string;
+}) {
+  const requestedDate = parsePreferredDate(options.preferredDate);
+  const requestedTime = parsePreferredTime(options.preferredTime);
+  const day = requestedDate || new Date();
+  day.setSeconds(0, 0);
+
+  if (requestedTime) {
+    day.setHours(requestedTime.hour, requestedTime.minute, 0, 0);
+    if (day.getTime() <= Date.now()) {
+      day.setDate(day.getDate() + 1);
+    }
+    return {
+      start: new Date(day),
+      end: new Date(day.getTime() + 30 * 60 * 1000),
+    };
+  }
+
+  const hour =
+    options.preferredTimeWindow === "afternoon"
+      ? 14
+      : options.preferredTimeWindow === "evening"
+        ? 18
+        : 10;
+  day.setHours(hour, 0, 0, 0);
+  if (day.getTime() <= Date.now()) {
+    day.setDate(day.getDate() + 1);
+  }
+
+  return {
+    start: new Date(day),
+    end: new Date(day.getTime() + 30 * 60 * 1000),
+  };
+}
+
 function parsePreferredDate(preferredDate?: string) {
   if (!preferredDate?.trim()) {
     return null;
@@ -1213,6 +1666,45 @@ function parsePreferredDate(preferredDate?: string) {
   }
 
   return parsed;
+}
+
+function parsePreferredTime(preferredTime?: string) {
+  if (!preferredTime?.trim()) {
+    return null;
+  }
+
+  const match = preferredTime
+    .trim()
+    .match(/\b([01]?\d|2[0-3])(?:[:.,\s]?([0-5]\d))?\s*(am|pm)?\b/i);
+  if (!match) {
+    return null;
+  }
+
+  let hour = Number(match[1]);
+  const minute = Number(match[2] || 0);
+  const meridian = match[3]?.toLowerCase();
+  if (meridian === "pm" && hour < 12) {
+    hour += 12;
+  }
+  if (meridian === "am" && hour === 12) {
+    hour = 0;
+  }
+
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
+    return null;
+  }
+
+  return { hour, minute };
+}
+
+function matchesPreferredTime(
+  date: Date,
+  preferredTime: { hour: number; minute: number }
+) {
+  return (
+    date.getHours() === preferredTime.hour &&
+    date.getMinutes() === preferredTime.minute
+  );
 }
 
 function matchesTimeWindow(date: Date, preferredTimeWindow?: string) {

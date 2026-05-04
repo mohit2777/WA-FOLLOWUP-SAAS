@@ -37,11 +37,13 @@ export default function BookingsPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch("/api/dashboard");
+      const response = await fetch(
+        `/api/bookings?filter=${encodeURIComponent(filter)}`
+      );
       const result = await readJsonResponse<{
-        upcomingBookings: Booking[];
+        bookings: Booking[];
       }>(response, "Failed to load bookings");
-      setBookings(Array.isArray(result.upcomingBookings) ? result.upcomingBookings : []);
+      setBookings(Array.isArray(result.bookings) ? result.bookings : []);
     } catch (loadError) {
       setError(
         loadError instanceof Error
@@ -51,18 +53,13 @@ export default function BookingsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filter]);
 
   useEffect(() => {
     void loadBookings();
   }, [loadBookings]);
 
-  const now = new Date();
-  const filtered = bookings.filter((b) => {
-    if (filter === "upcoming") return new Date(b.startTime) >= now;
-    if (filter === "past") return new Date(b.startTime) < now;
-    return true;
-  });
+  const filtered = bookings;
 
   const statusColor: Record<string, string> = {
     CONFIRMED: "bg-green-100 text-green-700",

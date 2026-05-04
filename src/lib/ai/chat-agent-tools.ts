@@ -50,7 +50,7 @@ export function buildWhatsAppChatAgentToolGuidance(
 
   if (availableTools.has("bookCustomerAppointment")) {
     lines.push(
-      "- bookCustomerAppointment: Use this only when the lead is clearly ready to book now and you have enough information to proceed."
+      "- bookCustomerAppointment: Use this when the lead clearly asks to book or gives a preferred call time. Pass preferredDate if known, preferredTime if the lead gave an exact time, and preferredTimeWindow when they only gave morning/afternoon/evening."
     );
   }
 
@@ -68,7 +68,7 @@ export function buildWhatsAppChatAgentToolGuidance(
 
   if (availableTools.has("replyToLead")) {
     lines.push(
-      "- replyToLead: Required once per inbound message, including simple greetings. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools. If you want to send an image, pass the assetId from listBusinessAssets here. Do not leave the reply text inside finalizeConversationTurn."
+      "- replyToLead: Required once per inbound message, including simple greetings. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools. The message must be normal human text, never JSON. If you want to send an image, pass the assetId from listBusinessAssets here. Do not leave the reply text inside finalizeConversationTurn."
     );
   }
 
@@ -347,6 +347,11 @@ export function createWhatsAppChatAgentTools(input: {
             description:
               "Optional preferred time window if the lead gave one.",
           },
+          preferredTime: {
+            type: "string",
+            description:
+              "Optional exact local time in HH:mm 24-hour format if the lead gave one, such as 10:30.",
+          },
           attendeeName: {
             type: "string",
             description:
@@ -380,6 +385,10 @@ export function createWhatsAppChatAgentTools(input: {
               typeof args.preferredTimeWindow === "string"
                 ? args.preferredTimeWindow
                 : null,
+            preferredTime:
+              typeof args.preferredTime === "string"
+                ? args.preferredTime
+                : null,
             hasAttendeeName: typeof args.attendeeName === "string",
             hasAttendeeEmail: typeof args.attendeeEmail === "string",
           }
@@ -406,6 +415,10 @@ export function createWhatsAppChatAgentTools(input: {
           preferredTimeWindow:
             typeof args.preferredTimeWindow === "string"
               ? args.preferredTimeWindow
+              : undefined,
+          preferredTime:
+            typeof args.preferredTime === "string"
+              ? args.preferredTime
               : undefined,
           notes: typeof args.notes === "string" ? args.notes : undefined,
           source: "WHATSAPP",
