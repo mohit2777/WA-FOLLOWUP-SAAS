@@ -31,11 +31,10 @@ export const WORKSPACE_TIMEZONE_OPTIONS: SelectOption[] = [
 ];
 
 export const AI_PROVIDER_OPTIONS: SelectOption[] = [
-  { value: "OPENAI", label: "OpenAI" },
-  { value: "ANTHROPIC", label: "Anthropic" },
-  { value: "GEMINI", label: "Gemini" },
   { value: "GITHUB", label: "GitHub Copilot" },
-  { value: "GITHUB_MODELS", label: "GitHub Models" },
+  { value: "OPENAI", label: "OpenAI" },
+  { value: "GROQ", label: "Groq" },
+  { value: "GEMINI", label: "Gemini" },
   { value: "OPENROUTER", label: "OpenRouter" },
 ];
 
@@ -54,12 +53,7 @@ export const VAPI_MODEL_PROVIDER_OPTIONS: SelectOption[] = [
 
 export const VAPI_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]> = {
   openai: [
-    { value: "gpt-5.2", label: "gpt-5.2" },
-    { value: "gpt-5", label: "gpt-5" },
-    { value: "gpt-4o", label: "gpt-4o" },
-    { value: "gpt-4o-mini", label: "gpt-4o-mini" },
-    { value: "gpt-4.1", label: "gpt-4.1" },
-    { value: "gpt-4.1-mini", label: "gpt-4.1-mini" },
+    { value: "gpt-5-mini", label: "gpt-5-mini" },
   ],
   anthropic: [
     { value: "claude-opus-4-7", label: "claude-opus-4-7" },
@@ -69,19 +63,22 @@ export const VAPI_MODEL_OPTIONS_BY_PROVIDER: Record<string, SelectOption[]> = {
     { value: "claude-3-5-sonnet-latest", label: "claude-3-5-sonnet-latest" },
   ],
   google: [
-    { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+    { value: "gemini-3.1-pro-preview", label: "gemini-3.1-pro-preview" },
+    { value: "gemini-3-flash-preview", label: "gemini-3-flash-preview" },
+    { value: "gemini-3.1-flash-lite-preview", label: "gemini-3.1-flash-lite-preview" },
     { value: "gemini-2.5-flash", label: "gemini-2.5-flash" },
     { value: "gemini-2.5-flash-lite", label: "gemini-2.5-flash-lite" },
-    { value: "gemini-2.0-flash", label: "gemini-2.0-flash" },
-    { value: "gemini-1.5-pro", label: "gemini-1.5-pro" },
+    { value: "gemini-2.5-pro", label: "gemini-2.5-pro" },
   ],
   groq: [
+    { value: "openai/gpt-oss-120b", label: "openai/gpt-oss-120b" },
+    { value: "openai/gpt-oss-20b", label: "openai/gpt-oss-20b" },
     { value: "llama-3.3-70b-versatile", label: "llama-3.3-70b-versatile" },
-    { value: "mixtral-8x7b-32768", label: "mixtral-8x7b-32768" },
+    { value: "llama-3.1-8b-instant", label: "llama-3.1-8b-instant" },
   ],
   openrouter: [
-    { value: "openai/gpt-4o", label: "openai/gpt-4o" },
-    { value: "anthropic/claude-3.5-sonnet", label: "anthropic/claude-3.5-sonnet" },
+    { value: "openai/gpt-5-mini", label: "openai/gpt-5-mini" },
+    { value: "google/gemini-3.1-pro-preview", label: "google/gemini-3.1-pro-preview" },
   ],
 };
 

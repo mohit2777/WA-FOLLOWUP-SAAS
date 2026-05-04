@@ -7,6 +7,7 @@ import {
   listAnthropicModels,
   listGeminiModels,
   listGitHubModels,
+  listGroqModels,
   listOpenAiModels,
   listOpenRouterModels,
   type AIModelSummary,
@@ -20,6 +21,7 @@ type ChatProvider =
   | "GEMINI"
   | "GITHUB"
   | "GITHUB_MODELS"
+  | "GROQ"
   | "OPENROUTER";
 type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 type RuntimeAIConfig = {
@@ -51,6 +53,7 @@ function normalizeChatProvider(value: unknown): ChatProvider {
     value === "GEMINI" ||
     value === "GITHUB" ||
     value === "GITHUB_MODELS" ||
+    value === "GROQ" ||
     value === "OPENROUTER"
     ? value
     : "OPENAI";
@@ -182,6 +185,16 @@ async function resolveLiveChatApiKey(
     );
   }
 
+  if (provider === "GROQ") {
+    if (config?.provider === provider && trim(config.apiKey)) {
+      return trim(config.apiKey)!;
+    }
+
+    throw new Error(
+      "Groq API key is required before live chat models can be loaded."
+    );
+  }
+
   if (config?.provider === provider && trim(config.apiKey)) {
     return trim(config.apiKey)!;
   }
@@ -225,7 +238,9 @@ async function resolveLiveChatModels(provider: ChatProvider, apiKey: string) {
           ? await listGeminiModels(apiKey, "generateContent")
           : provider === "GITHUB" || provider === "GITHUB_MODELS"
             ? await listGitHubModels(apiKey, "chat", provider)
-            : await listOpenRouterModels({ apiKey, kind: "chat" });
+            : provider === "GROQ"
+              ? await listGroqModels(apiKey)
+              : await listOpenRouterModels({ apiKey, kind: "chat" });
 
   if (!models.length) {
     throw new Error(`No live chat models were returned for ${provider}.`);

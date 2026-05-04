@@ -8,6 +8,7 @@ import OpenAI from "openai";
 
 import {
   buildGitHubCopilotDynamicHeaders,
+  isGitHubCopilotAnthropicModel,
   normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
 } from "@/lib/ai/github-runtime";
@@ -63,11 +64,11 @@ async function runProviderToolAgent<TFinalPayload>(
 ) {
   switch (input.provider) {
     case "GITHUB":
-      return runGitHubCopilotResponsesToolAgent({
-        ...input,
-        model: "gpt-5-mini",
-      });
+      return isGitHubCopilotAnthropicModel(input.model)
+        ? runGitHubCopilotAnthropicToolAgent(input)
+        : runGitHubCopilotResponsesToolAgent(input);
     case "OPENAI":
+    case "GROQ":
     case "OPENROUTER":
     case "GITHUB_MODELS":
       return runOpenAICompatibleToolAgent(input);
@@ -422,9 +423,16 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
 }
 
 async function runAnthropicToolAgent<TFinalPayload>(
-  input: ToolAgentRunInput<TFinalPayload>
+  input: ToolAgentRunInput<TFinalPayload>,
+  options?: {
+    client?: Anthropic;
+    model?: string;
+    protocol?: string;
+  }
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
-  const client = new Anthropic({ apiKey: input.apiKey });
+  const client = options?.client || new Anthropic({ apiKey: input.apiKey });
+  const model = options?.model || input.model;
+  const protocol = options?.protocol || "anthropic";
   const effectiveSystemPrompt = input.referenceContext?.trim()
     ? `${input.systemPrompt}\n\n${buildReferenceContextEnvelope(
         input.referenceContext
@@ -446,10 +454,10 @@ async function runAnthropicToolAgent<TFinalPayload>(
   for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
     logger.info("runToolAgent.roundRequest", {
       provider: input.provider,
-      model: input.model,
+      model,
       round: round + 1,
       maxRounds: input.maxToolRounds || 8,
-      protocol: "anthropic",
+      protocol,
       messageCount: messages.length,
       latestUserMessage: previewLatestAnthropicUserMessage(messages),
       availableTools: input.tools.map((tool) => tool.name),
@@ -457,7 +465,7 @@ async function runAnthropicToolAgent<TFinalPayload>(
       usedRepairTurn,
     });
     const response = await client.messages.create({
-      model: input.model,
+      model,
       system: effectiveSystemPrompt,
       messages: messages as any,
       tools: tools as any,
@@ -479,9 +487,9 @@ async function runAnthropicToolAgent<TFinalPayload>(
 
     logger.info("runToolAgent.roundResponse", {
       provider: input.provider,
-      model: input.model,
+      model,
       round: round + 1,
-      protocol: "anthropic",
+      protocol,
       toolCallCount: toolUses.length,
       toolNames: toolUses.map((toolUse) => toolUse.name),
       assistantTextPreview: previewText(text),
@@ -496,18 +504,18 @@ async function runAnthropicToolAgent<TFinalPayload>(
         });
         logger.warn("runToolAgent.noToolCallsRepairing", {
           provider: input.provider,
-          model: input.model,
+          model,
           round: round + 1,
-          protocol: "anthropic",
+          protocol,
           assistantTextPreview: previewText(lastAssistantText),
         });
         continue;
       }
       logger.warn("runToolAgent.noToolCallsFallback", {
         provider: input.provider,
-        model: input.model,
+        model,
         round: round + 1,
-        protocol: "anthropic",
+        protocol,
         assistantTextPreview: previewText(lastAssistantText),
       });
       return buildFallbackAgentResult(input, executedTools, lastAssistantText);
@@ -533,9 +541,9 @@ async function runAnthropicToolAgent<TFinalPayload>(
         const finalPayload = requireFinalPayload(execution.finalPayload, toolUse.name);
         logger.info("runToolAgent.finalized", {
           provider: input.provider,
-          model: input.model,
+          model,
           round: round + 1,
-          protocol: "anthropic",
+          protocol,
           terminalToolName: toolUse.name,
           executedToolCount: executedTools.length,
           finalTextPreview: previewText(
@@ -564,6 +572,29 @@ async function runAnthropicToolAgent<TFinalPayload>(
   }
 
   return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+}
+
+async function runGitHubCopilotAnthropicToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
+  const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const client = new Anthropic({
+    authToken: runtime.token,
+    baseURL: runtime.apiBaseUrl,
+    defaultHeaders: {
+      ...runtime.headers,
+      "anthropic-dangerous-direct-browser-access": "true",
+      ...buildGitHubCopilotDynamicHeaders(input.conversationHistory),
+    },
+    timeout: 25000,
+  });
+
+  return runAnthropicToolAgent(input, {
+    client,
+    model,
+    protocol: "github_copilot_anthropic_messages",
+  });
 }
 
 async function runGeminiToolAgent<TFinalPayload>(
@@ -1172,6 +1203,14 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
     return new OpenAI({
       apiKey,
       baseURL: "https://openrouter.ai/api/v1",
+      timeout: 25000,
+    });
+  }
+
+  if (provider === "GROQ") {
+    return new OpenAI({
+      apiKey,
+      baseURL: "https://api.groq.com/openai/v1",
       timeout: 25000,
     });
   }

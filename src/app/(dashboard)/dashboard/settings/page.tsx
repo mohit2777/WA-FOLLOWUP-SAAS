@@ -22,7 +22,9 @@ import { PromptEditorField } from "@/components/settings/prompt-editor-field";
 import { AgentArchitecturePanel } from "@/components/settings/agent-architecture-panel";
 import { VapiSettingsPanel } from "@/components/settings/vapi-settings-panel";
 import {
+  getCuratedChatModelOptions,
   getDefaultChatModel,
+  normalizeUserFacingChatProvider,
   normalizeChatModelForProvider,
   type ChatProvider,
 } from "@/lib/ai/model-defaults";
@@ -325,17 +327,20 @@ export default function SettingsPage() {
     ],
   );
   const effectiveChatModelOptions = useMemo(
-    () =>
-      buildLiveModelSelectOptions(
+    () => {
+      const curatedOptions = getCuratedChatModelOptions(
+        getNormalizedChatProvider(aiForm.provider),
+      );
+      return buildModelSelectOptions(
+        curatedOptions,
         chatModelsLoadedFor === chatModelFingerprint ? chatModelOptions : [],
         aiForm.model,
-        canFetchChatModels
-          ? "Fetch models to choose"
-          : "Paste or connect credentials first",
-      ),
+        "Select a model",
+      );
+    },
     [
       aiForm.model,
-      canFetchChatModels,
+      aiForm.provider,
       chatModelFingerprint,
       chatModelOptions,
       chatModelsLoadedFor,
@@ -465,12 +470,18 @@ export default function SettingsPage() {
           settings.whatsapp?.embeddedSignupCompleted ?? false,
       }));
 
+      const storedAiProvider = settings.ai?.provider || "OPENAI";
+      const userFacingAiProvider =
+        normalizeUserFacingChatProvider(storedAiProvider);
+      const storedModelBelongsToVisibleProvider =
+        storedAiProvider === userFacingAiProvider;
+
       setAiForm({
-        provider: settings.ai?.provider || "OPENAI",
+        provider: userFacingAiProvider,
         apiKey: "",
         model: normalizeChatModelForProvider(
-          getNormalizedChatProvider(settings.ai?.provider || "OPENAI"),
-          settings.ai?.model,
+          getNormalizedChatProvider(userFacingAiProvider),
+          storedModelBelongsToVisibleProvider ? settings.ai?.model : null,
         ),
         embeddingProvider: settings.ai?.embeddingProvider || "OPENAI",
         embeddingApiKey: "",
@@ -493,7 +504,7 @@ export default function SettingsPage() {
       setEmbeddingModelsLoadedFor("");
       setChatModelsError("");
       setEmbeddingModelsError("");
-      setSavedAiProvider(settings.ai?.provider || "OPENAI");
+      setSavedAiProvider(userFacingAiProvider);
       setSavedEmbeddingProvider(settings.ai?.embeddingProvider || "OPENAI");
       setSavedAiHasCredential(!!settings.ai?.hasApiKey);
       setSavedEmbeddingHasCredential(!!settings.ai?.hasEmbeddingApiKey);
@@ -1400,7 +1411,9 @@ export default function SettingsPage() {
   const aiReady = Boolean(
     aiForm.provider &&
     aiForm.model &&
-    (aiForm.hasApiKey || aiForm.apiKey.trim()) &&
+    (aiForm.hasApiKey ||
+      aiForm.apiKey.trim() ||
+      (aiForm.provider === "GITHUB" && aiForm.hasGitHubConnection)) &&
     aiForm.embeddingProvider &&
     aiForm.embeddingModel &&
     (aiForm.hasEmbeddingApiKey ||
@@ -2072,179 +2085,23 @@ export default function SettingsPage() {
 
             {!aiReady ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                Choose the provider and model, then save a primary LLM API key
-                before relying on the WhatsApp AI flows.
+                Choose the provider and model, then connect GitHub Copilot or
+                save the provider API key before relying on the WhatsApp AI
+                flows.
               </div>
             ) : null}
 
             <div className="rounded-2xl border bg-card/60 p-4">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                <div>
-                  <h4 className="text-sm font-semibold">
-                    GitHub Copilot Sign In
-                  </h4>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Connect GitHub Copilot the same simple way OpenClaw does:
-                    start the device login, copy the short one-time code, open
-                    GitHub, paste it, and approve the account you want to use
-                    for this workspace. This connection is used for the GitHub
-                    Copilot provider. GitHub Models stays a separate API-key
-                    provider.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleGitHubConnect}
-                    disabled={githubConnectLoading}
-                    className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
-                  >
-                    {githubConnectLoading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ExternalLink className="h-4 w-4" />
-                    )}
-                    {aiForm.hasGitHubConnection
-                      ? "Reconnect with device login"
-                      : "Start device login"}
-                  </button>
-                  {aiForm.hasGitHubConnection ? (
-                    <button
-                      type="button"
-                      onClick={handleGitHubDisconnect}
-                      disabled={githubDisconnectLoading}
-                      className="inline-flex items-center gap-2 rounded-xl border border-destructive/30 px-4 py-2.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                    >
-                      {githubDisconnectLoading ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-4 w-4" />
-                      )}
-                      Remove GitHub connection
-                    </button>
-                  ) : null}
-                  {githubDeviceFlow ? (
-                    <button
-                      type="button"
-                      onClick={() => setGitHubDeviceFlow(null)}
-                      className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
-                    >
-                      Clear session
-                    </button>
-                  ) : null}
-                </div>
+              <div className="mb-4">
+                <h4 className="text-sm font-semibold">LLM Power</h4>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Pick one provider, connect it here, and choose the exact
+                  backend model the WhatsApp chatbot and agent tools should use.
+                </p>
               </div>
-
-              <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <div className="rounded-xl bg-background p-3">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Connection
-                  </p>
-                  <p className="mt-1 text-sm font-medium">
-                    {aiForm.hasGitHubConnection
-                      ? aiForm.githubModelsUserLogin
-                        ? `Connected as ${aiForm.githubModelsUserLogin}`
-                        : "Connected"
-                      : "Not connected yet"}
-                  </p>
-                </div>
-                <div className="rounded-xl bg-background p-3">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Access token
-                  </p>
-                  <p className="mt-1 text-sm font-medium">
-                    {aiForm.githubModelsTokenExpiresAt
-                      ? `Expires ${formatDateTimeLabel(
-                          aiForm.githubModelsTokenExpiresAt,
-                        )}`
-                      : aiForm.hasGitHubConnection
-                        ? "Managed by the saved GitHub connection"
-                        : "No GitHub connection saved"}
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-4">
-                <div className="rounded-xl bg-background p-3">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Device login
-                  </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    This is the direct GitHub Copilot device-code login flow.
-                    Each workspace admin can connect their own GitHub account
-                    here, and the resulting token is stored for this workspace
-                    instead of relying on deployment env vars.
-                  </p>
-                  <div className="mt-3 space-y-3">
-                    {githubDeviceFlow ? (
-                      <>
-                        <RouteBlock
-                          label="One-time code"
-                          value={githubDeviceFlow.userCode}
-                          helperText="Copy this short code, open GitHub, paste it there, and keep this page open while the app finishes the connection."
-                        />
-                        <RouteBlock
-                          label="Verification URL"
-                          value={githubDeviceFlow.verificationUri}
-                          helperText={
-                            githubDeviceFlow.status === "waiting"
-                              ? `Polling automatically until ${formatDateTimeLabel(
-                                  githubDeviceFlow.expiresAt,
-                                )}.`
-                              : githubDeviceFlow.message
-                          }
-                        />
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              window.open(
-                                githubDeviceFlow.verificationUri,
-                                "_blank",
-                                "noopener,noreferrer",
-                              )
-                            }
-                            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
-                          >
-                            <ExternalLink className="h-4 w-4" />
-                            Open GitHub
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void navigator.clipboard
-                                .writeText(githubDeviceFlow.userCode)
-                                .then(() =>
-                                  toast.success("GitHub device code copied."),
-                                )
-                                .catch(() =>
-                                  toast.error(
-                                    "Failed to copy the GitHub code.",
-                                  ),
-                                )
-                            }
-                            className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
-                          >
-                            <Copy className="h-4 w-4" />
-                            Copy code
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        No GitHub device login is running right now. Start one
-                        above and the app will show the short code here.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border bg-card/60 p-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <SelectField
-                  label="Primary Provider"
+                  label="LLM Provider"
                   value={aiForm.provider}
                   options={AI_PROVIDER_OPTIONS}
                   onChange={(value) =>
@@ -2268,11 +2125,8 @@ export default function SettingsPage() {
                   label="Model"
                   value={aiForm.model}
                   options={effectiveChatModelOptions}
-                  disabled={
-                    chatModelsLoading ||
-                    (!canFetchChatModels && !aiForm.model.trim())
-                  }
-                  helperText="Paste or connect the provider credential, then fetch the live model list and choose from it."
+                  disabled={chatModelsLoading}
+                  helperText="Curated production models are shown immediately. Fetch models after connecting to verify what this account can use live."
                   onChange={(value) =>
                     setAiForm((current) => ({ ...current, model: value }))
                   }
@@ -2281,7 +2135,11 @@ export default function SettingsPage() {
 
               <div className="mt-4 grid gap-4 lg:grid-cols-[1fr,auto] lg:items-end">
                 <SecretField
-                  label="LLM API Key"
+                  label={
+                    aiForm.provider === "GITHUB"
+                      ? "GitHub Copilot API Key (advanced)"
+                      : "LLM API Key"
+                  }
                   value={aiForm.apiKey}
                   placeholder={getAiApiKeyPlaceholder(
                     aiForm.provider,
@@ -2308,6 +2166,149 @@ export default function SettingsPage() {
                   Fetch Chat Models
                 </button>
               </div>
+
+              {aiForm.provider === "GITHUB" ? (
+                <div className="mt-4 rounded-xl bg-background p-3">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground">
+                        GitHub Copilot connection
+                      </p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Use the simple device-code login: start it, copy the
+                        short code, open GitHub, paste the code, and approve the
+                        account. The app stores the workspace connection and
+                        exchanges it for Copilot runtime tokens when the chatbot
+                        needs to use tools.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleGitHubConnect}
+                        disabled={githubConnectLoading}
+                        className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                      >
+                        {githubConnectLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ExternalLink className="h-4 w-4" />
+                        )}
+                        {aiForm.hasGitHubConnection
+                          ? "Reconnect GitHub"
+                          : "Connect GitHub"}
+                      </button>
+                      {aiForm.hasGitHubConnection ? (
+                        <button
+                          type="button"
+                          onClick={handleGitHubDisconnect}
+                          disabled={githubDisconnectLoading}
+                          className="inline-flex items-center gap-2 rounded-xl border border-destructive/30 px-4 py-2.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                        >
+                          {githubDisconnectLoading ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
+                          Remove connection
+                        </button>
+                      ) : null}
+                      {githubDeviceFlow ? (
+                        <button
+                          type="button"
+                          onClick={() => setGitHubDeviceFlow(null)}
+                          className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+                        >
+                          Clear code
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    <div className="rounded-xl border bg-card/60 p-3">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Status
+                      </p>
+                      <p className="mt-1 text-sm font-medium">
+                        {aiForm.hasGitHubConnection
+                          ? aiForm.githubModelsUserLogin
+                            ? `Connected as ${aiForm.githubModelsUserLogin}`
+                            : "Connected"
+                          : "Not connected yet"}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border bg-card/60 p-3">
+                      <p className="text-xs font-medium text-muted-foreground">
+                        Token handling
+                      </p>
+                      <p className="mt-1 text-sm font-medium">
+                        {aiForm.githubModelsTokenExpiresAt
+                          ? `Auto-refreshes around ${formatDateTimeLabel(
+                              aiForm.githubModelsTokenExpiresAt,
+                            )}`
+                          : aiForm.hasGitHubConnection
+                            ? "Managed by the saved GitHub connection"
+                            : "Device login or advanced token required"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {githubDeviceFlow ? (
+                    <div className="mt-3 space-y-3">
+                      <RouteBlock
+                        label="One-time code"
+                        value={githubDeviceFlow.userCode}
+                        helperText="Paste this short code on GitHub and keep this page open while the app completes the connection."
+                      />
+                      <RouteBlock
+                        label="Verification URL"
+                        value={githubDeviceFlow.verificationUri}
+                        helperText={
+                          githubDeviceFlow.status === "waiting"
+                            ? `Polling automatically until ${formatDateTimeLabel(
+                                githubDeviceFlow.expiresAt,
+                              )}.`
+                            : githubDeviceFlow.message
+                        }
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            window.open(
+                              githubDeviceFlow.verificationUri,
+                              "_blank",
+                              "noopener,noreferrer",
+                            )
+                          }
+                          className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                          Open GitHub
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void navigator.clipboard
+                              .writeText(githubDeviceFlow.userCode)
+                              .then(() =>
+                                toast.success("GitHub device code copied."),
+                              )
+                              .catch(() =>
+                                toast.error("Failed to copy the GitHub code."),
+                              )
+                          }
+                          className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+                        >
+                          <Copy className="h-4 w-4" />
+                          Copy code
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               {chatModelsError ? (
                 <p className="mt-3 text-sm text-destructive">
@@ -2692,15 +2693,15 @@ function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
   }
 
   if (provider === "GITHUB") {
-    return "Recommended: use device login above. Advanced: paste a Copilot-enabled GitHub token";
-  }
-
-  if (provider === "GITHUB_MODELS") {
-    return "Enter the GitHub Models API token";
+    return "Use device login below, or paste a Copilot-enabled GitHub token";
   }
 
   if (provider === "GEMINI") {
     return "Enter the Gemini API key";
+  }
+
+  if (provider === "GROQ") {
+    return "Enter the Groq API key";
   }
 
   if (provider === "OPENROUTER") {
@@ -2719,6 +2720,7 @@ function getNormalizedChatProvider(provider: string): ChatProvider {
     provider === "GEMINI" ||
     provider === "GITHUB" ||
     provider === "GITHUB_MODELS" ||
+    provider === "GROQ" ||
     provider === "OPENROUTER"
     ? provider
     : "OPENAI";
@@ -2726,15 +2728,15 @@ function getNormalizedChatProvider(provider: string): ChatProvider {
 
 function getAiApiKeyHelperText(provider: string) {
   if (provider === "GITHUB") {
-    return "GitHub Copilot is best connected with the device-login card above. Do not paste a GitHub Models API token here; choose GitHub Models as the provider for that.";
-  }
-
-  if (provider === "GITHUB_MODELS") {
-    return "Paste the GitHub Models API token here, then fetch the live GitHub Models catalog and choose the model you want.";
+    return "Recommended: use the GitHub Copilot device login in this card. Advanced: paste a Copilot-enabled GitHub token only if you already have one.";
   }
 
   if (provider === "GEMINI") {
     return "Paste the Gemini API key, then fetch the live model list from Google.";
+  }
+
+  if (provider === "GROQ") {
+    return "Paste the Groq API key, then fetch the live Groq model list.";
   }
 
   if (provider === "OPENROUTER") {
@@ -2942,6 +2944,22 @@ function buildModelFetchFingerprint(input: {
     input.hasStoredKey ? "stored-key" : "no-stored-key",
     input.hasGitHubConnection ? "github-connection" : "no-github-connection",
   ].join("|");
+}
+
+function buildModelSelectOptions(
+  curatedOptions: SelectOption[],
+  liveOptions: SelectOption[],
+  currentValue: string,
+  emptyLabel: string,
+) {
+  const merged = [...curatedOptions];
+  for (const option of liveOptions) {
+    if (!merged.some((entry) => entry.value === option.value)) {
+      merged.push(option);
+    }
+  }
+
+  return buildLiveModelSelectOptions(merged, currentValue, emptyLabel);
 }
 
 function buildLiveModelSelectOptions(

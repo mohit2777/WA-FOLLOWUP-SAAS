@@ -273,6 +273,7 @@ enum LLMProvider {
   GEMINI
   GITHUB
   GITHUB_MODELS
+  GROQ
   OPENROUTER
 }
 

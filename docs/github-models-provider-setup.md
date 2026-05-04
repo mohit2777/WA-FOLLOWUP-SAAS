@@ -1,96 +1,106 @@
-# GitHub Provider Setup
+# AI Provider Setup
 
-This app now treats GitHub as a workspace-level provider that is configured from the dashboard UI.
+The dashboard has one LLM provider selector in `Dashboard -> Settings -> AI`.
+It is intentionally limited to the production providers we support for the
+WhatsApp chatbot agent:
 
-There are 2 supported ways to supply GitHub credentials:
+- `GITHUB` - GitHub Copilot
+- `OPENAI` - OpenAI
+- `GROQ` - Groq
+- `GEMINI` - Google Gemini
+- `OPENROUTER` - OpenRouter
 
-1. `Start device login` in `Dashboard -> Settings -> AI`
-2. `Save token` in the same card
+Embeddings stay separate because GitHub Copilot is not used for knowledge-base
+indexing in this app. Embeddings currently support only:
 
+- `OPENAI` with `text-embedding-3-small`
+- `OPENROUTER` with `openai/text-embedding-3-small`
+
+## Connection Methods
+
+### GitHub Copilot
+
+Use the device-code login inside the LLM Power card.
+
+1. Select `GitHub Copilot`.
+2. Click `Connect GitHub`.
+3. Copy the one-time code.
+4. Open the GitHub verification URL.
+5. Paste the code and approve the account.
+6. Save the selected Copilot model.
+
+The app stores the workspace connection, refreshes it when possible, and
+exchanges the GitHub token for Copilot runtime tokens when the chatbot runs.
 No GitHub deployment env vars are required for the normal product flow.
 
-## What this means
+Advanced fallback: paste a Copilot-enabled GitHub token in the advanced key
+field if device login is not available.
 
-- each workspace admin can connect a different GitHub account from the UI
-- the saved GitHub credential is used for both chat and embeddings
-- the runtime auto-detects whether the credential should run through:
-  - GitHub Models catalog/inference
-  - or a GitHub Copilot-style runtime exchange
-- the app does not borrow a private IDE session
+### API-key Providers
 
-## Repo wiring
+OpenAI, Groq, Gemini, and OpenRouter use API keys.
 
-- device login start: [src/app/api/integrations/github/device/start/route.ts](../src/app/api/integrations/github/device/start/route.ts)
-- device login poll: [src/app/api/integrations/github/device/poll/route.ts](../src/app/api/integrations/github/device/poll/route.ts)
-- token import: [src/app/api/integrations/github/token/route.ts](../src/app/api/integrations/github/token/route.ts)
-- workspace token save + validation: [src/lib/github-models-connection.ts](../src/lib/github-models-connection.ts)
-- runtime credential resolution: [src/lib/ai/runtime-config.ts](../src/lib/ai/runtime-config.ts)
-- GitHub runtime detection: [src/lib/ai/github-runtime.ts](../src/lib/ai/github-runtime.ts)
-- model fetching: [src/lib/integration-metadata.ts](../src/lib/integration-metadata.ts)
+1. Select the provider.
+2. Paste the provider API key.
+3. Choose one of the curated production models.
+4. Optionally click `Fetch Chat Models` to verify live account access.
+5. Save.
 
-## Recommended operator flow
+## Curated Chat Models
 
-1. Go to `Dashboard -> Settings -> AI`
-2. In `GitHub Models Access`, click `Start device login`
-3. Open the GitHub verification URL
-4. Enter the one-time code
-5. Wait for the dashboard to confirm the connected GitHub account
-6. Set:
-   - `Primary Provider = GITHUB`
-7. Click `Fetch Chat Models`
-8. Pick the live model returned for that account
-9. Set:
-   - `Embedding Provider = GITHUB`
-10. Click `Fetch Embedding Models`
-11. Pick the live embedding model returned for that account
-12. Save settings
+These are the models shown immediately in the dashboard before live fetch.
 
-## Token import fallback
-
-If device login is unavailable or you want a faster manual setup:
-
-1. Paste a supported GitHub token in the same card
-2. Click `Save token`
-3. Fetch live chat and embedding models
-4. Save the selected models
-
-Supported token families for GitHub Copilot / GitHub-hosted usage:
-
-- `gho_`
-- `ghu_`
-- `github_pat_`
-
-## Model ID expectations
-
-The exact IDs depend on the runtime GitHub allows for the connected account.
-
-Typical chat IDs:
+### GitHub Copilot
 
 - `gpt-5-mini`
+- `claude-haiku-4-5`
+- `gemini-3.1-pro-preview`
+- `raptor-mini`
+
+### OpenAI
+
+- `gpt-5-mini`
+
+### Groq
+
+- `openai/gpt-oss-120b`
+- `openai/gpt-oss-20b`
+- `llama-3.3-70b-versatile`
+- `llama-3.1-8b-instant`
+- `meta-llama/llama-4-scout-17b-16e-instruct`
+- `qwen/qwen3-32b`
+
+### Gemini
+
+- `gemini-3.1-pro-preview`
+- `gemini-3-flash-preview`
+- `gemini-3.1-flash-lite-preview`
+- `gemini-2.5-flash`
+- `gemini-2.5-flash-lite`
+- `gemini-2.5-pro`
+
+### OpenRouter
+
 - `openai/gpt-5-mini`
-- `claude-opus-4.7`
+- `google/gemini-3.1-pro-preview`
+- `google/gemini-3-flash-preview`
+- `openai/gpt-oss-120b`
+- `openrouter/auto`
 
-Typical embedding IDs:
+## Runtime Wiring
 
-- `text-embedding-3-small`
-- `openai/text-embedding-3-small`
+- OpenAI, Groq, OpenRouter, and GitHub Models legacy mode use the
+  OpenAI-compatible tool-call contract.
+- Gemini uses Google Gemini function declarations and function responses.
+- GitHub Copilot GPT/Gemini/Raptor models use the Copilot Responses runtime.
+- GitHub Copilot Claude models use the Copilot Anthropic Messages runtime.
+- The WhatsApp chatbot still receives the same app tools:
+  `lookupKnowledgeBase`, `listBusinessAssets`, `replyToLead`,
+  `bookCustomerAppointment`, `requestHumanHandoff`,
+  `enrollDefaultFollowUpSequence`, and `finalizeConversationTurn`.
 
-Always trust the live fetched model list over a hardcoded guess.
+## Important Note
 
-## Troubleshooting
-
-### Device login starts but GitHub says device flow is disabled
-
-The built-in GitHub OAuth client must have `Device Flow` enabled in GitHub developer settings.
-
-### Token saves but no models load
-
-Likely causes:
-
-- the GitHub account does not have the required Models / Copilot entitlement
-- the token lacks usable GitHub-hosted model access
-- organization policy or SSO authorization blocks model access
-
-### Chat works but embeddings do not
-
-Fetch the live embedding list separately and save a GitHub embedding model for the workspace.
+Live model availability can still depend on account plan, organization policy,
+and provider rollout status. If a model is rejected during validation, fetch the
+live list for that provider and select an allowed model.

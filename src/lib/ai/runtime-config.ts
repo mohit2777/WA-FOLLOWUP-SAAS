@@ -42,6 +42,7 @@ function normalizeChatProvider(value: unknown): LLMProvider {
     value === "GEMINI" ||
     value === "GITHUB" ||
     value === "GITHUB_MODELS" ||
+    value === "GROQ" ||
     value === "OPENROUTER"
   ) {
     return value;
@@ -59,6 +60,8 @@ function getChatEnvApiKey(provider: LLMProvider) {
         trimOrNull(process.env.GEMINI_API_KEY) ||
         trimOrNull(process.env.GOOGLE_API_KEY)
       );
+    case "GROQ":
+      return trimOrNull(process.env.GROQ_API_KEY);
     case "OPENROUTER":
       return trimOrNull(process.env.OPENROUTER_API_KEY);
     case "OPENAI":
@@ -74,6 +77,8 @@ function getChatEnvLabel(provider: LLMProvider) {
       return "ANTHROPIC_API_KEY";
     case "GEMINI":
       return "GEMINI_API_KEY or GOOGLE_API_KEY";
+    case "GROQ":
+      return "GROQ_API_KEY";
     case "OPENROUTER":
       return "OPENROUTER_API_KEY";
     case "OPENAI":
@@ -147,7 +152,7 @@ export async function resolveChatConfig(
       workspaceId,
       provider,
       model,
-      keySource: "github_models_connection_or_token",
+      keySource: "github_copilot_connection_or_token",
       hasStoredApiKey: Boolean(trimOrNull(config?.apiKey)),
       hasGitHubAccessToken: Boolean(trimOrNull(config?.githubModelsAccessToken)),
       hasGitHubRefreshToken: Boolean(

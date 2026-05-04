@@ -3,6 +3,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import {
   buildGitHubCopilotDynamicHeaders,
+  isGitHubCopilotAnthropicModel,
+  normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
 } from "@/lib/ai/github-runtime";
 import { createCorrelationId, createLogger } from "@/lib/logging";
@@ -14,6 +16,7 @@ export type LLMProvider =
   | "GEMINI"
   | "GITHUB"
   | "GITHUB_MODELS"
+  | "GROQ"
   | "OPENROUTER";
 export type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 
@@ -81,6 +84,9 @@ export async function chatCompletion(
         break;
       case "GITHUB_MODELS":
         response = await githubChat(apiKey, model, messages, temperature, "models");
+        break;
+      case "GROQ":
+        response = await groqChat(apiKey, model, messages, temperature);
         break;
       case "OPENROUTER":
         response = await openRouterChat(apiKey, model, messages, temperature);
@@ -215,6 +221,30 @@ async function openRouterChat(
   };
 }
 
+async function groqChat(
+  apiKey: string,
+  model: string,
+  messages: ChatMessage[],
+  temperature: number
+): Promise<LLMResponse> {
+  const client = new OpenAI({
+    apiKey,
+    baseURL: "https://api.groq.com/openai/v1",
+    timeout: 25000,
+  });
+  const response = await client.chat.completions.create({
+    model: model || "openai/gpt-oss-120b",
+    messages,
+    temperature,
+    max_tokens: 900,
+  });
+
+  return {
+    content: readChatMessageContent(response.choices[0]?.message?.content),
+    usage: mapTokenUsage(response.usage),
+  };
+}
+
 async function githubChat(
   apiKey: string,
   model: string,
@@ -223,12 +253,18 @@ async function githubChat(
   runtimePreference: "copilot" | "models"
 ): Promise<LLMResponse> {
   const runtime = await resolveGitHubRuntime(apiKey, runtimePreference);
-  const normalizedModel =
-    runtime.mode === "copilot"
-      ? "gpt-5-mini"
-      : "openai/gpt-5-mini";
+  const normalizedModel = normalizeGitHubRuntimeModelId(model, runtime, "chat");
 
   if (runtime.mode === "copilot") {
+    if (isGitHubCopilotAnthropicModel(normalizedModel)) {
+      return githubCopilotAnthropicChat(
+        runtime,
+        normalizedModel,
+        messages,
+        _temperature
+      );
+    }
+
     const client = new OpenAI({
       apiKey: runtime.token,
       baseURL: runtime.apiBaseUrl,
@@ -285,6 +321,47 @@ async function githubChat(
   return {
     content: readChatMessageContent(result?.choices?.[0]?.message?.content),
     usage: mapTokenUsage(result?.usage),
+  };
+}
+
+async function githubCopilotAnthropicChat(
+  runtime: Awaited<ReturnType<typeof resolveGitHubRuntime>>,
+  model: string,
+  messages: ChatMessage[],
+  temperature: number
+): Promise<LLMResponse> {
+  const client = new Anthropic({
+    authToken: runtime.token,
+    baseURL: runtime.apiBaseUrl,
+    defaultHeaders: {
+      ...runtime.headers,
+      "anthropic-dangerous-direct-browser-access": "true",
+      ...buildGitHubCopilotDynamicHeaders(messages),
+    },
+    timeout: 25000,
+  });
+  const systemMessage = messages.find((m) => m.role === "system");
+  const chatMessages = messages
+    .filter((m) => m.role !== "system")
+    .map((m) => ({
+      role: m.role as "user" | "assistant",
+      content: m.content,
+    }));
+  const response = await client.messages.create({
+    model,
+    max_tokens: 900,
+    temperature,
+    system: systemMessage?.content,
+    messages: chatMessages,
+  });
+  const textBlock = response.content.find((block) => block.type === "text");
+
+  return {
+    content: textBlock?.text || "",
+    usage: {
+      promptTokens: response.usage.input_tokens,
+      completionTokens: response.usage.output_tokens,
+    },
   };
 }
 

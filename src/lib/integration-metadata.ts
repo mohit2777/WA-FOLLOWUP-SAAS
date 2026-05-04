@@ -2,6 +2,7 @@ import {
   normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
 } from "@/lib/ai/github-runtime";
+import { getCuratedChatModelOptions } from "@/lib/ai/model-defaults";
 
 const META_GRAPH_URL = "https://graph.facebook.com/v21.0";
 const VAPI_API_BASE = "https://api.vapi.ai";
@@ -431,8 +432,13 @@ export async function listGitHubModels(
       }
 
       const normalizedId = item.id.toLowerCase();
+      const normalizedLabel = item.label.toLowerCase();
       return providerMode === "GITHUB"
-        ? normalizedId === "gpt-5-mini"
+        ? getCuratedChatModelOptions("GITHUB").some(
+            (model) =>
+              model.value.toLowerCase() === normalizedId ||
+              model.label.toLowerCase() === normalizedLabel
+          )
         : normalizedId === "openai/gpt-5-mini" ||
             normalizedId === "gpt-5-mini";
     })
@@ -441,6 +447,46 @@ export async function listGitHubModels(
       id: item.id,
       label: item.label,
       provider: providerMode,
+    })) satisfies AIModelSummary[];
+}
+
+export async function listGroqModels(apiKey: string) {
+  const response = await fetch("https://api.groq.com/openai/v1/models", {
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    cache: "no-store",
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    const message =
+      result?.error?.message || result?.message || `Groq request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  const curatedIds = new Set(
+    getCuratedChatModelOptions("GROQ").map((model) => model.value.toLowerCase())
+  );
+  const data: Array<Record<string, unknown>> = Array.isArray(result?.data)
+    ? result.data
+    : [];
+
+  return data
+    .map((item) => ({
+      id: readOptionalString(item?.id),
+      ownedBy: readOptionalString(item?.owned_by),
+    }))
+    .filter(
+      (item): item is { id: string; ownedBy: string | null } =>
+        typeof item.id === "string" && curatedIds.has(item.id.toLowerCase())
+    )
+    .sort((left, right) => left.id.localeCompare(right.id))
+    .map((item) => ({
+      id: item.id,
+      label: item.id,
+      provider: "GROQ",
     })) satisfies AIModelSummary[];
 }
 

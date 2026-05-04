@@ -41,6 +41,7 @@ function normalizeChatProvider(value: unknown) {
     value === "GEMINI" ||
     value === "GITHUB" ||
     value === "GITHUB_MODELS" ||
+    value === "GROQ" ||
     value === "OPENROUTER"
   ) {
     return value;
@@ -99,8 +100,8 @@ function explainAISettingsError(
   ) {
     return [
       "GitHub Copilot accepted the credential but rejected the validation request with a generic server error.",
-      "Reconnect with the GitHub Copilot device-login card and use gpt-5-mini. This app now locks GitHub Copilot chat to gpt-5-mini for reliability.",
-      "If you want to use a pasted GitHub Models token, select the separate GitHub Models provider instead.",
+      "Reconnect with the GitHub Copilot device login in Settings -> AI, or paste a Copilot-enabled GitHub token in the advanced key field.",
+      "If one Copilot model is rejected by your plan, switch to another model in the GitHub Copilot model selector.",
     ].join(" ");
   }
 
@@ -109,7 +110,7 @@ function explainAISettingsError(
     (message.includes("could not be resolved to a Copilot runtime token") ||
       message.includes("Copilot token exchange"))
   ) {
-    return "This GitHub credential could not be used as a Copilot login. Use the GitHub Copilot device-login card with a Copilot-enabled GitHub account, or switch to GitHub Models if you are pasting a GitHub Models API token.";
+    return "This GitHub credential could not be used as a Copilot login. Use the GitHub Copilot device login with a Copilot-enabled GitHub account, or paste a Copilot-enabled GitHub token manually.";
   }
 
   return (
