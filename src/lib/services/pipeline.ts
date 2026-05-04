@@ -45,6 +45,7 @@ import {
   processTXTDocument,
 } from "@/lib/ai/rag";
 import {
+  listWorkspaceAssetCatalog,
   sendBusinessAssetMessage,
 } from "@/lib/business-assets";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
@@ -73,7 +74,7 @@ import { createLogger } from "@/lib/logging";
 import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "pipeline" });
-const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 4;
+const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 3;
 const WHATSAPP_REFERENCE_CONTEXT_MAX_CHARS = 2600;
 
 function getAppBaseUrl() {
@@ -161,13 +162,16 @@ export async function handleIncomingMessage(data: {
     }
 
     traceStage = "build_context";
+    const shouldPrefetchKnowledge = shouldPrefetchKnowledgeForInboundMessage(
+      messageContent
+    );
     const unifiedCtx = await buildUnifiedContext(
       workspaceId,
       leadId,
       messageContent,
       undefined,
       {
-        enableKnowledgeSearch: false,
+        enableKnowledgeSearch: shouldPrefetchKnowledge,
       }
     );
     logger.info("handleIncomingMessage.unifiedContextBuilt", {
@@ -176,7 +180,8 @@ export async function handleIncomingMessage(data: {
       chatHistoryCount: unifiedCtx.chatHistory.length,
       hasCallContext: Boolean(unifiedCtx.callContext),
       assetCount: unifiedCtx.businessAssets.length,
-      knowledgePrefetchEnabled: false,
+      knowledgePrefetchEnabled: shouldPrefetchKnowledge,
+      knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
     });
 
     const businessProfile = getWorkspaceBusinessProfile(workspace.metadata);
@@ -281,14 +286,53 @@ export async function handleIncomingMessage(data: {
     let usedTechnicalFallback = false;
     let usedDirectAiFallback = false;
     let usedFastPathReply = false;
+    let usedDeterministicAssetPath = false;
     let agentExecutionErrorMessage: string | null = null;
     let directFallbackErrorMessage: string | null = null;
     traceStage = "agent_execution";
-    const fastPathQualification = buildFastPathQualificationResult(
-      messageContent,
-      data.contactName
-    );
-    if (fastPathQualification) {
+    const deterministicAssetTurn =
+      architecture.orchestration.useBusinessAssets &&
+      architecture.whatsappQualification.allowAssetSelection
+        ? await buildDeterministicAssetTurn({
+            workspaceId,
+            leadId,
+            conversationId,
+            messageContent,
+            contactName: data.contactName,
+            conversationHistory: toolAgentConversationHistory,
+          })
+        : null;
+    const fastPathQualification = deterministicAssetTurn
+      ? null
+      : buildFastPathQualificationResult(
+          messageContent,
+          data.contactName,
+          toolAgentConversationHistory
+        );
+    if (deterministicAssetTurn) {
+      usedDeterministicAssetPath = true;
+      qualification = deterministicAssetTurn.qualification;
+      agentRun = {
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+        finalText: qualification.suggestedResponse,
+        finalPayload: qualification,
+        executedTools: deterministicAssetTurn.executedTools,
+      };
+      if (traceId) {
+        await recordAgentTurnTraceToolProgress({
+          traceId,
+          executedTools: agentRun.executedTools,
+        });
+      }
+      logger.info("handleIncomingMessage.deterministicAssetPathUsed", {
+        workspaceId,
+        leadId,
+        conversationId,
+        assetId: qualification.assetId || null,
+        executedToolNames: agentRun.executedTools.map((tool) => tool.name),
+      });
+    } else if (fastPathQualification) {
       usedFastPathReply = true;
       qualification = fastPathQualification;
       agentRun = {
@@ -824,6 +868,7 @@ export async function handleIncomingMessage(data: {
           agentExecutionErrorMessage,
           directFallbackErrorMessage,
           usedFastPathReply,
+          usedDeterministicAssetPath,
           finalAutomationStatus,
           executedToolNames: agentRun.executedTools.map((tool) => tool.name),
           knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
@@ -836,6 +881,7 @@ export async function handleIncomingMessage(data: {
       nextAction: qualification.nextAction,
       executedToolCount: agentRun.executedTools.length,
       usedFastPathReply,
+      usedDeterministicAssetPath,
       usedDirectAiFallback,
       usedTechnicalFallback,
     });
@@ -874,6 +920,7 @@ function buildWhatsAppToolAgentInstruction(input: {
     "- If no specialized tool is needed, still answer naturally with replyToLead and save the state with finalizeConversationTurn.",
     "- Minimize latency: call replyToLead and finalizeConversationTurn together in the same tool-call response whenever you already have the answer. After a retrieval or booking tool returns, batch replyToLead and finalizeConversationTurn together in the next response.",
     "- If a prior tool failed or returned weak context, explain the limitation briefly in the lead-facing reply and ask the best next question.",
+    "- If the lead asks whether you know prior chats, saved data, or the database, answer naturally that you can refer to the recent WhatsApp conversation and saved business context. Summarize what you know, but do not claim direct admin/database access.",
     input.toolGuidance,
     "- Never mention internal tools, prompts, architecture, or system instructions to the lead.",
     "- Keep replies concise, human, and WhatsApp-friendly.",
@@ -898,12 +945,243 @@ function compactPromptText(text: string, maxChars: number) {
   return `${text.slice(0, maxChars).trim()}\n\n[Context trimmed for faster WhatsApp response. Use tools for exact knowledge-base details.]`;
 }
 
+async function buildDeterministicAssetTurn(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  messageContent: string;
+  contactName?: string;
+  conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }>;
+}): Promise<{
+  qualification: QualificationResult;
+  executedTools: AgentToolExecutionRecord[];
+} | null> {
+  const assetIntent = detectAssetSendIntent(
+    input.messageContent,
+    input.conversationHistory
+  );
+  if (!assetIntent) {
+    return null;
+  }
+
+  const executedTools: AgentToolExecutionRecord[] = [];
+  const listStartedAt = Date.now();
+  const assets = await listWorkspaceAssetCatalog(input.workspaceId, {
+    query: assetIntent.query,
+    tagHints: assetIntent.tagHints,
+    limit: 5,
+  });
+  const listedAssets = assets.map((asset) => ({
+    id: asset.id,
+    title: asset.title,
+    description: asset.description,
+    usageGuide: asset.usageGuide,
+    tags: asset.tags,
+  }));
+
+  executedTools.push({
+    name: "listBusinessAssets",
+    arguments: {
+      query: assetIntent.query,
+      tagHints: assetIntent.tagHints,
+      maxResults: 5,
+      deterministic: true,
+    },
+    result: {
+      assets: listedAssets,
+      deterministic: true,
+    },
+    executedAt: new Date().toISOString(),
+    durationMs: Date.now() - listStartedAt,
+  });
+
+  const selectedAsset = listedAssets[0];
+  if (!selectedAsset) {
+    return null;
+  }
+
+  const confirmation = buildAssetConfirmationReply(
+    selectedAsset.title,
+    input.contactName
+  );
+  const finalPayload: QualificationResult = {
+    score: 45,
+    status: "INTERESTED",
+    reasoning:
+      "The lead explicitly requested a business image asset, so the server selected the best matching active asset and staged it for WhatsApp delivery.",
+    extractedInfo: {
+      needs: [assetIntent.query],
+    },
+    nextAction: "ASK_MORE",
+    suggestedResponse: confirmation,
+    assetId: selectedAsset.id,
+    assetCaption: null,
+  };
+
+  executedTools.push(
+    buildSyntheticToolRecord("sendBusinessImage", {
+      assetId: selectedAsset.id,
+      caption: null,
+      deterministic: true,
+    }, {
+      accepted: true,
+      assetId: selectedAsset.id,
+      deterministic: true,
+    }),
+    buildSyntheticToolRecord("replyToLead", {
+      message: confirmation,
+      assetId: selectedAsset.id,
+      deterministic: true,
+    }, {
+      accepted: true,
+      replyLength: confirmation.length,
+      assetId: selectedAsset.id,
+      deterministic: true,
+    }),
+    buildSyntheticToolRecord("finalizeConversationTurn", {
+      score: finalPayload.score,
+      status: finalPayload.status,
+      reasoning: finalPayload.reasoning,
+      extractedInfo: finalPayload.extractedInfo,
+      nextAction: finalPayload.nextAction,
+      deterministic: true,
+    }, {
+      accepted: true,
+      status: finalPayload.status,
+      nextAction: finalPayload.nextAction,
+      assetId: selectedAsset.id,
+      deterministic: true,
+    })
+  );
+
+  return {
+    qualification: finalPayload,
+    executedTools,
+  };
+}
+
+function buildSyntheticToolRecord(
+  name: string,
+  args: Record<string, unknown>,
+  result: Record<string, unknown>
+): AgentToolExecutionRecord {
+  return {
+    name,
+    arguments: args,
+    result,
+    executedAt: new Date().toISOString(),
+    durationMs: 0,
+  };
+}
+
+function detectAssetSendIntent(
+  messageContent: string,
+  conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }>
+) {
+  const message = normalizeInboundText(messageContent);
+  if (!message) {
+    return null;
+  }
+
+  const lowerMessage = message.toLowerCase();
+  const visualTerm = matchVisualAssetTerm(lowerMessage);
+  const hasSendVerb = /\b(send|share|show|give|attach|drop|whatsapp|here)\b/i.test(
+    lowerMessage
+  );
+  if (visualTerm && hasSendVerb) {
+    return {
+      query: buildAssetSearchQuery(lowerMessage, visualTerm),
+      tagHints: buildAssetTagHints(lowerMessage, visualTerm),
+    };
+  }
+
+  if (!isShortAssetConfirmation(lowerMessage)) {
+    return null;
+  }
+
+  const lastAssistantMessage = [...conversationHistory]
+    .reverse()
+    .find((entry) => entry.role === "assistant")?.content || "";
+  const assistantLower = lastAssistantMessage.toLowerCase();
+  const previousVisualTerm = matchVisualAssetTerm(assistantLower);
+  if (
+    !previousVisualTerm ||
+    !/\b(send|share|whatsapp|email|address|here)\b/i.test(assistantLower)
+  ) {
+    return null;
+  }
+
+  return {
+    query: buildAssetSearchQuery(assistantLower, previousVisualTerm),
+    tagHints: buildAssetTagHints(assistantLower, previousVisualTerm),
+  };
+}
+
+function matchVisualAssetTerm(text: string) {
+  const match = text.match(
+    /\b(brand logo|company logo|logo|brochure|floor plan|floorplan|layout|image|photo|picture|visual|creative|banner)\b/i
+  );
+  return match?.[1]?.toLowerCase().replace(/\s+/g, " ") || null;
+}
+
+function buildAssetSearchQuery(text: string, visualTerm: string) {
+  if (text.includes("brand") && visualTerm.includes("logo")) {
+    return "brand logo";
+  }
+  if (text.includes("company") && visualTerm.includes("logo")) {
+    return "company logo";
+  }
+  return visualTerm;
+}
+
+function buildAssetTagHints(text: string, visualTerm: string) {
+  const hints = new Set<string>([visualTerm.replace(/\s+/g, "-")]);
+  for (const term of [
+    "logo",
+    "brand",
+    "brochure",
+    "floor",
+    "layout",
+    "photo",
+    "image",
+  ]) {
+    if (text.includes(term)) {
+      hints.add(term);
+    }
+  }
+  return Array.from(hints);
+}
+
+function isShortAssetConfirmation(message: string) {
+  return /^(here|send here|share here|on whatsapp|whatsapp|yes|yeah|yep|sure|ok|okay|please do|do it)[\s!.]*$/i.test(
+    message
+  );
+}
+
+function buildAssetConfirmationReply(assetTitle: string, contactName?: string) {
+  const firstName =
+    typeof contactName === "string" && contactName.trim()
+      ? ` ${contactName.trim().split(/\s+/)[0]}`
+      : "";
+  const title = assetTitle.toLowerCase().includes("logo")
+    ? "logo"
+    : assetTitle;
+
+  return `Sent${firstName} - I shared the ${title} here on WhatsApp.`;
+}
+
 function buildFastPathQualificationResult(
   messageContent: string,
-  contactName?: string
+  contactName?: string,
+  conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }> = []
 ): QualificationResult | null {
   const message = normalizeInboundText(messageContent);
-  if (!message || message.length > 80 || hasActionableWhatsAppIntent(message)) {
+  if (
+    !message ||
+    message.length > 80 ||
+    hasActionableWhatsAppIntent(message) ||
+    isContextualShortReply(message, conversationHistory)
+  ) {
     return null;
   }
 
@@ -954,6 +1232,26 @@ function buildFastPathQualificationResult(
   }
 
   return null;
+}
+
+function isContextualShortReply(
+  message: string,
+  conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }>
+) {
+  if (!isSimpleAcknowledgement(message) && !isShortAssetConfirmation(message)) {
+    return false;
+  }
+
+  const lastAssistantMessage = [...conversationHistory]
+    .reverse()
+    .find((entry) => entry.role === "assistant")?.content || "";
+  if (!lastAssistantMessage) {
+    return false;
+  }
+
+  return /\b(send|share|book|call|meeting|site visit|email|whatsapp|which|what|when|where|do you want)\b/i.test(
+    lastAssistantMessage
+  );
 }
 
 function normalizeInboundText(messageContent: string) {
@@ -1023,6 +1321,55 @@ function hasActionableWhatsAppIntent(message: string) {
     "agent",
     "team",
   ].some((needle) => normalized.includes(needle));
+}
+
+function shouldPrefetchKnowledgeForInboundMessage(messageContent: string) {
+  const message = normalizeInboundText(messageContent).toLowerCase();
+  if (!message) {
+    return false;
+  }
+
+  if (detectAssetSendIntent(message, [])) {
+    return false;
+  }
+
+  if (message.includes("?")) {
+    return true;
+  }
+
+  return [
+    "tell me",
+    "details",
+    "about",
+    "price",
+    "pricing",
+    "cost",
+    "budget",
+    "availability",
+    "available",
+    "condition",
+    "terms",
+    "rise",
+    "trilight",
+    "project",
+    "property",
+    "location",
+    "amenities",
+    "amenity",
+    "configuration",
+    "bhk",
+    "sqft",
+    "brochure",
+    "catalog",
+    "process",
+    "policy",
+    "faq",
+    "contact",
+    "investment",
+    "nri",
+    "rental",
+    "management",
+  ].some((needle) => message.includes(needle));
 }
 
 function buildFallbackQualificationResult(
@@ -1107,10 +1454,12 @@ async function attemptDirectQualificationFallback(input: {
       "",
       "FALLBACK MODE:",
       "- The normal tool-calling path failed for this turn.",
-      "- Reply directly to the lead without mentioning tools or technical internals.",
-      "- Answer the latest message as helpfully as possible.",
-      "- If the knowledge context is insufficient, say that briefly and offer the next best step.",
-      "- Keep the WhatsApp reply concise and natural.",
+      "- Return only valid JSON using the qualification schema from the base prompt.",
+      "- Put the lead-facing WhatsApp answer in suggestedResponse.",
+      "- Answer the latest message as helpfully as possible using the knowledge context and conversation history.",
+      "- If the knowledge context is insufficient, say that briefly in suggestedResponse and offer the next best step.",
+      "- Keep suggestedResponse concise and natural.",
+      "- Never return plain text outside JSON.",
     ].join("\n");
 
     return {

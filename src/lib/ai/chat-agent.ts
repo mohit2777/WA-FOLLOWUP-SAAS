@@ -117,7 +117,7 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
     function: {
       name: tool.name,
       description: tool.description,
-      parameters: tool.parameters,
+      parameters: normalizeToolParametersForStrictProvider(tool.parameters),
     },
   }));
   const executedTools: AgentToolExecutionRecord[] = [];
@@ -293,7 +293,7 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
     type: "function" as const,
     name: tool.name,
     description: tool.description,
-    parameters: tool.parameters,
+    parameters: normalizeToolParametersForStrictProvider(tool.parameters),
     strict: true,
   }));
   const executedTools: AgentToolExecutionRecord[] = [];
@@ -1599,6 +1599,45 @@ function safeObject(value: unknown) {
   }
 
   return value as Record<string, unknown>;
+}
+
+function normalizeToolParametersForStrictProvider(schema: ToolJsonSchema) {
+  return normalizeStrictJsonSchema(safeObject(schema));
+}
+
+function normalizeStrictJsonSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...schema };
+  const typeValue = normalized.type;
+  const schemaType = Array.isArray(typeValue)
+    ? typeValue.map((entry) => String(entry).toLowerCase())
+    : [String(typeValue || "").toLowerCase()];
+  const isObjectSchema =
+    schemaType.includes("object") ||
+    Boolean(normalized.properties && typeof normalized.properties === "object");
+  const isArraySchema =
+    schemaType.includes("array") ||
+    Boolean(normalized.items && typeof normalized.items === "object");
+
+  if (isObjectSchema) {
+    const properties = safeObject(normalized.properties);
+    const normalizedProperties = Object.fromEntries(
+      Object.entries(properties).map(([key, value]) => [
+        key,
+        normalizeStrictJsonSchema(safeObject(value)),
+      ])
+    );
+
+    normalized.type = "object";
+    normalized.properties = normalizedProperties;
+    normalized.required = Object.keys(normalizedProperties);
+    normalized.additionalProperties = false;
+  }
+
+  if (isArraySchema && normalized.items && typeof normalized.items === "object") {
+    normalized.items = normalizeStrictJsonSchema(safeObject(normalized.items));
+  }
+
+  return normalized;
 }
 
 function tryParseJson(value: string) {
