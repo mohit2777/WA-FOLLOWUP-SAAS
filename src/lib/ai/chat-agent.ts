@@ -8,6 +8,7 @@ import OpenAI from "openai";
 
 import {
   buildGitHubCopilotDynamicHeaders,
+  type GitHubRuntimeConfig,
   isGitHubCopilotAnthropicModel,
   normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
@@ -65,9 +66,7 @@ async function runProviderToolAgent<TFinalPayload>(
   switch (input.provider) {
     case "GITHUB":
       if (isGitHubCopilotAnthropicModel(input.model)) {
-        throw new Error(
-          "Claude-family GitHub Copilot models are not supported in this app yet. Use a Copilot GPT/Gemini/Grok model such as gpt-5-mini for now."
-        );
+        return runGitHubCopilotAnthropicToolAgent(input);
       }
       return runGitHubCopilotResponsesToolAgent(input);
     case "OPENAI":
@@ -553,6 +552,169 @@ async function runAnthropicToolAgent<TFinalPayload>(
       toolResults.push({
         type: "tool_result",
         tool_use_id: toolUse.id,
+        content: JSON.stringify(execution.result),
+      });
+    }
+
+    messages.push({
+      role: "user",
+      content: toolResults as any,
+    });
+  }
+
+  return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+}
+
+async function runGitHubCopilotAnthropicToolAgent<TFinalPayload>(
+  input: ToolAgentRunInput<TFinalPayload>
+): Promise<ToolAgentRunResult<TFinalPayload>> {
+  const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
+  const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const effectiveSystemPrompt = input.referenceContext?.trim()
+    ? `${input.systemPrompt}\n\n${buildReferenceContextEnvelope(
+        input.referenceContext
+      )}`
+    : input.systemPrompt;
+  const messages = input.conversationHistory.map((message) => ({
+    role: message.role === "assistant" ? "assistant" : "user",
+    content: message.content,
+  }));
+  const tools = input.tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: tool.parameters,
+  }));
+  const executedTools: AgentToolExecutionRecord[] = [];
+  let lastAssistantText = "";
+  let usedRepairTurn = false;
+
+  for (let round = 0; round < (input.maxToolRounds || 8); round += 1) {
+    logger.info("runToolAgent.roundRequest", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      maxRounds: input.maxToolRounds || 8,
+      protocol: "github_copilot_anthropic",
+      messageCount: messages.length,
+      latestUserMessage: previewLatestAnthropicUserMessage(messages),
+      availableTools: input.tools.map((tool) => tool.name),
+      hasReferenceContext: Boolean(input.referenceContext?.trim()),
+      usedRepairTurn,
+    });
+
+    const response = await createGitHubCopilotAnthropicMessage({
+      runtime,
+      model,
+      system: effectiveSystemPrompt,
+      messages,
+      tools,
+      temperature: input.temperature ?? 0.2,
+    });
+
+    const responseBlocks = Array.isArray(response.content)
+      ? response.content
+      : [];
+    const toolUses = responseBlocks.filter(
+      (block) => block && typeof block === "object" && block.type === "tool_use"
+    ) as Array<Record<string, unknown>>;
+    const text = responseBlocks
+      .filter(
+        (block) => block && typeof block === "object" && block.type === "text"
+      )
+      .map((block) =>
+        typeof (block as Record<string, unknown>).text === "string"
+          ? String((block as Record<string, unknown>).text)
+          : ""
+      )
+      .join("\n")
+      .trim();
+
+    if (text) {
+      lastAssistantText = text;
+    }
+
+    logger.info("runToolAgent.roundResponse", {
+      provider: input.provider,
+      model: input.model,
+      round: round + 1,
+      protocol: "github_copilot_anthropic",
+      toolCallCount: toolUses.length,
+      toolNames: toolUses.map((toolUse) =>
+        typeof toolUse.name === "string" ? toolUse.name : ""
+      ),
+      assistantTextPreview: previewText(text),
+      stopReason:
+        typeof response.stop_reason === "string" ? response.stop_reason : null,
+    });
+    if (toolUses.length === 0) {
+      if (!usedRepairTurn) {
+        usedRepairTurn = true;
+        messages.push({
+          role: "user",
+          content: buildToolRepairNotice(input.tools) as any,
+        });
+        logger.warn("runToolAgent.noToolCallsRepairing", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "github_copilot_anthropic",
+          assistantTextPreview: previewText(lastAssistantText),
+        });
+        continue;
+      }
+      logger.warn("runToolAgent.noToolCallsFallback", {
+        provider: input.provider,
+        model: input.model,
+        round: round + 1,
+        protocol: "github_copilot_anthropic",
+        assistantTextPreview: previewText(lastAssistantText),
+      });
+      return buildFallbackAgentResult(input, executedTools, lastAssistantText);
+    }
+
+    messages.push({
+      role: "assistant",
+      content: responseBlocks as any,
+    });
+
+    const toolResults: Array<Record<string, unknown>> = [];
+    for (const toolUse of toolUses) {
+      const toolName = typeof toolUse.name === "string" ? toolUse.name : "";
+      const args = safeObject(toolUse.input);
+      const execution = await executeTool(
+        input.tools,
+        toolName,
+        args,
+        executedTools
+      );
+
+      if (execution.stop) {
+        const finalPayload = requireFinalPayload(
+          execution.finalPayload,
+          toolName
+        );
+        logger.info("runToolAgent.finalized", {
+          provider: input.provider,
+          model: input.model,
+          round: round + 1,
+          protocol: "github_copilot_anthropic",
+          terminalToolName: toolName,
+          executedToolCount: executedTools.length,
+          finalTextPreview: previewText(
+            extractSuggestedResponse(finalPayload) || lastAssistantText
+          ),
+        });
+        return buildFinalAgentResult(
+          input,
+          executedTools,
+          finalPayload,
+          extractSuggestedResponse(finalPayload) || lastAssistantText
+        );
+      }
+
+      toolResults.push({
+        type: "tool_result",
+        tool_use_id: typeof toolUse.id === "string" ? toolUse.id : "",
         content: JSON.stringify(execution.result),
       });
     }
@@ -1199,6 +1361,61 @@ async function createGitHubModelsToolChatCompletion(input: {
   }
 
   return result as any;
+}
+
+async function createGitHubCopilotAnthropicMessage(input: {
+  runtime: GitHubRuntimeConfig;
+  model: string;
+  system: string;
+  messages: Array<Record<string, unknown>>;
+  tools?: Array<Record<string, unknown>>;
+  temperature: number;
+}) {
+  const response = await fetch(
+    `${input.runtime.apiBaseUrl.replace(/\/+$/, "")}/v1/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${input.runtime.token}`,
+        ...input.runtime.headers,
+        ...buildGitHubCopilotDynamicHeaders(input.messages),
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model: input.model,
+        system: input.system,
+        messages: input.messages,
+        ...(input.tools?.length ? { tools: input.tools } : {}),
+        max_tokens: 1400,
+        temperature: input.temperature,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(25000),
+    }
+  );
+
+  const rawBody = await response.text();
+  const result = tryParseJson(rawBody);
+  if (!response.ok) {
+    const message =
+      readProviderErrorMessage(result) ||
+      rawBody.trim() ||
+      `GitHub Copilot Claude request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  if (!result || typeof result !== "object") {
+    throw new Error("GitHub Copilot Claude request returned invalid JSON.");
+  }
+
+  return result as {
+    content?: Array<Record<string, unknown>>;
+    stop_reason?: string | null;
+    usage?: unknown;
+  };
 }
 
 function buildGitHubCopilotResponsesInput(

@@ -6,6 +6,7 @@ import {
   isGitHubCopilotAnthropicModel,
   normalizeGitHubRuntimeModelId,
   resolveGitHubRuntime,
+  type GitHubRuntimeConfig,
 } from "@/lib/ai/github-runtime";
 import { createCorrelationId, createLogger } from "@/lib/logging";
 import { shouldUseMockService } from "@/lib/mock-mode";
@@ -229,8 +230,11 @@ async function githubChat(
 
   if (runtime.mode === "copilot") {
     if (isGitHubCopilotAnthropicModel(normalizedModel)) {
-      throw new Error(
-        "Claude-family GitHub Copilot models are not supported in this app yet. Use a Copilot GPT/Gemini/Grok model such as gpt-5-mini for now."
+      return githubCopilotAnthropicChat(
+        runtime,
+        normalizedModel,
+        messages,
+        _temperature
       );
     }
 
@@ -290,6 +294,65 @@ async function githubChat(
   return {
     content: readChatMessageContent(result?.choices?.[0]?.message?.content),
     usage: mapTokenUsage(result?.usage),
+  };
+}
+
+async function githubCopilotAnthropicChat(
+  runtime: GitHubRuntimeConfig,
+  model: string,
+  messages: ChatMessage[],
+  temperature: number
+): Promise<LLMResponse> {
+  const systemMessage = messages.find((message) => message.role === "system");
+  const chatMessages = messages
+    .filter((message) => message.role !== "system")
+    .map((message) => ({
+      role: message.role === "assistant" ? "assistant" : "user",
+      content: message.content,
+    }));
+
+  const response = await fetch(
+    `${runtime.apiBaseUrl.replace(/\/+$/, "")}/v1/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${runtime.token}`,
+        ...runtime.headers,
+        ...buildGitHubCopilotDynamicHeaders(chatMessages),
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model,
+        ...(systemMessage?.content ? { system: systemMessage.content } : {}),
+        messages: chatMessages,
+        max_tokens: 900,
+        temperature,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(25000),
+    }
+  );
+
+  const rawBody = await response.text();
+  const result = tryParseJson(rawBody);
+  if (!response.ok) {
+    const message =
+      readProviderErrorMessage(result) ||
+      rawBody.trim() ||
+      `GitHub Copilot Claude request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  if (!result || typeof result !== "object") {
+    throw new Error("GitHub Copilot Claude request returned invalid JSON.");
+  }
+
+  return {
+    content: readChatMessageContent((result as Record<string, unknown>).content),
+    usage: mapTokenUsage((result as Record<string, unknown>).usage),
   };
 }
 
