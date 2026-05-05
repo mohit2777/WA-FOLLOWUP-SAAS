@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
 const WHATSAPP_API_URL = "https://graph.facebook.com/v21.0";
+const DEFAULT_WHATSAPP_API_TIMEOUT_MS = 12_000;
 
 type WhatsAppApiErrorPayload = {
   error?: {
@@ -155,6 +156,7 @@ export class WhatsAppClient {
     this.phoneNumberId = phoneNumberId;
     this.client = axios.create({
       baseURL: WHATSAPP_API_URL,
+      timeout: getWhatsAppApiTimeoutMs(),
       headers: {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
@@ -309,6 +311,15 @@ export class WhatsAppClient {
     }
     return results;
   }
+}
+
+function getWhatsAppApiTimeoutMs() {
+  const configured = Number(process.env.WHATSAPP_API_TIMEOUT_MS || "");
+  if (Number.isFinite(configured) && configured >= 3000) {
+    return Math.min(30000, Math.round(configured));
+  }
+
+  return DEFAULT_WHATSAPP_API_TIMEOUT_MS;
 }
 
 export function createWhatsAppClient(

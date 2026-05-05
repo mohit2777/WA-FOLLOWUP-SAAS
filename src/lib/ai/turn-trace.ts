@@ -314,6 +314,7 @@ export async function markAgentTurnTraceRunning(input: {
     data: {
       status: "RUNNING",
       startedAt: new Date(),
+      completedAt: null,
       automationJobId: input.automationJobId || undefined,
       errorStage: null,
       errorMessage: null,

@@ -1,5 +1,6 @@
 import { Prisma, type AutomationJob, type AutomationJobType } from "@prisma/client";
 
+import { recordAgentTurnTraceFailed } from "@/lib/ai/turn-trace";
 import { recordLeadTimelineEvent } from "@/lib/automation/memory";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -12,6 +13,11 @@ function readProviderEventIdFromJob(job: AutomationJob) {
   return typeof payload.providerEventId === "string"
     ? payload.providerEventId
     : null;
+}
+
+function readTraceIdFromJob(job: AutomationJob) {
+  const payload = (job.payload || {}) as Record<string, unknown>;
+  return typeof payload.traceId === "string" ? payload.traceId : null;
 }
 
 export async function enqueueAutomationJob(input: {
@@ -240,6 +246,7 @@ export async function failAutomationJob(job: AutomationJob, error: unknown) {
   const hasAttemptsLeft = attempts < job.maxAttempts;
   const retryDelayMinutes = Math.min(30, Math.max(1, attempts * 2));
   const providerEventId = readProviderEventIdFromJob(job);
+  const traceId = readTraceIdFromJob(job);
 
   await prisma.automationJob.update({
     where: { id: job.id },
@@ -253,6 +260,30 @@ export async function failAutomationJob(job: AutomationJob, error: unknown) {
         : job.runAt,
     },
   });
+
+  if (traceId) {
+    await recordAgentTurnTraceFailed({
+      traceId,
+      errorStage: hasAttemptsLeft
+        ? "automation_retry_scheduled"
+        : "automation_dead_letter",
+      error,
+      diagnostics: {
+        jobId: job.id,
+        jobType: job.type,
+        attempts,
+        maxAttempts: job.maxAttempts,
+        nextJobStatus: hasAttemptsLeft ? "PENDING" : "DEAD_LETTER",
+        retryDelayMinutes: hasAttemptsLeft ? retryDelayMinutes : null,
+      },
+    }).catch((traceError) => {
+      logger.warn("failAutomationJob.traceRecordFailed", {
+        jobId: job.id,
+        traceId,
+        traceError,
+      });
+    });
+  }
 
   if (!hasAttemptsLeft && providerEventId) {
     await markProviderEventFailed(providerEventId, error);
