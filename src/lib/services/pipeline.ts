@@ -203,6 +203,7 @@ export async function handleIncomingMessage(data: {
       undefined,
       {
         enableKnowledgeSearch: shouldPrefetchKnowledge,
+        includeBusinessAssets: false,
       }
     );
     logger.info("handleIncomingMessage.unifiedContextBuilt", {
@@ -1644,6 +1645,10 @@ function shouldPrefetchKnowledgeForInboundMessage(messageContent: string) {
     return false;
   }
 
+  if (detectInteractionMemoryIntent(message)) {
+    return false;
+  }
+
   if (detectAssetSendIntent(message, [])) {
     return false;
   }
@@ -1759,7 +1764,10 @@ async function attemptDirectQualificationFallback(input: {
       input.leadId,
       input.messageContent,
       undefined,
-      { enableKnowledgeSearch: true }
+      {
+        enableKnowledgeSearch: true,
+        includeBusinessAssets: false,
+      }
     );
     const compactHistory = selectToolAgentConversationHistory(
       fallbackContext.chatHistory
@@ -3905,7 +3913,9 @@ export async function triggerAICall(data: {
     });
   }
 
-  const unifiedCtx = await buildUnifiedContext(workspaceId, leadId);
+  const unifiedCtx = await buildUnifiedContext(workspaceId, leadId, undefined, undefined, {
+    includeInteractionMemory: true,
+  });
   const latestConversation = await prisma.conversation.findFirst({
     where: { workspaceId, leadId },
     select: { id: true },

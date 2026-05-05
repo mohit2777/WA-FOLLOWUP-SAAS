@@ -108,7 +108,10 @@ export async function GET(req: NextRequest) {
     if (lead) {
       const unifiedContext = await buildUnifiedContext(
         membership.workspaceId,
-        lead.id
+        lead.id,
+        undefined,
+        undefined,
+        { includeInteractionMemory: true }
       );
 
     responsePayload.context = {

@@ -232,7 +232,13 @@ async function loadWorkspaceSnapshot(workspaceId: string, leadId?: string | null
   let unifiedContext: UnifiedContext | null = null;
   if (lead?.id) {
     try {
-      unifiedContext = await buildUnifiedContext(workspaceId, lead.id);
+      unifiedContext = await buildUnifiedContext(
+        workspaceId,
+        lead.id,
+        undefined,
+        undefined,
+        { includeInteractionMemory: true }
+      );
     } catch {
       unifiedContext = null;
     }

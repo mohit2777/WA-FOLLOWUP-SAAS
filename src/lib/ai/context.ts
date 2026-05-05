@@ -118,6 +118,8 @@ export async function buildUnifiedContext(
   embeddingConfigOverride?: ResolvedEmbeddingConfig,
   options?: {
     enableKnowledgeSearch?: boolean;
+    includeInteractionMemory?: boolean;
+    includeBusinessAssets?: boolean;
   }
 ): Promise<UnifiedContext> {
   // Fetch lead, recent messages, call logs, and workspace context in parallel.
@@ -150,24 +152,28 @@ export async function buildUnifiedContext(
       where: { id: workspaceId },
       select: { metadata: true },
     }),
-    listBusinessAssetsSafely(workspaceId),
-    getLeadInteractionMemory({
-      workspaceId,
-      leadId,
-      recentMessageLimit: 24,
-      oldestMessageLimit: 4,
-      outboundLimit: 6,
-      callLimit: 3,
-      bookingLimit: 3,
-      timelineLimit: 5,
-    }).catch((error) => {
-      logger.warn("buildUnifiedContext.interactionMemoryFailed", {
-        workspaceId,
-        leadId,
-        error,
-      });
-      return null;
-    }),
+    options?.includeBusinessAssets === false
+      ? Promise.resolve([])
+      : listBusinessAssetsSafely(workspaceId),
+    options?.includeInteractionMemory
+      ? getLeadInteractionMemory({
+          workspaceId,
+          leadId,
+          recentMessageLimit: 24,
+          oldestMessageLimit: 4,
+          outboundLimit: 6,
+          callLimit: 3,
+          bookingLimit: 3,
+          timelineLimit: 5,
+        }).catch((error) => {
+          logger.warn("buildUnifiedContext.interactionMemoryFailed", {
+            workspaceId,
+            leadId,
+            error,
+          });
+          return null;
+        })
+      : Promise.resolve(null),
   ]);
 
   if (!lead) throw new Error("Lead not found");
