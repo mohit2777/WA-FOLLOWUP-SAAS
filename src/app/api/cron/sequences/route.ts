@@ -385,85 +385,101 @@ export async function GET(req: NextRequest) {
                 });
                 const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
                 if (runtimeAiConfig?.apiKey) {
-                  const ctx = await buildUnifiedContext(lead.workspaceId, lead.id);
-                  const conversation = await prisma.conversation.findFirst({
-                    where: { leadId: lead.id, workspaceId: lead.workspaceId },
-                    orderBy: { updatedAt: "desc" },
-                    select: { id: true },
-                  });
-                  const plan = await runFollowUpTemplateAgent({
-                    workspaceId: lead.workspaceId,
-                    leadId: lead.id,
-                    conversationId: conversation?.id || null,
-                    provider: runtimeAiConfig.provider as LLMProvider,
-                    apiKey: runtimeAiConfig.apiKey,
-                    model: runtimeAiConfig.model,
-                    unifiedContext: ctx,
-                    baseFollowUpPrompt: workspace
-                      ? composeChannelSystemPrompt({
-                          channel: "WHATSAPP_FOLLOW_UP",
-                          basePrompt:
-                            aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
-                          workspaceName: workspace.name,
-                          businessProfile: getWorkspaceBusinessProfile(
-                            workspace.metadata
-                          ),
-                          agentArchitecture: architecture,
-                        })
-                      : aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
-                    sequenceContext: {
-                      step: 1,
-                      totalSteps: 1,
-                      daysSinceLastContact: meta.days || 0,
-                    },
-                    staticMessage: meta.scheduledMessage || "",
-                    allowFreeText: false,
-                    triggerSource: "scheduled_message_outside_window",
-                  });
-
-                  if (
-                    plan.mode === "SEND_APPROVED_TEMPLATE" &&
-                    plan.templateId
-                  ) {
-                    await prisma.sequenceEnrollment.update({
-                      where: { id: enrollment.id },
-                      data: {
-                        metadata: {
-                          ...(meta || {}),
-                          executeAt: new Date(Date.now() + 1000).toISOString(),
-                          scheduledTemplateId: plan.templateId,
-                          scheduledTemplateName: plan.templateName || null,
-                          pendingFollowUpTemplateId: null,
-                        },
-                      },
-                    });
-                    deliveryDeferred = true;
-                  } else if (
-                    plan.mode === "WAITING_FOR_TEMPLATE_APPROVAL" &&
-                    plan.templateId
-                  ) {
-                    const retryAt = new Date(Date.now() + 10 * 60 * 1000);
-                    await prisma.sequenceEnrollment.update({
-                      where: { id: enrollment.id },
-                      data: {
-                        metadata: {
-                          ...(meta || {}),
-                          executeAt: retryAt.toISOString(),
-                          pendingFollowUpTemplateId: plan.templateId,
-                          pendingFollowUpTemplateName:
-                            plan.templateName || null,
-                          pendingFollowUpTemplateReason: plan.reason,
-                          pendingFollowUpTemplateAttemptCount:
-                            Number(meta.pendingFollowUpTemplateAttemptCount || 0) + 1,
-                        },
-                      },
-                    });
-                    deliveryDeferred = true;
-                  } else {
+                  const sourceNodeId =
+                    typeof meta.waitNodeId === "string" && meta.waitNodeId.trim()
+                      ? meta.waitNodeId.trim()
+                      : null;
+                  if (!sourceNodeId) {
                     deliveryFailedReason =
-                      plan.humanHandoffReason ||
-                      plan.reason ||
-                      "The follow-up template agent could not create an approved-template path.";
+                      "Scheduled follow-up metadata is missing the source sequence node, so the template agent was not allowed to run.";
+                  } else {
+                    const ctx = await buildUnifiedContext(lead.workspaceId, lead.id);
+                    const conversation = await prisma.conversation.findFirst({
+                      where: { leadId: lead.id, workspaceId: lead.workspaceId },
+                      orderBy: { updatedAt: "desc" },
+                      select: { id: true },
+                    });
+                    const plan = await runFollowUpTemplateAgent({
+                      workspaceId: lead.workspaceId,
+                      leadId: lead.id,
+                      conversationId: conversation?.id || null,
+                      provider: runtimeAiConfig.provider as LLMProvider,
+                      apiKey: runtimeAiConfig.apiKey,
+                      model: runtimeAiConfig.model,
+                      unifiedContext: ctx,
+                      baseFollowUpPrompt: workspace
+                        ? composeChannelSystemPrompt({
+                            channel: "WHATSAPP_FOLLOW_UP",
+                            basePrompt:
+                              aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+                            workspaceName: workspace.name,
+                            businessProfile: getWorkspaceBusinessProfile(
+                              workspace.metadata
+                            ),
+                            agentArchitecture: architecture,
+                          })
+                        : aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT,
+                      sequenceContext: {
+                        step: 1,
+                        totalSteps: 1,
+                        daysSinceLastContact: meta.days || 0,
+                      },
+                      staticMessage: meta.scheduledMessage || "",
+                      allowFreeText: false,
+                      triggerSource: "scheduled_message_outside_window",
+                      sequenceExecution: {
+                        sequenceId: enrollment.sequenceId,
+                        enrollmentId: enrollment.id,
+                        nodeId: sourceNodeId,
+                        nodeType: "SCHEDULED_MESSAGE",
+                        source: "scheduled_delivery_cron",
+                      },
+                    });
+
+                    if (
+                      plan.mode === "SEND_APPROVED_TEMPLATE" &&
+                      plan.templateId
+                    ) {
+                      await prisma.sequenceEnrollment.update({
+                        where: { id: enrollment.id },
+                        data: {
+                          metadata: {
+                            ...(meta || {}),
+                            executeAt: new Date(Date.now() + 1000).toISOString(),
+                            scheduledTemplateId: plan.templateId,
+                            scheduledTemplateName: plan.templateName || null,
+                            pendingFollowUpTemplateId: null,
+                          },
+                        },
+                      });
+                      deliveryDeferred = true;
+                    } else if (
+                      plan.mode === "WAITING_FOR_TEMPLATE_APPROVAL" &&
+                      plan.templateId
+                    ) {
+                      const retryAt = new Date(Date.now() + 10 * 60 * 1000);
+                      await prisma.sequenceEnrollment.update({
+                        where: { id: enrollment.id },
+                        data: {
+                          metadata: {
+                            ...(meta || {}),
+                            executeAt: retryAt.toISOString(),
+                            pendingFollowUpTemplateId: plan.templateId,
+                            pendingFollowUpTemplateName:
+                              plan.templateName || null,
+                            pendingFollowUpTemplateReason: plan.reason,
+                            pendingFollowUpTemplateAttemptCount:
+                              Number(meta.pendingFollowUpTemplateAttemptCount || 0) + 1,
+                          },
+                        },
+                      });
+                      deliveryDeferred = true;
+                    } else {
+                      deliveryFailedReason =
+                        plan.humanHandoffReason ||
+                        plan.reason ||
+                        "The follow-up template agent could not create an approved-template path.";
+                    }
                   }
                 } else {
                   deliveryFailedReason =

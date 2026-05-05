@@ -48,6 +48,18 @@ export type FollowUpTemplateAgentPlan = {
   humanHandoffReason?: string | null;
 };
 
+export type FollowUpTemplateSequenceNodeType =
+  | "SEND_MESSAGE"
+  | "SCHEDULED_MESSAGE";
+
+export type FollowUpTemplateSequenceExecution = {
+  sequenceId: string;
+  enrollmentId: string;
+  nodeId: string;
+  nodeType: FollowUpTemplateSequenceNodeType;
+  source: "execute_sequence_node" | "scheduled_delivery_cron";
+};
+
 export type FollowUpTemplateAgentInput = {
   workspaceId: string;
   leadId: string;
@@ -65,6 +77,7 @@ export type FollowUpTemplateAgentInput = {
   staticMessage?: string | null;
   allowFreeText: boolean;
   triggerSource?: string;
+  sequenceExecution: FollowUpTemplateSequenceExecution;
 };
 
 type TemplateInventoryItem = {
@@ -87,6 +100,7 @@ export async function runFollowUpTemplateAgent(
   traceId: string;
   executedTools: AgentToolExecutionRecord[];
 }> {
+  const sequenceGate = await assertFollowUpTemplateSequenceExecution(input);
   const requestId = createCorrelationId("followup_template_agent");
   const trace = await upsertQueuedAgentTurnTrace({
     workspaceId: input.workspaceId,
@@ -100,6 +114,7 @@ export async function runFollowUpTemplateAgent(
     diagnostics: {
       requestId,
       sequenceContext: input.sequenceContext || null,
+      sequenceExecution: sequenceGate,
       allowFreeText: input.allowFreeText,
     },
   });
@@ -110,6 +125,10 @@ export async function runFollowUpTemplateAgent(
     requestId,
     workspaceId: input.workspaceId,
     leadId: input.leadId,
+    sequenceId: sequenceGate.sequenceId,
+    enrollmentId: sequenceGate.enrollmentId,
+    nodeId: sequenceGate.nodeId,
+    nodeType: sequenceGate.nodeType,
     provider: input.provider,
     model: input.model,
     allowFreeText: input.allowFreeText,
@@ -189,6 +208,7 @@ export async function runFollowUpTemplateAgent(
       diagnostics: {
         requestId,
         allowFreeText: input.allowFreeText,
+        sequenceExecution: sequenceGate,
       },
     });
 
@@ -547,6 +567,102 @@ function buildFollowUpTemplateTools(input: {
   ];
 }
 
+async function assertFollowUpTemplateSequenceExecution(
+  input: FollowUpTemplateAgentInput
+) {
+  const gate = input.sequenceExecution;
+  if (
+    !gate ||
+    !gate.sequenceId ||
+    !gate.enrollmentId ||
+    !gate.nodeId ||
+    !gate.nodeType
+  ) {
+    throw new Error(
+      "Follow-up template agent requires an active sequence node execution context."
+    );
+  }
+
+  if (!["SEND_MESSAGE", "SCHEDULED_MESSAGE"].includes(gate.nodeType)) {
+    throw new Error(
+      `Follow-up template agent cannot run for ${gate.nodeType} nodes.`
+    );
+  }
+
+  const [enrollment, node] = await Promise.all([
+    prisma.sequenceEnrollment.findUnique({
+      where: { id: gate.enrollmentId },
+      select: {
+        id: true,
+        sequenceId: true,
+        leadId: true,
+        status: true,
+        currentNodeId: true,
+        sequence: {
+          select: {
+            workspaceId: true,
+          },
+        },
+      },
+    }),
+    prisma.sequenceNode.findFirst({
+      where: {
+        sequenceId: gate.sequenceId,
+        nodeId: gate.nodeId,
+      },
+      select: {
+        id: true,
+        sequenceId: true,
+        nodeId: true,
+        type: true,
+      },
+    }),
+  ]);
+
+  const failures: string[] = [];
+
+  if (!enrollment) {
+    failures.push("sequence enrollment was not found");
+  } else {
+    if (enrollment.sequenceId !== gate.sequenceId) {
+      failures.push("enrollment does not belong to the provided sequence");
+    }
+    if (enrollment.sequence.workspaceId !== input.workspaceId) {
+      failures.push("enrollment workspace does not match the agent workspace");
+    }
+    if (enrollment.leadId !== input.leadId) {
+      failures.push("enrollment lead does not match the agent lead");
+    }
+    if (enrollment.status !== "ACTIVE") {
+      failures.push(`enrollment is ${enrollment.status}, not ACTIVE`);
+    }
+    if (enrollment.currentNodeId !== gate.nodeId) {
+      failures.push("agent node is not the enrollment's current node");
+    }
+  }
+
+  if (!node) {
+    failures.push("sequence node was not found");
+  } else if (node.type !== gate.nodeType) {
+    failures.push(`sequence node is ${node.type}, not ${gate.nodeType}`);
+  }
+
+  if (failures.length > 0) {
+    throw new Error(
+      `Follow-up template agent blocked: ${failures.join("; ")}.`
+    );
+  }
+
+  return {
+    sequenceId: gate.sequenceId,
+    enrollmentId: gate.enrollmentId,
+    nodeId: gate.nodeId,
+    nodeType: gate.nodeType,
+    source: gate.source,
+    currentNodeId: enrollment?.currentNodeId || null,
+  };
+}
+
 async function loadTemplateInventory(workspaceId: string): Promise<TemplateInventoryItem[]> {
   const templates = await prisma.whatsAppTemplate.findMany({
     where: { workspaceId },
@@ -638,6 +754,14 @@ function buildConversationHistory(input: FollowUpTemplateAgentInput): AgentConve
         "",
         "Sequence context:",
         sequenceLines,
+        "",
+        "Sequence execution gate:",
+        [
+          `Sequence: ${input.sequenceExecution.sequenceId}`,
+          `Enrollment: ${input.sequenceExecution.enrollmentId}`,
+          `Node: ${input.sequenceExecution.nodeId} (${input.sequenceExecution.nodeType})`,
+          `Source: ${input.sequenceExecution.source}`,
+        ].join("\n"),
         "",
         "Static fallback message from sequence node:",
         input.staticMessage || "(none)",

@@ -3160,6 +3160,13 @@ export async function executeSequenceNode(data: {
           staticMessage: config.message || "",
           allowFreeText: false,
           triggerSource: "sequence_send_message_outside_window",
+          sequenceExecution: {
+            sequenceId: enrollment.sequenceId,
+            enrollmentId,
+            nodeId,
+            nodeType: "SEND_MESSAGE",
+            source: "execute_sequence_node",
+          },
         });
 
         logger.info("executeSequenceNode.followUpTemplateAgentCompleted", {
