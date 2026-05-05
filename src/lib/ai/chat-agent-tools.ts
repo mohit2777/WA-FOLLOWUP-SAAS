@@ -687,12 +687,32 @@ export function createWhatsAppChatAgentTools(input: {
             handoffReason,
             note: note || null,
           },
+        }).catch((error) => {
+          logger.warn(
+            "createWhatsAppChatAgentTools.requestHumanHandoffTimelineFailed",
+            {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              error,
+            }
+          );
         });
 
         await refreshLeadMemory({
           workspaceId: input.workspaceId,
           leadId: input.leadId,
           mode: "light",
+        }).catch((error) => {
+          logger.warn(
+            "createWhatsAppChatAgentTools.requestHumanHandoffMemoryRefreshFailed",
+            {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              error,
+            }
+          );
         });
 
         logger.info(

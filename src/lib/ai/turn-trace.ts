@@ -196,16 +196,29 @@ export function buildTraceRuntimeContextSnapshot(input: {
   const { unifiedCtx, conversationHistory } = input;
   return {
     leadProfile: unifiedCtx.leadProfile,
-    chatHistory: conversationHistory,
-    callContext: unifiedCtx.callContext || null,
+    chatHistory: conversationHistory.map((message) => ({
+      ...message,
+      content: truncateTraceText(message.content, 900),
+    })),
+    callContext: truncateTraceText(unifiedCtx.callContext, 2000) || null,
     leadMemory: unifiedCtx.leadMemory,
-    interactionMemoryContext: unifiedCtx.interactionMemoryContext || null,
+    interactionMemoryContext:
+      truncateTraceText(unifiedCtx.interactionMemoryContext, 2400) || null,
     temporalContext: unifiedCtx.temporalContext,
     businessAssets: unifiedCtx.businessAssets,
-    knowledgeContext: unifiedCtx.knowledgeContext,
+    knowledgeContext: truncateTraceText(unifiedCtx.knowledgeContext, 3000),
     knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
     knowledgeMatchTitles: unifiedCtx.knowledgeMatches.map((match) => match.title),
   };
+}
+
+function truncateTraceText(value: string | null | undefined, maxLength: number) {
+  const text = String(value || "").trim();
+  if (text.length <= maxLength) {
+    return text;
+  }
+
+  return `${text.slice(0, maxLength).trim()}...`;
 }
 
 export function buildTraceToolCatalog(
@@ -415,6 +428,13 @@ export async function recordAgentTurnTraceFailed(input: {
 }
 
 export async function listAgentTurnTraces(workspaceId: string, limit = 40) {
+  await reconcileStaleAgentTurnTraces(workspaceId).catch((error) => {
+    logger.warn("listAgentTurnTraces.reconcileStaleFailed", {
+      workspaceId,
+      error,
+    });
+  });
+
   const traces = await prisma.agentTurnTrace.findMany({
     where: { workspaceId },
     orderBy: { createdAt: "desc" },
@@ -458,6 +478,52 @@ export async function listAgentTurnTraces(workspaceId: string, limit = 40) {
       status: trace.lead?.status || null,
     },
   }));
+}
+
+async function reconcileStaleAgentTurnTraces(workspaceId: string) {
+  const staleBefore = new Date(Date.now() - 15 * 60 * 1000);
+  const now = new Date();
+
+  const [queued, running] = await Promise.all([
+    prisma.agentTurnTrace.updateMany({
+      where: {
+        workspaceId,
+        status: "QUEUED",
+        createdAt: { lt: staleBefore },
+        completedAt: null,
+      },
+      data: {
+        status: "FAILED",
+        errorStage: "automation_queue_stalled",
+        errorMessage:
+          "The inbound WhatsApp job stayed queued for more than 15 minutes. Check cron, queue leases, and automation worker processing.",
+        completedAt: now,
+      },
+    }),
+    prisma.agentTurnTrace.updateMany({
+      where: {
+        workspaceId,
+        status: "RUNNING",
+        startedAt: { lt: staleBefore },
+        completedAt: null,
+      },
+      data: {
+        status: "FAILED",
+        errorStage: "automation_running_stalled",
+        errorMessage:
+          "The inbound WhatsApp job started but did not complete within 15 minutes. Check serverless timeouts, provider timeouts, and expired queue leases.",
+        completedAt: now,
+      },
+    }),
+  ]);
+
+  if (queued.count > 0 || running.count > 0) {
+    logger.warn("listAgentTurnTraces.staleTracesReconciled", {
+      workspaceId,
+      queuedCount: queued.count,
+      runningCount: running.count,
+    });
+  }
 }
 
 export async function getAgentTurnTraceDetail(workspaceId: string, traceId: string) {

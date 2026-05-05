@@ -153,7 +153,7 @@ export async function handleIncomingMessage(data: {
           handoffReason: architecture.whatsappQualification.allowHumanHandoff
             ? "CUSTOMER_REQUESTED_HUMAN"
             : null,
-          replyRequired: false,
+          replyRequired: true,
           lastAiDecision: {
             source: "architecture",
             layer: "whatsappQualification",
@@ -161,6 +161,33 @@ export async function handleIncomingMessage(data: {
           },
         },
       });
+      if (traceId) {
+        await recordAgentTurnTraceSucceeded({
+          traceId,
+          executedTools: [],
+          finalPayload: {
+            skipped: true,
+            reason: "whatsapp_qualification_disabled",
+          },
+          finalReplyText: null,
+          usedDirectAiFallback: false,
+          usedTechnicalFallback: false,
+          diagnostics: {
+            inboundMessageType: inboundMessageType || null,
+            aiProcessingMode: aiProcessingMode || null,
+            architectureKnowledgeBaseEnabled:
+              architecture.orchestration.useKnowledgeBase,
+          },
+        }).catch((error) => {
+          logger.warn("handleIncomingMessage.skippedTraceUpdateFailed", {
+            workspaceId,
+            leadId,
+            conversationId,
+            traceId,
+            error,
+          });
+        });
+      }
       timer.success({ skipped: true, reason: "whatsapp_qualification_disabled" });
       return { skipped: true };
     }
@@ -273,7 +300,7 @@ export async function handleIncomingMessage(data: {
           label: match.label,
           similarity: match.similarity,
           guide: match.guide,
-          content: match.content,
+          content: compactPromptText(match.content, 900),
         })),
         availableTools: buildTraceToolCatalog(tools),
         diagnostics: {
@@ -867,6 +894,13 @@ export async function handleIncomingMessage(data: {
           agentExecutionErrorMessage,
           directFallbackErrorMessage,
         },
+      }).catch((error) => {
+        logger.warn("handleIncomingMessage.technicalFallbackTimelineFailed", {
+          workspaceId,
+          leadId,
+          conversationId,
+          error,
+        });
       });
     }
     if (usedDirectAiFallback) {
@@ -882,6 +916,13 @@ export async function handleIncomingMessage(data: {
           provider: runtimeAiConfig.provider,
           model: runtimeAiConfig.model,
         },
+      }).catch((error) => {
+        logger.warn("handleIncomingMessage.directFallbackTimelineFailed", {
+          workspaceId,
+          leadId,
+          conversationId,
+          error,
+        });
       });
     }
 
@@ -890,6 +931,13 @@ export async function handleIncomingMessage(data: {
       workspaceId,
       leadId,
       mode: "light",
+    }).catch((error) => {
+      logger.warn("handleIncomingMessage.memoryRefreshFailedAfterReply", {
+        workspaceId,
+        leadId,
+        conversationId,
+        error,
+      });
     });
 
     if (traceId) {
@@ -912,6 +960,14 @@ export async function handleIncomingMessage(data: {
           executedToolNames: agentRun.executedTools.map((tool) => tool.name),
           knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
         },
+      }).catch((error) => {
+        logger.warn("handleIncomingMessage.successTraceUpdateFailed", {
+          workspaceId,
+          leadId,
+          conversationId,
+          traceId,
+          error,
+        });
       });
     }
 

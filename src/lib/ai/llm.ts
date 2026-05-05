@@ -38,6 +38,7 @@ export interface EmbeddingRequestConfig {
 }
 
 const logger = createLogger({ component: "llmGateway" });
+const CHAT_COMPLETION_TIMEOUT_MS = 25_000;
 
 export async function chatCompletion(
   provider: LLMProvider,
@@ -69,32 +70,29 @@ export async function chatCompletion(
   }
 
   try {
-    let response: LLMResponse;
-    switch (provider) {
-      case "OPENAI":
-        response = await openAIChat(apiKey, model, messages, temperature);
-        break;
-      case "ANTHROPIC":
-        response = await anthropicChat(apiKey, model, messages, temperature);
-        break;
-      case "GEMINI":
-        response = await geminiChat(apiKey, model, messages, temperature);
-        break;
-      case "GITHUB":
-        response = await githubChat(apiKey, model, messages, temperature, "copilot");
-        break;
-      case "GITHUB_MODELS":
-        response = await githubChat(apiKey, model, messages, temperature, "models");
-        break;
-      case "GROQ":
-        response = await groqChat(apiKey, model, messages, temperature);
-        break;
-      case "OPENROUTER":
-        response = await openRouterChat(apiKey, model, messages, temperature);
-        break;
-      default:
-        throw new Error(`Unsupported LLM provider: ${provider}`);
-    }
+    const response = await withChatCompletionTimeout(
+      (async () => {
+        switch (provider) {
+          case "OPENAI":
+            return openAIChat(apiKey, model, messages, temperature);
+          case "ANTHROPIC":
+            return anthropicChat(apiKey, model, messages, temperature);
+          case "GEMINI":
+            return geminiChat(apiKey, model, messages, temperature);
+          case "GITHUB":
+            return githubChat(apiKey, model, messages, temperature, "copilot");
+          case "GITHUB_MODELS":
+            return githubChat(apiKey, model, messages, temperature, "models");
+          case "GROQ":
+            return groqChat(apiKey, model, messages, temperature);
+          case "OPENROUTER":
+            return openRouterChat(apiKey, model, messages, temperature);
+          default:
+            throw new Error(`Unsupported LLM provider: ${provider}`);
+        }
+      })(),
+      { provider, model, timeoutMs: CHAT_COMPLETION_TIMEOUT_MS }
+    );
 
     timer.success({
       requestId,
@@ -120,7 +118,7 @@ async function openAIChat(
   messages: ChatMessage[],
   temperature: number
 ): Promise<LLMResponse> {
-  const client = new OpenAI({ apiKey });
+  const client = new OpenAI({ apiKey, timeout: CHAT_COMPLETION_TIMEOUT_MS });
   const response = await executeWithOptionalTemperature({
     provider: "OPENAI",
     model,
@@ -146,7 +144,7 @@ async function anthropicChat(
   messages: ChatMessage[],
   temperature: number
 ): Promise<LLMResponse> {
-  const client = new Anthropic({ apiKey });
+  const client = new Anthropic({ apiKey, timeout: CHAT_COMPLETION_TIMEOUT_MS });
 
   const systemMessage = messages.find((m) => m.role === "system");
   const chatMessages = messages
@@ -216,6 +214,7 @@ async function openRouterChat(
   const client = new OpenAI({
     apiKey,
     baseURL: "https://openrouter.ai/api/v1",
+    timeout: CHAT_COMPLETION_TIMEOUT_MS,
   });
   const effectiveModel = model || "openai/gpt-5-mini";
   const response = await executeWithOptionalTemperature({
@@ -337,6 +336,7 @@ async function githubChat(
       messages,
     }),
     cache: "no-store",
+    signal: AbortSignal.timeout(CHAT_COMPLETION_TIMEOUT_MS),
   });
 
   const rawBody = await response.text();
@@ -353,6 +353,28 @@ async function githubChat(
     content: readChatMessageContent(result?.choices?.[0]?.message?.content),
     usage: mapTokenUsage(result?.usage),
   };
+}
+
+function withChatCompletionTimeout<T>(
+  promise: Promise<T>,
+  input: { provider: LLMProvider; model: string; timeoutMs: number }
+): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      reject(
+        new Error(
+          `Chat completion timed out after ${input.timeoutMs}ms for ${input.provider}/${input.model}`
+        )
+      );
+    }, input.timeoutMs);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  });
 }
 
 async function githubCopilotAnthropicChat(

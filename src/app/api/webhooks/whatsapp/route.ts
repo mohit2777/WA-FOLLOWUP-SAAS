@@ -49,6 +49,28 @@ function getInlineWhatsAppJobLimit() {
   return Math.max(0, Math.min(5, Math.round(configured)));
 }
 
+async function refreshLeadMemorySafely(input: {
+  workspaceId: string;
+  leadId: string;
+  logger: ReturnType<typeof createLogger>;
+  source: string;
+}) {
+  try {
+    await refreshLeadMemory({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      mode: "light",
+    });
+  } catch (error) {
+    input.logger.warn("webhooks.whatsapp.memoryRefreshSkipped", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      source: input.source,
+      error,
+    });
+  }
+}
+
 function collectStatusUpdates(body: WhatsAppWebhookPayload) {
   const updates: Array<{
     phoneNumberId: string;
@@ -456,14 +478,19 @@ export async function POST(req: NextRequest) {
         workspaceId,
         lead.id
       );
+      const inboundAutomationStatus = conversation.isAiEnabled
+        ? "ACTIVE"
+        : "HANDOFF_REQUIRED";
       await touchLeadAutomationState({
         workspaceId,
         leadId: lead.id,
-        status: "ACTIVE",
+        status: inboundAutomationStatus,
         patch: {
           lastInboundAt: new Date(),
-          replyRequired: false,
-          handoffReason: null,
+          replyRequired: !conversation.isAiEnabled,
+          handoffReason: conversation.isAiEnabled
+            ? null
+            : "CUSTOMER_REQUESTED_HUMAN",
         },
       });
 
@@ -472,6 +499,8 @@ export async function POST(req: NextRequest) {
         conversationId: conversation.id,
         cancelledSequenceCount,
         aiEnabled: conversation.isAiEnabled,
+        automationStatus: inboundAutomationStatus,
+        replyRequired: !conversation.isAiEnabled,
         messageType: parsed.message.type || "unknown",
       });
 
@@ -578,10 +607,11 @@ export async function POST(req: NextRequest) {
             continue;
           }
         } else {
-          await refreshLeadMemory({
+          await refreshLeadMemorySafely({
             workspaceId,
             leadId: lead.id,
-            mode: "light",
+            logger: messageLogger,
+            source: "ai_enabled_non_dispatchable",
           });
           messageLogger.info("webhooks.whatsapp.inboundStoredWithoutAiDispatch", {
             leadId: lead.id,
@@ -592,10 +622,11 @@ export async function POST(req: NextRequest) {
           });
         }
       } else if (!isTextMessage) {
-        await refreshLeadMemory({
+        await refreshLeadMemorySafely({
           workspaceId,
           leadId: lead.id,
-          mode: "light",
+          logger: messageLogger,
+          source: "human_mode_non_text",
         });
         messageLogger.info("webhooks.whatsapp.nonTextInboundStored", {
           leadId: lead.id,
@@ -605,10 +636,11 @@ export async function POST(req: NextRequest) {
           aiProcessingMode: normalizedMessage.aiProcessingMode,
         });
       } else {
-        await refreshLeadMemory({
+        await refreshLeadMemorySafely({
           workspaceId,
           leadId: lead.id,
-          mode: "light",
+          logger: messageLogger,
+          source: "human_mode_text",
         });
         messageLogger.info("webhooks.whatsapp.aiDispatchSkippedHumanMode", {
           leadId: lead.id,

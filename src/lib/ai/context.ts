@@ -136,7 +136,7 @@ export async function buildUnifiedContext(
         conversation: { workspaceId, leadId },
       },
       orderBy: { createdAt: "desc" },
-      take: 80,
+      take: 40,
     }),
     prisma.callLog.findMany({
       where: { leadId, status: "COMPLETED" },
@@ -154,12 +154,12 @@ export async function buildUnifiedContext(
     getLeadInteractionMemory({
       workspaceId,
       leadId,
-      recentMessageLimit: 32,
-      oldestMessageLimit: 8,
-      outboundLimit: 10,
-      callLimit: 5,
-      bookingLimit: 5,
-      timelineLimit: 8,
+      recentMessageLimit: 24,
+      oldestMessageLimit: 4,
+      outboundLimit: 6,
+      callLimit: 3,
+      bookingLimit: 3,
+      timelineLimit: 5,
     }).catch((error) => {
       logger.warn("buildUnifiedContext.interactionMemoryFailed", {
         workspaceId,
@@ -204,10 +204,12 @@ export async function buildUnifiedContext(
     currentMessageLength: currentMessage?.length || 0,
   });
 
-  const chatHistory: ChatMessage[] = allMessages.map((m) => ({
-    role: m.role.toLowerCase() as "user" | "assistant",
-    content: m.content,
-  }));
+  const chatHistory: ChatMessage[] = allMessages
+    .filter((m) => m.role === "USER" || m.role === "ASSISTANT")
+    .map((m) => ({
+      role: m.role === "ASSISTANT" ? "assistant" : "user",
+      content: truncateContextMessage(m.content, 900),
+    }));
 
   // 2. Build call context summary
   const callContext = callLogs
@@ -297,8 +299,8 @@ export async function buildUnifiedContext(
   const interactionMemoryContext =
     architecture.orchestration.useLeadMemory && interactionMemory
       ? formatLeadInteractionMemoryForPrompt(interactionMemory, {
-          recentMessageLimit: 14,
-          oldestMessageLimit: 6,
+          recentMessageLimit: 10,
+          oldestMessageLimit: 3,
         })
       : "";
 
@@ -542,4 +544,13 @@ function formatDateForZone(date: Date, timeZone: string) {
     month: "2-digit",
     day: "2-digit",
   }).format(date);
+}
+
+function truncateContextMessage(value: string, maxLength: number) {
+  const normalized = String(value || "").replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  return `${normalized.slice(0, maxLength).trim()}...`;
 }
