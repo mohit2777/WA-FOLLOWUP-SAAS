@@ -49,6 +49,37 @@ function getInlineWhatsAppJobLimit() {
   return Math.max(0, Math.min(5, Math.round(configured)));
 }
 
+async function markInboundMessageAsReadSafely(input: {
+  client: Pick<WhatsAppClient, "markAsRead">;
+  messageId: string;
+  logger: ReturnType<typeof createLogger>;
+}) {
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await input.client.markAsRead(input.messageId);
+      input.logger.info("webhooks.whatsapp.markAsReadSucceeded", {
+        messageId: input.messageId,
+        attempt,
+      });
+      return true;
+    } catch (error) {
+      input.logger.warn("webhooks.whatsapp.markAsReadFailed", {
+        messageId: input.messageId,
+        attempt,
+        maxAttempts,
+        error,
+      });
+
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 350));
+      }
+    }
+  }
+
+  return false;
+}
+
 async function refreshLeadMemorySafely(input: {
   workspaceId: string;
   leadId: string;
@@ -468,10 +499,10 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      void waClient.markAsRead(parsed.message.id).catch((error) => {
-        messageLogger.warn("webhooks.whatsapp.markAsReadFailed", {
-          error,
-        });
+      await markInboundMessageAsReadSafely({
+        client: waClient,
+        messageId: parsed.message.id,
+        logger: messageLogger,
       });
 
       const cancelledSequenceCount = await cancelSequencesOnReply(
@@ -580,10 +611,10 @@ export async function POST(req: NextRequest) {
             });
 
             if (!shouldProcessInlineWhatsAppJobs()) {
-              kickAutomationQueueProcessing({
+              await kickAutomationQueueProcessing({
                 limit: 1,
                 source: "whatsapp_webhook_inbound",
-                timeoutMs: 45000,
+                timeoutMs: 55000,
               });
             }
           } catch (error) {

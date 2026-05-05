@@ -116,7 +116,7 @@ export async function processAutomationJobsByIds(input: {
   };
 }
 
-export function kickAutomationQueueProcessing(input?: {
+export async function kickAutomationQueueProcessing(input?: {
   limit?: number;
   source?: string;
   timeoutMs?: number;
@@ -137,43 +137,44 @@ export function kickAutomationQueueProcessing(input?: {
     Math.min(60000, input?.timeoutMs ?? Number(process.env.AUTOMATION_KICK_TIMEOUT_MS || "45000"))
   );
 
-  void fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${cronSecret}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      automationOnly: true,
-      limit: input?.limit ?? 1,
-      source,
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(timeoutMs),
-  })
-    .then(async (response) => {
-      if (!response.ok) {
-        const body = await response.text().catch(() => "");
-        logger.warn("kickAutomationQueueProcessing.failed", {
-          source,
-          status: response.status,
-          body: body.slice(0, 280),
-        });
-        return;
-      }
-
-      logger.debug("kickAutomationQueueProcessing.requested", {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${cronSecret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        automationOnly: true,
+        limit: input?.limit ?? 1,
         source,
-        url,
-        timeoutMs,
-      });
-    })
-    .catch((error) => {
-      logger.warn("kickAutomationQueueProcessing.error", {
-        source,
-        error,
-      });
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
-  return true;
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      logger.warn("kickAutomationQueueProcessing.failed", {
+        source,
+        status: response.status,
+        body: body.slice(0, 280),
+      });
+      return false;
+    }
+
+    logger.debug("kickAutomationQueueProcessing.requested", {
+      source,
+      url,
+      timeoutMs,
+    });
+
+    return true;
+  } catch (error) {
+    logger.warn("kickAutomationQueueProcessing.error", {
+      source,
+      error,
+    });
+    return false;
+  }
 }
