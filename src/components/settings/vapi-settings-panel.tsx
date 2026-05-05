@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  ChevronDown,
   Eye,
   EyeOff,
   Loader2,
@@ -86,11 +87,15 @@ type VapiAssistantMetadata = {
 type VapiMetadataFieldOptions = {
   modelProviders: string[];
   modelNames: string[];
+  modelNamesByProvider: Record<string, string[]>;
   voiceProviders: string[];
   voiceIds: string[];
+  voiceIdsByProvider: Record<string, string[]>;
   transcriberProviders: string[];
   transcriberModels: string[];
+  transcriberModelsByProvider: Record<string, string[]>;
   languages: string[];
+  languagesByTranscriberProvider: Record<string, string[]>;
 };
 
 type VapiVoiceToolSettings = {
@@ -128,11 +133,15 @@ type VapiMetadataResponse = {
 const emptyVapiMetadataFieldOptions: VapiMetadataFieldOptions = {
   modelProviders: [],
   modelNames: [],
+  modelNamesByProvider: {},
   voiceProviders: [],
   voiceIds: [],
+  voiceIdsByProvider: {},
   transcriberProviders: [],
   transcriberModels: [],
+  transcriberModelsByProvider: {},
   languages: [],
+  languagesByTranscriberProvider: {},
 };
 
 const defaultToolSettings: VapiVoiceToolSettings = {
@@ -438,10 +447,19 @@ export function VapiSettingsPanel() {
   const modelSuggestions = useMemo(
     () =>
       buildMetadataSuggestionValues(
-        providerFieldOptions.modelNames,
+        readScopedMetadataOptions(
+          providerFieldOptions.modelNamesByProvider,
+          form.modelProvider,
+          providerFieldOptions.modelNames
+        ),
         [providerAssistant?.modelName],
       ),
-    [providerAssistant?.modelName, providerFieldOptions.modelNames]
+    [
+      form.modelProvider,
+      providerAssistant?.modelName,
+      providerFieldOptions.modelNames,
+      providerFieldOptions.modelNamesByProvider,
+    ]
   );
   const voiceProviderSuggestions = useMemo(
     () =>
@@ -454,10 +472,19 @@ export function VapiSettingsPanel() {
   const voiceIdSuggestions = useMemo(
     () =>
       buildMetadataSuggestionValues(
-        providerFieldOptions.voiceIds,
+        readScopedMetadataOptions(
+          providerFieldOptions.voiceIdsByProvider,
+          form.voiceProvider,
+          providerFieldOptions.voiceIds
+        ),
         [providerAssistant?.voiceId],
       ),
-    [providerAssistant?.voiceId, providerFieldOptions.voiceIds]
+    [
+      form.voiceProvider,
+      providerAssistant?.voiceId,
+      providerFieldOptions.voiceIds,
+      providerFieldOptions.voiceIdsByProvider,
+    ]
   );
   const transcriberProviderSuggestions = useMemo(
     () =>
@@ -473,21 +500,36 @@ export function VapiSettingsPanel() {
   const transcriberModelSuggestions = useMemo(
     () =>
       buildMetadataSuggestionValues(
-        providerFieldOptions.transcriberModels,
+        readScopedMetadataOptions(
+          providerFieldOptions.transcriberModelsByProvider,
+          form.transcriberProvider,
+          providerFieldOptions.transcriberModels
+        ),
         [providerAssistant?.transcriberModel],
       ),
     [
+      form.transcriberProvider,
       providerAssistant?.transcriberModel,
       providerFieldOptions.transcriberModels,
+      providerFieldOptions.transcriberModelsByProvider,
     ]
   );
   const languageSuggestions = useMemo(
     () =>
       buildMetadataSuggestionValues(
-        providerFieldOptions.languages,
+        readScopedMetadataOptions(
+          providerFieldOptions.languagesByTranscriberProvider,
+          form.transcriberProvider,
+          providerFieldOptions.languages
+        ),
         [providerAssistant?.language],
       ),
-    [providerAssistant?.language, providerFieldOptions.languages]
+    [
+      form.transcriberProvider,
+      providerAssistant?.language,
+      providerFieldOptions.languages,
+      providerFieldOptions.languagesByTranscriberProvider,
+    ]
   );
   const providerPhoneNumberOptions = useMemo(
     () =>
@@ -944,8 +986,9 @@ export function VapiSettingsPanel() {
                 {providerLoadedOnce ? (
                   <div className="rounded-xl border bg-accent/40 px-3 py-2 text-xs text-muted-foreground">
                     Vapi metadata loaded from {providerAssistants.length} assistant
-                    {providerAssistants.length === 1 ? "" : "s"}. Use the chips
-                    below each field to apply an exact value returned by Vapi.
+                    {providerAssistants.length === 1 ? "" : "s"}. Click a field
+                    to open exact values returned by Vapi; provider-specific fields
+                    are scoped to the selected provider when Vapi returned that mapping.
                   </div>
                 ) : null}
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -1339,26 +1382,76 @@ function SuggestionField({
   helperText?: string;
   onChange: (value: string) => void;
 }) {
-  const listId = useId();
+  const listboxId = useId();
+  const [isOpen, setIsOpen] = useState(false);
+  const hasSuggestions = suggestions.length > 0;
 
   return (
     <div className="space-y-1">
       <label className="text-sm font-medium text-muted-foreground">{label}</label>
-      <input
-        type="text"
-        list={suggestions.length ? listId : undefined}
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
-      />
-      {suggestions.length ? (
-        <>
-          <datalist id={listId}>
+      <div
+        className="relative"
+        role="combobox"
+        aria-expanded={isOpen && hasSuggestions}
+        aria-controls={hasSuggestions ? listboxId : undefined}
+        aria-haspopup="listbox"
+      >
+        <input
+          type="text"
+          value={value}
+          placeholder={placeholder}
+          autoComplete="off"
+          onBlur={() => window.setTimeout(() => setIsOpen(false), 120)}
+          onChange={(e) => {
+            onChange(e.target.value);
+            if (hasSuggestions) {
+              setIsOpen(true);
+            }
+          }}
+          onClick={() => setIsOpen(hasSuggestions)}
+          onFocus={() => setIsOpen(hasSuggestions)}
+          className="w-full rounded-xl border bg-background px-3 py-2 pr-9 text-sm"
+        />
+        {hasSuggestions ? (
+          <button
+            type="button"
+            aria-label={`Show ${label} options`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setIsOpen((current) => !current)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-accent"
+          >
+            <ChevronDown className="h-4 w-4" />
+          </button>
+        ) : null}
+        {isOpen && hasSuggestions ? (
+          <div
+            id={listboxId}
+            role="listbox"
+            className="absolute z-30 mt-1 max-h-52 w-full overflow-y-auto rounded-xl border bg-background p-1 shadow-lg"
+          >
             {suggestions.map((suggestion) => (
-              <option key={suggestion} value={suggestion} />
+              <button
+                key={suggestion}
+                type="button"
+                role="option"
+                aria-selected={suggestion === value}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  onChange(suggestion);
+                  setIsOpen(false);
+                }}
+                className={`block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent ${
+                  suggestion === value ? "bg-accent font-medium" : ""
+                }`}
+              >
+                {suggestion}
+              </button>
             ))}
-          </datalist>
+          </div>
+        ) : null}
+      </div>
+      {hasSuggestions ? (
+        <>
           <div className="flex flex-wrap gap-1.5 pt-1">
             {suggestions.slice(0, 8).map((suggestion) => (
               <button
@@ -1516,12 +1609,29 @@ function normalizeVapiMetadataFieldOptions(
   return {
     modelProviders: normalizeStringList(options?.modelProviders),
     modelNames: normalizeStringList(options?.modelNames),
+    modelNamesByProvider: normalizeStringMap(options?.modelNamesByProvider),
     voiceProviders: normalizeStringList(options?.voiceProviders),
     voiceIds: normalizeStringList(options?.voiceIds),
+    voiceIdsByProvider: normalizeStringMap(options?.voiceIdsByProvider),
     transcriberProviders: normalizeStringList(options?.transcriberProviders),
     transcriberModels: normalizeStringList(options?.transcriberModels),
+    transcriberModelsByProvider: normalizeStringMap(
+      options?.transcriberModelsByProvider
+    ),
     languages: normalizeStringList(options?.languages),
+    languagesByTranscriberProvider: normalizeStringMap(
+      options?.languagesByTranscriberProvider
+    ),
   };
+}
+
+function readScopedMetadataOptions(
+  scopedOptions: Record<string, string[]>,
+  scope: string,
+  fallback: string[]
+) {
+  const values = scopedOptions[scope];
+  return values?.length ? values : fallback;
 }
 
 function buildMetadataSuggestionValues(
@@ -1545,6 +1655,21 @@ function buildMetadataSuggestionValues(
 
 function normalizeStringList(values?: Array<string | null | undefined>) {
   return buildMetadataSuggestionValues(values || []);
+}
+
+function normalizeStringMap(values?: Record<string, string[]>) {
+  const normalized: Record<string, string[]> = {};
+
+  for (const [key, list] of Object.entries(values || {})) {
+    const normalizedKey = key.trim();
+    if (!normalizedKey) {
+      continue;
+    }
+
+    normalized[normalizedKey] = normalizeStringList(list);
+  }
+
+  return normalized;
 }
 
 function buildVapiPhoneNumberLabel(phoneNumber: VapiPhoneNumberOption) {

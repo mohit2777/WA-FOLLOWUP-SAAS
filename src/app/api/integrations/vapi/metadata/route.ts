@@ -38,11 +38,15 @@ function createEmptyFieldOptions(): VapiAssistantFieldOptions {
   return {
     modelProviders: [],
     modelNames: [],
+    modelNamesByProvider: {},
     voiceProviders: [],
     voiceIds: [],
+    voiceIdsByProvider: {},
     transcriberProviders: [],
     transcriberModels: [],
+    transcriberModelsByProvider: {},
     languages: [],
+    languagesByTranscriberProvider: {},
   };
 }
 
@@ -67,11 +71,35 @@ function mergeVapiAssistantFieldOptions(
     addUniqueOption(options.transcriberModels, assistant.transcriberModel);
     addUniqueOption(options.languages, assistant.language);
 
-    for (const [key, values] of Object.entries(assistant.fieldOptions)) {
-      for (const value of values) {
-        addUniqueOption(options[key as keyof VapiAssistantFieldOptions], value);
-      }
-    }
+    mergeStringList(options.modelProviders, assistant.fieldOptions.modelProviders);
+    mergeStringList(options.modelNames, assistant.fieldOptions.modelNames);
+    mergeStringMap(
+      options.modelNamesByProvider,
+      assistant.fieldOptions.modelNamesByProvider
+    );
+    mergeStringList(options.voiceProviders, assistant.fieldOptions.voiceProviders);
+    mergeStringList(options.voiceIds, assistant.fieldOptions.voiceIds);
+    mergeStringMap(
+      options.voiceIdsByProvider,
+      assistant.fieldOptions.voiceIdsByProvider
+    );
+    mergeStringList(
+      options.transcriberProviders,
+      assistant.fieldOptions.transcriberProviders
+    );
+    mergeStringList(
+      options.transcriberModels,
+      assistant.fieldOptions.transcriberModels
+    );
+    mergeStringMap(
+      options.transcriberModelsByProvider,
+      assistant.fieldOptions.transcriberModelsByProvider
+    );
+    mergeStringList(options.languages, assistant.fieldOptions.languages);
+    mergeStringMap(
+      options.languagesByTranscriberProvider,
+      assistant.fieldOptions.languagesByTranscriberProvider
+    );
   }
 
   return options;
@@ -84,6 +112,24 @@ function addUniqueOption(list: string[], value?: string | null) {
   }
 
   list.push(normalized);
+}
+
+function mergeStringList(target: string[], source?: string[]) {
+  for (const value of source || []) {
+    addUniqueOption(target, value);
+  }
+}
+
+function mergeStringMap(
+  target: Record<string, string[]>,
+  source?: Record<string, string[]>
+) {
+  for (const [key, values] of Object.entries(source || {})) {
+    if (!target[key]) {
+      target[key] = [];
+    }
+    mergeStringList(target[key], values);
+  }
 }
 
 async function loadVapiMetadata(input: {

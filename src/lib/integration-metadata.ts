@@ -67,11 +67,15 @@ export type VapiToolSummary = {
 export type VapiAssistantFieldOptions = {
   modelProviders: string[];
   modelNames: string[];
+  modelNamesByProvider: Record<string, string[]>;
   voiceProviders: string[];
   voiceIds: string[];
+  voiceIdsByProvider: Record<string, string[]>;
   transcriberProviders: string[];
   transcriberModels: string[];
+  transcriberModelsByProvider: Record<string, string[]>;
   languages: string[];
+  languagesByTranscriberProvider: Record<string, string[]>;
 };
 
 export type VapiAssistantMetadataSummary = {
@@ -736,32 +740,38 @@ function collectVapiAssistantFieldOptions(
     model,
     ...readFallbackConfigList(model, "models"),
   ]) {
-    addUniqueOption(options.modelProviders, readOptionalString(modelConfig.provider));
-    addUniqueOption(options.modelNames, readOptionalString(modelConfig.model));
+    const provider = readOptionalString(modelConfig.provider);
+    const modelName = readOptionalString(modelConfig.model);
+    addUniqueOption(options.modelProviders, provider);
+    addUniqueOption(options.modelNames, modelName);
+    addMappedOption(options.modelNamesByProvider, provider, modelName);
   }
 
   for (const voiceConfig of [
     voice,
     ...readFallbackConfigList(voice, "voices"),
   ]) {
-    addUniqueOption(options.voiceProviders, readOptionalString(voiceConfig.provider));
-    addUniqueOption(options.voiceIds, readOptionalString(voiceConfig.voiceId));
+    const provider = readOptionalString(voiceConfig.provider);
+    const voiceId = readOptionalString(voiceConfig.voiceId);
+    addUniqueOption(options.voiceProviders, provider);
+    addUniqueOption(options.voiceIds, voiceId);
+    addMappedOption(options.voiceIdsByProvider, provider, voiceId);
   }
 
   for (const transcriberConfig of [
     transcriber,
     ...readFallbackConfigList(transcriber, "transcribers"),
   ]) {
-    addUniqueOption(
-      options.transcriberProviders,
-      readOptionalString(transcriberConfig.provider)
-    );
-    addUniqueOption(
-      options.transcriberModels,
+    const provider = readOptionalString(transcriberConfig.provider);
+    const modelName =
       readOptionalString(transcriberConfig.model) ||
-        readOptionalString(transcriberConfig.speechModel)
-    );
-    addUniqueOption(options.languages, readOptionalString(transcriberConfig.language));
+      readOptionalString(transcriberConfig.speechModel);
+    const language = readOptionalString(transcriberConfig.language);
+    addUniqueOption(options.transcriberProviders, provider);
+    addUniqueOption(options.transcriberModels, modelName);
+    addUniqueOption(options.languages, language);
+    addMappedOption(options.transcriberModelsByProvider, provider, modelName);
+    addMappedOption(options.languagesByTranscriberProvider, provider, language);
   }
 
   return options;
@@ -771,11 +781,15 @@ function createEmptyVapiFieldOptions(): VapiAssistantFieldOptions {
   return {
     modelProviders: [],
     modelNames: [],
+    modelNamesByProvider: {},
     voiceProviders: [],
     voiceIds: [],
+    voiceIdsByProvider: {},
     transcriberProviders: [],
     transcriberModels: [],
+    transcriberModelsByProvider: {},
     languages: [],
+    languagesByTranscriberProvider: {},
   };
 }
 
@@ -799,6 +813,20 @@ function addUniqueOption(list: string[], value: string | null) {
   }
 
   list.push(value);
+}
+
+function addMappedOption(
+  map: Record<string, string[]>,
+  key: string | null,
+  value: string | null
+) {
+  if (!key || !value) {
+    return;
+  }
+
+  const list = map[key] || [];
+  addUniqueOption(list, value);
+  map[key] = list;
 }
 
 function readModelSystemPrompt(model: Record<string, unknown>) {
