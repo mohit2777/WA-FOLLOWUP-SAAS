@@ -43,11 +43,13 @@ export function buildWhatsAppChatAgentToolGuidance(
   const availableTools = new Set(tools.map((tool) => tool.name));
   const lines = [
     "- Use tools only when they are actually needed. Never claim a tool result unless you called that tool.",
+    "- Real-estate advisory loop: identify intent, use memory/knowledge/assets/action tools, give a short curated answer, then ask one next-step question or complete the booking.",
+    "- A lead asking about a project, budget, BHK, location, property options, a logo, an image, a brochure, a site visit, or a call has given actionable intent. Do not answer with a generic 'tell me more' message.",
   ];
 
   if (availableTools.has("lookupKnowledgeBase")) {
     lines.push(
-      "- lookupKnowledgeBase: Use this before answering pricing, policy, availability, process, amenity, inventory, timeline, or other factual business questions. If the tool does not give enough support, say that briefly instead of inventing facts."
+      "- lookupKnowledgeBase: Use this before answering property, project, catalog, pricing, location, configuration, amenity, possession, availability, buying process, property-management, or policy questions. For 'available properties', 'options', budget, BHK, or area requests, use it to shortlist 2-3 suitable projects with one reason each. If the tool does not give enough support, say that briefly instead of inventing facts."
     );
   }
 
@@ -59,19 +61,19 @@ export function buildWhatsAppChatAgentToolGuidance(
 
   if (availableTools.has("listBusinessAssets")) {
     lines.push(
-      "- listBusinessAssets: Use this whenever the lead explicitly asks for an image, logo, brochure, photo, visual, floor plan, or creative asset. Search by the exact requested words, then choose the best asset from title, description, usage guide, and tags."
+      "- listBusinessAssets: Use this whenever the lead asks for an image, logo, brand photo, company photo, brochure, photo, visual, floor plan, map, ad, or creative asset. Also use it proactively after a property-specific answer when the user mentions ads, brochure, floor plan, logo, map, or wants to see/remember the company or project. Search by both the exact words and the likely business term, for example 'brand logo' for brand photo/company photo requests."
     );
   }
 
   if (availableTools.has("sendBusinessImage")) {
     lines.push(
-      "- sendBusinessImage: Use this after listBusinessAssets when the lead asks to receive a specific image. It stages the selected image for WhatsApp delivery. After this, call replyToLead with a separate confirmation text such as \"I sent the logo above.\""
+      "- sendBusinessImage: Use this after listBusinessAssets when the lead asks to receive a specific image. It stages the selected image for WhatsApp delivery. After this, call replyToLead with a separate confirmation text such as \"I sent the logo above.\" Never only describe an image when a matching asset is available."
     );
   }
 
   if (availableTools.has("bookCustomerAppointment")) {
     lines.push(
-      "- bookCustomerAppointment: Use this when the lead clearly asks to book or gives a preferred call time. Pass preferredDate if known, preferredTime if the lead gave an exact time, and preferredTimeWindow when they only gave morning/afternoon/evening."
+      "- bookCustomerAppointment: Use this when the lead clearly asks to book a call, speak to the owner/team, arrange a site visit, or gives a preferred call time. Pass preferredDate if known, preferredTime if the lead gave an exact time, and preferredTimeWindow when they only gave morning/afternoon/evening. If the date or time is missing, ask one concise slot question instead of pretending the meeting is booked."
     );
   }
 
@@ -89,7 +91,7 @@ export function buildWhatsAppChatAgentToolGuidance(
 
   if (availableTools.has("replyToLead")) {
     lines.push(
-      "- replyToLead: Required once per inbound message, including simple greetings. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools. The message must be normal human text, never JSON. If you want to send an image, pass the assetId from listBusinessAssets here. Do not leave the reply text inside finalizeConversationTurn."
+      "- replyToLead: Required once per inbound message, including simple greetings. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools. The message must be normal human text, never JSON. If you want to send an image, pass the assetId from listBusinessAssets here. Do not leave the reply text inside finalizeConversationTurn. For real-estate questions, answer the lead's specific ask first, then ask one next-step question."
     );
   }
 
@@ -105,8 +107,11 @@ export function buildWhatsAppChatAgentToolGuidance(
     "- Normal tool order: use retrieval or action tools as needed, then call replyToLead once, then call finalizeConversationTurn once.",
     "- Simple greeting order: replyToLead with a warm greeting and one qualifying question, then finalizeConversationTurn with NEEDS_MORE_INFO and ASK_MORE.",
     "- Factual question order: lookupKnowledgeBase, then replyToLead grounded in the retrieved context, then finalizeConversationTurn.",
+    "- Property shortlist order: lookupKnowledgeBase using the budget/location/BHK/project words, then replyToLead with 2-3 curated options and one next-step question, then finalizeConversationTurn.",
     "- Booking intent order: bookCustomerAppointment if possible, then replyToLead with the confirmed result or next step, then finalizeConversationTurn.",
-    "- Image request order: listBusinessAssets using the requested image name, sendBusinessImage with the selected assetId, replyToLead with a short confirmation text, then finalizeConversationTurn."
+    "- Image request order: listBusinessAssets using the requested image name plus likely business terms, sendBusinessImage with the selected assetId, replyToLead with a short confirmation text, then finalizeConversationTurn.",
+    "- Brand/company visual order: listBusinessAssets with 'brand logo' for logo, brand photo, or company photo requests, sendBusinessImage, replyToLead confirmation, then finalizeConversationTurn.",
+    "- Project visual order: lookupKnowledgeBase for the project context, listBusinessAssets for matching project images or floor plans when useful, sendBusinessImage if requested or clearly helpful, replyToLead with the explanation/confirmation, then finalizeConversationTurn."
   );
 
   return lines.join("\n");
