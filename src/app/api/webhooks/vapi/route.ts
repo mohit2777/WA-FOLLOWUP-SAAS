@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 
 import {
   enqueueAutomationJob,
@@ -11,6 +12,62 @@ import { type VapiServerMessage } from "@/lib/vapi-events";
 
 function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
+}
+
+function isTranscriptMessage(message?: VapiServerMessage) {
+  return (
+    message?.type === "transcript" ||
+    Boolean(message?.type?.startsWith("transcript["))
+  );
+}
+
+function isFinalTranscriptMessage(message?: VapiServerMessage) {
+  const transcriptType =
+    typeof message?.transcriptType === "string"
+      ? message.transcriptType.toLowerCase()
+      : "";
+
+  return (
+    transcriptType === "final" ||
+    Boolean(message?.type?.includes('transcriptType="final"')) ||
+    Boolean(message?.type?.includes("transcriptType='final'"))
+  );
+}
+
+function buildExternalEventId(message: VapiServerMessage) {
+  const callId = message.call?.id || "missing-call";
+
+  if (isTranscriptMessage(message)) {
+    const transcriptFingerprint = crypto
+      .createHash("sha1")
+      .update(
+        [
+          message.transcriptType || "",
+          message.role || "",
+          message.timestamp || "",
+          message.transcript || "",
+        ].join("|")
+      )
+      .digest("hex");
+
+    return [
+      callId,
+      message.type,
+      transcriptFingerprint,
+    ]
+      .filter(Boolean)
+      .join(":");
+  }
+
+  return [
+    callId,
+    message.type,
+    message.status || "",
+    message.endedReason || "",
+    message.call?.endedAt || message.endedAt || "",
+  ]
+    .filter(Boolean)
+    .join(":");
 }
 
 export async function POST(req: NextRequest) {
@@ -36,15 +93,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ status: "ignored" });
   }
 
-  const externalEventId = [
-    message.call.id,
-    message.type,
-    message.status || "",
-    message.endedReason || "",
-    message.call.endedAt || "",
-  ]
-    .filter(Boolean)
-    .join(":");
+  if (isTranscriptMessage(message) && !isFinalTranscriptMessage(message)) {
+    timer.success({
+      ignored: true,
+      reason: "partial_transcript",
+      callId: message.call.id,
+    });
+    return NextResponse.json({ status: "ignored_partial_transcript" });
+  }
+
+  const externalEventId = buildExternalEventId(message);
   const workspaceId =
     typeof message.call.metadata?.workspaceId === "string"
       ? message.call.metadata.workspaceId

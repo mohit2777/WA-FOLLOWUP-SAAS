@@ -5,6 +5,7 @@ import { verifyVapiRequest } from "@/lib/vapi";
 import { prisma } from "@/lib/db";
 import {
   getVapiToolArgs,
+  getVapiContextValue,
   getVapiToolCalls,
   getVapiToolName,
   vapiToolError,
@@ -27,14 +28,71 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (body && body.message?.type !== "tool-calls") {
+    const workspaceId = getVapiContextValue(null, [], ["workspaceId"], body);
+    const leadId = getVapiContextValue(null, [], ["leadId"], body);
+    if (!workspaceId || !leadId) {
+      return NextResponse.json(
+        { error: "workspaceId or leadId missing from request body" },
+        { status: 400 }
+      );
+    }
+
+    const workspace = await prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { metadata: true },
+    });
+    const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+    if (!architecture.vapiVoice.allowBookingTool) {
+      return NextResponse.json(
+        { error: "Booking tool is disabled for this workspace." },
+        { status: 403 }
+      );
+    }
+
+    const bookingResult = await bookLeadUsingCalendar({
+      workspaceId,
+      leadId,
+      attendeeName:
+        typeof body.attendeeName === "string" ? body.attendeeName : undefined,
+      attendeeEmail:
+        typeof body.attendeeEmail === "string" ? body.attendeeEmail : undefined,
+      preferredDate:
+        typeof body.preferredDate === "string" ? body.preferredDate : undefined,
+      preferredTimeWindow:
+        typeof body.preferredTimeWindow === "string"
+          ? body.preferredTimeWindow
+          : undefined,
+      notes: typeof body.notes === "string" ? body.notes : undefined,
+      source: "VAPI",
+    });
+
+    return NextResponse.json({
+      success: bookingResult.success,
+      alreadyBooked: bookingResult.alreadyBooked || false,
+      booking: bookingResult.booking
+        ? {
+            id: bookingResult.booking.id,
+            startTime: bookingResult.booking.startTime,
+            endTime: bookingResult.booking.endTime,
+            meetingLink: bookingResult.booking.meetingLink,
+          }
+        : null,
+      message:
+        bookingResult.success && bookingResult.booking
+          ? `Booked for ${bookingResult.booking.startTime.toISOString()}${bookingResult.booking.meetingLink ? ` with link ${bookingResult.booking.meetingLink}` : ""}.`
+          : bookingResult.reason || "Booking could not be completed right now.",
+    });
+  }
+
   const message = body?.message;
   if (message?.type !== "tool-calls") {
     return NextResponse.json({ error: "Unsupported message type" }, { status: 400 });
   }
 
   const toolCalls = getVapiToolCalls(message);
-  const workspaceId = message.call?.metadata?.workspaceId;
-  const leadId = message.call?.metadata?.leadId;
+  const workspaceId = getVapiContextValue(message, toolCalls, ["workspaceId"], body);
+  const leadId = getVapiContextValue(message, toolCalls, ["leadId"], body);
   if (!workspaceId || !leadId) {
     return vapiToolErrorResponse(
       toolCalls,

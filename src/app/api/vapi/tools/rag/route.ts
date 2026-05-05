@@ -7,6 +7,7 @@ import { verifyVapiRequest } from "@/lib/vapi";
 import { prisma } from "@/lib/db";
 import {
   getVapiToolArgs,
+  getVapiContextValue,
   getVapiToolCalls,
   getVapiToolName,
   vapiToolError,
@@ -21,9 +22,50 @@ function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
 }
 
+function normalizeVapiMaxResults(value: unknown) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return 3;
+  }
+
+  return Math.max(1, Math.min(3, Math.round(numeric)));
+}
+
 export async function POST(req: NextRequest) {
   const expectedSecret = process.env.VAPI_SERVER_SECRET;
   const body = await req.json();
+  const isVapiAuthorized = verifyVapiRequest(getAuthHeader(req), expectedSecret);
+
+  if (body?.query && isVapiAuthorized && body?.workspaceId) {
+    const workspaceId = String(body.workspaceId);
+    const workspace = await prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { metadata: true },
+    });
+    const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+    if (!architecture.vapiVoice.allowKnowledgeBaseTool) {
+      return NextResponse.json(
+        { error: "Knowledge lookup tool is disabled for this workspace." },
+        { status: 403 }
+      );
+    }
+
+    const embeddingConfig = await resolveEmbeddingConfig(workspaceId);
+    const matches = await searchKnowledgeBaseDetailed(
+      workspaceId,
+      String(body.query),
+      embeddingConfig,
+      {
+        labels: Array.isArray(body.labelHints) ? body.labelHints : [],
+        topK: normalizeVapiMaxResults(body.maxResults),
+      }
+    );
+
+    return NextResponse.json({
+      matches,
+      context: formatKnowledgeMatches(matches),
+    });
+  }
 
   if (body?.query) {
     const user = await getCurrentUser();
@@ -53,7 +95,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  if (!verifyVapiRequest(getAuthHeader(req), expectedSecret)) {
+  if (!isVapiAuthorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -63,7 +105,7 @@ export async function POST(req: NextRequest) {
   }
 
   const toolCalls = getVapiToolCalls(message);
-  const workspaceId = message.call?.metadata?.workspaceId;
+  const workspaceId = getVapiContextValue(message, toolCalls, ["workspaceId"], body);
   if (!workspaceId) {
     return vapiToolErrorResponse(
       toolCalls,
@@ -113,7 +155,7 @@ export async function POST(req: NextRequest) {
     const labelHints = Array.isArray(args.labelHints)
       ? args.labelHints.map((value) => String(value))
       : [];
-    const maxResults = Number(args.maxResults) || 4;
+    const maxResults = normalizeVapiMaxResults(args.maxResults);
 
     try {
       const matches = query

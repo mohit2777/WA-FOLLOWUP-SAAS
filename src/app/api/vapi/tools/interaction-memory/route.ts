@@ -7,6 +7,7 @@ import {
 import { verifyVapiRequest } from "@/lib/vapi";
 import {
   getVapiToolArgs,
+  getVapiContextValue,
   getVapiToolCalls,
   getVapiToolName,
   vapiToolError,
@@ -19,12 +20,60 @@ function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
 }
 
+const VAPI_MEMORY_FETCH_LIMITS = {
+  recentMessageLimit: 28,
+  oldestMessageLimit: 4,
+  outboundLimit: 6,
+  callLimit: 3,
+  bookingLimit: 3,
+  timelineLimit: 6,
+};
+
+const VAPI_MEMORY_FORMAT_LIMITS = {
+  recentMessageLimit: 10,
+  oldestMessageLimit: 4,
+};
+
 export async function POST(req: NextRequest) {
   const expectedSecret = process.env.VAPI_SERVER_SECRET;
   const body = await req.json();
 
   if (!verifyVapiRequest(getAuthHeader(req), expectedSecret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (body && body.message?.type !== "tool-calls") {
+    const workspaceId = getVapiContextValue(null, [], ["workspaceId"], body);
+    const leadId = getVapiContextValue(null, [], ["leadId"], body);
+    if (!workspaceId || !leadId) {
+      return NextResponse.json(
+        { error: "workspaceId or leadId missing from request body" },
+        { status: 400 }
+      );
+    }
+
+    const query =
+      typeof body.query === "string" && body.query.trim()
+        ? body.query.trim()
+        : "Retrieve prior interaction memory for this lead.";
+    const memory = await getLeadInteractionMemory({
+      workspaceId,
+      leadId,
+      ...VAPI_MEMORY_FETCH_LIMITS,
+    });
+
+    return NextResponse.json({
+      query,
+      context: formatLeadInteractionMemoryForPrompt(
+        memory,
+        VAPI_MEMORY_FORMAT_LIMITS
+      ),
+      totals: memory.totals,
+      lastAssistantAction: memory.lastAssistantAction,
+      durableMemory: memory.durableMemory,
+      latestCall: memory.callLogs[0] || null,
+      latestBooking: memory.bookings[0] || null,
+    });
   }
 
   const message = body?.message;
@@ -35,9 +84,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const workspaceId = message.call?.metadata?.workspaceId;
-  const leadId = message.call?.metadata?.leadId;
   const toolCalls = getVapiToolCalls(message);
+  const workspaceId = getVapiContextValue(message, toolCalls, ["workspaceId"]);
+  const leadId = getVapiContextValue(message, toolCalls, ["leadId"]);
   if (!workspaceId || !leadId) {
     return vapiToolErrorResponse(
       toolCalls,
@@ -63,12 +112,7 @@ export async function POST(req: NextRequest) {
       const memory = await getLeadInteractionMemory({
         workspaceId,
         leadId,
-        recentMessageLimit: 60,
-        oldestMessageLimit: 12,
-        outboundLimit: 15,
-        callLimit: 8,
-        bookingLimit: 8,
-        timelineLimit: 15,
+        ...VAPI_MEMORY_FETCH_LIMITS,
       });
 
       results.push(
@@ -76,10 +120,10 @@ export async function POST(req: NextRequest) {
           toolCall,
           {
             query,
-            context: formatLeadInteractionMemoryForPrompt(memory, {
-              recentMessageLimit: 20,
-              oldestMessageLimit: 8,
-            }),
+            context: formatLeadInteractionMemoryForPrompt(
+              memory,
+              VAPI_MEMORY_FORMAT_LIMITS
+            ),
             totals: memory.totals,
             lastAssistantAction: memory.lastAssistantAction,
             durableMemory: memory.durableMemory,

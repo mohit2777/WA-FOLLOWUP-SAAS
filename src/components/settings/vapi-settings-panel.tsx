@@ -18,14 +18,8 @@ import {
 import { PromptEditorField } from "@/components/settings/prompt-editor-field";
 import { readJsonResponse } from "@/lib/http";
 import {
-  VAPI_LANGUAGE_OPTIONS,
-  VAPI_MODEL_OPTIONS_BY_PROVIDER,
-  VAPI_MODEL_PROVIDER_OPTIONS,
   VAPI_PROMPT_VARIABLE_GROUPS,
-  VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER,
-  VAPI_TRANSCRIBER_PROVIDER_OPTIONS,
-  VAPI_VOICE_ID_SUGGESTIONS_BY_PROVIDER,
-  VAPI_VOICE_PROVIDER_OPTIONS,
+  type PromptVariableGroup,
   type SelectOption,
 } from "@/lib/prompt-config";
 
@@ -70,6 +64,35 @@ type VapiToolOption = {
   serverUrl?: string;
 };
 
+type VapiAssistantMetadata = {
+  id: string;
+  name?: string;
+  modelProvider?: string;
+  modelName?: string;
+  voiceProvider?: string;
+  voiceId?: string;
+  transcriberProvider?: string;
+  transcriberModel?: string;
+  language?: string;
+  firstMessage?: string;
+  voicemailMessage?: string;
+  endCallMessage?: string;
+  systemPrompt?: string;
+  metadataKeys?: string[];
+  promptPlaceholders?: string[];
+  fieldOptions?: VapiMetadataFieldOptions;
+};
+
+type VapiMetadataFieldOptions = {
+  modelProviders: string[];
+  modelNames: string[];
+  voiceProviders: string[];
+  voiceIds: string[];
+  transcriberProviders: string[];
+  transcriberModels: string[];
+  languages: string[];
+};
+
 type VapiVoiceToolSettings = {
   enabled: boolean;
   allowKnowledgeBaseTool: boolean;
@@ -88,6 +111,28 @@ type SettingsResponse = {
   architecture?: {
     vapiVoice?: Partial<VapiVoiceToolSettings>;
   } | null;
+};
+
+type VapiMetadataResponse = {
+  phoneNumbers?: VapiPhoneNumberOption[];
+  tools?: VapiToolOption[];
+  assistants?: VapiAssistantMetadata[];
+  assistant?: VapiAssistantMetadata | null;
+  assistantError?: string | null;
+  currentPhoneNumberId?: string | null;
+  currentAssistantId?: string | null;
+  fieldOptions?: Partial<VapiMetadataFieldOptions>;
+  promptVariableGroups?: PromptVariableGroup[];
+};
+
+const emptyVapiMetadataFieldOptions: VapiMetadataFieldOptions = {
+  modelProviders: [],
+  modelNames: [],
+  voiceProviders: [],
+  voiceIds: [],
+  transcriberProviders: [],
+  transcriberModels: [],
+  languages: [],
 };
 
 const defaultToolSettings: VapiVoiceToolSettings = {
@@ -140,6 +185,16 @@ export function VapiSettingsPanel() {
     VapiPhoneNumberOption[]
   >([]);
   const [providerTools, setProviderTools] = useState<VapiToolOption[]>([]);
+  const [providerAssistants, setProviderAssistants] = useState<
+    VapiAssistantMetadata[]
+  >([]);
+  const [providerFieldOptions, setProviderFieldOptions] =
+    useState<VapiMetadataFieldOptions>(emptyVapiMetadataFieldOptions);
+  const [providerAssistant, setProviderAssistant] =
+    useState<VapiAssistantMetadata | null>(null);
+  const [assistantLoadError, setAssistantLoadError] = useState("");
+  const [promptVariableGroups, setPromptVariableGroups] =
+    useState<PromptVariableGroup[]>(VAPI_PROMPT_VARIABLE_GROUPS);
   const [leadId, setLeadId] = useState("");
   const [calling, setCalling] = useState(false);
   const [browserStatus, setBrowserStatus] = useState("Idle");
@@ -374,63 +429,65 @@ export function VapiSettingsPanel() {
   const webhookUrl = useMemo(() => `${origin}/api/webhooks/vapi`, [origin]);
   const modelProviderSuggestions = useMemo(
     () =>
-      buildSuggestionValues(
-        VAPI_MODEL_PROVIDER_OPTIONS.map((option) => option.value),
-        [form.modelProvider]
+      buildMetadataSuggestionValues(
+        providerFieldOptions.modelProviders,
+        [providerAssistant?.modelProvider],
       ),
-    [form.modelProvider]
+    [providerAssistant?.modelProvider, providerFieldOptions.modelProviders]
   );
   const modelSuggestions = useMemo(
     () =>
-      buildSuggestionValues(
-        (VAPI_MODEL_OPTIONS_BY_PROVIDER[form.modelProvider] || []).map(
-          (option) => option.value
-        ),
-        [form.modelName]
+      buildMetadataSuggestionValues(
+        providerFieldOptions.modelNames,
+        [providerAssistant?.modelName],
       ),
-    [form.modelName, form.modelProvider]
+    [providerAssistant?.modelName, providerFieldOptions.modelNames]
   );
   const voiceProviderSuggestions = useMemo(
     () =>
-      buildSuggestionValues(
-        VAPI_VOICE_PROVIDER_OPTIONS.map((option) => option.value),
-        [form.voiceProvider]
+      buildMetadataSuggestionValues(
+        providerFieldOptions.voiceProviders,
+        [providerAssistant?.voiceProvider],
       ),
-    [form.voiceProvider]
+    [providerAssistant?.voiceProvider, providerFieldOptions.voiceProviders]
   );
   const voiceIdSuggestions = useMemo(
     () =>
-      buildSuggestionValues(
-        VAPI_VOICE_ID_SUGGESTIONS_BY_PROVIDER[form.voiceProvider] || [],
-        [form.voiceId]
+      buildMetadataSuggestionValues(
+        providerFieldOptions.voiceIds,
+        [providerAssistant?.voiceId],
       ),
-    [form.voiceId, form.voiceProvider]
+    [providerAssistant?.voiceId, providerFieldOptions.voiceIds]
   );
   const transcriberProviderSuggestions = useMemo(
     () =>
-      buildSuggestionValues(
-        VAPI_TRANSCRIBER_PROVIDER_OPTIONS.map((option) => option.value),
-        [form.transcriberProvider]
+      buildMetadataSuggestionValues(
+        providerFieldOptions.transcriberProviders,
+        [providerAssistant?.transcriberProvider],
       ),
-    [form.transcriberProvider]
+    [
+      providerAssistant?.transcriberProvider,
+      providerFieldOptions.transcriberProviders,
+    ]
   );
   const transcriberModelSuggestions = useMemo(
     () =>
-      buildSuggestionValues(
-        (
-          VAPI_TRANSCRIBER_MODEL_OPTIONS_BY_PROVIDER[form.transcriberProvider] || []
-        ).map((option) => option.value),
-        [form.transcriberModel]
+      buildMetadataSuggestionValues(
+        providerFieldOptions.transcriberModels,
+        [providerAssistant?.transcriberModel],
       ),
-    [form.transcriberModel, form.transcriberProvider]
+    [
+      providerAssistant?.transcriberModel,
+      providerFieldOptions.transcriberModels,
+    ]
   );
   const languageSuggestions = useMemo(
     () =>
-      buildSuggestionValues(
-        VAPI_LANGUAGE_OPTIONS.map((option) => option.value),
-        [form.language]
+      buildMetadataSuggestionValues(
+        providerFieldOptions.languages,
+        [providerAssistant?.language],
       ),
-    [form.language]
+    [providerAssistant?.language, providerFieldOptions.languages]
   );
   const providerPhoneNumberOptions = useMemo(
     () =>
@@ -458,18 +515,25 @@ export function VapiSettingsPanel() {
     async ({ silent = false }: { silent?: boolean } = {}) => {
       setProviderLoading(true);
       setProviderError("");
+      setAssistantLoadError("");
       try {
-        const shouldUseDraftApiKey = Boolean(form.apiKey.trim());
+        const shouldPostMetadataRequest = Boolean(
+          form.apiKey.trim() || form.assistantId.trim() || form.phoneNumberId.trim()
+        );
         const response = await fetch("/api/integrations/vapi/metadata", {
-          method: shouldUseDraftApiKey ? "POST" : "GET",
-          headers: shouldUseDraftApiKey
+          method: shouldPostMetadataRequest ? "POST" : "GET",
+          headers: shouldPostMetadataRequest
             ? { "Content-Type": "application/json" }
             : undefined,
-          body: shouldUseDraftApiKey
-            ? JSON.stringify({ apiKey: form.apiKey })
+          body: shouldPostMetadataRequest
+            ? JSON.stringify({
+                apiKey: form.apiKey,
+                assistantId: form.assistantId,
+                phoneNumberId: form.phoneNumberId,
+              })
             : undefined,
         });
-        const result = await readJsonResponse<any>(
+        const result = await readJsonResponse<VapiMetadataResponse>(
           response,
           "Failed to load Vapi metadata"
         );
@@ -480,15 +544,37 @@ export function VapiSettingsPanel() {
         const nextTools = Array.isArray(result.tools)
           ? (result.tools as VapiToolOption[])
           : [];
+        const nextAssistants = Array.isArray(result.assistants)
+          ? (result.assistants as VapiAssistantMetadata[])
+          : [];
+        const nextAssistant = result.assistant || null;
         setProviderPhoneNumbers(nextPhoneNumbers);
         setProviderTools(nextTools);
+        setProviderAssistants(nextAssistants);
+        setProviderFieldOptions(normalizeVapiMetadataFieldOptions(result.fieldOptions));
+        setProviderAssistant(nextAssistant);
+        setAssistantLoadError(result.assistantError || "");
+        if (Array.isArray(result.promptVariableGroups)) {
+          setPromptVariableGroups(result.promptVariableGroups);
+        }
         setForm((current) => ({
-          ...current,
-          phoneNumberId:
-            current.phoneNumberId || result.currentPhoneNumberId || "",
-          assistantId: current.assistantId || result.currentAssistantId || "",
+          ...applyAssistantMetadata(current, nextAssistant, {
+            overwrite: !silent,
+            fallbackAssistantId:
+              result.currentAssistantId ||
+              findAssistantIdForPhoneNumber(
+                nextPhoneNumbers,
+                current.phoneNumberId || result.currentPhoneNumberId || ""
+              ),
+          }),
+          phoneNumberId: current.phoneNumberId || result.currentPhoneNumberId || "",
         }));
         setProviderLoadedOnce(true);
+        if (result.assistantError && !silent) {
+          toast.warning(result.assistantError);
+        } else if (nextAssistant && !silent) {
+          toast.success("Loaded Vapi assistant metadata");
+        }
       } catch (error) {
         const message =
           error instanceof Error ? error.message : "Failed to load Vapi metadata";
@@ -501,7 +587,7 @@ export function VapiSettingsPanel() {
         setProviderLoading(false);
       }
     },
-    [form.apiKey]
+    [form.apiKey, form.assistantId, form.phoneNumberId]
   );
 
   useEffect(() => {
@@ -637,9 +723,18 @@ export function VapiSettingsPanel() {
                   label="Phone Number"
                   value={form.phoneNumberId}
                   options={providerPhoneNumberOptions}
-                  onChange={(value) =>
-                    setForm((current) => ({ ...current, phoneNumberId: value }))
-                  }
+                  onChange={(value) => {
+                    const linkedAssistantId = findAssistantIdForPhoneNumber(
+                      providerPhoneNumbers,
+                      value
+                    );
+                    setForm((current) => ({
+                      ...current,
+                      phoneNumberId: value,
+                      assistantId:
+                        current.assistantId || linkedAssistantId || "",
+                    }));
+                  }}
                 />
               )}
               <Field
@@ -667,6 +762,9 @@ export function VapiSettingsPanel() {
             {providerError ? (
               <p className="text-sm text-destructive">{providerError}</p>
             ) : null}
+            {assistantLoadError ? (
+              <p className="text-sm text-amber-600">{assistantLoadError}</p>
+            ) : null}
 
             {!isManagedInVapi && selectedProviderPhoneNumber ? (
               <div className="rounded-xl bg-accent/60 p-4 text-sm">
@@ -683,6 +781,50 @@ export function VapiSettingsPanel() {
                   Linked assistant:{" "}
                   {selectedProviderPhoneNumber.assistantId || "Not assigned yet"}
                 </p>
+              </div>
+            ) : null}
+
+            {providerAssistant ? (
+              <div className="rounded-xl border border-dashed p-4 text-sm">
+                <p className="font-medium">
+                  Loaded assistant: {providerAssistant.name || providerAssistant.id}
+                </p>
+                <div className="mt-2 grid gap-2 text-muted-foreground sm:grid-cols-2">
+                  <p>
+                    Model:{" "}
+                    {joinProviderValue(
+                      providerAssistant.modelProvider,
+                      providerAssistant.modelName
+                    )}
+                  </p>
+                  <p>
+                    Voice:{" "}
+                    {joinProviderValue(
+                      providerAssistant.voiceProvider,
+                      providerAssistant.voiceId
+                    )}
+                  </p>
+                  <p>
+                    Transcriber:{" "}
+                    {joinProviderValue(
+                      providerAssistant.transcriberProvider,
+                      providerAssistant.transcriberModel
+                    )}
+                  </p>
+                  <p>Language: {providerAssistant.language || "Not set"}</p>
+                </div>
+                {providerAssistant.promptPlaceholders?.length ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Prompt placeholders found:{" "}
+                    {providerAssistant.promptPlaceholders.join(", ")}
+                  </p>
+                ) : null}
+                {providerAssistant.metadataKeys?.length ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Assistant metadata keys:{" "}
+                    {providerAssistant.metadataKeys.join(", ")}
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </section>
@@ -799,13 +941,21 @@ export function VapiSettingsPanel() {
           {!isManagedInVapi ? (
             <>
               <section className="space-y-3 rounded-2xl border p-4">
+                {providerLoadedOnce ? (
+                  <div className="rounded-xl border bg-accent/40 px-3 py-2 text-xs text-muted-foreground">
+                    Vapi metadata loaded from {providerAssistants.length} assistant
+                    {providerAssistants.length === 1 ? "" : "s"}. Use the chips
+                    below each field to apply an exact value returned by Vapi.
+                  </div>
+                ) : null}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <SuggestionField
                     label="Model Provider"
                     value={form.modelProvider}
                     placeholder="openai"
                     suggestions={modelProviderSuggestions}
-                    helperText="Not restricted. Paste the exact provider key Vapi accepts if it is newer than the fallback suggestions."
+                    metadataLoaded={providerLoadedOnce}
+                    helperText="Loaded from the saved Vapi assistant when available."
                     onChange={(value) =>
                       setForm((current) => ({
                         ...current,
@@ -818,7 +968,8 @@ export function VapiSettingsPanel() {
                     value={form.modelName}
                     placeholder="gpt-4o"
                     suggestions={modelSuggestions}
-                    helperText="This field is freeform so new or legacy model IDs can be used immediately."
+                    metadataLoaded={providerLoadedOnce}
+                    helperText="Paste the exact Vapi assistant model ID when creating a new assistant."
                     onChange={(value) =>
                       setForm((current) => ({ ...current, modelName: value }))
                     }
@@ -828,7 +979,8 @@ export function VapiSettingsPanel() {
                     value={form.voiceProvider}
                     placeholder="vapi"
                     suggestions={voiceProviderSuggestions}
-                    helperText="Use any provider name Vapi supports after you validate that provider inside Vapi."
+                    metadataLoaded={providerLoadedOnce}
+                    helperText="Loaded from the saved Vapi assistant when available."
                     onChange={(value) =>
                       setForm((current) => ({ ...current, voiceProvider: value }))
                     }
@@ -838,7 +990,8 @@ export function VapiSettingsPanel() {
                     value={form.voiceId}
                     placeholder="Elliot"
                     suggestions={voiceIdSuggestions}
-                    helperText="For non-Vapi voice providers, paste the exact voice ID from that provider or from the Vapi dashboard."
+                    metadataLoaded={providerLoadedOnce}
+                    helperText="Paste the exact voice ID from Vapi or your connected voice provider."
                     onChange={(value) =>
                       setForm((current) => ({ ...current, voiceId: value }))
                     }
@@ -848,7 +1001,8 @@ export function VapiSettingsPanel() {
                     value={form.transcriberProvider}
                     placeholder="deepgram"
                     suggestions={transcriberProviderSuggestions}
-                    helperText="The field accepts exact provider IDs even when the Vapi UI changes before this app does."
+                    metadataLoaded={providerLoadedOnce}
+                    helperText="Loaded from the saved Vapi assistant when available."
                     onChange={(value) =>
                       setForm((current) => ({
                         ...current,
@@ -861,6 +1015,7 @@ export function VapiSettingsPanel() {
                     value={form.transcriberModel}
                     placeholder="nova-3"
                     suggestions={transcriberModelSuggestions}
+                    metadataLoaded={providerLoadedOnce}
                     onChange={(value) =>
                       setForm((current) => ({
                         ...current,
@@ -873,7 +1028,8 @@ export function VapiSettingsPanel() {
                     value={form.language}
                     placeholder="en"
                     suggestions={languageSuggestions}
-                    helperText="Enter the exact locale or multilingual code your transcriber/provider expects."
+                    metadataLoaded={providerLoadedOnce}
+                    helperText="Loaded from the saved Vapi transcriber when available."
                     onChange={(value) =>
                       setForm((current) => ({ ...current, language: value }))
                     }
@@ -887,7 +1043,7 @@ export function VapiSettingsPanel() {
                   value={form.firstMessage}
                   placeholder="The opening line for outbound calls."
                   rows={3}
-                  variableGroups={VAPI_PROMPT_VARIABLE_GROUPS}
+                  variableGroups={promptVariableGroups}
                   helperText="Vapi resolves these with Liquid-style {{variable}} placeholders at call start. The app sends the values automatically in assistantOverrides.variableValues."
                   onChange={(value) =>
                     setForm((current) => ({ ...current, firstMessage: value }))
@@ -898,7 +1054,7 @@ export function VapiSettingsPanel() {
                   value={form.voicemailMessage}
                   placeholder="What to say if voicemail is detected."
                   rows={3}
-                  variableGroups={VAPI_PROMPT_VARIABLE_GROUPS}
+                  variableGroups={promptVariableGroups}
                   onChange={(value) =>
                     setForm((current) => ({ ...current, voicemailMessage: value }))
                   }
@@ -908,7 +1064,7 @@ export function VapiSettingsPanel() {
                   value={form.endCallMessage}
                   placeholder="Optional closing line."
                   rows={2}
-                  variableGroups={VAPI_PROMPT_VARIABLE_GROUPS}
+                  variableGroups={promptVariableGroups}
                   onChange={(value) =>
                     setForm((current) => ({ ...current, endCallMessage: value }))
                   }
@@ -918,7 +1074,7 @@ export function VapiSettingsPanel() {
                   value={form.systemPrompt}
                   placeholder="Defines how this client's Vapi voice agent should behave."
                   rows={6}
-                  variableGroups={VAPI_PROMPT_VARIABLE_GROUPS}
+                  variableGroups={promptVariableGroups}
                   helperText="Research note: Vapi supports {{variable}} placeholders and {{now}} by default. The actual values are passed at call time from this app."
                   onChange={(value) =>
                     setForm((current) => ({ ...current, systemPrompt: value }))
@@ -1171,6 +1327,7 @@ function SuggestionField({
   value,
   placeholder,
   suggestions,
+  metadataLoaded,
   helperText,
   onChange,
 }: {
@@ -1178,6 +1335,7 @@ function SuggestionField({
   value: string;
   placeholder?: string;
   suggestions: string[];
+  metadataLoaded?: boolean;
   helperText?: string;
   onChange: (value: string) => void;
 }) {
@@ -1195,11 +1353,29 @@ function SuggestionField({
         className="w-full rounded-xl border bg-background px-3 py-2 text-sm"
       />
       {suggestions.length ? (
-        <datalist id={listId}>
-          {suggestions.map((suggestion) => (
-            <option key={suggestion} value={suggestion} />
-          ))}
-        </datalist>
+        <>
+          <datalist id={listId}>
+            {suggestions.map((suggestion) => (
+              <option key={suggestion} value={suggestion} />
+            ))}
+          </datalist>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {suggestions.slice(0, 8).map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => onChange(suggestion)}
+                className="rounded-full border bg-accent/50 px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-accent"
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : metadataLoaded ? (
+        <p className="text-xs text-amber-600">
+          No Vapi metadata value was returned for this field.
+        </p>
       ) : null}
       {helperText ? (
         <p className="text-xs text-muted-foreground">{helperText}</p>
@@ -1278,10 +1454,83 @@ function mergeCurrentOption(options: SelectOption[], value: string) {
   return [{ value, label: `${value} (Current)` }, ...options];
 }
 
-function buildSuggestionValues(primary: string[], currentValues: string[] = []) {
+function findAssistantIdForPhoneNumber(
+  phoneNumbers: VapiPhoneNumberOption[],
+  phoneNumberId: string
+) {
+  return (
+    phoneNumbers.find((phoneNumber) => phoneNumber.id === phoneNumberId)
+      ?.assistantId || null
+  );
+}
+
+function applyAssistantMetadata(
+  current: VapiFormState,
+  assistant: VapiAssistantMetadata | null,
+  options: { overwrite: boolean; fallbackAssistantId?: string | null }
+) {
+  const next: VapiFormState = {
+    ...current,
+    assistantId: current.assistantId || options.fallbackAssistantId || "",
+  };
+
+  if (!assistant) {
+    return next;
+  }
+
+  next.assistantId = assistant.id || next.assistantId;
+
+  if (!options.overwrite) {
+    return next;
+  }
+
+  return {
+    ...next,
+    assistantName: assistant.name || next.assistantName,
+    modelProvider: assistant.modelProvider || next.modelProvider,
+    modelName: assistant.modelName || next.modelName,
+    voiceProvider: assistant.voiceProvider || next.voiceProvider,
+    voiceId: assistant.voiceId || next.voiceId,
+    transcriberProvider:
+      assistant.transcriberProvider || next.transcriberProvider,
+    transcriberModel: assistant.transcriberModel || next.transcriberModel,
+    language: assistant.language || next.language,
+    firstMessage: assistant.firstMessage || next.firstMessage,
+    voicemailMessage: assistant.voicemailMessage || next.voicemailMessage,
+    endCallMessage: assistant.endCallMessage || next.endCallMessage,
+    systemPrompt: assistant.systemPrompt || next.systemPrompt,
+  };
+}
+
+function joinProviderValue(provider?: string, value?: string) {
+  if (provider && value) {
+    return `${provider} / ${value}`;
+  }
+
+  return provider || value || "Not set";
+}
+
+function normalizeVapiMetadataFieldOptions(
+  options?: Partial<VapiMetadataFieldOptions>
+): VapiMetadataFieldOptions {
+  return {
+    modelProviders: normalizeStringList(options?.modelProviders),
+    modelNames: normalizeStringList(options?.modelNames),
+    voiceProviders: normalizeStringList(options?.voiceProviders),
+    voiceIds: normalizeStringList(options?.voiceIds),
+    transcriberProviders: normalizeStringList(options?.transcriberProviders),
+    transcriberModels: normalizeStringList(options?.transcriberModels),
+    languages: normalizeStringList(options?.languages),
+  };
+}
+
+function buildMetadataSuggestionValues(
+  ...sources: Array<Array<string | null | undefined>>
+) {
   const seen = new Set<string>();
-  const values = [...currentValues, ...primary]
-    .map((value) => value.trim())
+  const values = sources
+    .flat()
+    .map((value) => (typeof value === "string" ? value.trim() : ""))
     .filter(Boolean)
     .filter((value) => {
       if (seen.has(value)) {
@@ -1292,6 +1541,10 @@ function buildSuggestionValues(primary: string[], currentValues: string[] = []) 
     });
 
   return values;
+}
+
+function normalizeStringList(values?: Array<string | null | undefined>) {
+  return buildMetadataSuggestionValues(values || []);
 }
 
 function buildVapiPhoneNumberLabel(phoneNumber: VapiPhoneNumberOption) {

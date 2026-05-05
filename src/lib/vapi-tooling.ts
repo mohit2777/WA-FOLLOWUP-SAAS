@@ -12,7 +12,7 @@ export type VapiToolCall = {
   };
 };
 
-const MAX_TOOL_RESULT_CHARS = 7000;
+const MAX_TOOL_RESULT_CHARS = 3500;
 
 export function getVapiToolCalls(message: unknown): VapiToolCall[] {
   const record = asRecord(message);
@@ -42,6 +42,40 @@ export function getVapiToolArgs(toolCall: VapiToolCall) {
   }
 
   return asRecord(value) || {};
+}
+
+export function getVapiCallMetadata(message: unknown) {
+  const record = asRecord(message);
+  const call = asRecord(record?.call);
+  return asRecord(call?.metadata) || {};
+}
+
+export function getVapiContextValue(
+  message: unknown,
+  toolCalls: VapiToolCall[],
+  keys: string[],
+  directBody?: unknown
+) {
+  const metadata = getVapiCallMetadata(message);
+  const metadataValue = findStringValue(metadata, keys);
+  if (metadataValue) {
+    return metadataValue;
+  }
+
+  for (const toolCall of toolCalls) {
+    const args = getVapiToolArgs(toolCall);
+    const argValue = findStringValue(args, keys);
+    if (argValue) {
+      return argValue;
+    }
+  }
+
+  const directBodyValue = findStringValue(asRecord(directBody) || {}, keys);
+  if (directBodyValue) {
+    return directBodyValue;
+  }
+
+  return null;
 }
 
 export function vapiToolResult(
@@ -133,4 +167,15 @@ function asRecord(value: unknown) {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
+}
+
+function findStringValue(record: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+  }
+
+  return null;
 }

@@ -10,6 +10,16 @@ export type VapiServerMessage = {
   type: string;
   status?: string;
   endedReason?: string;
+  transcript?: string;
+  transcriptType?: string;
+  role?: string;
+  timestamp?: string | number;
+  startedAt?: string;
+  endedAt?: string;
+  recordingUrl?: string;
+  stereoRecordingUrl?: string;
+  durationSeconds?: number;
+  durationMs?: number;
   analysis?: {
     summary?: string;
     structuredData?: Record<string, unknown>;
@@ -19,12 +29,14 @@ export type VapiServerMessage = {
     id?: string;
     startedAt?: string;
     endedAt?: string;
+    durationSeconds?: number;
+    durationMs?: number;
     metadata?: Record<string, string>;
   };
   artifact?: {
-    transcript?: string;
-    messages?: Array<{ role: string; message: string }>;
-    recording?: Record<string, unknown>;
+    transcript?: unknown;
+    messages?: unknown;
+    recording?: unknown;
   };
 };
 
@@ -66,6 +78,39 @@ export async function processVapiServerMessage(message: VapiServerMessage) {
     workspaceId: callLog.lead.workspaceId,
     messageType: message.type,
   });
+  const callLogMetadata = asRecord(callLog.metadata) || {};
+
+  if (isTranscriptMessage(message)) {
+    const transcriptFragment = resolveTranscriptEventLine(message);
+    if (!transcriptFragment) {
+      callLogger.debug("processVapiServerMessage.transcriptIgnored", {
+        reason: "empty_transcript",
+      });
+      timer.success({ status: "ok", transcriptIgnored: true });
+      return { status: "ok" as const };
+    }
+
+    await prisma.callLog.update({
+      where: { id: callLog.id },
+      data: {
+        transcript: appendTranscriptFragment(
+          callLog.transcript,
+          transcriptFragment
+        ),
+        metadata: {
+          ...callLogMetadata,
+          latestTranscriptAt: new Date().toISOString(),
+          latestTranscriptRole: message.role || null,
+        },
+      },
+    });
+    callLogger.debug("processVapiServerMessage.transcriptStored", {
+      transcriptType: message.transcriptType || null,
+      role: message.role || null,
+    });
+    timer.success({ status: "ok", transcriptStored: true });
+    return { status: "ok" as const };
+  }
 
   switch (message.type) {
     case "status-update":
@@ -74,7 +119,7 @@ export async function processVapiServerMessage(message: VapiServerMessage) {
         data: {
           status: mapVapiStatus(message.status),
           metadata: {
-            ...(callLog.metadata as Record<string, unknown> | null),
+            ...callLogMetadata,
             latestVapiStatus: message.status,
           },
         },
@@ -86,17 +131,25 @@ export async function processVapiServerMessage(message: VapiServerMessage) {
       break;
 
     case "end-of-call-report":
+      const transcript = resolveMessageTranscript(message);
+      const recordingUrl = resolveMessageRecordingUrl(message);
+      const persistedRecordingUrl =
+        recordingUrl || readString(callLogMetadata, "recordingUrl");
+      const endedAt = resolveEndedAt(message) || new Date();
+      const duration = resolveCallDurationSeconds(message);
       const completedCallLog = await prisma.callLog.update({
         where: { id: callLog.id },
         data: {
           status: mapEndedReasonToStatus(message.endedReason),
-          transcript: message.artifact?.transcript || undefined,
-          recordingUrl: resolveRecordingUrl(message.artifact?.recording),
-          endedAt: message.call.endedAt ? new Date(message.call.endedAt) : new Date(),
+          transcript: transcript || undefined,
+          recordingUrl: persistedRecordingUrl || undefined,
+          duration: duration ?? undefined,
+          endedAt,
           metadata: {
-            ...(callLog.metadata as Record<string, unknown> | null),
+            ...callLogMetadata,
             endedReason: message.endedReason || null,
-            artifactMessages: message.artifact?.messages || [],
+            artifactMessages: resolveArtifactMessages(message),
+            recordingUrl: persistedRecordingUrl,
           },
         },
       });
@@ -167,13 +220,28 @@ async function enrichVapiAnalysis(
       ? {
           analysis: message.analysis,
           artifact: {
-            transcript: message.artifact?.transcript,
-            recording: message.artifact?.recording,
+            transcript: message.artifact?.transcript || message.transcript,
+            recording: message.artifact?.recording || message.recordingUrl,
           },
         }
       : await getVapiCall(vapiConfig.apiKey, callId);
     const structuredData = call?.analysis?.structuredData || {};
     const outcome = deriveOutcome(structuredData, message.endedReason);
+    const currentCallLog = await prisma.callLog.findUnique({
+      where: { id: callLogId },
+      select: { metadata: true },
+    });
+    const currentMetadata = asRecord(currentCallLog?.metadata) || {};
+    const transcript =
+      resolveMessageTranscript(message) ||
+      resolveTranscriptText(call?.artifact?.transcript);
+    const recordingUrl =
+      resolveMessageRecordingUrl(message) ||
+      resolveRecordingUrl(call?.artifact?.recording);
+    const persistedRecordingUrl =
+      recordingUrl || readString(currentMetadata, "recordingUrl");
+    const duration = resolveCallDurationSeconds(message);
+    const artifactMessages = resolveArtifactMessages(message);
     logger.info("enrichVapiAnalysis.analysisResolved", {
       callLogId,
       workspaceId,
@@ -190,17 +258,19 @@ async function enrichVapiAnalysis(
         status: mapEndedReasonToStatus(message.endedReason),
         summary: call?.analysis?.summary || undefined,
         outcome,
-        transcript:
-          message.artifact?.transcript ||
-          call?.artifact?.transcript ||
-          undefined,
-        recordingUrl:
-          resolveRecordingUrl(message.artifact?.recording) ||
-          resolveRecordingUrl(call?.artifact?.recording),
+        transcript: transcript || undefined,
+        recordingUrl: persistedRecordingUrl || undefined,
+        duration: duration ?? undefined,
         metadata: {
+          ...currentMetadata,
           structuredData,
           successEvaluation: call?.analysis?.successEvaluation || null,
           endedReason: message.endedReason || null,
+          artifactMessages:
+            artifactMessages.length > 0
+              ? artifactMessages
+              : currentMetadata.artifactMessages || [],
+          recordingUrl: persistedRecordingUrl,
         },
       },
     });
@@ -316,6 +386,7 @@ async function enrichVapiAnalysis(
         where: { id: callLogId },
         data: {
           metadata: {
+            ...(await readCallLogMetadata(callLogId)),
             structuredData,
             successEvaluation: call?.analysis?.successEvaluation || null,
             endedReason: message.endedReason || null,
@@ -440,16 +511,190 @@ function mapOutcomeToLeadStatus(outcome: string | null) {
   }
 }
 
-function resolveRecordingUrl(recording: Record<string, unknown> | undefined) {
-  if (!recording) return null;
+async function readCallLogMetadata(callLogId: string) {
+  const callLog = await prisma.callLog.findUnique({
+    where: { id: callLogId },
+    select: { metadata: true },
+  });
 
-  if (typeof recording.url === "string") return recording.url;
-  if (typeof recording.stereoUrl === "string") return recording.stereoUrl;
+  return asRecord(callLog?.metadata) || {};
+}
 
-  const mono = recording.mono as Record<string, unknown> | undefined;
-  if (mono && typeof mono.url === "string") {
-    return mono.url;
+function isTranscriptMessage(message: VapiServerMessage) {
+  return (
+    message.type === "transcript" ||
+    Boolean(message.type?.startsWith("transcript["))
+  );
+}
+
+function resolveTranscriptEventLine(message: VapiServerMessage) {
+  const transcript = resolveTranscriptText(message.transcript);
+  if (!transcript) {
+    return null;
+  }
+
+  const role =
+    typeof message.role === "string" && message.role.trim()
+      ? message.role.trim()
+      : "speaker";
+
+  return `${role}: ${transcript}`;
+}
+
+function appendTranscriptFragment(
+  existingTranscript: string | null,
+  transcriptFragment: string
+) {
+  const existing = existingTranscript?.trim() || "";
+  const fragment = transcriptFragment.trim();
+  if (!existing) {
+    return fragment;
+  }
+
+  if (existing.includes(fragment)) {
+    return existing;
+  }
+
+  return `${existing}\n${fragment}`;
+}
+
+function resolveMessageTranscript(message: VapiServerMessage) {
+  return (
+    resolveTranscriptText(message.artifact?.transcript) ||
+    resolveTranscriptText(message.transcript)
+  );
+}
+
+function resolveTranscriptText(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value.trim() || null;
+  }
+
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const lines = value
+    .map((entry) => {
+      if (typeof entry === "string") {
+        return entry.trim();
+      }
+
+      const record = asRecord(entry);
+      if (!record) {
+        return "";
+      }
+
+      const content =
+        readString(record, "message") ||
+        readString(record, "content") ||
+        readString(record, "transcript") ||
+        "";
+      if (!content) {
+        return "";
+      }
+
+      const role = readString(record, "role");
+      return role ? `${role}: ${content}` : content;
+    })
+    .filter(Boolean);
+
+  return lines.length > 0 ? lines.join("\n") : null;
+}
+
+function resolveArtifactMessages(message: VapiServerMessage) {
+  return Array.isArray(message.artifact?.messages)
+    ? message.artifact.messages
+    : [];
+}
+
+function resolveMessageRecordingUrl(message: VapiServerMessage) {
+  return (
+    resolveRecordingUrl(message.recordingUrl) ||
+    resolveRecordingUrl(message.stereoRecordingUrl) ||
+    resolveRecordingUrl(message.artifact?.recording)
+  );
+}
+
+function resolveRecordingUrl(recording: unknown): string | null {
+  if (typeof recording === "string") {
+    return recording.trim() || null;
+  }
+
+  const record = asRecord(recording);
+  if (!record) {
+    return null;
+  }
+
+  const direct =
+    readString(record, "url") ||
+    readString(record, "recordingUrl") ||
+    readString(record, "stereoUrl") ||
+    readString(record, "stereoRecordingUrl") ||
+    readString(record, "monoUrl") ||
+    readString(record, "mp3Url") ||
+    readString(record, "wavUrl");
+  if (direct) {
+    return direct;
+  }
+
+  for (const nestedKey of ["mono", "stereo", "recording"]) {
+    const nestedUrl: string | null = resolveRecordingUrl(record[nestedKey]);
+    if (nestedUrl) {
+      return nestedUrl;
+    }
   }
 
   return null;
+}
+
+function resolveEndedAt(message: VapiServerMessage) {
+  const value = message.call?.endedAt || message.endedAt;
+  if (!value) {
+    return null;
+  }
+
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function resolveCallDurationSeconds(message: VapiServerMessage) {
+  const explicit =
+    message.durationSeconds ??
+    message.call?.durationSeconds ??
+    (typeof message.durationMs === "number"
+      ? message.durationMs / 1000
+      : undefined) ??
+    (typeof message.call?.durationMs === "number"
+      ? message.call.durationMs / 1000
+      : undefined);
+
+  if (typeof explicit === "number" && Number.isFinite(explicit)) {
+    return Math.max(0, Math.round(explicit));
+  }
+
+  const startedAt = message.call?.startedAt || message.startedAt;
+  const endedAt = message.call?.endedAt || message.endedAt;
+  if (!startedAt || !endedAt) {
+    return null;
+  }
+
+  const startedTime = new Date(startedAt).getTime();
+  const endedTime = new Date(endedAt).getTime();
+  if (!Number.isFinite(startedTime) || !Number.isFinite(endedTime)) {
+    return null;
+  }
+
+  return Math.max(0, Math.round((endedTime - startedTime) / 1000));
+}
+
+function asRecord(value: unknown) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readString(record: Record<string, unknown>, key: string) {
+  const value = record[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }

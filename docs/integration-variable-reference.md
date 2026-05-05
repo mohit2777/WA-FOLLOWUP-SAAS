@@ -54,6 +54,22 @@ App-side values:
 - Booking tool route: `/api/vapi/tools/book`
 - server secret: `VAPI_SERVER_SECRET`
 
+When a saved Vapi assistant ID is available, the app can load these fields from
+Vapi's Assistant API:
+
+- `model.provider`
+- `model.model`
+- `voice.provider`
+- `voice.voiceId`
+- `transcriber.provider`
+- `transcriber.model` or `transcriber.speechModel`
+- `transcriber.language`
+- first, voicemail, end-call, and system prompt text
+
+Vapi assistant `metadata` is an arbitrary assistant-level object. It is useful
+for stored labels or IDs, but it is not where call-time dynamic variable values
+are set.
+
 ## Vapi variables used by this app
 
 The app passes these through `assistantOverrides.variableValues` at call start.
@@ -61,6 +77,8 @@ Every key below is always included in the Vapi call request. When the app does
 not have a value, it sends an empty string instead of omitting the key.
 
 - `workspaceName`
+- `workspaceId`
+- `leadId`
 - `businessDescription`
 - `businessType`
 - `targetAudience`
@@ -95,6 +113,13 @@ not have a value, it sends an empty string instead of omitting the key.
 Vapi also provides:
 
 - `{{now}}` as a built-in current UTC datetime variable
+- `{{date}}`, `{{time}}`, `{{month}}`, `{{day}}`, and `{{year}}`
+- `{{customer.number}}`
+- `{{phoneNumber.number}}`
+- `{{phoneNumber.name}}`
+- `{{call.id}}`
+- `{{call.type}}`
+- `{{transport.conversationType}}`
 
 ## Research notes
 

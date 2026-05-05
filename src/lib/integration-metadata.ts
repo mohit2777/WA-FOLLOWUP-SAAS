@@ -64,6 +64,35 @@ export type VapiToolSummary = {
   updatedAt?: string;
 };
 
+export type VapiAssistantFieldOptions = {
+  modelProviders: string[];
+  modelNames: string[];
+  voiceProviders: string[];
+  voiceIds: string[];
+  transcriberProviders: string[];
+  transcriberModels: string[];
+  languages: string[];
+};
+
+export type VapiAssistantMetadataSummary = {
+  id: string;
+  name?: string;
+  modelProvider?: string;
+  modelName?: string;
+  voiceProvider?: string;
+  voiceId?: string;
+  transcriberProvider?: string;
+  transcriberModel?: string;
+  language?: string;
+  firstMessage?: string;
+  voicemailMessage?: string;
+  endCallMessage?: string;
+  systemPrompt?: string;
+  metadataKeys: string[];
+  promptPlaceholders: string[];
+  fieldOptions: VapiAssistantFieldOptions;
+};
+
 export type AIModelSummary = {
   id: string;
   label: string;
@@ -185,6 +214,35 @@ export async function listVapiTools(apiKey: string) {
     createdAt: item.createdAt ? String(item.createdAt) : undefined,
     updatedAt: item.updatedAt ? String(item.updatedAt) : undefined,
   })) satisfies VapiToolSummary[];
+}
+
+export async function listVapiAssistants(apiKey: string) {
+  const result = await vapiFetchJson<
+    | Array<Record<string, unknown>>
+    | {
+        results?: Array<Record<string, unknown>>;
+        data?: Array<Record<string, unknown>>;
+      }
+  >("/assistant", apiKey);
+  const assistants = Array.isArray(result)
+    ? result
+    : result.results || result.data || [];
+
+  return assistants
+    .map(mapVapiAssistantMetadata)
+    .filter((assistant) => assistant.id);
+}
+
+export async function getVapiAssistantMetadata(
+  apiKey: string,
+  assistantId: string
+) {
+  const result = await vapiFetchJson<Record<string, unknown>>(
+    `/assistant/${encodeURIComponent(assistantId)}`,
+    apiKey
+  );
+
+  return mapVapiAssistantMetadata(result);
 }
 
 export async function listOpenAiModels(
@@ -620,6 +678,164 @@ function extractTemplateTokens(text: string) {
   return Array.from(new Set(matches));
 }
 
+function extractVapiPromptPlaceholders(text: string) {
+  return extractTemplateTokens(text).map((token) => `{{${token}}}`);
+}
+
+function mapVapiAssistantMetadata(
+  item: Record<string, unknown>
+): VapiAssistantMetadataSummary {
+  const model = asRecord(item.model) || {};
+  const voice = asRecord(item.voice) || {};
+  const transcriber = asRecord(item.transcriber) || {};
+  const fieldOptions = collectVapiAssistantFieldOptions(item);
+  const metadata = asRecord(item.metadata) || {};
+  const firstMessage = readOptionalString(item.firstMessage) || undefined;
+  const voicemailMessage =
+    readOptionalString(item.voicemailMessage) || undefined;
+  const endCallMessage = readOptionalString(item.endCallMessage) || undefined;
+  const systemPrompt = readModelSystemPrompt(model);
+  const promptPlaceholders = extractVapiPromptPlaceholders(
+    [firstMessage, voicemailMessage, endCallMessage, systemPrompt]
+      .filter(Boolean)
+      .join("\n")
+  );
+
+  return {
+    id: String(item.id || ""),
+    name: readOptionalString(item.name) || undefined,
+    modelProvider: readOptionalString(model.provider) || undefined,
+    modelName: readOptionalString(model.model) || undefined,
+    voiceProvider: readOptionalString(voice.provider) || undefined,
+    voiceId: readOptionalString(voice.voiceId) || undefined,
+    transcriberProvider: readOptionalString(transcriber.provider) || undefined,
+    transcriberModel:
+      readOptionalString(transcriber.model) ||
+      readOptionalString(transcriber.speechModel) ||
+      undefined,
+    language: readOptionalString(transcriber.language) || undefined,
+    firstMessage,
+    voicemailMessage,
+    endCallMessage,
+    systemPrompt,
+    metadataKeys: Object.keys(metadata).sort(),
+    promptPlaceholders,
+    fieldOptions,
+  };
+}
+
+function collectVapiAssistantFieldOptions(
+  item: Record<string, unknown>
+): VapiAssistantFieldOptions {
+  const options = createEmptyVapiFieldOptions();
+  const model = asRecord(item.model) || {};
+  const voice = asRecord(item.voice) || {};
+  const transcriber = asRecord(item.transcriber) || {};
+
+  for (const modelConfig of [
+    model,
+    ...readFallbackConfigList(model, "models"),
+  ]) {
+    addUniqueOption(options.modelProviders, readOptionalString(modelConfig.provider));
+    addUniqueOption(options.modelNames, readOptionalString(modelConfig.model));
+  }
+
+  for (const voiceConfig of [
+    voice,
+    ...readFallbackConfigList(voice, "voices"),
+  ]) {
+    addUniqueOption(options.voiceProviders, readOptionalString(voiceConfig.provider));
+    addUniqueOption(options.voiceIds, readOptionalString(voiceConfig.voiceId));
+  }
+
+  for (const transcriberConfig of [
+    transcriber,
+    ...readFallbackConfigList(transcriber, "transcribers"),
+  ]) {
+    addUniqueOption(
+      options.transcriberProviders,
+      readOptionalString(transcriberConfig.provider)
+    );
+    addUniqueOption(
+      options.transcriberModels,
+      readOptionalString(transcriberConfig.model) ||
+        readOptionalString(transcriberConfig.speechModel)
+    );
+    addUniqueOption(options.languages, readOptionalString(transcriberConfig.language));
+  }
+
+  return options;
+}
+
+function createEmptyVapiFieldOptions(): VapiAssistantFieldOptions {
+  return {
+    modelProviders: [],
+    modelNames: [],
+    voiceProviders: [],
+    voiceIds: [],
+    transcriberProviders: [],
+    transcriberModels: [],
+    languages: [],
+  };
+}
+
+function readFallbackConfigList(
+  config: Record<string, unknown>,
+  key: string
+) {
+  const fallbackPlan = asRecord(config.fallbackPlan);
+  const values = Array.isArray(fallbackPlan?.[key])
+    ? (fallbackPlan[key] as unknown[])
+    : [];
+
+  return values
+    .map(asRecord)
+    .filter((value): value is Record<string, unknown> => Boolean(value));
+}
+
+function addUniqueOption(list: string[], value: string | null) {
+  if (!value || list.includes(value)) {
+    return;
+  }
+
+  list.push(value);
+}
+
+function readModelSystemPrompt(model: Record<string, unknown>) {
+  const messages = Array.isArray(model.messages)
+    ? (model.messages as unknown[])
+    : [];
+  const systemMessage =
+    messages
+      .map(asRecord)
+      .find((message) => message?.role === "system") ||
+    messages.map(asRecord).find((message) => readMessageContent(message));
+
+  return readMessageContent(systemMessage) || undefined;
+}
+
+function readMessageContent(
+  message: Record<string, unknown> | null | undefined
+) {
+  if (!message) {
+    return null;
+  }
+
+  const directContent = readOptionalString(message.content);
+  if (directContent) {
+    return directContent;
+  }
+
+  const contents = Array.isArray(message.contents) ? message.contents : [];
+  const text = contents
+    .map(asRecord)
+    .map((entry) => readOptionalString(entry?.text))
+    .filter(Boolean)
+    .join("\n");
+
+  return text || null;
+}
+
 function dedupeModels(models: AIModelSummary[]) {
   const seen = new Set<string>();
   return models.filter((model) => {
@@ -633,6 +849,12 @@ function dedupeModels(models: AIModelSummary[]) {
 
 function readOptionalString(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function asRecord(value: unknown) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 function readStringArray(value: unknown) {

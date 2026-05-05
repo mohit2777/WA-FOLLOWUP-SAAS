@@ -6,11 +6,12 @@ import {
   getWorkspaceAgentArchitecture,
   getWorkspaceBusinessProfile,
 } from "@/lib/workspace-profile";
+import { VAPI_OUTBOUND_VARIABLE_KEYS } from "@/lib/vapi-placeholders";
 
 const VAPI_API_BASE = "https://api.vapi.ai";
-const VAPI_TOOL_TIMEOUT_SECONDS = 20;
-const VAPI_MEMORY_TOOL_TIMEOUT_SECONDS = 15;
-const VAPI_TOOL_MAX_TOKENS = 900;
+const VAPI_TOOL_TIMEOUT_SECONDS = 12;
+const VAPI_MEMORY_TOOL_TIMEOUT_SECONDS = 8;
+const VAPI_TOOL_MAX_TOKENS = 650;
 
 export type LeadContext = {
   id: string;
@@ -83,40 +84,6 @@ export type UnifiedContextShape = {
     email?: string;
   };
 };
-
-export const VAPI_OUTBOUND_VARIABLE_KEYS = [
-  "workspaceName",
-  "businessDescription",
-  "businessType",
-  "targetAudience",
-  "offerSummary",
-  "valueProposition",
-  "toneGuidelines",
-  "bookingInstructions",
-  "escalationInstructions",
-  "prohibitedClaims",
-  "supportedLanguages",
-  "workspaceTimezone",
-  "leadName",
-  "leadCompany",
-  "leadPhone",
-  "leadEmail",
-  "leadStatus",
-  "leadScore",
-  "leadTags",
-  "currentDate",
-  "currentDateTime",
-  "lastInboundAt",
-  "lastOutboundAt",
-  "lastCallAt",
-  "lastCallOutcome",
-  "daysSinceLastInbound",
-  "daysSinceLastOutbound",
-  "daysSinceLastCall",
-  "nextBestAction",
-  "knowledgeCatalog",
-  "conversationSummary",
-] as const;
 
 type VapiOutboundVariableKey = (typeof VAPI_OUTBOUND_VARIABLE_KEYS)[number];
 type VapiOutboundVariableValues = Record<VapiOutboundVariableKey, string>;
@@ -280,11 +247,13 @@ export async function buildOutboundAssistantOverrides(input: {
   const businessProfile = getWorkspaceBusinessProfile(workspace?.metadata);
   const conversationSummary = truncateText(
     buildConversationExcerpt(input.unifiedContext),
-    6000
+    3200
   );
 
   return {
     variableValues: buildCompleteOutboundVariableValues({
+      workspaceId: input.workspaceId,
+      leadId: input.lead.id,
       workspaceName: input.workspaceName,
       leadName:
         input.lead.name ||
@@ -479,7 +448,12 @@ async function buildSavedAssistant(input: ProvisionAssistantInput) {
       url: `${input.appBaseUrl}/api/webhooks/vapi`,
       ...(input.serverSecret ? { secret: input.serverSecret } : {}),
     },
-    serverMessages: ["status-update", "tool-calls", "end-of-call-report"],
+    serverMessages: [
+      "status-update",
+      "tool-calls",
+      "transcript",
+      "end-of-call-report",
+    ],
     artifactPlan: {
       recordingEnabled: true,
       loggingEnabled: true,
@@ -717,24 +691,7 @@ function buildKnowledgeLookupTool(appBaseUrl: string, serverSecret?: string) {
       timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
-    messages: [
-      {
-        type: "request-start",
-        content: "Let me check that in the knowledge base.",
-        blocking: false,
-      },
-      {
-        type: "request-complete",
-        content: "I found the relevant information.",
-        blocking: false,
-      },
-      {
-        type: "request-failed",
-        content:
-          "I couldn't retrieve that detail right now, so I'll keep the answer careful.",
-        blocking: false,
-      },
-    ],
+    messages: [],
   };
 }
 
@@ -765,24 +722,7 @@ function buildInteractionMemoryTool(appBaseUrl: string, serverSecret?: string) {
       timeoutSeconds: VAPI_MEMORY_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
-    messages: [
-      {
-        type: "request-start",
-        content: "Let me check our previous interaction history.",
-        blocking: false,
-      },
-      {
-        type: "request-complete",
-        content: "I found the previous interaction context.",
-        blocking: false,
-      },
-      {
-        type: "request-failed",
-        content:
-          "I couldn't retrieve the previous interaction context right now.",
-        blocking: false,
-      },
-    ],
+    messages: [],
   };
 }
 
@@ -830,23 +770,7 @@ function buildBookingTool(appBaseUrl: string, serverSecret?: string) {
       timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
-    messages: [
-      {
-        type: "request-start",
-        content: "Let me secure that appointment for you.",
-        blocking: true,
-      },
-      {
-        type: "request-complete",
-        content: "The appointment booking is ready.",
-        blocking: false,
-      },
-      {
-        type: "request-failed",
-        content: "I couldn't finalize the booking right now.",
-        blocking: false,
-      },
-    ],
+    messages: [],
   };
 }
 
@@ -887,18 +811,7 @@ function buildHumanHandoffTool(appBaseUrl: string, serverSecret?: string) {
       timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
-    messages: [
-      {
-        type: "request-start",
-        content: "Let me hand this over to a human teammate.",
-        blocking: false,
-      },
-      {
-        type: "request-complete",
-        content: "A human handoff has been requested.",
-        blocking: false,
-      },
-    ],
+    messages: [],
   };
 }
 
@@ -948,18 +861,7 @@ function buildLeadStatusTool(appBaseUrl: string, serverSecret?: string) {
       timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },
-    messages: [
-      {
-        type: "request-start",
-        content: "Updating the lead status.",
-        blocking: false,
-      },
-      {
-        type: "request-complete",
-        content: "The lead status is updated.",
-        blocking: false,
-      },
-    ],
+    messages: [],
   };
 }
 
@@ -1052,7 +954,7 @@ export function buildVoiceToolRules(
 }
 
 function buildConversationExcerpt(context: UnifiedContextShape) {
-  const recentMessages = context.chatHistory.slice(-8);
+  const recentMessages = context.chatHistory.slice(-6);
   const messageLines = recentMessages.map(
     (message) => `${message.role.toUpperCase()}: ${message.content}`
   );
@@ -1064,7 +966,7 @@ function buildConversationExcerpt(context: UnifiedContextShape) {
     context.interactionMemoryContext
       ? `Structured interaction memory:\n${truncateText(
           context.interactionMemoryContext,
-          3500
+          1800
         )}`
       : "",
     context.callContext ? `Previous call outcomes:\n${context.callContext}` : "",

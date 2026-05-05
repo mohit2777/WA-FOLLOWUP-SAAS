@@ -11,7 +11,10 @@ import {
   Building2,
   Calendar,
   Clock,
+  ExternalLink,
+  FileText,
   GitBranch,
+  Headphones,
   Loader2,
   Mail,
   MessageSquare,
@@ -58,11 +61,15 @@ interface LeadDetail {
   }>;
   callLogs: Array<{
     id: string;
+    providerCallId: string;
     status: string;
     duration: number | null;
+    transcript: string | null;
+    recordingUrl: string | null;
     summary: string | null;
     outcome: string | null;
     createdAt: string;
+    endedAt: string | null;
   }>;
   sequenceEnrollments: Array<{
     id: string;
@@ -555,15 +562,29 @@ export default function LeadDetailPage() {
               ) : (
                 lead.callLogs.map((call) => (
                   <div key={call.id} className="rounded-xl border bg-card p-4">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-sm">
-                        AI Call - {call.status}
-                      </span>
-                      {call.duration ? (
-                        <span className="text-xs text-muted-foreground">
-                          {Math.floor(call.duration / 60)}m {call.duration % 60}s
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <span className="font-medium text-sm">
+                          AI Call - {call.status.replaceAll("_", " ")}
                         </span>
-                      ) : null}
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Started {new Date(call.createdAt).toLocaleString()}
+                          {call.endedAt
+                            ? ` - Ended ${new Date(call.endedAt).toLocaleString()}`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
+                        {call.duration ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1">
+                            <Clock className="h-3 w-3" />
+                            {formatDuration(call.duration)}
+                          </span>
+                        ) : null}
+                        <span className="rounded-full bg-muted px-2 py-1 font-mono">
+                          {call.providerCallId}
+                        </span>
+                      </div>
                     </div>
                     {call.outcome ? (
                       <span className="mt-2 inline-block rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
@@ -573,6 +594,48 @@ export default function LeadDetailPage() {
                     {call.summary ? (
                       <p className="mt-2 text-sm text-muted-foreground">
                         {call.summary}
+                      </p>
+                    ) : null}
+                    {call.recordingUrl ? (
+                      <div className="mt-3 rounded-lg border bg-background p-3">
+                        <div className="mb-2 flex items-center justify-between gap-3">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+                            <Headphones className="h-3.5 w-3.5" />
+                            Recording
+                          </span>
+                          <a
+                            href={call.recordingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                          >
+                            Open
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+                        <audio
+                          controls
+                          preload="none"
+                          src={call.recordingUrl}
+                          className="w-full"
+                        />
+                      </div>
+                    ) : null}
+                    {call.transcript ? (
+                      <details className="mt-3 rounded-lg border bg-background p-3">
+                        <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium">
+                          <FileText className="h-3.5 w-3.5" />
+                          Transcript
+                        </summary>
+                        <div className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap text-sm text-muted-foreground">
+                          {call.transcript}
+                        </div>
+                      </details>
+                    ) : !call.recordingUrl &&
+                      (call.status === "COMPLETED" ||
+                        call.status === "NO_ANSWER") ? (
+                      <p className="mt-3 rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
+                        Vapi has not sent a recording or transcript for this call yet.
                       </p>
                     ) : null}
                   </div>
@@ -724,4 +787,10 @@ function StatCard({
       <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
     </div>
   );
+}
+
+function formatDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  return `${minutes}m ${remainingSeconds}s`;
 }
