@@ -16,6 +16,7 @@ import { createLogger } from "@/lib/logging";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
+import { checkAndRenewWhatsAppAccessToken } from "@/lib/whatsapp-token-renewal";
 import {
   getWorkspaceAgentArchitecture,
   getWorkspaceBusinessProfile,
@@ -155,6 +156,24 @@ export async function GET() {
           embeddedSignupCompleted: true,
           displayPhoneNumber: true,
           metaAppId: true,
+          accessTokenExpiresAt: true,
+          accessTokenLastCheckedAt: true,
+          accessTokenLastRenewedAt: true,
+          accessTokenRenewalStatus: true,
+          accessTokenRenewalError: true,
+        },
+      },
+      whatsappTokenRenewalLogs: {
+        orderBy: { createdAt: "desc" },
+        take: 8,
+        select: {
+          id: true,
+          status: true,
+          action: true,
+          message: true,
+          previousExpiresAt: true,
+          nextExpiresAt: true,
+          createdAt: true,
         },
       },
       vapiConfig: {
@@ -210,7 +229,13 @@ export async function GET() {
     return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
   }
 
-  const { whatsappConfig, vapiConfig, aiConfig, ...workspaceBase } = workspace;
+  const {
+    whatsappConfig,
+    whatsappTokenRenewalLogs,
+    vapiConfig,
+    aiConfig,
+    ...workspaceBase
+  } = workspace;
   const effectiveEmbeddingTarget = getEffectiveEmbeddingTarget(aiConfig);
   const [resolvedChatConfig, resolvedEmbeddingConfig] = await Promise.all([
     aiConfig
@@ -243,6 +268,24 @@ export async function GET() {
           hasWebhookSecret: Boolean(
             whatsappConfig.webhookSecret || process.env.META_APP_SECRET,
           ),
+          tokenRenewal: {
+            status: whatsappConfig.accessTokenRenewalStatus,
+            error: whatsappConfig.accessTokenRenewalError,
+            expiresAt: whatsappConfig.accessTokenExpiresAt?.toISOString() || null,
+            lastCheckedAt:
+              whatsappConfig.accessTokenLastCheckedAt?.toISOString() || null,
+            lastRenewedAt:
+              whatsappConfig.accessTokenLastRenewedAt?.toISOString() || null,
+            logs: whatsappTokenRenewalLogs.map((log) => ({
+              id: log.id,
+              status: log.status,
+              action: log.action,
+              message: log.message,
+              previousExpiresAt: log.previousExpiresAt?.toISOString() || null,
+              nextExpiresAt: log.nextExpiresAt?.toISOString() || null,
+              createdAt: log.createdAt.toISOString(),
+            })),
+          },
         }
       : null,
     vapi: vapiConfig
@@ -311,27 +354,34 @@ export async function PUT(req: NextRequest) {
       const existing = await prisma.whatsAppConfig.findUnique({
         where: { workspaceId },
       });
+      const incomingAccessToken = trimOrNull(body.accessToken);
+      const metaAppId =
+        trimOrNull(body.metaAppId) ||
+        existing?.metaAppId ||
+        process.env.META_APP_ID ||
+        null;
 
-      await prisma.whatsAppConfig.upsert({
+      const savedConfig = await prisma.whatsAppConfig.upsert({
         where: { workspaceId },
         create: {
           workspaceId,
           phoneNumberId: body.phoneNumberId,
           businessAccountId: body.businessAccountId,
-          accessToken: body.accessToken,
+          accessToken: incomingAccessToken || "",
           verifyToken: body.verifyToken,
           webhookSecret:
             trimOrNull(body.webhookSecret) ||
             process.env.META_APP_SECRET ||
             null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
+          metaAppId,
           isActive: body.isActive ?? true,
         },
         update: {
           phoneNumberId: body.phoneNumberId,
           businessAccountId: body.businessAccountId,
           accessToken:
-            trimOrNull(body.accessToken) || existing?.accessToken || "",
+            incomingAccessToken || existing?.accessToken || "",
           verifyToken:
             trimOrNull(body.verifyToken) || existing?.verifyToken || "",
           webhookSecret:
@@ -340,9 +390,36 @@ export async function PUT(req: NextRequest) {
             process.env.META_APP_SECRET ??
             null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
+          metaAppId,
           isActive: body.isActive,
         },
       });
+
+      const tokenRenewal = await checkAndRenewWhatsAppAccessToken(savedConfig, {
+        source: "settings_save",
+        forceExchange: Boolean(incomingAccessToken),
+        createInformationalLog: true,
+      });
+      responsePayload = {
+        ...responsePayload,
+        tokenRenewal: {
+          status: tokenRenewal.status,
+          renewed: tokenRenewal.renewed,
+          expiresAt: tokenRenewal.expiresAt?.toISOString() || null,
+          checkedAt: tokenRenewal.checkedAt.toISOString(),
+          renewedAt: tokenRenewal.renewedAt?.toISOString() || null,
+        },
+      };
+
+      if (tokenRenewal.renewed) {
+        responsePayload.message = "WhatsApp config saved and Meta token renewed.";
+      } else if (
+        tokenRenewal.status === "FAILED" ||
+        tokenRenewal.status === "INVALID" ||
+        tokenRenewal.status === "MISSING_CREDENTIALS"
+      ) {
+        responsePayload.warning = `WhatsApp config saved, but token renewal is not healthy yet: ${tokenRenewal.message}`;
+      }
       break;
     }
 

@@ -24,6 +24,7 @@ import {
   getWorkspaceAgentArchitecture,
   getWorkspaceBusinessProfile,
 } from "@/lib/workspace-profile";
+import { renewDueWhatsAppAccessTokens } from "@/lib/whatsapp-token-renewal";
 
 export const maxDuration = 60;
 
@@ -64,10 +65,14 @@ export async function GET(req: NextRequest) {
       process.env.SEQUENCE_CRON_BATCH_SIZE || "25"
     );
     const automationJobBatchSize = Number(process.env.AUTOMATION_JOB_BATCH_SIZE || "50");
+    const tokenRenewalBatchSize = Number(
+      process.env.WHATSAPP_TOKEN_RENEWAL_BATCH_SIZE || "10"
+    );
     logger.info("cron.sequences.started", {
       now,
       sequenceBatchSize,
       automationJobBatchSize,
+      tokenRenewalBatchSize,
     });
 
     const dueEnrollmentRows = await prisma.$queryRaw<Array<{ id: string }>>(
@@ -724,18 +729,32 @@ export async function GET(req: NextRequest) {
     });
     const automationProcessed = automationResult.processed;
     const automationLeased = automationResult.leasedCount;
+    const tokenRenewalResult = await renewDueWhatsAppAccessTokens({
+      limit: tokenRenewalBatchSize,
+      source: "cron_due",
+      now,
+    });
 
     timer.success({
       processed,
       total: enrollments.length,
       automationProcessed,
       automationLeased,
+      tokenRenewalScanned: tokenRenewalResult.scanned,
+      tokenRenewalRenewed: tokenRenewalResult.renewed,
+      tokenRenewalFailed: tokenRenewalResult.failed,
     });
     return NextResponse.json({
       processed,
       total: enrollments.length,
       automationProcessed,
       automationLeased,
+      tokenRenewal: {
+        scanned: tokenRenewalResult.scanned,
+        renewed: tokenRenewalResult.renewed,
+        failed: tokenRenewalResult.failed,
+        skipped: tokenRenewalResult.skipped,
+      },
     });
   } catch (error) {
     timer.fail(error);

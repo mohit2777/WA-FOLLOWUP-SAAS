@@ -120,6 +120,7 @@ model Workspace {
   sequences         Sequence[]
   whatsappTemplates WhatsAppTemplate[]
   whatsappTemplateLearnings WhatsAppTemplateLearning[]
+  whatsappTokenRenewalLogs WhatsAppTokenRenewalLog[]
   businessAssets    BusinessAsset[]
   knowledgeBases    KnowledgeBase[]
   bookings          Booking[]
@@ -184,12 +185,38 @@ model WhatsAppConfig {
   webhookSecret     String?
   isActive          Boolean @default(false)
 
+  accessTokenExpiresAt     DateTime?
+  accessTokenLastCheckedAt DateTime?
+  accessTokenLastRenewedAt DateTime?
+  accessTokenRenewalStatus String?
+  accessTokenRenewalError  String?   @db.Text
+
   // Embedded Signup fields
   embeddedSignupCompleted Boolean @default(false)
   metaAppId               String?
   displayPhoneNumber      String?
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace        Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tokenRenewalLogs WhatsAppTokenRenewalLog[]
+}
+
+model WhatsAppTokenRenewalLog {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  whatsappConfigId  String?
+  status            String
+  action            String
+  message           String?   @db.Text
+  previousExpiresAt DateTime?
+  nextExpiresAt     DateTime?
+  metadata          Json?
+  createdAt         DateTime  @default(now())
+
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  whatsappConfig WhatsAppConfig? @relation(fields: [whatsappConfigId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([whatsappConfigId, createdAt])
 }
 
 model VapiConfig {

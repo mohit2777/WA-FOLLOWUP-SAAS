@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logging";
+import { checkAndRenewWhatsAppAccessToken } from "@/lib/whatsapp-token-renewal";
 
 const META_GRAPH_URL = "https://graph.facebook.com/v21.0";
+const logger = createLogger({ component: "whatsappEmbeddedSignup" });
 
 /**
  * WhatsApp Embedded Signup integration.
@@ -109,7 +112,7 @@ export async function saveEmbeddedSignupResult(
 ) {
   const verifyToken = generateVerifyToken();
 
-  await prisma.whatsAppConfig.upsert({
+  const config = await prisma.whatsAppConfig.upsert({
     where: { workspaceId },
     create: {
       workspaceId,
@@ -136,6 +139,16 @@ export async function saveEmbeddedSignupResult(
       embeddedSignupCompleted: true,
       isActive: true,
     },
+  });
+
+  await checkAndRenewWhatsAppAccessToken(config, {
+    source: "embedded_signup",
+    createInformationalLog: true,
+  }).catch((error) => {
+    logger.warn("whatsapp.embeddedSignup.tokenCheckFailed", {
+      workspaceId,
+      error,
+    });
   });
 
   return { verifyToken, displayPhoneNumber: result.displayPhoneNumber };

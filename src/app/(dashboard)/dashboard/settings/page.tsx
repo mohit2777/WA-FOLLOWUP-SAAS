@@ -56,12 +56,14 @@ type SettingsResponse = {
   whatsapp: {
     phoneNumberId: string;
     businessAccountId: string;
+    metaAppId?: string | null;
     displayPhoneNumber?: string | null;
     embeddedSignupCompleted?: boolean;
     hasAccessToken?: boolean;
     hasVerifyToken?: boolean;
     hasWebhookSecret?: boolean;
     isActive: boolean;
+    tokenRenewal?: WhatsAppTokenRenewalState;
   } | null;
   ai: {
     provider: string;
@@ -78,6 +80,25 @@ type SettingsResponse = {
     githubModelsTokenExpiresAt?: string | null;
     hasGitHubConnection: boolean;
   };
+};
+
+type WhatsAppTokenRenewalLog = {
+  id: string;
+  status: string;
+  action: string;
+  message?: string | null;
+  previousExpiresAt?: string | null;
+  nextExpiresAt?: string | null;
+  createdAt: string;
+};
+
+type WhatsAppTokenRenewalState = {
+  status?: string | null;
+  error?: string | null;
+  expiresAt?: string | null;
+  lastCheckedAt?: string | null;
+  lastRenewedAt?: string | null;
+  logs: WhatsAppTokenRenewalLog[];
 };
 
 type GitHubDeviceFlowState = {
@@ -212,9 +233,12 @@ export default function SettingsPage() {
     timezone: "",
   });
   const [workspaceId, setWorkspaceId] = useState("");
+  const [whatsappTokenRenewal, setWhatsappTokenRenewal] =
+    useState<WhatsAppTokenRenewalState | null>(null);
   const [whatsappForm, setWhatsappForm] = useState({
     phoneNumberId: "",
     businessAccountId: "",
+    metaAppId: "",
     accessToken: "",
     verifyToken: "",
     webhookSecret: "",
@@ -458,6 +482,7 @@ export default function SettingsPage() {
         ...current,
         phoneNumberId: settings.whatsapp?.phoneNumberId || "",
         businessAccountId: settings.whatsapp?.businessAccountId || "",
+        metaAppId: settings.whatsapp?.metaAppId || "",
         displayPhoneNumber: settings.whatsapp?.displayPhoneNumber || "",
         accessToken: "",
         verifyToken: "",
@@ -469,6 +494,7 @@ export default function SettingsPage() {
         embeddedSignupCompleted:
           settings.whatsapp?.embeddedSignupCompleted ?? false,
       }));
+      setWhatsappTokenRenewal(settings.whatsapp?.tokenRenewal || null);
 
       const storedAiProvider = settings.ai?.provider || "OPENAI";
       const userFacingAiProvider =
@@ -1071,18 +1097,8 @@ export default function SettingsPage() {
       return;
     }
 
-    setWhatsappForm((current) => ({
-      ...current,
-      accessToken: "",
-      verifyToken: "",
-      webhookSecret: "",
-      hasAccessToken:
-        current.hasAccessToken || Boolean(current.accessToken.trim()),
-      hasVerifyToken:
-        current.hasVerifyToken || Boolean(current.verifyToken.trim()),
-      hasWebhookSecret:
-        current.hasWebhookSecret || Boolean(current.webhookSecret.trim()),
-    }));
+    setMetaLoadedOnce(false);
+    await loadPageData();
   }
 
   async function saveAI() {
@@ -1137,6 +1153,7 @@ export default function SettingsPage() {
       const result = await readJsonResponse<{
         warning?: string;
         message?: string;
+        tokenRenewal?: unknown;
       }>(response, "Failed to save settings");
 
       if (result.warning) {
@@ -1146,7 +1163,7 @@ export default function SettingsPage() {
       } else {
         toast.success("Settings saved");
       }
-      return true;
+      return result;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to save");
       return false;
@@ -1308,6 +1325,7 @@ export default function SettingsPage() {
               ...current,
               phoneNumberId: result.phoneNumberId || current.phoneNumberId,
               businessAccountId: result.wabaId || current.businessAccountId,
+              metaAppId: metaAppId || current.metaAppId,
               displayPhoneNumber:
                 result.displayPhoneNumber || current.displayPhoneNumber,
               verifyToken: result.verifyToken || current.verifyToken,
@@ -1316,6 +1334,8 @@ export default function SettingsPage() {
                 current.hasVerifyToken || Boolean(result.verifyToken),
               embeddedSignupCompleted: true,
             }));
+            setMetaLoadedOnce(false);
+            await loadPageData();
           } catch (error) {
             toast.error(
               error instanceof Error
@@ -1341,7 +1361,7 @@ export default function SettingsPage() {
       toast.error("Failed to start WhatsApp Embedded Signup");
       setEmbeddedSignupLoading(false);
     }
-  }, []);
+  }, [loadPageData]);
 
   if (loading) {
     return <div className="h-96 animate-pulse rounded-2xl bg-card" />;
@@ -1802,6 +1822,17 @@ export default function SettingsPage() {
                   }))
                 }
               />
+              <Field
+                label="Meta App ID"
+                value={whatsappForm.metaAppId}
+                placeholder="Uses server META_APP_ID when left blank"
+                onChange={(value) =>
+                  setWhatsappForm((current) => ({
+                    ...current,
+                    metaAppId: value,
+                  }))
+                }
+              />
               <SecretField
                 label="Access Token"
                 value={whatsappForm.accessToken}
@@ -2050,6 +2081,91 @@ export default function SettingsPage() {
                 Embedded signup completed
               </div>
             ) : null}
+
+            <div className="rounded-2xl border bg-card/60 p-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div>
+                  <h4 className="font-medium">Meta Token Renewal</h4>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    The backend cron checks the saved token and renews it before
+                    Meta reports it close to expiry.
+                  </p>
+                </div>
+                <span
+                  className={`inline-flex w-fit items-center rounded-full px-3 py-1 text-xs font-medium ${getTokenRenewalStatusClass(
+                    whatsappTokenRenewal?.status,
+                  )}`}
+                >
+                  {getTokenRenewalStatusLabel(whatsappTokenRenewal?.status)}
+                </span>
+              </div>
+
+              <div className="mt-4 grid gap-3 md:grid-cols-3">
+                <TokenRenewalStat
+                  label="Expires"
+                  value={
+                    whatsappTokenRenewal?.status === "NON_EXPIRING"
+                      ? "No expiry"
+                      : formatOptionalDateTime(whatsappTokenRenewal?.expiresAt)
+                  }
+                />
+                <TokenRenewalStat
+                  label="Last checked"
+                  value={formatOptionalDateTime(
+                    whatsappTokenRenewal?.lastCheckedAt,
+                  )}
+                />
+                <TokenRenewalStat
+                  label="Last renewed"
+                  value={formatOptionalDateTime(
+                    whatsappTokenRenewal?.lastRenewedAt,
+                  )}
+                />
+              </div>
+
+              {whatsappTokenRenewal?.error ? (
+                <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  {whatsappTokenRenewal.error}
+                </p>
+              ) : null}
+
+              <div className="mt-4">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Recent renewal logs
+                </p>
+                {whatsappTokenRenewal?.logs?.length ? (
+                  <div className="mt-2 space-y-2">
+                    {whatsappTokenRenewal.logs.map((log) => (
+                      <div
+                        key={log.id}
+                        className="rounded-xl bg-background px-3 py-2 text-sm"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium">
+                            {getTokenRenewalStatusLabel(log.status)}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatDateTimeLabel(log.createdAt)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-muted-foreground">
+                          {log.message || formatRenewalAction(log.action)}
+                        </p>
+                        {log.nextExpiresAt ? (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Next expiry: {formatDateTimeLabel(log.nextExpiresAt)}
+                          </p>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    No renewal has been logged yet.
+                  </p>
+                )}
+              </div>
+            </div>
 
             <button
               onClick={saveWhatsApp}
@@ -2756,6 +2872,74 @@ function formatDateTimeLabel(value: string) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(parsed);
+}
+
+function formatOptionalDateTime(value?: string | null) {
+  return value ? formatDateTimeLabel(value) : "Not checked yet";
+}
+
+function getTokenRenewalStatusLabel(status?: string | null) {
+  switch (status) {
+    case "RENEWED":
+      return "Renewed";
+    case "VALID":
+      return "Valid";
+    case "NON_EXPIRING":
+      return "No expiry";
+    case "MISSING_CREDENTIALS":
+      return "Needs app secret";
+    case "MISSING_TOKEN":
+      return "No token";
+    case "INVALID":
+      return "Invalid";
+    case "FAILED":
+      return "Failed";
+    case "SKIPPED":
+      return "Skipped";
+    default:
+      return "Not checked";
+  }
+}
+
+function getTokenRenewalStatusClass(status?: string | null) {
+  if (status === "RENEWED" || status === "VALID" || status === "NON_EXPIRING") {
+    return "bg-emerald-500/10 text-emerald-600";
+  }
+
+  if (status === "FAILED" || status === "INVALID") {
+    return "bg-destructive/10 text-destructive";
+  }
+
+  if (status === "MISSING_CREDENTIALS" || status === "MISSING_TOKEN") {
+    return "bg-amber-500/10 text-amber-700";
+  }
+
+  return "bg-muted text-muted-foreground";
+}
+
+function formatRenewalAction(action: string) {
+  return action
+    .split("_")
+    .filter(Boolean)
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
+
+function TokenRenewalStat({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="rounded-xl bg-background p-3">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <p className="mt-1 text-sm font-medium">{value}</p>
+    </div>
+  );
 }
 
 function TextAreaField({
