@@ -17,6 +17,32 @@ export const MANAGED_STORAGE_BUCKET_SPECS = {
     fileSizeLimit: 10 * 1024 * 1024,
     allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
   },
+  "conversation-media": {
+    public: true,
+    fileSizeLimit: 25 * 1024 * 1024,
+    allowedMimeTypes: [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "video/mp4",
+      "video/3gpp",
+      "audio/aac",
+      "audio/mp4",
+      "audio/mpeg",
+      "audio/amr",
+      "audio/ogg",
+      "application/pdf",
+      "text/plain",
+      "text/csv",
+      "application/csv",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/vnd.ms-powerpoint",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ],
+  },
 } as const;
 
 export type ManagedStorageBucketName =

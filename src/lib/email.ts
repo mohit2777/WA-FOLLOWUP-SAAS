@@ -145,39 +145,6 @@ export async function sendWelcomeEmail(params: {
   }
 }
 
-export async function sendPasswordResetEmail(params: {
-  to: string;
-  token: string;
-}) {
-  const resetUrl = `${APP_URL}/reset-password?token=${params.token}`;
-
-  const html = `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 40px 20px;">
-        <div style="text-align: center; margin-bottom: 32px;">
-          <div style="font-size: 28px; font-weight: 700; color: #111;">LeadFlow AI</div>
-        </div>
-        <div style="background: #f8f9fa; border-radius: 12px; padding: 32px; text-align: center;">
-          <h2 style="font-size: 20px; font-weight: 600; color: #111; margin: 0 0 8px;">Create New Login Details</h2>
-          <p style="color: #666; font-size: 15px; margin: 0 0 24px;">
-            Use this one-time secure link to create a new login ID and password. The link expires in 1 hour.
-          </p>
-          <a href="${resetUrl}" style="display: inline-block; background: #111; color: #fff; padding: 12px 32px; border-radius: 8px; font-size: 15px; font-weight: 500; text-decoration: none;">
-            Create New Sign-In
-          </a>
-          <p style="color: #999; font-size: 12px; margin: 24px 0 0;">
-            If you didn't request this, you can ignore this email.
-          </p>
-        </div>
-      </div>
-    `;
-
-  return sendOrQueueEmail({
-    from: getFromEmail(),
-    to: params.to,
-    subject: "Create a new sign-in - LeadFlow AI",
-    html,
-  });
-}
 
 // â”€â”€â”€ EMAIL VERIFICATION â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

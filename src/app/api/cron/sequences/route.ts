@@ -126,6 +126,7 @@ export async function GET(req: NextRequest) {
     );
 
     let processed = 0;
+    const nextNodeResults: Array<Record<string, unknown>> = [];
 
     for (const enrollment of enrollments) {
       const meta = enrollment.metadata as any;
@@ -706,19 +707,34 @@ export async function GET(req: NextRequest) {
         },
       });
 
-      // Execute the next node (non-blocking)
-      executeSequenceNode({
-        workspaceId: enrollment.lead.workspaceId,
-        enrollmentId: enrollment.id,
-        nodeId: meta.scheduledNodeId,
-      }).catch((e) =>
+      try {
+        const nextNodeResult = await executeSequenceNode({
+          workspaceId: enrollment.lead.workspaceId,
+          enrollmentId: enrollment.id,
+          nodeId: meta.scheduledNodeId,
+        });
+        nextNodeResults.push({
+          enrollmentId: enrollment.id,
+          leadId: enrollment.lead.id,
+          workspaceId: enrollment.lead.workspaceId,
+          nextNodeId: meta.scheduledNodeId,
+          result: nextNodeResult || null,
+        });
+      } catch (e) {
         logger.error("cron.sequences.nextNodeExecutionError", e, {
           enrollmentId: enrollment.id,
           leadId: enrollment.lead.id,
           workspaceId: enrollment.lead.workspaceId,
           nextNodeId: meta.scheduledNodeId,
-        })
-      );
+        });
+        nextNodeResults.push({
+          enrollmentId: enrollment.id,
+          leadId: enrollment.lead.id,
+          workspaceId: enrollment.lead.workspaceId,
+          nextNodeId: meta.scheduledNodeId,
+          error: e instanceof Error ? e.message : "Next sequence node failed",
+        });
+      }
 
       processed++;
     }
@@ -740,6 +756,7 @@ export async function GET(req: NextRequest) {
       total: enrollments.length,
       automationProcessed,
       automationLeased,
+      nextNodeResultsCount: nextNodeResults.length,
       tokenRenewalScanned: tokenRenewalResult.scanned,
       tokenRenewalRenewed: tokenRenewalResult.renewed,
       tokenRenewalFailed: tokenRenewalResult.failed,
@@ -749,6 +766,7 @@ export async function GET(req: NextRequest) {
       total: enrollments.length,
       automationProcessed,
       automationLeased,
+      nextNodeResults,
       tokenRenewal: {
         scanned: tokenRenewalResult.scanned,
         renewed: tokenRenewalResult.renewed,
@@ -781,6 +799,10 @@ export async function POST(req: NextRequest) {
     typeof body?.limit === "number" && Number.isFinite(body.limit)
       ? Math.max(1, Math.min(100, Math.round(body.limit)))
       : Number(process.env.AUTOMATION_JOB_BATCH_SIZE || "25");
+  const concurrency =
+    typeof body?.concurrency === "number" && Number.isFinite(body.concurrency)
+      ? Math.max(1, Math.min(8, Math.round(body.concurrency)))
+      : undefined;
   const source =
     typeof body?.source === "string" && body.source.trim()
       ? body.source.trim()
@@ -788,12 +810,14 @@ export async function POST(req: NextRequest) {
 
   const timer = logger.startTimer("cron.automation.post", {
     limit,
+    concurrency: concurrency || null,
     source,
   });
 
   try {
     const automationResult = await processDueAutomationJobsBatch({
       limit,
+      concurrency,
       source,
     });
     timer.success({

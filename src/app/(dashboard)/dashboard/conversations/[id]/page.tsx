@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import {
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+  type ChangeEvent,
+  type DragEvent,
+} from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -12,26 +19,80 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  FileAudio,
   FileText,
+  FileVideo,
+  Image as ImageIcon,
   Loader2,
   Mail,
+  Paperclip,
   Phone,
   RefreshCw,
   Send,
   Shield,
   Star,
   Tag,
+  Upload,
   User,
   UserCheck,
+  X,
 } from "lucide-react";
 import { readJsonResponse } from "@/lib/http";
+
+const MAX_MEDIA_FILES = 5;
+const MB = 1024 * 1024;
+const ACCEPTED_MEDIA_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "video/mp4",
+  "video/3gpp",
+  "audio/aac",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/amr",
+  "audio/ogg",
+  "application/pdf",
+  "text/plain",
+  "text/csv",
+  "application/csv",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+];
+const MEDIA_ACCEPT = ACCEPTED_MEDIA_TYPES.join(",");
+
+type MediaKind = "image" | "video" | "audio" | "document";
+
+type MediaDraft = {
+  id: string;
+  file: File;
+  kind: MediaKind;
+  caption: string;
+  previewUrl: string;
+};
+
+type MessageMedia = {
+  kind: MediaKind;
+  url: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  caption?: string | null;
+};
 
 interface Message {
   id: string;
   role: "USER" | "ASSISTANT" | "SYSTEM";
   content: string;
   createdAt: string;
-  metadata?: { source?: string } | null;
+  metadata?: {
+    source?: string;
+    media?: MessageMedia;
+  } | null;
 }
 
 interface Lead {
@@ -75,12 +136,16 @@ export default function ConversationThreadPage() {
   const params = useParams();
   const conversationId = params.id as string;
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const mediaInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaDraftsRef = useRef<MediaDraft[]>([]);
 
   const [data, setData] = useState<ConversationData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [handoffSaving, setHandoffSaving] = useState(false);
   const [messageInput, setMessageInput] = useState("");
+  const [mediaDrafts, setMediaDrafts] = useState<MediaDraft[]>([]);
+  const [isDraggingMedia, setIsDraggingMedia] = useState(false);
   const [sending, setSending] = useState(false);
   const [expandedTranscript, setExpandedTranscript] = useState<string | null>(
     null
@@ -133,6 +198,18 @@ export default function ConversationThreadPage() {
   }, [fetchConversation]);
 
   useEffect(() => {
+    mediaDraftsRef.current = mediaDrafts;
+  }, [mediaDrafts]);
+
+  useEffect(() => {
+    return () => {
+      mediaDraftsRef.current.forEach((draft) => {
+        URL.revokeObjectURL(draft.previewUrl);
+      });
+    };
+  }, []);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [data?.conversation.messages.length]);
 
@@ -180,30 +257,177 @@ export default function ConversationThreadPage() {
     }
   }
 
+  function classifyMedia(file: File): MediaKind | null {
+    if (file.type.startsWith("image/")) return "image";
+    if (file.type.startsWith("video/")) return "video";
+    if (file.type.startsWith("audio/")) return "audio";
+    if (ACCEPTED_MEDIA_TYPES.includes(file.type)) return "document";
+    return null;
+  }
+
+  function mediaLimitFor(kind: MediaKind) {
+    if (kind === "image") return 5 * MB;
+    if (kind === "video" || kind === "audio") return 16 * MB;
+    return 25 * MB;
+  }
+
+  function addMediaFiles(files: FileList | File[]) {
+    if (data?.conversation.isAiEnabled) {
+      toast.info("Switch to Human Mode before attaching media.");
+      return;
+    }
+
+    const incoming = Array.from(files);
+    if (incoming.length === 0) return;
+
+    setMediaDrafts((current) => {
+      const slotsLeft = MAX_MEDIA_FILES - current.length;
+      if (slotsLeft <= 0) {
+        toast.error(`You can attach up to ${MAX_MEDIA_FILES} files at once.`);
+        return current;
+      }
+
+      const nextDrafts: MediaDraft[] = [];
+      const rejected: string[] = [];
+
+      for (const file of incoming.slice(0, slotsLeft)) {
+        const kind = classifyMedia(file);
+        if (!kind || !ACCEPTED_MEDIA_TYPES.includes(file.type)) {
+          rejected.push(`${file.name || "File"} is not supported.`);
+          continue;
+        }
+
+        const maxBytes = mediaLimitFor(kind);
+        if (file.size > maxBytes) {
+          rejected.push(
+            `${file.name || "File"} is too large for ${kind} upload.`
+          );
+          continue;
+        }
+
+        nextDrafts.push({
+          id:
+            typeof crypto !== "undefined" && "randomUUID" in crypto
+              ? crypto.randomUUID()
+              : `${Date.now()}-${Math.random()}`,
+          file,
+          kind,
+          caption: "",
+          previewUrl: URL.createObjectURL(file),
+        });
+      }
+
+      if (incoming.length > slotsLeft) {
+        rejected.push(`Only ${slotsLeft} more file(s) can be attached.`);
+      }
+      if (rejected.length > 0) {
+        toast.error(rejected.slice(0, 2).join(" "));
+      }
+
+      return [...current, ...nextDrafts];
+    });
+  }
+
+  function removeMediaDraft(id: string) {
+    setMediaDrafts((current) => {
+      const removed = current.find((draft) => draft.id === id);
+      if (removed) {
+        URL.revokeObjectURL(removed.previewUrl);
+      }
+      return current.filter((draft) => draft.id !== id);
+    });
+  }
+
+  function updateMediaCaption(id: string, caption: string) {
+    setMediaDrafts((current) =>
+      current.map((draft) =>
+        draft.id === id ? { ...draft, caption: caption.slice(0, 1024) } : draft
+      )
+    );
+  }
+
+  function clearMediaDrafts() {
+    setMediaDrafts((current) => {
+      current.forEach((draft) => URL.revokeObjectURL(draft.previewUrl));
+      return [];
+    });
+    if (mediaInputRef.current) {
+      mediaInputRef.current.value = "";
+    }
+  }
+
+  function handleMediaInputChange(event: ChangeEvent<HTMLInputElement>) {
+    if (event.target.files) {
+      addMediaFiles(event.target.files);
+    }
+    event.target.value = "";
+  }
+
+  function handleMediaDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDraggingMedia(false);
+    if (event.dataTransfer.files.length > 0) {
+      addMediaFiles(event.dataTransfer.files);
+    }
+  }
+
+  function handleMediaDrag(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!data?.conversation.isAiEnabled) {
+      setIsDraggingMedia(event.type === "dragover" || event.type === "dragenter");
+    }
+  }
+
   async function sendMessage() {
-    if (!messageInput.trim() || sending) return;
+    if ((!messageInput.trim() && mediaDrafts.length === 0) || sending) return;
 
     setSending(true);
     try {
-      const res = await fetch(`/api/conversations/${conversationId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: messageInput.trim() }),
-      });
-      const result = await readJsonResponse<{ message: Message }>(
+      const hasMedia = mediaDrafts.length > 0;
+      const requestBody = hasMedia ? new FormData() : null;
+      const trimmedMessage = messageInput.trim();
+      let res: Response;
+
+      if (requestBody) {
+        requestBody.append("message", trimmedMessage);
+        mediaDrafts.forEach((draft) => {
+          requestBody.append("media", draft.file);
+          requestBody.append("captions", draft.caption.trim());
+        });
+        res = await fetch(`/api/conversations/${conversationId}`, {
+          method: "POST",
+          body: requestBody,
+        });
+      } else {
+        res = await fetch(`/api/conversations/${conversationId}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: trimmedMessage }),
+        });
+      }
+
+      const result = await readJsonResponse<{
+        message?: Message | null;
+        messages?: Message[];
+      }>(
         res,
         "Failed to send manual reply"
       );
+      const sentMessages =
+        result.messages || (result.message ? [result.message] : []);
 
       setMessageInput("");
-      if (result.message) {
+      clearMediaDrafts();
+      if (sentMessages.length > 0) {
         setData((current) =>
           current
             ? {
                 ...current,
                 conversation: {
                   ...current.conversation,
-                  messages: [...current.conversation.messages, result.message],
+                  messages: [...current.conversation.messages, ...sentMessages],
                 },
               }
             : current
@@ -266,6 +490,63 @@ export default function ConversationThreadPage() {
       hour: "2-digit",
       minute: "2-digit",
     });
+  }
+
+  function formatFileSize(size: number) {
+    if (size >= MB) return `${(size / MB).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(size / 1024))} KB`;
+  }
+
+  function mediaIcon(kind: MediaKind, className = "h-4 w-4") {
+    if (kind === "image") return <ImageIcon className={className} />;
+    if (kind === "video") return <FileVideo className={className} />;
+    if (kind === "audio") return <FileAudio className={className} />;
+    return <FileText className={className} />;
+  }
+
+  function renderMessageMedia(media: MessageMedia, isUser: boolean) {
+    const label = media.caption || media.fileName;
+    const linkClass = isUser
+      ? "text-foreground underline-offset-2 hover:underline"
+      : "text-primary-foreground underline-offset-2 hover:underline";
+
+    return (
+      <div className="space-y-2">
+        {media.kind === "image" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={media.url}
+            alt={media.caption || media.fileName}
+            className="max-h-72 w-full rounded-lg object-contain"
+          />
+        ) : null}
+        {media.kind === "video" ? (
+          <video
+            controls
+            src={media.url}
+            className="max-h-72 w-full rounded-lg"
+          />
+        ) : null}
+        {media.kind === "audio" ? (
+          <audio controls src={media.url} className="w-full" />
+        ) : null}
+        {media.kind === "document" ? (
+          <a
+            href={media.url}
+            target="_blank"
+            rel="noreferrer"
+            className={`flex items-center gap-2 rounded-lg border border-current/15 px-3 py-2 text-xs ${linkClass}`}
+          >
+            <FileText className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{media.fileName}</span>
+          </a>
+        ) : null}
+        {label ? <p className="whitespace-pre-wrap text-sm">{label}</p> : null}
+        <p className="text-[10px] opacity-60">
+          {media.kind.toUpperCase()} - {formatFileSize(media.size)}
+        </p>
+      </div>
+    );
   }
 
   const statusColors: Record<string, string> = {
@@ -459,6 +740,7 @@ export default function ConversationThreadPage() {
             const isSystem = message.role === "SYSTEM";
             const isManualTeamMessage =
               message.metadata?.source === "human_agent";
+            const messageMedia = message.metadata?.media || null;
 
             if (isSystem) {
               return (
@@ -498,9 +780,13 @@ export default function ConversationThreadPage() {
                           : "AI"}
                     </span>
                   </div>
-                  <p className="whitespace-pre-wrap text-sm">
-                    {message.content}
-                  </p>
+                  {messageMedia ? (
+                    renderMessageMedia(messageMedia, isUser)
+                  ) : (
+                    <p className="whitespace-pre-wrap text-sm">
+                      {message.content}
+                    </p>
+                  )}
                   <p
                     className={`mt-1 text-[10px] ${
                       isUser ? "text-muted-foreground/60" : "opacity-50"
@@ -517,46 +803,161 @@ export default function ConversationThreadPage() {
         </div>
 
         <div className="border-t pb-1 pt-3">
-          <div className="flex gap-2">
+          <div
+            onDrop={handleMediaDrop}
+            onDragEnter={handleMediaDrag}
+            onDragOver={handleMediaDrag}
+            onDragLeave={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setIsDraggingMedia(false);
+            }}
+            className={`rounded-2xl border p-2 transition-colors ${
+              isDraggingMedia
+                ? "border-primary border-dashed bg-primary/5"
+                : "border-transparent"
+            }`}
+          >
             <input
-              type="text"
-              value={messageInput}
-              onChange={(event) => setMessageInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  void sendMessage();
-                }
-              }}
-              placeholder={
-                conversation.isAiEnabled
-                  ? "AI is handling this conversation..."
-                  : "Type a message..."
-              }
-              disabled={conversation.isAiEnabled}
-              className="flex-1 rounded-xl border bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+              ref={mediaInputRef}
+              type="file"
+              multiple
+              accept={MEDIA_ACCEPT}
+              onChange={handleMediaInputChange}
+              className="hidden"
             />
-            <button
-              onClick={() => void sendMessage()}
-              disabled={
-                sending || !messageInput.trim() || conversation.isAiEnabled
-              }
-              className="flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-            >
-              {sending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-            </button>
+
+            {isDraggingMedia && !conversation.isAiEnabled ? (
+              <div className="mb-2 flex items-center justify-center gap-2 rounded-xl border border-dashed border-primary/40 bg-background px-3 py-3 text-xs font-medium text-primary">
+                <Upload className="h-4 w-4" />
+                Drop media files
+              </div>
+            ) : null}
+
+            {mediaDrafts.length > 0 ? (
+              <div className="mb-2 grid gap-2 sm:grid-cols-2">
+                {mediaDrafts.map((draft) => (
+                  <div
+                    key={draft.id}
+                    className="rounded-xl border bg-background p-2"
+                  >
+                    <div className="flex gap-2">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-accent text-muted-foreground">
+                        {draft.kind === "image" ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={draft.previewUrl}
+                            alt={draft.file.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : draft.kind === "video" ? (
+                          <video
+                            src={draft.previewUrl}
+                            className="h-full w-full object-cover"
+                            muted
+                          />
+                        ) : (
+                          mediaIcon(draft.kind, "h-6 w-6")
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-medium">
+                              {draft.file.name}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {draft.kind} - {formatFileSize(draft.file.size)}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeMediaDraft(draft.id)}
+                            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            aria-label={`Remove ${draft.file.name}`}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={draft.caption}
+                          onChange={(event) =>
+                            updateMediaCaption(draft.id, event.target.value)
+                          }
+                          placeholder={
+                            draft.kind === "audio"
+                              ? "Optional note"
+                              : "Optional caption"
+                          }
+                          className="mt-2 w-full rounded-lg border bg-background px-2 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => mediaInputRef.current?.click()}
+                disabled={conversation.isAiEnabled || sending}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="Attach media"
+                title="Attach media"
+              >
+                <Paperclip className="h-4 w-4" />
+              </button>
+              <textarea
+                value={messageInput}
+                onChange={(event) => setMessageInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void sendMessage();
+                  }
+                }}
+                placeholder={
+                  conversation.isAiEnabled
+                    ? "AI is handling this conversation..."
+                    : mediaDrafts.length > 0
+                      ? "Optional message..."
+                      : "Type a message..."
+                }
+                disabled={conversation.isAiEnabled}
+                rows={1}
+                className="min-h-10 flex-1 resize-none rounded-xl border bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              <button
+                onClick={() => void sendMessage()}
+                disabled={
+                  sending ||
+                  conversation.isAiEnabled ||
+                  (!messageInput.trim() && mediaDrafts.length === 0)
+                }
+                className="flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {sending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
           {conversation.isAiEnabled ? (
             <p className="mt-1 text-[10px] text-muted-foreground">
               Switch to Human Mode to send messages manually.
             </p>
+          ) : mediaDrafts.length > 0 ? (
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              {mediaDrafts.length}/{MAX_MEDIA_FILES} media files ready.
+            </p>
           ) : (
             <p className="mt-1 text-[10px] text-muted-foreground">
-              Manual replies are active for this thread.
+              Manual replies are active for this thread. Drag files here or use the media button.
             </p>
           )}
         </div>

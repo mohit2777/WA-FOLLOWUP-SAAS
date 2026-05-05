@@ -56,7 +56,9 @@ App-side values:
 
 ## Vapi variables used by this app
 
-The app passes these through `assistantOverrides.variableValues` at call start:
+The app passes these through `assistantOverrides.variableValues` at call start.
+Every key below is always included in the Vapi call request. When the app does
+not have a value, it sends an empty string instead of omitting the key.
 
 - `workspaceName`
 - `businessDescription`

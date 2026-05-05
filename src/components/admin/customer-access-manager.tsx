@@ -254,8 +254,8 @@ export default function CustomerAccessManager({
             <div>
               <h2 className="text-lg font-semibold text-white">Client Access Accounts</h2>
               <p className="text-sm text-gray-400">
-                Every client login needs a real email so they can recover access with a
-                one-time credential reset link.
+                Every client login needs a real email for account ownership and
+                admin-managed support.
               </p>
             </div>
           </div>
@@ -430,8 +430,8 @@ export default function CustomerAccessManager({
         <aside className="rounded-xl border border-gray-800 bg-gray-950 p-5">
           <h2 className="mb-1 text-lg font-semibold text-white">Create Client Login</h2>
           <p className="mb-4 text-sm text-gray-400">
-            Set the first login ID and password here. After that, the client can recover
-            access by email and create a new login ID and password on their own.
+            Set the client login ID and password here. Future credential changes
+            should be handled by an admin from this access panel.
           </p>
 
           <div className="space-y-3">

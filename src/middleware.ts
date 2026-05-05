@@ -8,8 +8,6 @@ const { auth } = NextAuth(authConfig);
 const exactPublicPaths = new Set([
   "/",
   "/admin",
-  "/forgot-password",
-  "/reset-password",
   "/verify-email",
   "/terms",
   "/privacy",
@@ -20,6 +18,7 @@ const publicPrefixes = [
   "/api/cron",
   "/api/vapi/tools",
   "/api/assets/public",
+  "/api/conversations/media",
 ];
 const PUBLIC_STATIC_FILE_PATTERN =
   /\.(?:ico|png|jpg|jpeg|webp|gif|svg|css|js|mjs|map|txt|xml|json|woff|woff2|ttf)$/i;

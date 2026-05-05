@@ -14,6 +14,7 @@ import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
+import { ensureWhatsAppTokenRenewalSchema } from "@/lib/production-schema-repair";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
 import { checkAndRenewWhatsAppAccessToken } from "@/lib/whatsapp-token-renewal";
@@ -122,206 +123,218 @@ function explainAISettingsError(
 
 // Save workspace settings (WhatsApp, Vapi, AI, Calendar configs)
 export async function GET() {
-  const user = await getCurrentUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  try {
+    await ensureWhatsAppTokenRenewalSchema();
 
-  const { membership, error } = await getWorkspaceMembershipWithRole(
-    user.id!,
-    "ADMIN",
-  );
-  if (!membership) {
-    return NextResponse.json(
-      {
-        error:
-          error === "Forbidden" ? "Insufficient permissions" : "No workspace",
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { membership, error } = await getWorkspaceMembershipWithRole(
+      user.id!,
+      "ADMIN",
+    );
+    if (!membership) {
+      return NextResponse.json(
+        {
+          error:
+            error === "Forbidden" ? "Insufficient permissions" : "No workspace",
+        },
+        { status: error === "Forbidden" ? 403 : 404 },
+      );
+    }
+
+    const workspace = await prisma.workspace.findUnique({
+      where: { id: membership.workspaceId },
+      include: {
+        whatsappConfig: {
+          select: {
+            id: true,
+            phoneNumberId: true,
+            businessAccountId: true,
+            accessToken: true,
+            verifyToken: true,
+            webhookSecret: true,
+            isActive: true,
+            embeddedSignupCompleted: true,
+            displayPhoneNumber: true,
+            metaAppId: true,
+            accessTokenExpiresAt: true,
+            accessTokenLastCheckedAt: true,
+            accessTokenLastRenewedAt: true,
+            accessTokenRenewalStatus: true,
+            accessTokenRenewalError: true,
+          },
+        },
+        whatsappTokenRenewalLogs: {
+          orderBy: { createdAt: "desc" },
+          take: 8,
+          select: {
+            id: true,
+            status: true,
+            action: true,
+            message: true,
+            previousExpiresAt: true,
+            nextExpiresAt: true,
+            createdAt: true,
+          },
+        },
+        vapiConfig: {
+          select: {
+            id: true,
+            publicKey: true,
+            phoneNumberId: true,
+            assistantName: true,
+            assistantId: true,
+            modelProvider: true,
+            modelName: true,
+            voiceProvider: true,
+            voiceId: true,
+            transcriberProvider: true,
+            transcriberModel: true,
+            language: true,
+            firstMessage: true,
+            voicemailMessage: true,
+            endCallMessage: true,
+            systemPrompt: true,
+            customKeywords: true,
+            customKeyterms: true,
+            apiKey: true,
+            assistantLastSyncedAt: true,
+            assistantSyncError: true,
+            isActive: true,
+          },
+        },
+        aiConfig: {
+          select: {
+            id: true,
+            provider: true,
+            apiKey: true,
+            model: true,
+            embeddingProvider: true,
+            embeddingApiKey: true,
+            embeddingModel: true,
+            githubModelsAccessToken: true,
+            githubModelsUserLogin: true,
+            githubModelsTokenExpiresAt: true,
+            githubModelsRefreshTokenCiphertext: true,
+            chatSystemPrompt: true,
+            followUpPrompt: true,
+          },
+        },
+        calendarConfigs: {
+          select: { id: true, provider: true, isActive: true },
+        },
       },
-      { status: error === "Forbidden" ? 403 : 404 },
+    });
+
+    if (!workspace) {
+      return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
+    }
+
+    const {
+      whatsappConfig,
+      whatsappTokenRenewalLogs,
+      vapiConfig,
+      aiConfig,
+      ...workspaceBase
+    } = workspace;
+    const effectiveEmbeddingTarget = getEffectiveEmbeddingTarget(aiConfig);
+    const [resolvedChatConfig, resolvedEmbeddingConfig] = await Promise.all([
+      aiConfig
+        ? resolveChatConfig(membership.workspaceId, aiConfig).catch(() => null)
+        : Promise.resolve(null),
+      aiConfig
+        ? resolveEmbeddingConfig(membership.workspaceId, aiConfig).catch(
+            () => null,
+          )
+        : Promise.resolve(null),
+    ]);
+
+    return NextResponse.json({
+      ...workspaceBase,
+      description: getWorkspaceDescription(workspace.metadata),
+      businessProfile: getWorkspaceBusinessProfile(workspace.metadata),
+      architecture: getWorkspaceAgentArchitecture(workspace.metadata),
+      vapiManagementMode: getWorkspaceVapiManagementMode(workspace.metadata),
+      whatsapp: whatsappConfig
+        ? {
+            id: whatsappConfig.id,
+            phoneNumberId: whatsappConfig.phoneNumberId,
+            businessAccountId: whatsappConfig.businessAccountId,
+            displayPhoneNumber: whatsappConfig.displayPhoneNumber,
+            embeddedSignupCompleted: whatsappConfig.embeddedSignupCompleted,
+            isActive: whatsappConfig.isActive,
+            metaAppId: whatsappConfig.metaAppId,
+            hasAccessToken: Boolean(whatsappConfig.accessToken),
+            hasVerifyToken: Boolean(whatsappConfig.verifyToken),
+            hasWebhookSecret: Boolean(
+              whatsappConfig.webhookSecret || process.env.META_APP_SECRET,
+            ),
+            tokenRenewal: {
+              status: whatsappConfig.accessTokenRenewalStatus,
+              error: whatsappConfig.accessTokenRenewalError,
+              expiresAt:
+                whatsappConfig.accessTokenExpiresAt?.toISOString() || null,
+              lastCheckedAt:
+                whatsappConfig.accessTokenLastCheckedAt?.toISOString() || null,
+              lastRenewedAt:
+                whatsappConfig.accessTokenLastRenewedAt?.toISOString() || null,
+              logs: whatsappTokenRenewalLogs.map((log) => ({
+                id: log.id,
+                status: log.status,
+                action: log.action,
+                message: log.message,
+                previousExpiresAt:
+                  log.previousExpiresAt?.toISOString() || null,
+                nextExpiresAt: log.nextExpiresAt?.toISOString() || null,
+                createdAt: log.createdAt.toISOString(),
+              })),
+            },
+          }
+        : null,
+      vapi: vapiConfig
+        ? {
+            ...vapiConfig,
+            apiKey: undefined,
+            managementMode: getWorkspaceVapiManagementMode(workspace.metadata),
+            hasApiKey: Boolean(vapiConfig.apiKey),
+          }
+        : null,
+      ai: aiConfig
+        ? {
+            id: aiConfig.id,
+            provider: aiConfig.provider,
+            model: normalizeChatModelForProvider(
+              aiConfig.provider,
+              aiConfig.model,
+            ),
+            embeddingProvider: effectiveEmbeddingTarget.provider,
+            embeddingModel: effectiveEmbeddingTarget.model,
+            chatSystemPrompt: aiConfig.chatSystemPrompt,
+            followUpPrompt: aiConfig.followUpPrompt,
+            hasApiKey: Boolean(resolvedChatConfig?.apiKey),
+            hasEmbeddingApiKey: Boolean(resolvedEmbeddingConfig?.apiKey),
+          }
+        : null,
+      aiConnection: {
+        githubModelsUserLogin: aiConfig?.githubModelsUserLogin || null,
+        githubModelsTokenExpiresAt:
+          aiConfig?.githubModelsTokenExpiresAt?.toISOString() || null,
+        hasGitHubConnection: Boolean(
+          aiConfig?.githubModelsAccessToken ||
+          aiConfig?.githubModelsRefreshTokenCiphertext,
+        ),
+      },
+    });
+  } catch (error) {
+    logger.error("settings.getFailed", error);
+    return NextResponse.json(
+      { error: getErrorMessage(error) || "Failed to load settings" },
+      { status: 500 },
     );
   }
-
-  const workspace = await prisma.workspace.findUnique({
-    where: { id: membership.workspaceId },
-    include: {
-      whatsappConfig: {
-        select: {
-          id: true,
-          phoneNumberId: true,
-          businessAccountId: true,
-          accessToken: true,
-          verifyToken: true,
-          webhookSecret: true,
-          isActive: true,
-          embeddedSignupCompleted: true,
-          displayPhoneNumber: true,
-          metaAppId: true,
-          accessTokenExpiresAt: true,
-          accessTokenLastCheckedAt: true,
-          accessTokenLastRenewedAt: true,
-          accessTokenRenewalStatus: true,
-          accessTokenRenewalError: true,
-        },
-      },
-      whatsappTokenRenewalLogs: {
-        orderBy: { createdAt: "desc" },
-        take: 8,
-        select: {
-          id: true,
-          status: true,
-          action: true,
-          message: true,
-          previousExpiresAt: true,
-          nextExpiresAt: true,
-          createdAt: true,
-        },
-      },
-      vapiConfig: {
-        select: {
-          id: true,
-          publicKey: true,
-          phoneNumberId: true,
-          assistantName: true,
-          assistantId: true,
-          modelProvider: true,
-          modelName: true,
-          voiceProvider: true,
-          voiceId: true,
-          transcriberProvider: true,
-          transcriberModel: true,
-          language: true,
-          firstMessage: true,
-          voicemailMessage: true,
-          endCallMessage: true,
-          systemPrompt: true,
-          customKeywords: true,
-          customKeyterms: true,
-          apiKey: true,
-          assistantLastSyncedAt: true,
-          assistantSyncError: true,
-          isActive: true,
-        },
-      },
-      aiConfig: {
-        select: {
-          id: true,
-          provider: true,
-          apiKey: true,
-          model: true,
-          embeddingProvider: true,
-          embeddingApiKey: true,
-          embeddingModel: true,
-          githubModelsAccessToken: true,
-          githubModelsUserLogin: true,
-          githubModelsTokenExpiresAt: true,
-          githubModelsRefreshTokenCiphertext: true,
-          chatSystemPrompt: true,
-          followUpPrompt: true,
-        },
-      },
-      calendarConfigs: {
-        select: { id: true, provider: true, isActive: true },
-      },
-    },
-  });
-
-  if (!workspace) {
-    return NextResponse.json({ error: "Workspace not found" }, { status: 404 });
-  }
-
-  const {
-    whatsappConfig,
-    whatsappTokenRenewalLogs,
-    vapiConfig,
-    aiConfig,
-    ...workspaceBase
-  } = workspace;
-  const effectiveEmbeddingTarget = getEffectiveEmbeddingTarget(aiConfig);
-  const [resolvedChatConfig, resolvedEmbeddingConfig] = await Promise.all([
-    aiConfig
-      ? resolveChatConfig(membership.workspaceId, aiConfig).catch(() => null)
-      : Promise.resolve(null),
-    aiConfig
-      ? resolveEmbeddingConfig(membership.workspaceId, aiConfig).catch(
-          () => null,
-        )
-      : Promise.resolve(null),
-  ]);
-
-  return NextResponse.json({
-    ...workspaceBase,
-    description: getWorkspaceDescription(workspace.metadata),
-    businessProfile: getWorkspaceBusinessProfile(workspace.metadata),
-    architecture: getWorkspaceAgentArchitecture(workspace.metadata),
-    vapiManagementMode: getWorkspaceVapiManagementMode(workspace.metadata),
-    whatsapp: whatsappConfig
-      ? {
-          id: whatsappConfig.id,
-          phoneNumberId: whatsappConfig.phoneNumberId,
-          businessAccountId: whatsappConfig.businessAccountId,
-          displayPhoneNumber: whatsappConfig.displayPhoneNumber,
-          embeddedSignupCompleted: whatsappConfig.embeddedSignupCompleted,
-          isActive: whatsappConfig.isActive,
-          metaAppId: whatsappConfig.metaAppId,
-          hasAccessToken: Boolean(whatsappConfig.accessToken),
-          hasVerifyToken: Boolean(whatsappConfig.verifyToken),
-          hasWebhookSecret: Boolean(
-            whatsappConfig.webhookSecret || process.env.META_APP_SECRET,
-          ),
-          tokenRenewal: {
-            status: whatsappConfig.accessTokenRenewalStatus,
-            error: whatsappConfig.accessTokenRenewalError,
-            expiresAt: whatsappConfig.accessTokenExpiresAt?.toISOString() || null,
-            lastCheckedAt:
-              whatsappConfig.accessTokenLastCheckedAt?.toISOString() || null,
-            lastRenewedAt:
-              whatsappConfig.accessTokenLastRenewedAt?.toISOString() || null,
-            logs: whatsappTokenRenewalLogs.map((log) => ({
-              id: log.id,
-              status: log.status,
-              action: log.action,
-              message: log.message,
-              previousExpiresAt: log.previousExpiresAt?.toISOString() || null,
-              nextExpiresAt: log.nextExpiresAt?.toISOString() || null,
-              createdAt: log.createdAt.toISOString(),
-            })),
-          },
-        }
-      : null,
-    vapi: vapiConfig
-      ? {
-          ...vapiConfig,
-          apiKey: undefined,
-          managementMode: getWorkspaceVapiManagementMode(workspace.metadata),
-          hasApiKey: Boolean(vapiConfig.apiKey),
-        }
-      : null,
-    ai: aiConfig
-      ? {
-          id: aiConfig.id,
-          provider: aiConfig.provider,
-          model: normalizeChatModelForProvider(
-            aiConfig.provider,
-            aiConfig.model,
-          ),
-          embeddingProvider: effectiveEmbeddingTarget.provider,
-          embeddingModel: effectiveEmbeddingTarget.model,
-          chatSystemPrompt: aiConfig.chatSystemPrompt,
-          followUpPrompt: aiConfig.followUpPrompt,
-          hasApiKey: Boolean(resolvedChatConfig?.apiKey),
-          hasEmbeddingApiKey: Boolean(resolvedEmbeddingConfig?.apiKey),
-        }
-      : null,
-    aiConnection: {
-      githubModelsUserLogin: aiConfig?.githubModelsUserLogin || null,
-      githubModelsTokenExpiresAt:
-        aiConfig?.githubModelsTokenExpiresAt?.toISOString() || null,
-      hasGitHubConnection: Boolean(
-        aiConfig?.githubModelsAccessToken ||
-        aiConfig?.githubModelsRefreshTokenCiphertext,
-      ),
-    },
-  });
 }
 
 export async function PUT(req: NextRequest) {

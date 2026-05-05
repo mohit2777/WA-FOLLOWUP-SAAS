@@ -84,6 +84,43 @@ export type UnifiedContextShape = {
   };
 };
 
+export const VAPI_OUTBOUND_VARIABLE_KEYS = [
+  "workspaceName",
+  "businessDescription",
+  "businessType",
+  "targetAudience",
+  "offerSummary",
+  "valueProposition",
+  "toneGuidelines",
+  "bookingInstructions",
+  "escalationInstructions",
+  "prohibitedClaims",
+  "supportedLanguages",
+  "workspaceTimezone",
+  "leadName",
+  "leadCompany",
+  "leadPhone",
+  "leadEmail",
+  "leadStatus",
+  "leadScore",
+  "leadTags",
+  "currentDate",
+  "currentDateTime",
+  "lastInboundAt",
+  "lastOutboundAt",
+  "lastCallAt",
+  "lastCallOutcome",
+  "daysSinceLastInbound",
+  "daysSinceLastOutbound",
+  "daysSinceLastCall",
+  "nextBestAction",
+  "knowledgeCatalog",
+  "conversationSummary",
+] as const;
+
+type VapiOutboundVariableKey = (typeof VAPI_OUTBOUND_VARIABLE_KEYS)[number];
+type VapiOutboundVariableValues = Record<VapiOutboundVariableKey, string>;
+
 type ProvisionAssistantInput = {
   workspaceId: string;
   workspaceName: string;
@@ -241,9 +278,13 @@ export async function buildOutboundAssistantOverrides(input: {
     select: { metadata: true },
   });
   const businessProfile = getWorkspaceBusinessProfile(workspace?.metadata);
+  const conversationSummary = truncateText(
+    buildConversationExcerpt(input.unifiedContext),
+    6000
+  );
 
   return {
-    variableValues: {
+    variableValues: buildCompleteOutboundVariableValues({
       workspaceName: input.workspaceName,
       leadName:
         input.lead.name ||
@@ -253,13 +294,13 @@ export async function buildOutboundAssistantOverrides(input: {
       leadCompany:
         input.lead.company ||
         input.unifiedContext.leadProfile.company ||
-        "Unknown",
+        "",
       leadPhone: input.lead.whatsappPhone,
       leadEmail: input.lead.email || input.unifiedContext.leadProfile.email || "",
       leadStatus: input.lead.status,
       leadScore: String(input.lead.score ?? input.unifiedContext.leadProfile.score ?? 0),
       leadTags:
-        input.lead.tags.length > 0 ? input.lead.tags.join(", ") : "none",
+        input.lead.tags.length > 0 ? input.lead.tags.join(", ") : "",
       businessDescription: businessProfile.description || "",
       businessType: businessProfile.businessType || "",
       targetAudience: businessProfile.targetAudience || "",
@@ -277,36 +318,32 @@ export async function buildOutboundAssistantOverrides(input: {
           ? businessProfile.supportedLanguages.join(", ")
           : "",
       workspaceTimezone: businessProfile.timezone || "UTC",
-      currentDate: input.unifiedContext.temporalContext.currentDate,
-      currentDateTime: input.unifiedContext.temporalContext.currentDateTime,
-      lastInboundAt: input.unifiedContext.temporalContext.lastInboundAt || "unknown",
+      currentDate: input.unifiedContext.temporalContext.currentDate || "",
+      currentDateTime: input.unifiedContext.temporalContext.currentDateTime || "",
+      lastInboundAt: input.unifiedContext.temporalContext.lastInboundAt || "",
       lastOutboundAt:
-        input.unifiedContext.temporalContext.lastOutboundAt || "unknown",
-      lastCallAt: input.unifiedContext.temporalContext.lastCallAt || "unknown",
+        input.unifiedContext.temporalContext.lastOutboundAt || "",
+      lastCallAt: input.unifiedContext.temporalContext.lastCallAt || "",
       lastCallOutcome:
-        input.unifiedContext.temporalContext.lastCallOutcome || "unknown",
+        input.unifiedContext.temporalContext.lastCallOutcome || "",
       daysSinceLastInbound:
         input.unifiedContext.temporalContext.daysSinceLastInbound != null
           ? String(input.unifiedContext.temporalContext.daysSinceLastInbound)
-          : "unknown",
+          : "",
       daysSinceLastOutbound:
         input.unifiedContext.temporalContext.daysSinceLastOutbound != null
           ? String(input.unifiedContext.temporalContext.daysSinceLastOutbound)
-          : "unknown",
+          : "",
       daysSinceLastCall:
         input.unifiedContext.temporalContext.daysSinceLastCall != null
           ? String(input.unifiedContext.temporalContext.daysSinceLastCall)
-          : "unknown",
+          : "",
       nextBestAction:
         input.unifiedContext.leadMemory?.nextBestAction ||
-        "continue the conversation",
+        "",
       knowledgeCatalog: buildKnowledgeCatalogText(knowledgeCatalog),
-      conversationSummary: truncateText(
-        buildConversationExcerpt(input.unifiedContext) ||
-          "No recent WhatsApp or voice context is available yet.",
-        6000
-      ),
-    },
+      conversationSummary,
+    }),
   };
 }
 
@@ -1038,6 +1075,16 @@ function buildConversationExcerpt(context: UnifiedContextShape) {
   return blocks.join("\n\n");
 }
 
+function buildCompleteOutboundVariableValues(
+  values: Partial<Record<VapiOutboundVariableKey, unknown>>
+): VapiOutboundVariableValues {
+  return VAPI_OUTBOUND_VARIABLE_KEYS.reduce((acc, key) => {
+    const value = values[key];
+    acc[key] = value == null ? "" : String(value);
+    return acc;
+  }, {} as VapiOutboundVariableValues);
+}
+
 function buildKnowledgeCatalogText(
   knowledgeCatalog: Array<{
     title: string;
@@ -1046,7 +1093,7 @@ function buildKnowledgeCatalogText(
   }>
 ) {
   if (knowledgeCatalog.length === 0) {
-    return "- No labeled documents are ready yet.";
+    return "";
   }
 
   return knowledgeCatalog

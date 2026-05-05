@@ -33,6 +33,7 @@ import {
   recordLeadTimelineEvent,
   refreshLeadMemory,
 } from "@/lib/automation/memory";
+import { ensureWhatsAppTokenRenewalSchema } from "@/lib/production-schema-repair";
 
 export const maxDuration = 60;
 
@@ -41,12 +42,23 @@ function shouldProcessInlineWhatsAppJobs() {
 }
 
 function getInlineWhatsAppJobLimit() {
-  const configured = Number(process.env.WHATSAPP_WEBHOOK_INLINE_JOB_LIMIT || "2");
+  const configured = Number(process.env.WHATSAPP_WEBHOOK_INLINE_JOB_LIMIT || "6");
   if (!Number.isFinite(configured)) {
-    return 2;
+    return 6;
   }
 
-  return Math.max(0, Math.min(5, Math.round(configured)));
+  return Math.max(0, Math.min(8, Math.round(configured)));
+}
+
+function getInlineWhatsAppJobConcurrency() {
+  const configured = Number(
+    process.env.WHATSAPP_WEBHOOK_INLINE_JOB_CONCURRENCY || "3"
+  );
+  if (!Number.isFinite(configured)) {
+    return 3;
+  }
+
+  return Math.max(1, Math.min(4, Math.round(configured)));
 }
 
 async function markInboundMessageAsReadSafely(input: {
@@ -195,6 +207,8 @@ function verifyWebhookForPhoneId(input: {
 }
 
 export async function GET(req: NextRequest) {
+  await ensureWhatsAppTokenRenewalSchema();
+
   const searchParams = req.nextUrl.searchParams;
   const mode = searchParams.get("hub.mode");
   const token = searchParams.get("hub.verify_token");
@@ -219,6 +233,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  await ensureWhatsAppTokenRenewalSchema();
+
   const requestId = createCorrelationId("wa_webhook");
   const logger = createLogger({
     component: "whatsappWebhook",
@@ -499,12 +515,6 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      await markInboundMessageAsReadSafely({
-        client: waClient,
-        messageId: parsed.message.id,
-        logger: messageLogger,
-      });
-
       const cancelledSequenceCount = await cancelSequencesOnReply(
         workspaceId,
         lead.id
@@ -524,6 +534,22 @@ export async function POST(req: NextRequest) {
             : "CUSTOMER_REQUESTED_HUMAN",
         },
       });
+
+      const shouldDeferReadReceiptToAiReply =
+        conversation.isAiEnabled && normalizedMessage.shouldDispatchToAi;
+      if (!shouldDeferReadReceiptToAiReply) {
+        await markInboundMessageAsReadSafely({
+          client: waClient,
+          messageId: parsed.message.id,
+          logger: messageLogger,
+        });
+      } else {
+        messageLogger.info("webhooks.whatsapp.markAsReadDeferredToAiReply", {
+          leadId: lead.id,
+          conversationId: conversation.id,
+          messageType: normalizedMessage.messageType,
+        });
+      }
 
       messageLogger.info("webhooks.whatsapp.replyStateUpdated", {
         leadId: lead.id,
@@ -610,13 +636,6 @@ export async function POST(req: NextRequest) {
               },
             });
 
-            if (!shouldProcessInlineWhatsAppJobs()) {
-              await kickAutomationQueueProcessing({
-                limit: 1,
-                source: "whatsapp_webhook_inbound",
-                timeoutMs: 55000,
-              });
-            }
           } catch (error) {
             await recordAgentTurnTraceFailed({
               traceId: trace.id,
@@ -710,6 +729,7 @@ export async function POST(req: NextRequest) {
             jobIds: inlineJobIds,
             source: "whatsapp_webhook_inline",
             leaseMs: 2 * 60 * 1000,
+            concurrency: getInlineWhatsAppJobConcurrency(),
           });
           logger.info("webhooks.whatsapp.inlineAutomationProcessingCompleted", {
             queuedAiJobCount,
@@ -718,15 +738,17 @@ export async function POST(req: NextRequest) {
             inlineJobIds,
           });
           if (inlineResult.leasedCount < inlineJobIds.length) {
-            kickAutomationQueueProcessing({
+            void kickAutomationQueueProcessing({
               limit: inlineJobIds.length - inlineResult.leasedCount,
+              concurrency: getInlineWhatsAppJobConcurrency(),
               source: "whatsapp_webhook_inline_missed",
               timeoutMs: 45000,
             });
           }
           if (queuedAiJobIds.length > inlineLimit) {
-            kickAutomationQueueProcessing({
+            void kickAutomationQueueProcessing({
               limit: queuedAiJobIds.length - inlineLimit,
+              concurrency: getInlineWhatsAppJobConcurrency(),
               source: "whatsapp_webhook_inline_overflow",
               timeoutMs: 45000,
             });
@@ -737,11 +759,57 @@ export async function POST(req: NextRequest) {
             inlineLimit,
             inlineJobIds,
           });
-          kickAutomationQueueProcessing({
+          void kickAutomationQueueProcessing({
             limit: Math.max(1, queuedAiJobCount),
+            concurrency: getInlineWhatsAppJobConcurrency(),
             source: "whatsapp_webhook_inline_failed",
             timeoutMs: 45000,
           });
+        }
+      } else {
+        void kickAutomationQueueProcessing({
+          limit: queuedAiJobIds.length,
+          concurrency: getInlineWhatsAppJobConcurrency(),
+          source: "whatsapp_webhook_inline_disabled_by_limit",
+          timeoutMs: 45000,
+        });
+      }
+    } else if (queuedAiJobIds.length > 0) {
+      const kicked = await kickAutomationQueueProcessing({
+        limit: queuedAiJobIds.length,
+        concurrency: getInlineWhatsAppJobConcurrency(),
+        source: "whatsapp_webhook_inbound_immediate",
+        timeoutMs: 55000,
+      });
+
+      if (!kicked) {
+        const inlineJobIds = queuedAiJobIds.slice(0, getInlineWhatsAppJobLimit());
+        logger.warn("webhooks.whatsapp.queueKickFailedInlineFallbackStarting", {
+          queuedAiJobCount,
+          inlineJobIds,
+        });
+        try {
+          const inlineResult = await processAutomationJobsByIds({
+            jobIds: inlineJobIds,
+            source: "whatsapp_webhook_kick_failed_inline_fallback",
+            leaseMs: 2 * 60 * 1000,
+            concurrency: getInlineWhatsAppJobConcurrency(),
+          });
+          logger.info("webhooks.whatsapp.queueKickFailedInlineFallbackCompleted", {
+            queuedAiJobCount,
+            leasedCount: inlineResult.leasedCount,
+            processed: inlineResult.processed,
+            inlineJobIds,
+          });
+        } catch (error) {
+          logger.error(
+            "webhooks.whatsapp.queueKickFailedInlineFallbackFailed",
+            error,
+            {
+              queuedAiJobCount,
+              inlineJobIds,
+            }
+          );
         }
       }
     }

@@ -40,11 +40,18 @@ export async function POST(req: NextRequest) {
       workspaceId: membership.workspaceId,
       leadId,
     });
+    const providerCallId =
+      call.leadFlow.providerCallId ||
+      (typeof call.call_id === "string" ? call.call_id : call.id);
 
     return NextResponse.json({
       success: true,
       provider: "VAPI",
-      callId: call.id || call.call_id,
+      callId: providerCallId,
+      callLogId: call.leadFlow.callLogId,
+      assistantId: call.leadFlow.assistantId,
+      phoneNumberId: call.leadFlow.phoneNumberId,
+      status: call.leadFlow.status,
       call,
     });
   } catch (error) {

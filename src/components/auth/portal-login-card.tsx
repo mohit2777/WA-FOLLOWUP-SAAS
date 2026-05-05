@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useMemo, useState } from "react";
-import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ShieldCheck, ShieldAlert } from "lucide-react";
@@ -111,15 +110,9 @@ function PortalLoginCardContent({
           </div>
 
           {!isAdmin ? (
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <Link
-                href="/forgot-password"
-                className="text-blue-300 hover:text-blue-200"
-              >
-                Forgot your login details?
-              </Link>
-              <span className="text-gray-500">Admin access is only at `/admin`</span>
-            </div>
+            <p className="text-sm text-gray-500">
+              Admin access is only at `/admin`
+            </p>
           ) : (
             <p className="text-sm text-gray-500">
               This sign-in is reserved for super-admin access.

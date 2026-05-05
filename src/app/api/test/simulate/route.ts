@@ -1925,6 +1925,18 @@ async function runSequenceSmokeFlow(params: {
     if (!callLog) {
       throw new Error("AI call smoke test did not create a call log.");
     }
+    const aiCallEnrollment = await prisma.sequenceEnrollment.findUnique({
+      where: { id: enrollment.id },
+    });
+    const aiCallMetadata = (aiCallEnrollment?.metadata || {}) as Record<string, any>;
+    if (
+      aiCallMetadata.aiCall?.providerCallId !== callLog.providerCallId ||
+      !aiCallMetadata.aiCall?.callLogId
+    ) {
+      throw new Error(
+        "AI call smoke test did not persist the Vapi call details on the sequence enrollment."
+      );
+    }
 
     webhookResult = await callVapiToolRoute(
       vapiWebhookPost,

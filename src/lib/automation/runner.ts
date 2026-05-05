@@ -13,33 +13,87 @@ const logger = createLogger({ component: "automationRunner" });
 async function processLeasedAutomationJobs(input: {
   leasedJobs: AutomationJob[];
   source: string;
+  concurrency?: number;
 }) {
   let processed = 0;
+  const concurrency = normalizeWorkerConcurrency(input.concurrency);
+  const groupedJobs = groupJobsByLead(input.leasedJobs);
 
   logger.info("processAutomationJobs.jobsLeased", {
     source: input.source,
     leasedJobCount: input.leasedJobs.length,
     leasedJobIds: input.leasedJobs.map((job) => job.id),
+    jobGroupCount: groupedJobs.length,
+    concurrency,
   });
 
-  for (const job of input.leasedJobs) {
-    try {
-      await processAutomationJob(job);
-      await completeAutomationJob(job.id);
-      processed += 1;
-    } catch (error) {
-      logger.error("processAutomationJobs.jobFailed", error, {
-        source: input.source,
-        jobId: job.id,
-        jobType: job.type,
-        workspaceId: job.workspaceId,
-        leadId: job.leadId,
-      });
-      await failAutomationJob(job, error);
+  let nextGroupIndex = 0;
+  async function processNextGroup() {
+    for (;;) {
+      const group = groupedJobs[nextGroupIndex];
+      nextGroupIndex += 1;
+      if (!group) {
+        return;
+      }
+
+      for (const job of group) {
+        const didProcess = await processSingleAutomationJob(job, input.source);
+        if (didProcess) {
+          processed += 1;
+        }
+      }
     }
   }
 
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, groupedJobs.length) }, () =>
+      processNextGroup()
+    )
+  );
+
   return processed;
+}
+
+async function processSingleAutomationJob(job: AutomationJob, source: string) {
+  try {
+    await processAutomationJob(job);
+    await completeAutomationJob(job.id);
+    return true;
+  } catch (error) {
+    logger.error("processAutomationJobs.jobFailed", error, {
+      source,
+      jobId: job.id,
+      jobType: job.type,
+      workspaceId: job.workspaceId,
+      leadId: job.leadId,
+    });
+    await failAutomationJob(job, error);
+    return false;
+  }
+}
+
+function groupJobsByLead(jobs: AutomationJob[]) {
+  const groups = new Map<string, AutomationJob[]>();
+  for (const job of jobs) {
+    const key = job.leadId
+      ? `${job.workspaceId}:${job.leadId}`
+      : `${job.workspaceId}:${job.id}`;
+    const group = groups.get(key) || [];
+    group.push(job);
+    groups.set(key, group);
+  }
+
+  return Array.from(groups.values());
+}
+
+function normalizeWorkerConcurrency(value?: number) {
+  const configured =
+    value ?? Number(process.env.AUTOMATION_WORKER_CONCURRENCY || "3");
+  if (!Number.isFinite(configured)) {
+    return 3;
+  }
+
+  return Math.max(1, Math.min(8, Math.round(configured)));
 }
 
 function getAppBaseUrl() {
@@ -52,6 +106,7 @@ export async function processDueAutomationJobsBatch(input?: {
   limit?: number;
   leaseMs?: number;
   source?: string;
+  concurrency?: number;
 }) {
   const limit = input?.limit ?? 10;
   const leaseMs = input?.leaseMs;
@@ -66,7 +121,11 @@ export async function processDueAutomationJobsBatch(input?: {
     leaseMs === undefined
       ? await leaseDueAutomationJobs(limit)
       : await leaseDueAutomationJobs(limit, leaseMs);
-  const processed = await processLeasedAutomationJobs({ leasedJobs, source });
+  const processed = await processLeasedAutomationJobs({
+    leasedJobs,
+    source,
+    concurrency: input?.concurrency,
+  });
 
   timer.success({
     source,
@@ -85,6 +144,7 @@ export async function processAutomationJobsByIds(input: {
   jobIds: string[];
   leaseMs?: number;
   source?: string;
+  concurrency?: number;
 }) {
   const jobIds = input.jobIds.map((jobId) => jobId.trim()).filter(Boolean);
   const leaseMs = input.leaseMs;
@@ -100,7 +160,11 @@ export async function processAutomationJobsByIds(input: {
     leaseMs === undefined
       ? await leaseAutomationJobsByIds(jobIds)
       : await leaseAutomationJobsByIds(jobIds, leaseMs);
-  const processed = await processLeasedAutomationJobs({ leasedJobs, source });
+  const processed = await processLeasedAutomationJobs({
+    leasedJobs,
+    source,
+    concurrency: input.concurrency,
+  });
 
   timer.success({
     source,
@@ -118,6 +182,7 @@ export async function processAutomationJobsByIds(input: {
 
 export async function kickAutomationQueueProcessing(input?: {
   limit?: number;
+  concurrency?: number;
   source?: string;
   timeoutMs?: number;
 }) {
@@ -147,6 +212,7 @@ export async function kickAutomationQueueProcessing(input?: {
       body: JSON.stringify({
         automationOnly: true,
         limit: input?.limit ?? 1,
+        concurrency: input?.concurrency,
         source,
       }),
       cache: "no-store",

@@ -81,12 +81,58 @@ const logger = createLogger({ component: "pipeline" });
 const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 2;
 const WHATSAPP_REFERENCE_CONTEXT_MAX_CHARS = 2600;
 
+export type TriggerAICallResult = Record<string, unknown> & {
+  id: string;
+  leadFlow: {
+    provider: "VAPI";
+    providerCallId: string;
+    callLogId: string;
+    status: string;
+    assistantId: string;
+    phoneNumberId: string;
+    workspaceId: string;
+    leadId: string;
+    conversationId: string | null;
+    enrollmentId: string | null;
+  };
+};
+
+export type SequenceNodeExecutionResult =
+  | (Record<string, unknown> & {
+      nodeType?: string;
+      action?: string;
+    })
+  | void;
+
 function getAppBaseUrl() {
   return (
     process.env.APP_URL ||
     process.env.NEXTAUTH_URL ||
     "http://localhost:3000"
   ).replace(/\/$/, "");
+}
+
+function readVapiCallStringField(
+  call: unknown,
+  fields: string[]
+): string | null {
+  if (!call || typeof call !== "object") return null;
+  const record = call as Record<string, unknown>;
+  for (const field of fields) {
+    const value = record[field];
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+  }
+  return null;
+}
+
+function readVapiProviderCallId(call: unknown) {
+  return readVapiCallStringField(call, ["id", "call_id", "callId"]);
+}
+
+function readVapiCallStatus(call: unknown) {
+  return readVapiCallStringField(call, ["status"]) || "initiated";
 }
 
 // ─── HANDLE INCOMING WHATSAPP MESSAGE ─────────────────────────
@@ -98,6 +144,7 @@ export async function handleIncomingMessage(data: {
   contactPhone: string;
   contactName?: string;
   traceId?: string;
+  inboundExternalMessageId?: string;
   inboundMessageType?: string;
   aiProcessingMode?: string;
 }) {
@@ -768,6 +815,18 @@ export async function handleIncomingMessage(data: {
           error instanceof Error ? error.message : String(error)
         }`
       );
+    }
+
+    if (data.inboundExternalMessageId) {
+      void waClient.markAsRead(data.inboundExternalMessageId).catch((error) => {
+        logger.warn("handleIncomingMessage.markInboundAsReadFailed", {
+          workspaceId,
+          leadId,
+          conversationId,
+          inboundExternalMessageId: data.inboundExternalMessageId,
+          error,
+        });
+      });
     }
 
     traceStage = "automation_state";
@@ -2787,7 +2846,7 @@ export async function startSequence(data: {
   workspaceId: string;
   sequenceId: string;
   enrollmentId: string;
-}) {
+}): Promise<SequenceNodeExecutionResult> {
   const { workspaceId, sequenceId, enrollmentId } = data;
   const timer = logger.startTimer("startSequence", {
     workspaceId,
@@ -2831,7 +2890,7 @@ export async function startSequence(data: {
     throw error;
   }
 
-  await executeSequenceNode({
+  const result = await executeSequenceNode({
     workspaceId,
     enrollmentId,
     nodeId: firstEdge.target,
@@ -2840,6 +2899,7 @@ export async function startSequence(data: {
     startNodeId: startNode.nodeId,
     nextNodeId: firstEdge.target,
   });
+  return result;
 }
 
 // ─── SEQUENCE NODE EXECUTOR ──────────────────────────────────
@@ -2847,7 +2907,7 @@ export async function executeSequenceNode(data: {
   workspaceId: string;
   enrollmentId: string;
   nodeId: string;
-}) {
+}): Promise<SequenceNodeExecutionResult> {
   const { workspaceId, enrollmentId, nodeId } = data;
   const timer = logger.startTimer("executeSequenceNode", {
     workspaceId,
@@ -3671,11 +3731,28 @@ export async function executeSequenceNode(data: {
     }
 
     case "AI_CALL": {
-      await triggerAICall({
-        workspaceId,
-        leadId: lead.id,
-        enrollmentId,
-      });
+      let call: TriggerAICallResult;
+      try {
+        call = await triggerAICall({
+          workspaceId,
+          leadId: lead.id,
+          enrollmentId,
+        });
+      } catch (error) {
+        await markSequenceFailure(
+          error instanceof Error
+            ? error.message
+            : "The Vapi AI call could not be initiated.",
+          "LOW_CONFIDENCE"
+        );
+        timer.fail(error, {
+          nodeType: node.type,
+          action: "ai_call_failed",
+        });
+        throw error;
+      }
+
+      const callInfo = call.leadFlow;
       await prisma.sequenceEnrollment.update({
         where: { id: enrollmentId },
         data: {
@@ -3685,14 +3762,38 @@ export async function executeSequenceNode(data: {
             ...(enrollment.metadata as any || {}),
             completedByNodeId: nodeId,
             completionReason: "ai_call_triggered",
+            aiCall: {
+              provider: callInfo.provider,
+              providerCallId: callInfo.providerCallId,
+              callLogId: callInfo.callLogId,
+              status: callInfo.status,
+              assistantId: callInfo.assistantId,
+              phoneNumberId: callInfo.phoneNumberId,
+              conversationId: callInfo.conversationId,
+              nodeId,
+              triggeredAt: new Date().toISOString(),
+            },
           },
         },
       });
       timer.success({
         nodeType: node.type,
         action: "ai_call_triggered",
+        callId: callInfo.providerCallId,
+        callLogId: callInfo.callLogId,
+        assistantId: callInfo.assistantId,
       });
-      return;
+      return {
+        nodeType: node.type,
+        action: "ai_call_triggered",
+        provider: callInfo.provider,
+        callId: callInfo.providerCallId,
+        callLogId: callInfo.callLogId,
+        assistantId: callInfo.assistantId,
+        phoneNumberId: callInfo.phoneNumberId,
+        enrollmentId,
+        leadId: lead.id,
+      };
     }
 
     case "SCHEDULED_MESSAGE": {
@@ -3793,11 +3894,16 @@ export async function executeSequenceNode(data: {
         nodeId,
         nextNodeId: nextEdge.target,
       });
-      await executeSequenceNode({ workspaceId, enrollmentId, nodeId: nextEdge.target });
+      const nextResult = await executeSequenceNode({
+        workspaceId,
+        enrollmentId,
+        nodeId: nextEdge.target,
+      });
       timer.success({
         nodeType: node.type,
         nextNodeId: nextEdge.target,
       });
+      return nextResult;
     } else {
       logger.warn("executeSequenceNode.noNextNodeFound", {
         workspaceId,
@@ -3813,6 +3919,12 @@ export async function executeSequenceNode(data: {
         nodeType: node.type,
         action: "sequence_completed_no_next_edge",
       });
+      return {
+        nodeType: node.type,
+        action: "sequence_completed_no_next_edge",
+        enrollmentId,
+        leadId: lead.id,
+      };
     }
   }
 }
@@ -3822,7 +3934,7 @@ export async function triggerAICall(data: {
   workspaceId: string;
   leadId: string;
   enrollmentId?: string;
-}) {
+}): Promise<TriggerAICallResult> {
   const { workspaceId, leadId } = data;
   const timer = logger.startTimer("triggerAICall", {
     workspaceId,
@@ -3952,17 +4064,31 @@ export async function triggerAICall(data: {
       provider: "VAPI",
     },
   });
+  const providerCallId = readVapiProviderCallId(call);
+  if (!providerCallId) {
+    const error = new Error("Vapi call response did not include a call id.");
+    timer.fail(error, {
+      assistantId,
+      phoneNumberId: vapiConfig.phoneNumberId,
+    });
+    throw error;
+  }
+  const callStatus = readVapiCallStatus(call);
 
   const callLog = await prisma.callLog.create({
     data: {
       leadId,
-      providerCallId: call.id,
+      providerCallId,
       provider: "VAPI",
       status: "INITIATED",
       metadata: {
         assistantId,
         phoneNumberId: vapiConfig.phoneNumberId,
+        vapiStatus: callStatus,
         assistantOverrides,
+        sequence: {
+          enrollmentId: data.enrollmentId || null,
+        },
         context: {
           leadProfile: unifiedCtx.leadProfile,
           callContext: unifiedCtx.callContext,
@@ -3982,9 +4108,11 @@ export async function triggerAICall(data: {
     callLogId: callLog.id,
     occurredAt: callLog.createdAt,
     details: {
-      providerCallId: call.id,
+      providerCallId,
       enrollmentId: data.enrollmentId || null,
       assistantId,
+      phoneNumberId: vapiConfig.phoneNumberId,
+      vapiStatus: callStatus,
     },
   });
   await touchLeadAutomationState({
@@ -4004,11 +4132,28 @@ export async function triggerAICall(data: {
   });
 
   timer.success({
-    callId: call.id,
+    callId: providerCallId,
     callLogId: callLog.id,
     assistantId,
   });
-  return call;
+  const rawCall = call && typeof call === "object" ? call as Record<string, unknown> : {};
+
+  return {
+    ...rawCall,
+    id: providerCallId,
+    leadFlow: {
+      provider: "VAPI",
+      providerCallId,
+      callLogId: callLog.id,
+      status: callStatus,
+      assistantId,
+      phoneNumberId: vapiConfig.phoneNumberId,
+      workspaceId,
+      leadId,
+      conversationId: latestConversation?.id || null,
+      enrollmentId: data.enrollmentId || null,
+    },
+  };
 }
 
 // ─── PROCESS KNOWLEDGE BASE DOCUMENT ──────────────────────────

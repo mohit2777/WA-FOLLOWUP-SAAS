@@ -54,6 +54,7 @@ export async function processAutomationJob(job: AutomationJob) {
           contactPhone: string;
           contactName?: string;
           traceId?: string;
+          inboundExternalMessageId?: string;
           inboundMessageType?: string;
           aiProcessingMode?: string;
         });

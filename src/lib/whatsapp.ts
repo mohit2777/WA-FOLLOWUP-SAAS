@@ -148,6 +148,15 @@ export interface WhatsAppWebhookPayload {
   }>;
 }
 
+export type WhatsAppOutboundMediaType = "image" | "video" | "audio" | "document";
+
+export type WhatsAppOutboundMediaMessage = {
+  type: WhatsAppOutboundMediaType;
+  url: string;
+  caption?: string | null;
+  fileName?: string | null;
+};
+
 export class WhatsAppClient {
   private client: AxiosInstance;
   private phoneNumberId: string;
@@ -219,23 +228,44 @@ export class WhatsAppClient {
     imageUrl: string,
     caption?: string
   ): Promise<string> {
+    return this.sendMediaMessage(to, {
+      type: "image",
+      url: imageUrl,
+      caption,
+    });
+  }
+
+  async sendMediaMessage(
+    to: string,
+    media: WhatsAppOutboundMediaMessage
+  ): Promise<string> {
+    const mediaUrl = String(media.url || "").trim();
+    if (!mediaUrl) {
+      throw new Error("WhatsApp media send blocked: media URL is empty");
+    }
+
+    const caption = media.caption?.trim();
+    const fileName = media.fileName?.trim();
+    const payload: Record<string, unknown> = {
+      messaging_product: "whatsapp",
+      to,
+      type: media.type,
+      [media.type]: {
+        link: mediaUrl,
+        ...(caption && media.type !== "audio" ? { caption } : {}),
+        ...(fileName && media.type === "document" ? { filename: fileName } : {}),
+      },
+    };
+
     try {
       const response = await this.client.post(
         `/${this.phoneNumberId}/messages`,
-        {
-          messaging_product: "whatsapp",
-          to,
-          type: "image",
-          image: {
-            link: imageUrl,
-            ...(caption ? { caption } : {}),
-          },
-        }
+        payload
       );
       return response.data.messages[0].id;
     } catch (error) {
       throw new Error(
-        `WhatsApp image send failed: ${formatWhatsAppApiError(error)}`
+        `WhatsApp ${media.type} send failed: ${formatWhatsAppApiError(error)}`
       );
     }
   }
@@ -331,6 +361,7 @@ export function createWhatsAppClient(
       sendTextMessage: async () => `mock_wa_${Date.now()}`,
       sendTemplateMessage: async () => `mock_wa_tpl_${Date.now()}`,
       sendImageMessage: async () => `mock_wa_img_${Date.now()}`,
+      sendMediaMessage: async () => `mock_wa_media_${Date.now()}`,
       markAsRead: async () => undefined,
       getProfilePictureUrl: async () => null,
     };
