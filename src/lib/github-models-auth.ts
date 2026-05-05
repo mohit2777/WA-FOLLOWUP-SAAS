@@ -1,5 +1,7 @@
 import crypto from "crypto";
 
+import { createLogger } from "@/lib/logging";
+
 const GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
 const GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_VIEWER_URL = "https://api.github.com/user";
@@ -10,7 +12,11 @@ const GITHUB_COPILOT_DEVICE_CLIENT_ID = "Iv1.b507a08c87ecfe98";
 const GITHUB_COPILOT_DEVICE_SCOPE = "read:user";
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12;
-const REFRESH_BUFFER_MS = 5 * 60 * 1000;
+const DEFAULT_REFRESH_BUFFER_MS = 15 * 60 * 1000;
+const DEFAULT_GITHUB_AUTH_TIMEOUT_MS = 15_000;
+const TOKEN_EXPIRY_GRACE_MS = 30_000;
+
+const logger = createLogger({ component: "githubModelsAuth" });
 
 type GitHubTokenResponse = {
   access_token?: string;
@@ -74,6 +80,80 @@ function trimOrNull(value: unknown) {
   return trimmed ? trimmed : null;
 }
 
+function readBoundedNumberEnv(
+  name: string,
+  fallback: number,
+  min: number,
+  max: number,
+) {
+  const raw = process.env[name];
+  if (!raw) {
+    return fallback;
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    logger.warn("githubAuth.invalidNumericEnv", {
+      name,
+      value: raw,
+      fallback,
+    });
+    return fallback;
+  }
+
+  return Math.min(Math.max(parsed, min), max);
+}
+
+function getGitHubAuthTimeoutMs() {
+  return readBoundedNumberEnv(
+    "GITHUB_AUTH_TIMEOUT_MS",
+    DEFAULT_GITHUB_AUTH_TIMEOUT_MS,
+    3_000,
+    60_000,
+  );
+}
+
+export function getGitHubTokenRefreshBufferMs() {
+  return readBoundedNumberEnv(
+    "GITHUB_TOKEN_REFRESH_BUFFER_MINUTES",
+    DEFAULT_REFRESH_BUFFER_MS / 60_000,
+    1,
+    180,
+  ) * 60_000;
+}
+
+async function fetchGitHubJson<T>(
+  url: string,
+  init: RequestInit,
+  operation: string,
+) {
+  const timeoutMs = getGitHubAuthTimeoutMs();
+
+  try {
+    const response = await fetch(url, {
+      ...init,
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const result = (await response.json().catch(() => ({}))) as T;
+    return { response, result };
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw new Error(`${operation} timed out after ${timeoutMs}ms.`);
+    }
+    throw error;
+  }
+}
+
+function isAbortError(error: unknown) {
+  return (
+    error instanceof DOMException && error.name === "TimeoutError"
+  ) || (
+    error instanceof Error &&
+    (error.name === "AbortError" || error.name === "TimeoutError")
+  );
+}
+
 function getGitHubModelsEncryptionKey() {
   const secret =
     process.env.GITHUB_TOKEN_ENCRYPTION_SECRET ||
@@ -102,7 +182,9 @@ export async function refreshGitHubModelsUserAccessToken(refreshToken: string) {
 }
 
 export async function startGitHubModelsDeviceFlow() {
-  const response = await fetch(GITHUB_DEVICE_CODE_URL, {
+  const { response, result } = await fetchGitHubJson<GitHubDeviceCodeResponse>(
+    GITHUB_DEVICE_CODE_URL,
+    {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -112,10 +194,10 @@ export async function startGitHubModelsDeviceFlow() {
       client_id: GITHUB_COPILOT_DEVICE_CLIENT_ID,
       scope: GITHUB_COPILOT_DEVICE_SCOPE,
     }),
-    cache: "no-store",
-  });
+    },
+    "GitHub device flow start",
+  );
 
-  const result = (await response.json()) as GitHubDeviceCodeResponse;
   if (!response.ok || result.error) {
     const message =
       result.error === "device_flow_disabled"
@@ -157,7 +239,9 @@ export async function pollGitHubModelsDeviceFlow(
   deviceCode: string,
   currentIntervalSeconds?: number | null,
 ): Promise<GitHubDeviceFlowPollResult> {
-  const response = await fetch(GITHUB_ACCESS_TOKEN_URL, {
+  const { response, result } = await fetchGitHubJson<GitHubTokenResponse>(
+    GITHUB_ACCESS_TOKEN_URL,
+    {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -168,22 +252,28 @@ export async function pollGitHubModelsDeviceFlow(
       device_code: deviceCode,
       grant_type: "urn:ietf:params:oauth:grant-type:device_code",
     }),
-    cache: "no-store",
-  });
+    },
+    "GitHub device flow poll",
+  );
 
-  const result = (await response.json()) as GitHubTokenResponse;
   if (
     result.error === "authorization_pending" ||
     result.error === "slow_down"
   ) {
-    const interval =
+    const currentInterval =
+      typeof currentIntervalSeconds === "number" &&
+      Number.isFinite(currentIntervalSeconds) &&
+      currentIntervalSeconds > 0
+        ? currentIntervalSeconds
+        : 5;
+    const returnedInterval =
       typeof result.interval === "number" && Number.isFinite(result.interval)
         ? result.interval
-        : typeof currentIntervalSeconds === "number" &&
-            Number.isFinite(currentIntervalSeconds) &&
-            currentIntervalSeconds > 0
-          ? currentIntervalSeconds
-          : 5;
+        : null;
+    const interval =
+      result.error === "slow_down"
+        ? Math.max(returnedInterval || 0, currentInterval + 5)
+        : returnedInterval || currentInterval;
 
     return {
       status: "pending",
@@ -227,20 +317,25 @@ export async function pollGitHubModelsDeviceFlow(
 }
 
 export async function fetchGitHubViewerLogin(accessToken: string) {
-  const response = await fetch(GITHUB_VIEWER_URL, {
+  const { response, result } = await fetchGitHubJson<Record<string, unknown>>(
+    GITHUB_VIEWER_URL,
+    {
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: "application/vnd.github+json",
       "Content-Type": "application/json",
       "X-GitHub-Api-Version": "2026-03-10",
     },
-    cache: "no-store",
-  });
+    },
+    "GitHub viewer lookup",
+  );
 
-  const result = await response.json();
   if (!response.ok) {
+    const rawMessage = result?.message;
     const message =
-      result?.message || `GitHub viewer lookup failed (${response.status})`;
+      typeof rawMessage === "string" && rawMessage.trim()
+        ? rawMessage.trim()
+        : `GitHub viewer lookup failed (${response.status})`;
     throw new Error(message);
   }
 
@@ -318,7 +413,15 @@ export function shouldRefreshGitHubToken(expiresAt: Date | null | undefined) {
     return false;
   }
 
-  return expiresAt.getTime() <= Date.now() + REFRESH_BUFFER_MS;
+  return expiresAt.getTime() <= Date.now() + getGitHubTokenRefreshBufferMs();
+}
+
+export function isGitHubTokenExpired(expiresAt: Date | null | undefined) {
+  if (!expiresAt) {
+    return false;
+  }
+
+  return expiresAt.getTime() <= Date.now() + TOKEN_EXPIRY_GRACE_MS;
 }
 
 async function requestGitHubToken(params: Record<string, string | undefined>) {
@@ -330,17 +433,19 @@ async function requestGitHubToken(params: Record<string, string | undefined>) {
     body.set(key, value);
   }
 
-  const response = await fetch(GITHUB_ACCESS_TOKEN_URL, {
+  const { response, result } = await fetchGitHubJson<GitHubTokenResponse>(
+    GITHUB_ACCESS_TOKEN_URL,
+    {
     method: "POST",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body,
-    cache: "no-store",
-  });
+    },
+    "GitHub token exchange",
+  );
 
-  const result = (await response.json()) as GitHubTokenResponse;
   if (!response.ok || result.error) {
     const message =
       result.error_description ||

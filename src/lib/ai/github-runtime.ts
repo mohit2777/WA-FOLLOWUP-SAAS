@@ -12,7 +12,9 @@ const COPILOT_EDITOR_VERSION = "vscode/1.96.2";
 const COPILOT_EDITOR_PLUGIN_VERSION = "copilot-chat/0.35.0";
 const COPILOT_USER_AGENT = "GitHubCopilotChat/0.26.7";
 const COPILOT_REFRESH_MARGIN_MS = 5 * 60 * 1000;
+const COPILOT_MIN_USABLE_TOKEN_MS = 30_000;
 const COPILOT_NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_COPILOT_TOKEN_EXCHANGE_TIMEOUT_MS = 10_000;
 
 type CachedCopilotRuntime = {
   runtime: GitHubRuntimeConfig;
@@ -48,6 +50,44 @@ function trimOrNull(value: unknown) {
 
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
+}
+
+function readBoundedNumberEnv(
+  name: string,
+  fallback: number,
+  min: number,
+  max: number
+) {
+  const raw = process.env[name];
+  if (!raw) {
+    return fallback;
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    logger.warn("resolveGitHubRuntime.invalidNumericEnv", {
+      name,
+      value: raw,
+      fallback,
+    });
+    return fallback;
+  }
+
+  return Math.min(Math.max(parsed, min), max);
+}
+
+function getCopilotTokenExchangeTimeoutMs() {
+  return readBoundedNumberEnv(
+    "GITHUB_COPILOT_TOKEN_EXCHANGE_TIMEOUT_MS",
+    readBoundedNumberEnv(
+      "GITHUB_AUTH_TIMEOUT_MS",
+      DEFAULT_COPILOT_TOKEN_EXCHANGE_TIMEOUT_MS,
+      3_000,
+      60_000
+    ),
+    3_000,
+    60_000
+  );
 }
 
 function hashToken(value: string) {
@@ -220,23 +260,41 @@ async function exchangeGitHubTokenForCopilotRuntime(rawToken: string) {
 
   const retryAfter = copilotNegativeCache.get(tokenHash);
   if (retryAfter && retryAfter > now) {
+    if (cached && cached.expiresAt - now > COPILOT_MIN_USABLE_TOKEN_MS) {
+      logger.warn("resolveGitHubRuntime.usingCachedRuntimeDuringNegativeCache", {
+        expiresInMs: cached.expiresAt - now,
+      });
+      return cached.runtime;
+    }
     return null;
   }
 
-  const response = await fetch(COPILOT_TOKEN_URL, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${rawToken}`,
-      ...buildCopilotHeaders(false),
-    },
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await fetchCopilotTokenExchange(rawToken);
+  } catch (error) {
+    if (cached && cached.expiresAt - Date.now() > COPILOT_MIN_USABLE_TOKEN_MS) {
+      logger.warn("resolveGitHubRuntime.usingCachedRuntimeAfterExchangeError", {
+        expiresInMs: cached.expiresAt - Date.now(),
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return cached.runtime;
+    }
+    throw error;
+  }
 
   if (!response.ok) {
     copilotNegativeCache.set(tokenHash, now + COPILOT_NEGATIVE_CACHE_TTL_MS);
     logger.warn("resolveGitHubRuntime.copilotExchangeSkipped", {
       status: response.status,
     });
+    if (cached && cached.expiresAt - Date.now() > COPILOT_MIN_USABLE_TOKEN_MS) {
+      logger.warn("resolveGitHubRuntime.usingCachedRuntimeAfterExchangeFailure", {
+        status: response.status,
+        expiresInMs: cached.expiresAt - Date.now(),
+      });
+      return cached.runtime;
+    }
     return null;
   }
 
@@ -248,6 +306,68 @@ async function exchangeGitHubTokenForCopilotRuntime(rawToken: string) {
   });
   copilotNegativeCache.delete(tokenHash);
   return runtime;
+}
+
+async function fetchCopilotTokenExchange(rawToken: string) {
+  const maxAttempts = 2;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const response = await fetch(COPILOT_TOKEN_URL, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${rawToken}`,
+          ...buildCopilotHeaders(false),
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(getCopilotTokenExchangeTimeoutMs()),
+      });
+
+      if (attempt < maxAttempts && isTransientHttpStatus(response.status)) {
+        await delay(300 * attempt);
+        continue;
+      }
+
+      return response;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= maxAttempts || !isTransientCopilotExchangeError(error)) {
+        throw error;
+      }
+      await delay(300 * attempt);
+    }
+  }
+
+  throw lastError;
+}
+
+function isTransientHttpStatus(status: number) {
+  return (
+    status === 408 ||
+    status === 409 ||
+    status === 425 ||
+    status === 429 ||
+    status >= 500
+  );
+}
+
+function isTransientCopilotExchangeError(error: unknown) {
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+
+  return (
+    message.includes("fetch failed") ||
+    message.includes("timeout") ||
+    message.includes("timed out") ||
+    message.includes("econnreset") ||
+    message.includes("etimedout") ||
+    message.includes("temporarily unavailable")
+  );
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function resolveGitHubRuntime(
@@ -266,7 +386,12 @@ export async function resolveGitHubRuntime(
 
   if (preference !== "models") {
     const exchangedRuntime = await exchangeGitHubTokenForCopilotRuntime(trimmed).catch(
-      () => null
+      (error) => {
+        logger.warn("resolveGitHubRuntime.copilotExchangeFailed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }
     );
     if (exchangedRuntime) {
       return exchangedRuntime;

@@ -5,6 +5,7 @@ import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import {
   decryptGitHubRefreshToken,
   encryptGitHubRefreshToken,
+  isGitHubTokenExpired,
   refreshGitHubModelsUserAccessToken,
   shouldRefreshGitHubToken,
 } from "@/lib/github-models-auth";
@@ -26,6 +27,16 @@ type AIConfigRuntimeShape = {
 } | null;
 
 const logger = createLogger({ component: "chatRuntimeConfig" });
+const GITHUB_RUNTIME_TOKEN_SELECT = {
+  provider: true,
+  apiKey: true,
+  embeddingApiKey: true,
+  githubModelsAccessToken: true,
+  githubModelsRefreshTokenCiphertext: true,
+  githubModelsUserLogin: true,
+  githubModelsTokenExpiresAt: true,
+  githubModelsRefreshTokenExpiresAt: true,
+} as const;
 
 function trimOrNull(value: unknown) {
   if (typeof value !== "string") {
@@ -105,6 +116,63 @@ function hasGitHubRuntimeFields(config: AIConfigRuntimeShape) {
       "githubModelsRefreshTokenExpiresAt"
     )
   );
+}
+
+function readManualGitHubToken(
+  config: AIConfigRuntimeShape,
+  usage: "chat" | "embedding",
+  storedAccessToken?: string | null
+) {
+  if (!config) {
+    return null;
+  }
+
+  const manualToken =
+    usage === "embedding"
+      ? trimOrNull(config.embeddingApiKey) ||
+        (config.provider === "GITHUB" ? trimOrNull(config.apiKey) : null)
+      : trimOrNull(config.apiKey);
+
+  if (!manualToken || manualToken === storedAccessToken) {
+    return null;
+  }
+
+  return manualToken;
+}
+
+function readUsableStoredGitHubToken(config: AIConfigRuntimeShape) {
+  const token = trimOrNull(config?.githubModelsAccessToken);
+  if (!token) {
+    return null;
+  }
+
+  if (!config?.githubModelsTokenExpiresAt) {
+    return token;
+  }
+
+  return isGitHubTokenExpired(config.githubModelsTokenExpiresAt) ? null : token;
+}
+
+function isRefreshTokenExpired(config: AIConfigRuntimeShape) {
+  return Boolean(
+    config?.githubModelsRefreshTokenExpiresAt &&
+      config.githubModelsRefreshTokenExpiresAt.getTime() <= Date.now()
+  );
+}
+
+function formatDate(value: Date | null | undefined) {
+  return value ? value.toISOString() : null;
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function loadLatestGitHubRuntimeTokenState(workspaceId: string) {
+  return prisma.aIConfig.findUnique({
+    where: { workspaceId },
+    select: GITHUB_RUNTIME_TOKEN_SELECT,
+  });
 }
 
 export async function loadAIConfigForRuntime(
@@ -239,13 +307,9 @@ export async function resolveGitHubModelsAccessToken(
   aiConfig: AIConfigRuntimeShape,
   usage: "chat" | "embedding"
 ) {
-  const config = aiConfig || {};
-  const storedAccessToken = trimOrNull(config.githubModelsAccessToken);
-  const manualToken =
-    usage === "embedding"
-      ? trimOrNull(config.embeddingApiKey) ||
-        (config.provider === "GITHUB" ? trimOrNull(config.apiKey) : null)
-      : trimOrNull(config.apiKey);
+  let config = aiConfig || {};
+  let storedAccessToken = trimOrNull(config.githubModelsAccessToken);
+  let manualToken = readManualGitHubToken(config, usage, storedAccessToken);
 
   if (storedAccessToken && !shouldRefreshGitHubToken(config.githubModelsTokenExpiresAt)) {
     return storedAccessToken;
@@ -259,15 +323,56 @@ export async function resolveGitHubModelsAccessToken(
     return storedAccessToken;
   }
 
+  if (
+    storedAccessToken &&
+    !config.githubModelsRefreshTokenCiphertext &&
+    !isGitHubTokenExpired(config.githubModelsTokenExpiresAt)
+  ) {
+    logger.warn("resolveGitHubModelsAccessToken.usingUnrefreshableStoredAccessToken", {
+      workspaceId,
+      usage,
+      accessTokenExpiresAt: formatDate(config.githubModelsTokenExpiresAt),
+    });
+    return storedAccessToken;
+  }
+
+  if (storedAccessToken || config.githubModelsRefreshTokenCiphertext) {
+    const latestConfig = await loadLatestGitHubRuntimeTokenState(workspaceId);
+    const latestAccessToken = trimOrNull(latestConfig?.githubModelsAccessToken);
+
+    if (
+      latestAccessToken &&
+      !shouldRefreshGitHubToken(latestConfig?.githubModelsTokenExpiresAt)
+    ) {
+      return latestAccessToken;
+    }
+
+    if (latestConfig) {
+      config = latestConfig;
+      storedAccessToken = latestAccessToken;
+      manualToken = readManualGitHubToken(config, usage, storedAccessToken);
+    }
+  }
+
   const refreshToken = decryptGitHubRefreshToken(
     config.githubModelsRefreshTokenCiphertext
   );
 
   if (refreshToken) {
-    if (
-      config.githubModelsRefreshTokenExpiresAt &&
-      config.githubModelsRefreshTokenExpiresAt.getTime() <= Date.now()
-    ) {
+    if (isRefreshTokenExpired(config)) {
+      const usableStoredToken = readUsableStoredGitHubToken(config);
+      if (usableStoredToken) {
+        logger.warn("resolveGitHubModelsAccessToken.refreshTokenExpiredUsingStoredAccessToken", {
+          workspaceId,
+          usage,
+          accessTokenExpiresAt: formatDate(config.githubModelsTokenExpiresAt),
+          refreshTokenExpiresAt: formatDate(
+            config.githubModelsRefreshTokenExpiresAt
+          ),
+        });
+        return usableStoredToken;
+      }
+
       if (manualToken) {
         return manualToken;
       }
@@ -277,25 +382,81 @@ export async function resolveGitHubModelsAccessToken(
       );
     }
 
-    const refreshed = await refreshGitHubModelsUserAccessToken(refreshToken);
+    try {
+      const refreshed = await refreshGitHubModelsUserAccessToken(refreshToken);
 
-    await prisma.aIConfig.update({
-      where: { workspaceId },
-      data: {
-        githubModelsAccessToken: refreshed.accessToken,
-        githubModelsRefreshTokenCiphertext: refreshed.refreshToken
-          ? refreshToken === refreshed.refreshToken
-            ? config.githubModelsRefreshTokenCiphertext || null
-            : encryptGitHubRefreshToken(refreshed.refreshToken)
-          : config.githubModelsRefreshTokenCiphertext || null,
-        githubModelsTokenExpiresAt: refreshed.accessTokenExpiresAt,
-        githubModelsRefreshTokenExpiresAt:
-          refreshed.refreshTokenExpiresAt,
-        ...(config.provider === "GITHUB" ? { apiKey: refreshed.accessToken } : {}),
-      },
-    });
+      await prisma.aIConfig.update({
+        where: { workspaceId },
+        data: {
+          githubModelsAccessToken: refreshed.accessToken,
+          githubModelsRefreshTokenCiphertext: refreshed.refreshToken
+            ? refreshToken === refreshed.refreshToken
+              ? config.githubModelsRefreshTokenCiphertext || null
+              : encryptGitHubRefreshToken(refreshed.refreshToken)
+            : config.githubModelsRefreshTokenCiphertext || null,
+          githubModelsTokenExpiresAt: refreshed.accessTokenExpiresAt,
+          githubModelsRefreshTokenExpiresAt:
+            refreshed.refreshTokenExpiresAt,
+          ...(config.provider === "GITHUB" ? { apiKey: refreshed.accessToken } : {}),
+        },
+      });
 
-    return refreshed.accessToken;
+      logger.info("resolveGitHubModelsAccessToken.refreshed", {
+        workspaceId,
+        usage,
+        accessTokenExpiresAt: formatDate(refreshed.accessTokenExpiresAt),
+        refreshTokenExpiresAt: formatDate(refreshed.refreshTokenExpiresAt),
+        rotatedRefreshToken: Boolean(
+          refreshed.refreshToken && refreshed.refreshToken !== refreshToken
+        ),
+      });
+
+      return refreshed.accessToken;
+    } catch (error) {
+      const latestConfig = await loadLatestGitHubRuntimeTokenState(workspaceId);
+      const latestAccessToken = trimOrNull(latestConfig?.githubModelsAccessToken);
+      if (
+        latestAccessToken &&
+        !shouldRefreshGitHubToken(latestConfig?.githubModelsTokenExpiresAt)
+      ) {
+        logger.warn("resolveGitHubModelsAccessToken.refreshFailedUsingLatestToken", {
+          workspaceId,
+          usage,
+          accessTokenExpiresAt: formatDate(latestConfig?.githubModelsTokenExpiresAt),
+          error: errorMessage(error),
+        });
+        return latestAccessToken;
+      }
+
+      const usableStoredToken = readUsableStoredGitHubToken(config);
+      if (usableStoredToken) {
+        logger.warn("resolveGitHubModelsAccessToken.refreshFailedUsingStoredAccessToken", {
+          workspaceId,
+          usage,
+          accessTokenExpiresAt: formatDate(config.githubModelsTokenExpiresAt),
+          error: errorMessage(error),
+        });
+        return usableStoredToken;
+      }
+
+      const fallbackManualToken = readManualGitHubToken(
+        latestConfig || config,
+        usage,
+        latestAccessToken || storedAccessToken
+      );
+      if (fallbackManualToken) {
+        logger.warn("resolveGitHubModelsAccessToken.refreshFailedUsingManualToken", {
+          workspaceId,
+          usage,
+          error: errorMessage(error),
+        });
+        return fallbackManualToken;
+      }
+
+      throw new Error(
+        `GitHub Copilot connection could not be renewed. Reconnect GitHub from Dashboard Settings -> AI. (${errorMessage(error)})`
+      );
+    }
   }
 
   if (storedAccessToken && !config.githubModelsTokenExpiresAt) {
