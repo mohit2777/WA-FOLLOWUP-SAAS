@@ -21,16 +21,16 @@ interface ConversationItem {
   id: string;
   isAiEnabled: boolean;
   updatedAt: string;
+  lastMessageAt: string | null;
   lead: {
     id: string;
     name: string | null;
     whatsappName: string | null;
-    phone: string;
+    whatsappPhone: string;
     status: string;
     score: number | null;
     profilePictureUrl: string | null;
   };
-  lastMessageAt: string | null;
   _count: { messages: number };
   messages: Array<{
     content: string;
@@ -39,8 +39,8 @@ interface ConversationItem {
   }>;
 }
 
-interface LeadsApiResponse {
-  leads?: Array<any>;
+interface ConversationsApiResponse {
+  conversations?: ConversationItem[];
 }
 
 const statusConfig: Record<string, { color: string; dot: string; label: string }> = {
@@ -69,9 +69,18 @@ export default function ConversationsPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [error, setError] = useState("");
   const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 250);
+
+    return () => window.clearTimeout(timeout);
+  }, [search]);
 
   const fetchConversations = useCallback(
     async ({ background = false }: { background?: boolean } = {}) => {
@@ -83,39 +92,21 @@ export default function ConversationsPage() {
       setError("");
 
       try {
-        const q = search ? `?search=${encodeURIComponent(search)}` : "";
-        const res = await fetch(`/api/leads${q}`);
-        const data = await readJsonResponse<LeadsApiResponse>(
+        const params = new URLSearchParams({ limit: "60" });
+        if (debouncedSearch) {
+          params.set("search", debouncedSearch);
+        }
+        if (statusFilter !== "ALL") {
+          params.set("status", statusFilter);
+        }
+
+        const res = await fetch(`/api/conversations?${params.toString()}`);
+        const data = await readJsonResponse<ConversationsApiResponse>(
           res,
           "Failed to load conversations"
         );
 
-        const leadsWithConversations = data.leads || [];
-        const nextConversations: ConversationItem[] = [];
-
-        for (const lead of leadsWithConversations) {
-          if (!lead.conversations?.length) {
-            continue;
-          }
-
-          for (const conversation of lead.conversations) {
-            const lastMessage = conversation.messages?.[0];
-            nextConversations.push({
-              ...conversation,
-              lead: {
-                id: lead.id,
-                name: lead.name,
-                whatsappName: lead.whatsappName,
-                phone: lead.whatsappPhone,
-                status: lead.status,
-                score: lead.score,
-                profilePictureUrl: lead.profilePictureUrl || null,
-              },
-              lastMessageAt: lastMessage?.createdAt || conversation.updatedAt || null,
-            });
-          }
-        }
-
+        const nextConversations = data.conversations || [];
         nextConversations.sort((a, b) => {
           const aTime = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
           const bTime = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
@@ -135,7 +126,7 @@ export default function ConversationsPage() {
         setRefreshing(false);
       }
     },
-    [search]
+    [debouncedSearch, statusFilter]
   );
 
   useEffect(() => {
@@ -335,7 +326,7 @@ export default function ConversationsPage() {
             const displayName =
               conversation.lead.name ||
               conversation.lead.whatsappName ||
-              conversation.lead.phone;
+              conversation.lead.whatsappPhone;
 
             return (
               <div
@@ -357,7 +348,10 @@ export default function ConversationsPage() {
                         />
                       ) : (
                         <div className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-green-400 to-green-600 text-sm font-bold text-white">
-                          {getInitials(displayName, conversation.lead.phone)}
+                          {getInitials(
+                            displayName,
+                            conversation.lead.whatsappPhone
+                          )}
                         </div>
                       )}
                       <span
@@ -399,7 +393,7 @@ export default function ConversationsPage() {
                       <div className="mt-0.5 flex items-center gap-1.5">
                         <Phone className="h-3 w-3 text-muted-foreground" />
                         <span className="text-[11px] text-muted-foreground">
-                          {conversation.lead.phone}
+                          {conversation.lead.whatsappPhone}
                         </span>
                       </div>
 

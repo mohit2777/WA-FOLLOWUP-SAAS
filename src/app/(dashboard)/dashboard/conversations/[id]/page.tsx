@@ -24,6 +24,7 @@ import {
   User,
   UserCheck,
 } from "lucide-react";
+import { readJsonResponse } from "@/lib/http";
 
 interface Message {
   id: string;
@@ -63,6 +64,7 @@ interface ConversationData {
     channel: string;
     isAiEnabled: boolean;
     createdAt: string;
+    hasMoreMessages?: boolean;
     lead: Lead;
     messages: Message[];
   };
@@ -94,11 +96,14 @@ export default function ConversationThreadPage() {
       }
 
       try {
-        const res = await fetch(`/api/conversations/${conversationId}`);
-        const json = await res.json();
-        if (!res.ok) {
-          throw new Error(json.error || "Failed to load conversation");
-        }
+        const res = await fetch(
+          `/api/conversations/${conversationId}?messageLimit=150`,
+          { cache: "no-store" }
+        );
+        const json = await readJsonResponse<ConversationData>(
+          res,
+          "Failed to load conversation"
+        );
 
         setData(json);
         setError("");
@@ -119,8 +124,11 @@ export default function ConversationThreadPage() {
   useEffect(() => {
     void fetchConversation();
     const interval = setInterval(() => {
+      if (document.hidden) {
+        return;
+      }
       void fetchConversation({ background: true });
-    }, 5000);
+    }, 10000);
     return () => clearInterval(interval);
   }, [fetchConversation]);
 
@@ -139,10 +147,10 @@ export default function ConversationThreadPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isAiEnabled: nextIsAiEnabled }),
       });
-      const result = await res.json();
-      if (!res.ok) {
-        throw new Error(result.error || "Failed to change conversation mode");
-      }
+      const result = await readJsonResponse<{ isAiEnabled: boolean }>(
+        res,
+        "Failed to change conversation mode"
+      );
 
       setData((current) =>
         current
@@ -182,14 +190,26 @@ export default function ConversationThreadPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message: messageInput.trim() }),
       });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Failed to send");
-      }
+      const result = await readJsonResponse<{ message: Message }>(
+        res,
+        "Failed to send manual reply"
+      );
 
       setMessageInput("");
-      await fetchConversation({ background: true });
+      if (result.message) {
+        setData((current) =>
+          current
+            ? {
+                ...current,
+                conversation: {
+                  ...current.conversation,
+                  messages: [...current.conversation.messages, result.message],
+                },
+              }
+            : current
+        );
+      }
+      void fetchConversation({ background: true });
     } catch (sendError) {
       toast.error(
         sendError instanceof Error ? sendError.message : "Failed to send"
@@ -208,10 +228,7 @@ export default function ConversationThreadPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
-      const result = await res.json();
-      if (!res.ok) {
-        throw new Error(result.error || "Failed to update lead status");
-      }
+      await readJsonResponse(res, "Failed to update lead status");
 
       setData((current) =>
         current

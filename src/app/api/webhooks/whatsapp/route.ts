@@ -417,6 +417,11 @@ export async function POST(req: NextRequest) {
           aiProcessingMode: normalizedMessage.aiProcessingMode,
         });
 
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { updatedAt: savedMessage.createdAt },
+        });
+
         await recordLeadTimelineEvent({
           workspaceId,
           leadId: lead.id,

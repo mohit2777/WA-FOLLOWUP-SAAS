@@ -20,6 +20,7 @@ export async function createOutboundMessageRecord(input: {
   content: string;
   variableData?: Prisma.InputJsonValue;
   failedReason?: string | null;
+  refreshMemory?: boolean;
 }) {
   const timer = logger.startTimer("createOutboundMessageRecord", {
     workspaceId: input.workspaceId,
@@ -91,11 +92,29 @@ export async function createOutboundMessageRecord(input: {
     },
   });
 
-  await refreshLeadMemory({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    mode: "light",
-  });
+  if (input.conversationId) {
+    await prisma.conversation.update({
+      where: { id: input.conversationId },
+      data: {
+        updatedAt: outboundMessage.sentAt || outboundMessage.createdAt,
+      },
+    }).catch((error) => {
+      logger.warn("createOutboundMessageRecord.conversationTouchFailed", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        error,
+      });
+    });
+  }
+
+  if (input.refreshMemory !== false) {
+    await refreshLeadMemory({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      mode: "light",
+    });
+  }
 
   timer.success({
     outboundMessageId: outboundMessage.id,
