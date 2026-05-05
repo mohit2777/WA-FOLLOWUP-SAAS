@@ -132,7 +132,7 @@ This document explains the current app in simple operating language, based on th
 - It creates or finds the lead by workspace and WhatsApp phone number.
 - It creates or finds the active WhatsApp conversation.
 - It stores the inbound message in `Message` with metadata for non-text/media messages.
-- If AI is enabled and the message is eligible, it creates an `AgentTurnTrace`, enqueues a `PROCESS_INBOUND_MESSAGE` job, and may process a small batch inline for faster replies.
+- If AI is enabled and the message is eligible, it creates an `AgentTurnTrace`, enqueues a `PROCESS_INBOUND_MESSAGE` job, and leaves AI work to the queue by default. Inline webhook processing is an explicit operator override.
 
 ## 11. WhatsApp Message Processing Pipeline
 

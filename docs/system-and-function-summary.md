@@ -207,8 +207,9 @@ The database is workspace-first. Most records belong to a `Workspace`.
 5. If the conversation is still in AI mode:
    - Creates or updates an `AgentTurnTrace`.
    - Enqueues an `AutomationJob` of type `PROCESS_INBOUND_MESSAGE`.
-   - Optionally processes a small number of jobs inline inside the webhook.
-   - Otherwise kicks the cron worker.
+   - Uses queue-first processing by default.
+   - Optionally processes jobs inline only when the operator override is enabled.
+   - Kicks the cron worker so queued jobs can be picked up quickly.
 6. The job runs `handleIncomingMessage`.
 7. `handleIncomingMessage` builds context, runs the WhatsApp tool-agent, sends the reply, updates the lead, and records trace data.
 
@@ -619,8 +620,9 @@ Default Vapi voice toggles:
 - Queue jobs can be `PENDING`, `LEASED`, `SUCCEEDED`, `FAILED`, or `DEAD_LETTER`.
 - Jobs use leases so expired `LEASED` work can be picked up later.
 - WhatsApp inbound jobs use high retry count and trace connection.
-- The webhook can process a few AI jobs inline, controlled by environment variables.
-- If inline processing is disabled or fails, it calls cron queue processing.
+- The webhook defaults to queue-first AI processing.
+- Inline processing is available only through explicit environment variables.
+- If a queue kick fails and inline fallback is disabled, the trace records that the worker is still expected to process the job.
 - AI traces are the best place to debug prompt, context, tool, and fallback behavior.
 - Lead timeline is the best place to understand customer-facing history.
 

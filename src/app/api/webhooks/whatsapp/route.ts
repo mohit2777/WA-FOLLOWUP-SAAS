@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import {
   AGENT_TRACE_IDS,
   attachAutomationJobToTrace,
+  recordAgentTurnTraceDiagnostics,
   recordAgentTurnTraceFailed,
   upsertQueuedAgentTurnTrace,
 } from "@/lib/ai/turn-trace";
@@ -28,6 +29,12 @@ import {
   kickAutomationQueueProcessing,
   processAutomationJobsByIds,
 } from "@/lib/automation/runner";
+import {
+  getInlineWhatsAppJobConcurrency,
+  getInlineWhatsAppJobLimit,
+  shouldFallbackInlineWhenQueueKickFails,
+  shouldProcessInlineWhatsAppJobs,
+} from "@/lib/automation/whatsapp-queue-policy";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
 import {
   recordLeadTimelineEvent,
@@ -37,28 +44,46 @@ import { ensureWhatsAppTokenRenewalSchema } from "@/lib/production-schema-repair
 
 export const maxDuration = 60;
 
-function shouldProcessInlineWhatsAppJobs() {
-  return process.env.WHATSAPP_WEBHOOK_INLINE_PROCESSING !== "false";
-}
+const WHATSAPP_QUEUE_KICK_SOURCE = "whatsapp_webhook_inbound_immediate";
+const WHATSAPP_QUEUE_KICK_TIMEOUT_MS = 5000;
 
-function getInlineWhatsAppJobLimit() {
-  const configured = Number(process.env.WHATSAPP_WEBHOOK_INLINE_JOB_LIMIT || "6");
-  if (!Number.isFinite(configured)) {
-    return 6;
-  }
+async function recordQueueKickSkippedDiagnostics(input: {
+  logger: ReturnType<typeof createLogger>;
+  queuedAiJobCount: number;
+  queuedAiJobIds: string[];
+  queuedAiTraceIds: string[];
+}) {
+  input.logger.warn("webhooks.whatsapp.queueKickFailedInlineFallbackSkipped", {
+    queuedAiJobCount: input.queuedAiJobCount,
+    reason: "inline_fallback_disabled",
+    queuedAiJobIds: input.queuedAiJobIds,
+    queuedAiTraceIds: input.queuedAiTraceIds,
+  });
 
-  return Math.max(0, Math.min(8, Math.round(configured)));
-}
-
-function getInlineWhatsAppJobConcurrency() {
-  const configured = Number(
-    process.env.WHATSAPP_WEBHOOK_INLINE_JOB_CONCURRENCY || "3"
+  await Promise.all(
+    input.queuedAiTraceIds.map(async (traceId) => {
+      try {
+        await recordAgentTurnTraceDiagnostics({
+          traceId,
+          diagnostics: {
+            queueKick: {
+              status: "failed",
+              source: WHATSAPP_QUEUE_KICK_SOURCE,
+              inlineFallback: "disabled",
+              workerExpected: true,
+              jobIds: input.queuedAiJobIds,
+              recordedAt: new Date().toISOString(),
+            },
+          },
+        });
+      } catch (error) {
+        input.logger.warn("webhooks.whatsapp.queueKickTraceDiagnosticsFailed", {
+          traceId,
+          error,
+        });
+      }
+    })
   );
-  if (!Number.isFinite(configured)) {
-    return 3;
-  }
-
-  return Math.max(1, Math.min(4, Math.round(configured)));
 }
 
 async function markInboundMessageAsReadSafely(input: {
@@ -269,6 +294,7 @@ export async function POST(req: NextRequest) {
     const rejectedPhoneIds = new Set<string>();
     let queuedAiJobCount = 0;
     const queuedAiJobIds: string[] = [];
+    const queuedAiTraceIds: string[] = [];
 
     for (const statusUpdate of statusUpdates) {
       if (rejectedPhoneIds.has(statusUpdate.phoneNumberId)) continue;
@@ -610,6 +636,7 @@ export async function POST(req: NextRequest) {
             if (job) {
               queuedAiJobCount += 1;
               queuedAiJobIds.push(job.id);
+              queuedAiTraceIds.push(trace.id);
             }
             messageLogger.info("webhooks.whatsapp.aiQueued", {
               leadId: lead.id,
@@ -778,39 +805,48 @@ export async function POST(req: NextRequest) {
       const kicked = await kickAutomationQueueProcessing({
         limit: queuedAiJobIds.length,
         concurrency: getInlineWhatsAppJobConcurrency(),
-        source: "whatsapp_webhook_inbound_immediate",
-        timeoutMs: 55000,
+        source: WHATSAPP_QUEUE_KICK_SOURCE,
+        timeoutMs: WHATSAPP_QUEUE_KICK_TIMEOUT_MS,
       });
 
-      if (!kicked) {
+      if (!kicked && shouldFallbackInlineWhenQueueKickFails()) {
         const inlineJobIds = queuedAiJobIds.slice(0, getInlineWhatsAppJobLimit());
         logger.warn("webhooks.whatsapp.queueKickFailedInlineFallbackStarting", {
           queuedAiJobCount,
           inlineJobIds,
         });
-        try {
-          const inlineResult = await processAutomationJobsByIds({
-            jobIds: inlineJobIds,
-            source: "whatsapp_webhook_kick_failed_inline_fallback",
-            leaseMs: 2 * 60 * 1000,
-            concurrency: getInlineWhatsAppJobConcurrency(),
-          });
-          logger.info("webhooks.whatsapp.queueKickFailedInlineFallbackCompleted", {
-            queuedAiJobCount,
-            leasedCount: inlineResult.leasedCount,
-            processed: inlineResult.processed,
-            inlineJobIds,
-          });
-        } catch (error) {
-          logger.error(
-            "webhooks.whatsapp.queueKickFailedInlineFallbackFailed",
-            error,
-            {
+        if (inlineJobIds.length > 0) {
+          try {
+            const inlineResult = await processAutomationJobsByIds({
+              jobIds: inlineJobIds,
+              source: "whatsapp_webhook_kick_failed_inline_fallback",
+              leaseMs: 2 * 60 * 1000,
+              concurrency: getInlineWhatsAppJobConcurrency(),
+            });
+            logger.info("webhooks.whatsapp.queueKickFailedInlineFallbackCompleted", {
               queuedAiJobCount,
+              leasedCount: inlineResult.leasedCount,
+              processed: inlineResult.processed,
               inlineJobIds,
-            }
-          );
+            });
+          } catch (error) {
+            logger.error(
+              "webhooks.whatsapp.queueKickFailedInlineFallbackFailed",
+              error,
+              {
+                queuedAiJobCount,
+                inlineJobIds,
+              }
+            );
+          }
         }
+      } else if (!kicked) {
+        await recordQueueKickSkippedDiagnostics({
+          logger,
+          queuedAiJobCount,
+          queuedAiJobIds,
+          queuedAiTraceIds,
+        });
       }
     }
 

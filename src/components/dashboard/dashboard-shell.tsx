@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import {
-  Zap,
+  Activity,
+  Bot,
   LayoutDashboard,
   Users,
   MessageSquare,
@@ -23,6 +24,8 @@ import {
   Menu,
   X,
   Bell,
+  Blocks,
+  Command,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -35,6 +38,7 @@ type NavItem = {
   href: string;
   label: string;
   icon: typeof LayoutDashboard;
+  section: "Operate" | "Automate" | "System";
   minimumRole?: MemberRole;
   adminOnly?: boolean;
 };
@@ -50,23 +54,25 @@ function hasRole(role: MemberRole | null, minimum: MemberRole) {
 }
 
 const navItems: NavItem[] = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard, minimumRole: "MEMBER" },
-  { href: "/dashboard/leads", label: "Leads", icon: Users, minimumRole: "MEMBER" },
-  { href: "/dashboard/conversations", label: "Inbox", icon: MessageSquare, minimumRole: "MEMBER" },
-  { href: "/dashboard/bookings", label: "Bookings", icon: Calendar, minimumRole: "MEMBER" },
-  { href: "/dashboard/sequences", label: "Sequences", icon: GitBranch, minimumRole: "ADMIN" },
-  { href: "/dashboard/knowledge-base", label: "Knowledge Base", icon: BookOpen, minimumRole: "ADMIN" },
-  { href: "/dashboard/assets", label: "Assets", icon: ImageIcon, minimumRole: "ADMIN" },
-  { href: "/dashboard/agents", label: "Agents", icon: FileSearch, minimumRole: "ADMIN" },
-  { href: "/dashboard/ai-traces", label: "AI Traces", icon: FileSearch, minimumRole: "ADMIN" },
-  { href: "/dashboard/prompt-preview", label: "AI Preview", icon: FileSearch, minimumRole: "ADMIN" },
-  { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3, minimumRole: "MEMBER" },
-  { href: "/dashboard/api-keys", label: "API Keys", icon: Key, minimumRole: "ADMIN" },
-  { href: "/dashboard/notifications", label: "Notifications", icon: Bell, minimumRole: "MEMBER" },
-  { href: "/dashboard/admin", label: "Admin", icon: ShieldCheck, adminOnly: true },
-  { href: "/dashboard/test", label: "Test Simulator", icon: FlaskConical, adminOnly: true },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings, minimumRole: "ADMIN" },
+  { href: "/dashboard", label: "Control Room", icon: LayoutDashboard, section: "Operate", minimumRole: "MEMBER" },
+  { href: "/dashboard/conversations", label: "Inbox", icon: MessageSquare, section: "Operate", minimumRole: "MEMBER" },
+  { href: "/dashboard/leads", label: "Leads", icon: Users, section: "Operate", minimumRole: "MEMBER" },
+  { href: "/dashboard/bookings", label: "Bookings", icon: Calendar, section: "Operate", minimumRole: "MEMBER" },
+  { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3, section: "Operate", minimumRole: "MEMBER" },
+  { href: "/dashboard/sequences", label: "Sequences", icon: GitBranch, section: "Automate", minimumRole: "ADMIN" },
+  { href: "/dashboard/knowledge-base", label: "Knowledge", icon: BookOpen, section: "Automate", minimumRole: "ADMIN" },
+  { href: "/dashboard/assets", label: "Assets", icon: ImageIcon, section: "Automate", minimumRole: "ADMIN" },
+  { href: "/dashboard/agents", label: "Agents", icon: Bot, section: "System", minimumRole: "ADMIN" },
+  { href: "/dashboard/ai-traces", label: "AI Traces", icon: Activity, section: "System", minimumRole: "ADMIN" },
+  { href: "/dashboard/prompt-preview", label: "Prompt Preview", icon: FileSearch, section: "System", minimumRole: "ADMIN" },
+  { href: "/dashboard/api-keys", label: "API Keys", icon: Key, section: "System", minimumRole: "ADMIN" },
+  { href: "/dashboard/notifications", label: "Notifications", icon: Bell, section: "System", minimumRole: "MEMBER" },
+  { href: "/dashboard/admin", label: "Admin", icon: ShieldCheck, section: "System", adminOnly: true },
+  { href: "/dashboard/test", label: "Test Simulator", icon: FlaskConical, section: "System", adminOnly: true },
+  { href: "/dashboard/settings", label: "Settings", icon: Settings, section: "System", minimumRole: "ADMIN" },
 ];
+
+const navSections: NavItem["section"][] = ["Operate", "Automate", "System"];
 
 export default function DashboardShell({
   children,
@@ -87,79 +93,117 @@ export default function DashboardShell({
     setMobileOpen(false);
   }, [pathname]);
 
+  const visibleNavItems = navItems.filter((item) => {
+    if (item.adminOnly) return isSuperAdmin;
+    if (isSuperAdmin) return true;
+    return hasRole(workspaceRole, item.minimumRole || "MEMBER");
+  });
+
   return (
-    <div className="min-h-screen flex bg-muted/30">
+    <div className="flex min-h-screen bg-background">
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/50 md:hidden"
+          className="fixed inset-0 z-40 bg-foreground/35 md:hidden"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
       <aside
         className={cn(
-          "bg-sidebar border-r border-sidebar-border flex flex-col transition-all duration-200 z-50",
-          collapsed ? "w-16" : "w-64",
+          "z-50 flex flex-col border-r border-sidebar-border bg-sidebar transition-all duration-200",
+          collapsed ? "w-16" : "w-72",
           "fixed inset-y-0 left-0 md:static",
           mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         )}
       >
-        <div className="h-16 flex items-center gap-2 px-4 border-b border-sidebar-border">
-          <Zap className="h-7 w-7 text-primary shrink-0" />
+        <div className="flex h-16 items-center gap-3 border-b border-sidebar-border px-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-background text-primary">
+            <Command className="h-5 w-5" />
+          </div>
           {!collapsed && (
-            <span className="font-bold text-lg text-sidebar-foreground">
-              LeadFlow AI
-            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-sidebar-foreground">
+                LeadFlow AI
+              </p>
+              <p className="truncate text-xs text-sidebar-foreground/60">
+                Conversion operations
+              </p>
+            </div>
           )}
           {!collapsed && (
             <button
               onClick={() => setMobileOpen(false)}
-              className="ml-auto rounded-lg p-1 text-sidebar-foreground hover:bg-sidebar-accent md:hidden"
+              aria-label="Close navigation"
+              className="ml-auto rounded-md p-1 text-sidebar-foreground hover:bg-sidebar-accent md:hidden"
             >
               <X className="h-5 w-5" />
             </button>
           )}
         </div>
 
-        <div className="px-2 pt-3 pb-1 border-b border-sidebar-border">
+        <div className="border-b border-sidebar-border px-2 py-3">
           <WorkspaceSwitcher collapsed={collapsed} initialWorkspaces={workspaces} />
         </div>
 
-        <nav className="flex-1 py-4 px-2 space-y-1">
-          {navItems
-            .filter((item) => {
-              if (item.adminOnly) return isSuperAdmin;
-              if (isSuperAdmin) return true;
-              return hasRole(workspaceRole, item.minimumRole || "MEMBER");
-            })
-            .map((item) => {
-              const isActive =
-                pathname === item.href ||
-                (item.href !== "/dashboard" && pathname.startsWith(item.href));
-              const Icon = item.icon;
+        <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-4">
+          {navSections.map((section) => {
+            const items = visibleNavItems.filter((item) => item.section === section);
+            if (items.length === 0) {
+              return null;
+            }
 
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
-                    isActive
-                      ? "bg-primary text-primary-foreground"
-                      : "text-sidebar-foreground hover:bg-sidebar-accent"
-                  )}
-                >
-                  <Icon className="h-5 w-5 shrink-0" />
-                  {!collapsed && <span>{item.label}</span>}
-                </Link>
-              );
-            })}
+            return (
+              <div key={section} className="space-y-1">
+                {!collapsed && (
+                  <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-sidebar-foreground/45">
+                    {section}
+                  </p>
+                )}
+                {items.map((item) => {
+                  const isActive =
+                    pathname === item.href ||
+                    (item.href !== "/dashboard" && pathname.startsWith(item.href));
+                  const Icon = item.icon;
+
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      title={collapsed ? item.label : undefined}
+                      className={cn(
+                        "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors",
+                        isActive
+                          ? "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-border"
+                          : "text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      {!collapsed && <span className="truncate">{item.label}</span>}
+                    </Link>
+                  );
+                })}
+              </div>
+            );
+          })}
         </nav>
 
-        <div className="p-2 border-t border-sidebar-border space-y-1">
+        {!collapsed && (
+          <div className="mx-2 mb-2 rounded-lg border border-sidebar-border bg-background/70 p-3">
+            <div className="flex items-center gap-2 text-xs font-medium text-sidebar-foreground">
+              <Blocks className="h-4 w-4 text-primary" />
+              Queue-first mode
+            </div>
+            <p className="mt-1 text-xs leading-5 text-sidebar-foreground/60">
+              Webhooks intake work; automation handles the heavy turns.
+            </p>
+          </div>
+        )}
+
+        <div className="space-y-1 border-t border-sidebar-border p-2">
           <button
             onClick={() => setCollapsed(!collapsed)}
-            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-sidebar-foreground hover:bg-sidebar-accent w-full transition-colors"
+            aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
+            className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           >
             <ChevronLeft
               className={cn(
@@ -171,7 +215,7 @@ export default function DashboardShell({
           </button>
           <button
             onClick={() => signOut({ callbackUrl: "/" })}
-            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-sidebar-foreground hover:bg-destructive/10 hover:text-destructive w-full transition-colors"
+            className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm text-sidebar-foreground/75 transition-colors hover:bg-destructive/10 hover:text-destructive"
           >
             <LogOut className="h-5 w-5 shrink-0" />
             {!collapsed && <span>Sign out</span>}
@@ -179,18 +223,19 @@ export default function DashboardShell({
         </div>
       </aside>
 
-      <main className="flex-1 overflow-auto min-w-0">
+      <main className="min-w-0 flex-1 overflow-auto">
         <div className="sticky top-0 z-30 flex items-center gap-3 border-b border-sidebar-border bg-sidebar px-4 py-3 md:hidden">
           <button
             onClick={() => setMobileOpen(true)}
-            className="rounded-lg p-1.5 text-sidebar-foreground hover:bg-sidebar-accent"
+            aria-label="Open navigation"
+            className="rounded-md p-1.5 text-sidebar-foreground hover:bg-sidebar-accent"
           >
             <Menu className="h-6 w-6" />
           </button>
-          <Zap className="h-6 w-6 text-primary" />
-          <span className="font-bold text-sidebar-foreground">LeadFlow AI</span>
+          <Command className="h-6 w-6 text-primary" />
+          <span className="font-semibold text-sidebar-foreground">LeadFlow AI</span>
         </div>
-        <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">{children}</div>
+        <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</div>
       </main>
     </div>
   );

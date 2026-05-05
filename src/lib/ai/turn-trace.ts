@@ -318,6 +318,32 @@ export async function attachAutomationJobToTrace(traceId: string, automationJobI
   });
 }
 
+export async function recordAgentTurnTraceDiagnostics(input: {
+  traceId: string;
+  diagnostics: Record<string, unknown>;
+}) {
+  const existing = await prisma.agentTurnTrace.findUnique({
+    where: { id: input.traceId },
+    select: { diagnostics: true },
+  });
+
+  if (!existing) {
+    return false;
+  }
+
+  await prisma.agentTurnTrace.update({
+    where: { id: input.traceId },
+    data: {
+      diagnostics: jsonObject({
+        ...(asRecord(existing.diagnostics) || {}),
+        ...input.diagnostics,
+      }),
+    },
+  });
+
+  return true;
+}
+
 export async function markAgentTurnTraceRunning(input: {
   traceId: string;
   automationJobId?: string | null;

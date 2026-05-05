@@ -53,7 +53,7 @@ Every production function should meet these rules:
 - Middleware no longer treats every dotted path as public, and explicitly exposes only provider/public asset routes that have their own verification.
 - WhatsApp delivery status updates are signature-verified before database mutation.
 - WhatsApp signature verification now has a length guard instead of throwing on malformed signatures.
-- WhatsApp inbound webhooks now process a small batch of queued AI jobs inline for immediate replies, while the cron worker remains as fallback.
+- WhatsApp inbound webhooks now enqueue AI work by default; inline processing is an explicit operator override for short recovery/testing runs.
 - The WhatsApp tool-agent fallback now stages a reply through `replyToLead` and completes through `finalizeConversationTurn` when a model ignores tool-calling after repair.
 - Knowledge-base uploads now inspect PDF magic bytes and text-like content for CSV/TXT instead of trusting filenames.
 - Business image uploads now inspect JPG, PNG, and WEBP bytes and force safe MIME types.
@@ -70,7 +70,7 @@ These are the parts that add complexity without enough production value:
 - Query-string cron secret fallback: now dev-only because production URLs can leak through logs.
 - Filename-only upload checks: replaced with content inspection because attackers control filenames and browser MIME metadata.
 - Broad middleware public bypass for dotted paths: narrowed because it could accidentally expose API routes.
-- Fire-and-forget 4-second queue kicks: replaced with inline inbound processing plus a longer queue kick and Vercel cron fallback.
+- Fire-and-forget 4-second queue kicks: replaced with a queue-first handoff, bounded optional inline override, and cron worker fallback.
 - Multiple prompt surfaces with unclear ownership: keep Settings as the editable source and Prompt Preview as the resolved transparency surface.
 - Hardcoded chatbot fallback text: keep only as a last-resort safety message and use traces to identify why the real agent failed before it.
 - Local storage fallback in hosted production: should stay disabled unless explicitly configured for a non-hosted environment.

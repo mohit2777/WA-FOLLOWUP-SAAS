@@ -144,22 +144,21 @@ export function LiveActivityCard() {
   );
 
   return (
-    <section className="overflow-hidden rounded-2xl border bg-card shadow-sm">
-      <div className="flex flex-col gap-4 border-b bg-gradient-to-r from-slate-950 via-slate-900 to-blue-950 p-5 text-white lg:flex-row lg:items-center lg:justify-between">
+    <section className="overflow-hidden rounded-lg border bg-card">
+      <div className="flex flex-col gap-4 border-b p-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex items-center gap-2">
             <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-300" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-40" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
             </span>
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-blue-100">
-              Real-time operations
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              Live operations
             </p>
           </div>
-          <h2 className="mt-2 text-xl font-semibold">Live Agent Activity</h2>
-          <p className="mt-1 text-sm text-blue-100/80">
-            Messages, AI jobs, tool usage, replies, and step errors refresh
-            automatically.
+          <h2 className="mt-2 text-lg font-semibold">Agent Activity</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Messages, jobs, tools, replies, and step errors.
           </p>
         </div>
 
@@ -170,7 +169,7 @@ export function LiveActivityCard() {
           <button
             onClick={() => void loadActivity("refresh")}
             disabled={refreshing}
-            className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-2 text-xs font-medium text-white transition hover:bg-white/20 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-xs font-medium transition hover:bg-accent disabled:opacity-60"
           >
             <RefreshCw
               className={cn("h-3.5 w-3.5", refreshing && "animate-spin")}
@@ -196,13 +195,13 @@ export function LiveActivityCard() {
         </div>
 
         {error ? (
-          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <div className="mb-4 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {error}
           </div>
         ) : null}
 
         {!error && refreshIssue ? (
-          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             {refreshIssue}
           </div>
         ) : null}
@@ -212,12 +211,12 @@ export function LiveActivityCard() {
             {Array.from({ length: 6 }).map((_, index) => (
               <div
                 key={index}
-                className="h-20 animate-pulse rounded-xl bg-muted"
+                className="h-20 animate-pulse rounded-md bg-muted"
               />
             ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-xl border border-dashed p-8 text-center">
+          <div className="rounded-md border border-dashed p-8 text-center">
             <Zap className="mx-auto h-9 w-9 text-muted-foreground/40" />
             <p className="mt-3 font-medium">No live activity yet</p>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -241,9 +240,8 @@ function Pill({ label, tone }: { label: string; tone: ActivitySeverity }) {
   return (
     <span
       className={cn(
-        "rounded-full border px-3 py-1.5 text-xs font-semibold",
-        severityClasses[tone],
-        "bg-white/95"
+        "rounded-md border px-3 py-1.5 text-xs font-semibold",
+        severityClasses[tone]
       )}
     >
       {label}
@@ -253,7 +251,7 @@ function Pill({ label, tone }: { label: string; tone: ActivitySeverity }) {
 
 function ActivityRow({ item }: { item: DashboardActivityItem }) {
   const body = (
-    <div className="group flex gap-3 rounded-xl border bg-background p-3 transition hover:border-primary/30 hover:bg-muted/40">
+    <div className="group flex gap-3 rounded-md border bg-background p-3 transition hover:border-primary/30 hover:bg-muted/40">
       <div className="mt-1 flex flex-col items-center gap-2">
         <span
           className={cn(
@@ -269,7 +267,7 @@ function ActivityRow({ item }: { item: DashboardActivityItem }) {
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em]",
+              "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em]",
               severityClasses[item.severity]
             )}
           >

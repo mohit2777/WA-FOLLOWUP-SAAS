@@ -243,6 +243,9 @@ export async function handleIncomingMessage(data: {
     const shouldPrefetchKnowledge = shouldPrefetchKnowledgeForInboundMessage(
       messageContent
     );
+    const shouldPrefetchInteractionMemory =
+      architecture.orchestration.useLeadMemory &&
+      shouldPrefetchInteractionMemoryForInboundMessage(messageContent);
     const unifiedCtx = await buildUnifiedContext(
       workspaceId,
       leadId,
@@ -250,6 +253,7 @@ export async function handleIncomingMessage(data: {
       undefined,
       {
         enableKnowledgeSearch: shouldPrefetchKnowledge,
+        includeInteractionMemory: shouldPrefetchInteractionMemory,
         includeBusinessAssets: false,
       }
     );
@@ -259,6 +263,8 @@ export async function handleIncomingMessage(data: {
       chatHistoryCount: unifiedCtx.chatHistory.length,
       hasCallContext: Boolean(unifiedCtx.callContext),
       assetCount: unifiedCtx.businessAssets.length,
+      hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
+      interactionMemoryPrefetchEnabled: shouldPrefetchInteractionMemory,
       knowledgePrefetchEnabled: shouldPrefetchKnowledge,
       knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
     });
@@ -1748,6 +1754,37 @@ function shouldPrefetchKnowledgeForInboundMessage(messageContent: string) {
     "nri",
     "rental",
     "management",
+  ].some((needle) => message.includes(needle));
+}
+
+function shouldPrefetchInteractionMemoryForInboundMessage(messageContent: string) {
+  const message = normalizeInboundText(messageContent).toLowerCase();
+  if (!message) {
+    return false;
+  }
+
+  if (detectInteractionMemoryIntent(message)) {
+    return true;
+  }
+
+  return [
+    "appointment",
+    "book",
+    "booking",
+    "call",
+    "called",
+    "follow up",
+    "follow-up",
+    "followup",
+    "last message",
+    "last reply",
+    "last time",
+    "previous",
+    "earlier",
+    "reschedule",
+    "schedule",
+    "you sent",
+    "you shared",
   ].some((needle) => message.includes(needle));
 }
 
