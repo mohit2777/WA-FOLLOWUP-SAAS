@@ -18,6 +18,10 @@ import {
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { processDueAutomationJobsBatch } from "@/lib/automation/runner";
+import {
+  getAutomationJobBatchSize,
+  getAutomationWorkerConcurrency,
+} from "@/lib/automation/worker-policy";
 import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
 import { createCorrelationId, createLogger } from "@/lib/logging";
 import {
@@ -64,7 +68,7 @@ export async function GET(req: NextRequest) {
     const sequenceBatchSize = Number(
       process.env.SEQUENCE_CRON_BATCH_SIZE || "25"
     );
-    const automationJobBatchSize = Number(process.env.AUTOMATION_JOB_BATCH_SIZE || "50");
+    const automationJobBatchSize = getAutomationJobBatchSize();
     const tokenRenewalBatchSize = Number(
       process.env.WHATSAPP_TOKEN_RENEWAL_BATCH_SIZE || "10"
     );
@@ -741,6 +745,7 @@ export async function GET(req: NextRequest) {
 
     const automationResult = await processDueAutomationJobsBatch({
       limit: automationJobBatchSize,
+      concurrency: getAutomationWorkerConcurrency(),
       source: "sequence_cron_get",
     });
     const automationProcessed = automationResult.processed;
@@ -798,11 +803,11 @@ export async function POST(req: NextRequest) {
   const limit =
     typeof body?.limit === "number" && Number.isFinite(body.limit)
       ? Math.max(1, Math.min(100, Math.round(body.limit)))
-      : Number(process.env.AUTOMATION_JOB_BATCH_SIZE || "25");
+      : getAutomationJobBatchSize();
   const concurrency =
     typeof body?.concurrency === "number" && Number.isFinite(body.concurrency)
-      ? Math.max(1, Math.min(8, Math.round(body.concurrency)))
-      : undefined;
+      ? getAutomationWorkerConcurrency(process.env, body.concurrency)
+      : getAutomationWorkerConcurrency();
   const source =
     typeof body?.source === "string" && body.source.trim()
       ? body.source.trim()

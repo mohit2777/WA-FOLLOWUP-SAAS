@@ -9,6 +9,13 @@ import {
 import type { AutomationJob } from "@prisma/client";
 import { processAutomationJob } from "@/lib/automation/process";
 import { createLogger } from "@/lib/logging";
+import {
+  getAutomationCandidateScanLimit,
+  getAutomationJobBatchSize,
+  getAutomationKickLimit,
+  getAutomationLeadDrainLimit,
+  getAutomationWorkerConcurrency,
+} from "@/lib/automation/worker-policy";
 
 const logger = createLogger({ component: "automationRunner" });
 
@@ -124,22 +131,11 @@ function groupJobsByLead(jobs: AutomationJob[]) {
 }
 
 function normalizeWorkerConcurrency(value?: number) {
-  const configured =
-    value ?? Number(process.env.AUTOMATION_WORKER_CONCURRENCY || "3");
-  if (!Number.isFinite(configured)) {
-    return 3;
-  }
-
-  return Math.max(1, Math.min(8, Math.round(configured)));
+  return getAutomationWorkerConcurrency(process.env, value);
 }
 
 function getLeadDrainLimit() {
-  const configured = Number(process.env.AUTOMATION_LEAD_DRAIN_LIMIT || "3");
-  if (!Number.isFinite(configured)) {
-    return 3;
-  }
-
-  return Math.max(0, Math.min(10, Math.round(configured)));
+  return getAutomationLeadDrainLimit();
 }
 
 function getAppBaseUrl() {
@@ -154,13 +150,15 @@ export async function processDueAutomationJobsBatch(input?: {
   source?: string;
   concurrency?: number;
 }) {
-  const limit = input?.limit ?? 10;
+  const limit = input?.limit ?? getAutomationJobBatchSize();
   const leaseMs = input?.leaseMs;
   const source = input?.source || "unspecified";
+  const candidateScanLimit = getAutomationCandidateScanLimit(limit);
   const timer = logger.startTimer("processDueAutomationJobsBatch", {
     limit,
     leaseMs: leaseMs ?? null,
     source,
+    candidateScanLimit,
   });
 
   const recovered = await recoverExpiredAutomationLeases({
@@ -168,8 +166,8 @@ export async function processDueAutomationJobsBatch(input?: {
   });
   const leasedJobs =
     leaseMs === undefined
-      ? await leaseDueAutomationJobs(limit)
-      : await leaseDueAutomationJobs(limit, leaseMs);
+      ? await leaseDueAutomationJobs(limit, undefined, candidateScanLimit)
+      : await leaseDueAutomationJobs(limit, leaseMs, candidateScanLimit);
   const processed = await processLeasedAutomationJobs({
     leasedJobs,
     source,
@@ -262,8 +260,8 @@ export async function kickAutomationQueueProcessing(input?: {
       },
       body: JSON.stringify({
         automationOnly: true,
-        limit: input?.limit ?? 1,
-        concurrency: input?.concurrency,
+        limit: getAutomationKickLimit(input?.limit),
+        concurrency: input?.concurrency ?? getAutomationWorkerConcurrency(),
         source,
       }),
       cache: "no-store",

@@ -4,6 +4,7 @@ import { recordAgentTurnTraceFailed } from "@/lib/ai/turn-trace";
 import { recordLeadTimelineEvent } from "@/lib/automation/memory";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
+import { getAutomationCandidateScanLimit } from "@/lib/automation/worker-policy";
 
 const DEFAULT_LEASE_MS = 4 * 60 * 1000;
 const logger = createLogger({ component: "automationJobs" });
@@ -105,10 +106,15 @@ export async function enqueueAutomationJob(input: {
   }
 }
 
-export async function leaseDueAutomationJobs(limit = 10, leaseMs = DEFAULT_LEASE_MS) {
+export async function leaseDueAutomationJobs(
+  limit = 10,
+  leaseMs = DEFAULT_LEASE_MS,
+  candidateScanLimit = getAutomationCandidateScanLimit(limit)
+) {
   const timer = logger.startTimer("leaseDueAutomationJobs", {
     limit,
     leaseMs,
+    candidateScanLimit,
   });
   const now = new Date();
 
@@ -124,7 +130,7 @@ export async function leaseDueAutomationJobs(limit = 10, leaseMs = DEFAULT_LEASE
       ],
     },
     orderBy: [{ priority: "asc" }, { runAt: "asc" }, { createdAt: "asc" }],
-    take: limit,
+    take: candidateScanLimit,
   });
 
   const leased: AutomationJob[] = [];
@@ -161,6 +167,10 @@ export async function leaseDueAutomationJobs(limit = 10, leaseMs = DEFAULT_LEASE
 
     if (result.count === 1) {
       leased.push({ ...candidate, status: "LEASED", leaseExpiresAt });
+    }
+
+    if (leased.length >= limit) {
+      break;
     }
   }
 

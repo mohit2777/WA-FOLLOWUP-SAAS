@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
+    "worker:automation": "node scripts/automation-worker.mjs",
     "test": "node --test \"test/**/*.test.cjs\"",
     "lint": "next lint",
     "postinstall": "prisma generate",
