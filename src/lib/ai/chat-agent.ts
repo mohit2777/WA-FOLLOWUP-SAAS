@@ -305,7 +305,6 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
     : input.systemPrompt;
   let lastAssistantText = "";
   let usedRepairTurn = false;
-  let previousResponseId: string | null = null;
   let pendingInput: Array<Record<string, unknown>> =
     buildGitHubCopilotResponsesInput(conversationMessages);
   const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
@@ -328,7 +327,10 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
       availableTools: input.tools.map((tool) => tool.name),
       hasReferenceContext: Boolean(input.referenceContext?.trim()),
       usedRepairTurn,
-      hasPreviousResponseId: Boolean(previousResponseId),
+      statelessContinuationItemCount: Math.max(
+        pendingInput.length - conversationMessages.length,
+        0
+      ),
       toolChoice,
       parallelToolCalls,
       maxOutputTokens,
@@ -339,9 +341,7 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
       baseURL: runtime.apiBaseUrl,
       defaultHeaders: {
         ...runtime.headers,
-        ...buildGitHubCopilotDynamicHeaders(
-          previousResponseId ? [{ role: "tool", content: "" }] : conversationMessages
-        ),
+        ...buildGitHubCopilotDynamicHeaders(conversationMessages),
       },
       timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
     });
@@ -363,7 +363,6 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
               model,
               instructions: effectiveInstructions,
               input: pendingInput as any,
-              ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
               tools: tools as any,
               tool_choice: toolMode.toolChoice,
               parallel_tool_calls: toolMode.parallelToolCalls,
@@ -404,7 +403,6 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
     if (toolCalls.length === 0) {
       if (!usedRepairTurn) {
         usedRepairTurn = true;
-        previousResponseId = null;
         conversationMessages.push({
           role: "user",
           content: buildToolRepairNotice(input.tools),
@@ -429,7 +427,10 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
       return buildFallbackAgentResult(input, executedTools, lastAssistantText);
     }
 
-    const nextPendingInput: Array<Record<string, unknown>> = [];
+    const nextPendingInput: Array<Record<string, unknown>> = [
+      ...pendingInput,
+      ...readReusableResponsesOutputItems(response),
+    ];
     for (const toolCall of toolCalls) {
       const toolName =
         typeof toolCall.name === "string" ? toolCall.name : "";
@@ -474,8 +475,6 @@ async function runGitHubCopilotResponsesToolAgent<TFinalPayload>(
       });
     }
 
-    previousResponseId =
-      typeof (response as any).id === "string" ? (response as any).id : null;
     pendingInput = nextPendingInput;
   }
 
@@ -1501,6 +1500,27 @@ function buildGitHubCopilotResponsesInput(
           content: [{ type: "input_text", text: message.content }],
         } as const)
   );
+}
+
+function readReusableResponsesOutputItems(response: { output?: unknown }) {
+  if (!Array.isArray(response.output)) {
+    return [];
+  }
+
+  return response.output
+    .filter((item): item is Record<string, unknown> => {
+      if (!item || typeof item !== "object") {
+        return false;
+      }
+
+      const type = (item as Record<string, unknown>).type;
+      return (
+        type === "message" ||
+        type === "function_call" ||
+        type === "reasoning"
+      );
+    })
+    .map((item) => ({ ...item }));
 }
 
 function previewLatestConversationUserMessage(
