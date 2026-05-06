@@ -356,6 +356,7 @@ export async function handleIncomingMessage(data: {
     let usedFastPathReply = false;
     let usedDeterministicMemoryPath = false;
     let usedDeterministicAssetPath = false;
+    let usedDeterministicToolContextReply = false;
     let agentExecutionErrorMessage: string | null = null;
     let directFallbackErrorMessage: string | null = null;
     traceStage = "agent_execution";
@@ -490,56 +491,95 @@ export async function handleIncomingMessage(data: {
           model: runtimeAiConfig.model,
           toolNames: tools.map((tool) => tool.name),
         });
-        const directAiFallback = await attemptDirectQualificationFallback({
-          workspaceId,
-          leadId,
-          messageContent,
-          runtimeAiConfig,
-          qualificationPrompt: composedPrompt.systemPrompt,
-          contactName: data.contactName,
-        });
-        if (directAiFallback.qualification) {
-          qualification = directAiFallback.qualification;
-          usedDirectAiFallback = true;
-          logger.warn("handleIncomingMessage.directAiFallbackUsed", {
-            workspaceId,
-            leadId,
-            conversationId,
+
+        const deterministicToolContextTurn =
+          buildDeterministicToolContextTurn({
+            messageContent,
+            contactName: data.contactName,
+            knowledgeMatches: unifiedCtx.knowledgeMatches,
+          });
+
+        if (
+          deterministicToolContextTurn &&
+          isTransientAiRuntimeFailure(agentExecutionErrorMessage)
+        ) {
+          qualification = deterministicToolContextTurn.qualification;
+          usedDeterministicToolContextReply = true;
+          agentRun = {
             provider: runtimeAiConfig.provider,
             model: runtimeAiConfig.model,
-          });
-        } else {
-          directFallbackErrorMessage = directAiFallback.errorMessage;
-          if (
-            isTransientAiRuntimeFailure(agentExecutionErrorMessage) ||
-            isTransientAiRuntimeFailure(directFallbackErrorMessage)
-          ) {
-            throw new Error(
-              `Transient AI runtime failure while processing WhatsApp turn. agent=${agentExecutionErrorMessage || "unknown"} fallback=${directFallbackErrorMessage || "unknown"}`
-            );
+            finalText: qualification.suggestedResponse,
+            finalPayload: qualification,
+            executedTools: deterministicToolContextTurn.executedTools,
+          };
+          if (traceId) {
+            await recordAgentTurnTraceToolProgress({
+              traceId,
+              executedTools: agentRun.executedTools,
+            });
           }
-          usedTechnicalFallback = true;
-          qualification = buildFailureFallbackQualificationResult(
-            data.contactName,
-            messageContent
-          );
-          logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
+          logger.warn("handleIncomingMessage.deterministicToolContextReplyUsed", {
             workspaceId,
             leadId,
             conversationId,
             provider: runtimeAiConfig.provider,
             model: runtimeAiConfig.model,
             agentExecutionErrorMessage,
-            directFallbackErrorMessage,
+            executedToolNames: agentRun.executedTools.map((tool) => tool.name),
+            knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
           });
+        } else {
+          const directAiFallback = await attemptDirectQualificationFallback({
+            workspaceId,
+            leadId,
+            messageContent,
+            runtimeAiConfig,
+            qualificationPrompt: composedPrompt.systemPrompt,
+            contactName: data.contactName,
+          });
+          if (directAiFallback.qualification) {
+            qualification = directAiFallback.qualification;
+            usedDirectAiFallback = true;
+            logger.warn("handleIncomingMessage.directAiFallbackUsed", {
+              workspaceId,
+              leadId,
+              conversationId,
+              provider: runtimeAiConfig.provider,
+              model: runtimeAiConfig.model,
+            });
+          } else {
+            directFallbackErrorMessage = directAiFallback.errorMessage;
+            if (
+              isTransientAiRuntimeFailure(agentExecutionErrorMessage) ||
+              isTransientAiRuntimeFailure(directFallbackErrorMessage)
+            ) {
+              throw new Error(
+                `Transient AI runtime failure while processing WhatsApp turn. agent=${agentExecutionErrorMessage || "unknown"} fallback=${directFallbackErrorMessage || "unknown"}`
+              );
+            }
+            usedTechnicalFallback = true;
+            qualification = buildFailureFallbackQualificationResult(
+              data.contactName,
+              messageContent
+            );
+            logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
+              workspaceId,
+              leadId,
+              conversationId,
+              provider: runtimeAiConfig.provider,
+              model: runtimeAiConfig.model,
+              agentExecutionErrorMessage,
+              directFallbackErrorMessage,
+            });
+          }
+          agentRun = {
+            provider: runtimeAiConfig.provider,
+            model: runtimeAiConfig.model,
+            finalText: qualification.suggestedResponse,
+            finalPayload: qualification,
+            executedTools: [],
+          };
         }
-        agentRun = {
-          provider: runtimeAiConfig.provider,
-          model: runtimeAiConfig.model,
-          finalText: qualification.suggestedResponse,
-          finalPayload: qualification,
-          executedTools: [],
-        };
       }
     }
 
@@ -1023,6 +1063,7 @@ export async function handleIncomingMessage(data: {
           usedFastPathReply,
           usedDeterministicMemoryPath,
           usedDeterministicAssetPath,
+          usedDeterministicToolContextReply,
           finalAutomationStatus,
           executedToolNames: agentRun.executedTools.map((tool) => tool.name),
           knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
@@ -1046,6 +1087,7 @@ export async function handleIncomingMessage(data: {
       usedFastPathReply,
       usedDeterministicMemoryPath,
       usedDeterministicAssetPath,
+      usedDeterministicToolContextReply,
       usedDirectAiFallback,
       usedTechnicalFallback,
     });
@@ -2073,6 +2115,77 @@ function buildFailureFallbackQualificationResult(
     nextAction: "ASK_MORE",
     suggestedResponse: `Thanks for your message${firstName}.${topicHint} I hit a temporary issue while processing it, but Iâ€™ve received it and will follow up with the right details shortly.`,
     assetId: null,
+  };
+}
+
+function buildDeterministicToolContextTurn(input: {
+  messageContent: string;
+  contactName?: string;
+  knowledgeMatches: Array<{
+    title?: string | null;
+    label?: string | null;
+    content?: string | null;
+    similarity?: number | null;
+    guide?: string | null;
+  }>;
+}): {
+  qualification: QualificationResult;
+  executedTools: AgentToolExecutionRecord[];
+} | null {
+  const knowledgeReply = buildKnowledgeBackedFallbackReply(
+    input.messageContent,
+    input.knowledgeMatches
+  );
+  const propertyReply = buildPropertyNeedFallbackReply(input.messageContent);
+  const suggestedResponse = knowledgeReply || propertyReply;
+
+  if (!suggestedResponse) {
+    return null;
+  }
+
+  const executedTools: AgentToolExecutionRecord[] = [];
+  if (input.knowledgeMatches.length > 0) {
+    executedTools.push({
+      name: "lookupKnowledgeBase",
+      arguments: {
+        query: input.messageContent,
+        maxResults: Math.min(input.knowledgeMatches.length, 5),
+      },
+      result: {
+        matches: input.knowledgeMatches.slice(0, 5).map((match) => ({
+          title: match.title || null,
+          label: match.label || null,
+          similarity: match.similarity ?? null,
+          guide: match.guide || null,
+          preview: truncateForLeadReply(
+            String(match.content || "").replace(/\s+/g, " ").trim(),
+            260
+          ),
+        })),
+        source: "prefetched_runtime_context",
+      },
+      executedAt: new Date().toISOString(),
+      durationMs: 0,
+    });
+  }
+
+  return {
+    qualification: {
+      score: hasActionableWhatsAppIntent(input.messageContent) ? 62 : 45,
+      status: hasActionableWhatsAppIntent(input.messageContent)
+        ? "INTERESTED"
+        : "NEEDS_MORE_INFO",
+      reasoning:
+        "Deterministic tool-context reply used because the configured LLM provider timed out before completing the tool turn.",
+      extractedInfo: {
+        needs: [input.messageContent],
+        name: input.contactName,
+      },
+      nextAction: "ASK_MORE",
+      suggestedResponse,
+      assetId: null,
+    },
+    executedTools,
   };
 }
 
