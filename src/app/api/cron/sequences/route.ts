@@ -802,7 +802,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const limit =
     typeof body?.limit === "number" && Number.isFinite(body.limit)
-      ? Math.max(1, Math.min(100, Math.round(body.limit)))
+      ? Math.max(1, Math.min(500, Math.round(body.limit)))
       : getAutomationJobBatchSize();
   const concurrency =
     typeof body?.concurrency === "number" && Number.isFinite(body.concurrency)

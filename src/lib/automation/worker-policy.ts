@@ -1,9 +1,9 @@
-const DEFAULT_WORKER_CONCURRENCY = 8;
-const DEFAULT_JOB_BATCH_SIZE = 50;
-const DEFAULT_LEAD_DRAIN_LIMIT = 3;
-const DEFAULT_WORKER_POLL_MS = 250;
+const DEFAULT_WORKER_CONCURRENCY = 20;
+const DEFAULT_JOB_BATCH_SIZE = 100;
+const DEFAULT_LEAD_DRAIN_LIMIT = 5;
+const DEFAULT_WORKER_POLL_MS = 150;
 const DEFAULT_REPLY_SLA_MS = 5000;
-const DEFAULT_CANDIDATE_SCAN_MULTIPLIER = 6;
+const DEFAULT_CANDIDATE_SCAN_MULTIPLIER = 8;
 
 type EnvLike = Record<string, string | undefined>;
 
@@ -23,14 +23,14 @@ export function getAutomationWorkerConcurrency(
   const value =
     override ?? readNumber(env, "AUTOMATION_WORKER_CONCURRENCY", DEFAULT_WORKER_CONCURRENCY);
 
-  return clampInteger(value, 1, 32);
+  return clampInteger(value, 1, 64);
 }
 
 export function getAutomationJobBatchSize(env: EnvLike = process.env) {
   return clampInteger(
     readNumber(env, "AUTOMATION_JOB_BATCH_SIZE", DEFAULT_JOB_BATCH_SIZE),
     1,
-    250
+    500
   );
 }
 

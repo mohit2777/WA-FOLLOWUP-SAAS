@@ -35,10 +35,10 @@ function loadPolicyModule() {
 const policy = loadPolicyModule();
 
 test("automation workers default to simple parallel lead slots", () => {
-  assert.equal(policy.getAutomationWorkerConcurrency({}), 8);
-  assert.equal(policy.getAutomationJobBatchSize({}), 50);
-  assert.equal(policy.getAutomationLeadDrainLimit({}), 3);
-  assert.equal(policy.getAutomationWorkerPollMs({}), 250);
+  assert.equal(policy.getAutomationWorkerConcurrency({}), 20);
+  assert.equal(policy.getAutomationJobBatchSize({}), 100);
+  assert.equal(policy.getAutomationLeadDrainLimit({}), 5);
+  assert.equal(policy.getAutomationWorkerPollMs({}), 150);
   assert.equal(policy.getWhatsAppReplySlaMs({}), 5000);
 });
 
@@ -47,13 +47,13 @@ test("automation worker settings remain bounded", () => {
     policy.getAutomationWorkerConcurrency({
       AUTOMATION_WORKER_CONCURRENCY: "999",
     }),
-    32
+    64
   );
   assert.equal(
     policy.getAutomationJobBatchSize({
       AUTOMATION_JOB_BATCH_SIZE: "999",
     }),
-    250
+    500
   );
   assert.equal(
     policy.getAutomationLeadDrainLimit({
@@ -64,7 +64,7 @@ test("automation worker settings remain bounded", () => {
 });
 
 test("queue kicks process at least one full worker wave", () => {
-  assert.equal(policy.getAutomationKickLimit(1, {}), 8);
+  assert.equal(policy.getAutomationKickLimit(1, {}), 20);
   assert.equal(
     policy.getAutomationKickLimit(2, {
       AUTOMATION_WORKER_CONCURRENCY: "12",
@@ -82,7 +82,7 @@ test("queue kicks process at least one full worker wave", () => {
 });
 
 test("candidate scanning looks beyond a noisy lead's first page", () => {
-  assert.equal(policy.getAutomationCandidateScanLimit(8, {}), 48);
+  assert.equal(policy.getAutomationCandidateScanLimit(8, {}), 64);
   assert.equal(
     policy.getAutomationCandidateScanLimit(8, {
       AUTOMATION_CANDIDATE_SCAN_MULTIPLIER: "20",

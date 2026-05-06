@@ -1,6 +1,8 @@
 import type { AutomationJob } from "@prisma/client";
 
 import {
+  isInboundMessageJobSuperseded,
+  markInboundMessageJobSuperseded,
   markProviderEventFailed,
   markProviderEventProcessed,
 } from "@/lib/automation/jobs";
@@ -46,6 +48,18 @@ export async function processAutomationJob(job: AutomationJob) {
             traceId,
             automationJobId: job.id,
           });
+        }
+        if (await isInboundMessageJobSuperseded(job)) {
+          await markInboundMessageJobSuperseded({
+            job,
+            reason: "newer_inbound_message_exists_before_processing",
+            source: "automation_process_guard",
+          });
+          if (providerEventId) {
+            await markProviderEventProcessed(providerEventId);
+          }
+          result = { skipped: true, reason: "superseded_by_newer_inbound" };
+          break;
         }
         result = await handleIncomingMessage(payload as {
           workspaceId: string;

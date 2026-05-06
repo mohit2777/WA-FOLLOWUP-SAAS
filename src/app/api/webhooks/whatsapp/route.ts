@@ -23,6 +23,7 @@ import {
   markProviderEventFailed,
   markProviderEventProcessed,
   recordProviderEvent,
+  supersedePendingInboundMessageJobsForLead,
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
 import {
@@ -629,6 +630,15 @@ export async function POST(req: NextRequest) {
               dedupeKey: traceDedupeKey,
             });
             await attachAutomationJobToTrace(trace.id, job?.id || null);
+            if (job) {
+              await supersedePendingInboundMessageJobsForLead({
+                workspaceId,
+                leadId: lead.id,
+                keepJobId: job.id,
+                keepTraceId: trace.id,
+                source: "whatsapp_webhook_new_inbound",
+              });
+            }
 
             providerEventProcessDeferred = true;
             if (job) {

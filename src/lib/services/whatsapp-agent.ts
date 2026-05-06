@@ -1,4 +1,4 @@
-﻿/**
+/**
  * WhatsApp Agent Service — handles inbound message processing and AI agent turns.
  * Extracted from pipeline.ts for module separation.
  *
@@ -1788,6 +1788,25 @@ function buildFastPathQualificationResult(
     return null;
   }
 
+  // CRITICAL: If the conversation already has assistant messages, the lead has
+  // already been greeted. Never use the fast path — let the AI agent handle it
+  // with full memory and conversation context to avoid repeating greetings.
+  const hasAssistantMessages = conversationHistory.some(
+    (entry) => entry.role === "assistant"
+  );
+  if (hasAssistantMessages) {
+    return null;
+  }
+
+  // Also skip fast path if there are more than 2 user messages — this is an
+  // ongoing conversation, not a first-touch greeting.
+  const userMessageCount = conversationHistory.filter(
+    (entry) => entry.role === "user"
+  ).length;
+  if (userMessageCount > 2) {
+    return null;
+  }
+
   const firstName =
     typeof contactName === "string" && contactName.trim()
       ? contactName.trim().split(/\s+/)[0]
@@ -1799,7 +1818,7 @@ function buildFastPathQualificationResult(
       score: 35,
       status: "NEEDS_MORE_INFO",
       reasoning:
-        "Fast path used for a simple greeting with no business-specific request.",
+        "Fast path used for a first-touch greeting with no business-specific request.",
       extractedInfo: {},
       nextAction: "ASK_MORE",
       suggestedResponse: `${greeting}, thanks for reaching out. Are you looking to buy, rent/lease, or need property-management help in Hyderabad?`,
@@ -1812,7 +1831,7 @@ function buildFastPathQualificationResult(
       score: 35,
       status: "NEEDS_MORE_INFO",
       reasoning:
-        "Fast path used for a simple acknowledgement with no new business-specific request.",
+        "Fast path used for a first-touch acknowledgement with no new business-specific request.",
       extractedInfo: {},
       nextAction: "ASK_MORE",
       suggestedResponse:
@@ -1826,7 +1845,7 @@ function buildFastPathQualificationResult(
       score: 35,
       status: "NEEDS_MORE_INFO",
       reasoning:
-        "Fast path used for a very short non-actionable WhatsApp message.",
+        "Fast path used for a very short first-touch non-actionable WhatsApp message.",
       extractedInfo: {},
       nextAction: "ASK_MORE",
       suggestedResponse: `${greeting}, I am here to help. Are you exploring a property to buy, rent/lease, or manage?`,
@@ -2132,10 +2151,10 @@ async function attemptDirectQualificationFallback(input: {
 function selectToolAgentConversationHistory(
   history: Array<{ role: "user" | "assistant" | "system"; content: string }>
 ) {
-  const recentHistory = history.slice(-8);
+  const recentHistory = history.slice(-12);
   const totalChars = sumConversationChars(recentHistory);
 
-  if (totalChars <= 2600) {
+  if (totalChars <= 3600) {
     return recentHistory;
   }
 
@@ -2143,14 +2162,14 @@ function selectToolAgentConversationHistory(
   let selectedChars = 0;
   for (const message of [...recentHistory].reverse()) {
     const nextLength = selectedChars + message.content.length;
-    if (trimmedByChars.length >= 6 || nextLength > 1800) {
+    if (trimmedByChars.length >= 8 || nextLength > 2400) {
       continue;
     }
     trimmedByChars.unshift(message);
     selectedChars = nextLength;
   }
 
-  return trimmedByChars.length > 0 ? trimmedByChars : recentHistory.slice(-4);
+  return trimmedByChars.length > 0 ? trimmedByChars : recentHistory.slice(-6);
 }
 
 function sumConversationChars(

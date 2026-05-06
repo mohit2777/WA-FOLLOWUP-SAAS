@@ -29,7 +29,7 @@ import { shouldUseMockService } from "@/lib/mock-mode";
 import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "toolChatAgent" });
-const TOOL_AGENT_PROVIDER_TIMEOUT_MS = 18_000;
+const TOOL_AGENT_PROVIDER_TIMEOUT_MS = 12_000;
 
 type ToolModeRequest = {
   toolChoice: "auto" | "required";

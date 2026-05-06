@@ -41,7 +41,19 @@ function readBoundedNumber(input: {
 export function shouldProcessInlineWhatsAppJobs(
   env: WhatsAppQueuePolicyEnv = process.env
 ) {
-  return readBooleanEnv("WHATSAPP_WEBHOOK_INLINE_PROCESSING", env) === true;
+  // Explicit override always wins
+  const explicit = readBooleanEnv("WHATSAPP_WEBHOOK_INLINE_PROCESSING", env);
+  if (explicit !== null) {
+    return explicit;
+  }
+
+  // If a standalone worker is running, let it handle jobs (webhook = pure intake).
+  // Otherwise, process inline for instant responses.
+  if (readBooleanEnv("AUTOMATION_WORKER_MODE", env) === true) {
+    return false;
+  }
+
+  return true;
 }
 
 export function shouldFallbackInlineWhenQueueKickFails(
@@ -60,7 +72,7 @@ export function getInlineWhatsAppJobLimit(
   return readBoundedNumber({
     env,
     name: "WHATSAPP_WEBHOOK_INLINE_JOB_LIMIT",
-    defaultValue: 1,
+    defaultValue: 3,
     min: 0,
     max: 8,
   });
@@ -72,7 +84,7 @@ export function getInlineWhatsAppJobConcurrency(
   return readBoundedNumber({
     env,
     name: "WHATSAPP_WEBHOOK_INLINE_JOB_CONCURRENCY",
-    defaultValue: 1,
+    defaultValue: 2,
     min: 1,
     max: 4,
   });

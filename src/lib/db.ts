@@ -33,7 +33,7 @@ function resolveRuntimeDatabaseUrl() {
       if (!parsed.searchParams.has("connection_limit")) {
         parsed.searchParams.set(
           "connection_limit",
-          process.env.PRISMA_CONNECTION_LIMIT || "1"
+          process.env.PRISMA_CONNECTION_LIMIT || "10"
         );
       }
 

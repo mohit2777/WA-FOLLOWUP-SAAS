@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { getAutomationCandidateScanLimit } from "@/lib/automation/worker-policy";
 
-const DEFAULT_LEASE_MS = 4 * 60 * 1000;
+const DEFAULT_LEASE_MS = 90 * 1000;
 const logger = createLogger({ component: "automationJobs" });
 
 function readProviderEventIdFromJob(job: AutomationJob) {
@@ -19,6 +19,17 @@ function readProviderEventIdFromJob(job: AutomationJob) {
 function readTraceIdFromJob(job: AutomationJob) {
   const payload = (job.payload || {}) as Record<string, unknown>;
   return typeof payload.traceId === "string" ? payload.traceId : null;
+}
+
+function readMessageContentFromJob(job: AutomationJob) {
+  const payload = (job.payload || {}) as Record<string, unknown>;
+  return typeof payload.messageContent === "string"
+    ? payload.messageContent
+    : null;
+}
+
+function buildLeadJobKey(job: Pick<AutomationJob, "workspaceId" | "leadId">) {
+  return `${job.workspaceId}:${job.leadId || "no-lead"}`;
 }
 
 async function hasActiveLeaseForSameLead(job: AutomationJob, now: Date) {
@@ -37,6 +48,212 @@ async function hasActiveLeaseForSameLead(job: AutomationJob, now: Date) {
   });
 
   return activeLeaseCount > 0;
+}
+
+async function markInboundJobsSuperseded(input: {
+  jobs: AutomationJob[];
+  supersededByJobId?: string | null;
+  supersededByTraceId?: string | null;
+  reason: string;
+  source: string;
+}) {
+  const jobs = input.jobs.filter((job) => job.type === "PROCESS_INBOUND_MESSAGE");
+  if (jobs.length === 0) {
+    return { supersededCount: 0, supersededJobIds: [] as string[] };
+  }
+
+  const now = new Date();
+  const supersededJobIds = jobs.map((job) => job.id);
+
+  await prisma.automationJob.updateMany({
+    where: {
+      id: { in: supersededJobIds },
+      type: "PROCESS_INBOUND_MESSAGE",
+      status: { in: ["PENDING", "LEASED"] },
+    },
+    data: {
+      status: "SUCCEEDED",
+      leaseExpiresAt: null,
+      lastError: null,
+    },
+  });
+
+  await Promise.all(
+    jobs.map(async (job) => {
+      const traceId = readTraceIdFromJob(job);
+      const providerEventId = readProviderEventIdFromJob(job);
+      const messageContent = readMessageContentFromJob(job);
+
+      if (traceId) {
+        await prisma.agentTurnTrace
+          .updateMany({
+            where: {
+              id: traceId,
+              status: { in: ["QUEUED", "RUNNING"] },
+            },
+            data: {
+              status: "SUCCEEDED",
+              completedAt: now,
+              errorStage: null,
+              errorMessage: null,
+              finalPayload: {
+                mode: "SUPERSEDED_BY_NEWER_INBOUND",
+                reason: input.reason,
+                source: input.source,
+                jobId: job.id,
+                supersededByJobId: input.supersededByJobId || null,
+                supersededByTraceId: input.supersededByTraceId || null,
+                messagePreview: messageContent?.slice(0, 180) || null,
+                supersededAt: now.toISOString(),
+              },
+              diagnostics: {
+                superseded: true,
+                reason: input.reason,
+                source: input.source,
+                jobId: job.id,
+                supersededByJobId: input.supersededByJobId || null,
+                supersededByTraceId: input.supersededByTraceId || null,
+                supersededAt: now.toISOString(),
+              },
+            },
+          })
+          .catch((error) => {
+            logger.warn("markInboundJobsSuperseded.traceUpdateFailed", {
+              jobId: job.id,
+              traceId,
+              error,
+            });
+          });
+      }
+
+      if (providerEventId) {
+        await markProviderEventProcessed(providerEventId).catch((error) => {
+          logger.warn("markInboundJobsSuperseded.providerEventUpdateFailed", {
+            jobId: job.id,
+            providerEventId,
+            error,
+          });
+        });
+      }
+    })
+  );
+
+  logger.info("markInboundJobsSuperseded.completed", {
+    supersededCount: supersededJobIds.length,
+    supersededJobIds,
+    supersededByJobId: input.supersededByJobId || null,
+    reason: input.reason,
+    source: input.source,
+  });
+
+  return {
+    supersededCount: supersededJobIds.length,
+    supersededJobIds,
+  };
+}
+
+export async function supersedePendingInboundMessageJobsForLead(input: {
+  workspaceId: string;
+  leadId: string;
+  keepJobId?: string | null;
+  keepTraceId?: string | null;
+  reason?: string;
+  source?: string;
+  limit?: number;
+}) {
+  const limit = Math.max(1, Math.min(100, input.limit ?? 50));
+  const jobs = await prisma.automationJob.findMany({
+    where: {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      type: "PROCESS_INBOUND_MESSAGE",
+      status: "PENDING",
+      ...(input.keepJobId ? { NOT: { id: input.keepJobId } } : {}),
+    },
+    orderBy: [{ createdAt: "desc" }],
+    take: limit,
+  });
+
+  return markInboundJobsSuperseded({
+    jobs,
+    supersededByJobId: input.keepJobId || null,
+    supersededByTraceId: input.keepTraceId || null,
+    reason: input.reason || "newer_inbound_message_queued",
+    source: input.source || "whatsapp_queue_compaction",
+  });
+}
+
+export async function compactPendingInboundMessageJobs(input?: {
+  limit?: number;
+  source?: string;
+}) {
+  const limit = Math.max(1, Math.min(500, input?.limit ?? 500));
+  const pendingJobs = await prisma.automationJob.findMany({
+    where: {
+      type: "PROCESS_INBOUND_MESSAGE",
+      status: "PENDING",
+      leadId: { not: null },
+    },
+    orderBy: [
+      { workspaceId: "asc" },
+      { leadId: "asc" },
+      { createdAt: "desc" },
+    ],
+    take: limit,
+  });
+
+  const newestByLead = new Set<string>();
+  const supersededJobs: AutomationJob[] = [];
+
+  for (const job of pendingJobs) {
+    const key = buildLeadJobKey(job);
+    if (!newestByLead.has(key)) {
+      newestByLead.add(key);
+      continue;
+    }
+
+    supersededJobs.push(job);
+  }
+
+  return markInboundJobsSuperseded({
+    jobs: supersededJobs,
+    reason: "older_pending_inbound_compacted",
+    source: input?.source || "automation_queue_compaction",
+  });
+}
+
+export async function isInboundMessageJobSuperseded(job: AutomationJob) {
+  if (job.type !== "PROCESS_INBOUND_MESSAGE" || !job.leadId) {
+    return false;
+  }
+
+  const newerJob = await prisma.automationJob.findFirst({
+    where: {
+      workspaceId: job.workspaceId,
+      leadId: job.leadId,
+      type: "PROCESS_INBOUND_MESSAGE",
+      createdAt: { gt: job.createdAt },
+      NOT: { id: job.id },
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+    },
+  });
+
+  return Boolean(newerJob);
+}
+
+export async function markInboundMessageJobSuperseded(input: {
+  job: AutomationJob;
+  reason: string;
+  source: string;
+}) {
+  return markInboundJobsSuperseded({
+    jobs: [input.job],
+    reason: input.reason,
+    source: input.source,
+  });
 }
 
 export async function enqueueAutomationJob(input: {
@@ -116,17 +333,91 @@ export async function leaseDueAutomationJobs(
     leaseMs,
     candidateScanLimit,
   });
-  const now = new Date();
 
+  try {
+    // Atomic batch lease using a single SQL CTE.
+    // This replaces the old N+1 loop (findMany → count per candidate → update per candidate)
+    // with a single round-trip that:
+    //   1. Scans candidates (PENDING or expired LEASED)
+    //   2. Filters out leads that already have an active lease (LATERAL subquery)
+    //   3. Picks at most one job per lead (ROW_NUMBER OVER PARTITION BY)
+    //   4. Atomically leases the batch (UPDATE ... RETURNING)
+    const leaseExpiresAt = new Date(Date.now() + leaseMs);
+    const now = new Date();
+
+    const leased = await prisma.$queryRaw<AutomationJob[]>`
+      WITH candidates AS (
+        SELECT aj.*
+        FROM "AutomationJob" aj
+        WHERE aj."runAt" <= ${now}
+          AND (
+            aj.status = 'PENDING'
+            OR (aj.status = 'LEASED' AND aj."leaseExpiresAt" <= ${now})
+          )
+        ORDER BY aj.priority ASC, aj."runAt" ASC, aj."createdAt" ASC
+        LIMIT ${candidateScanLimit}
+      ),
+      eligible AS (
+        SELECT c.*
+        FROM candidates c
+        WHERE NOT EXISTS (
+          SELECT 1 FROM "AutomationJob" active
+          WHERE active."workspaceId" = c."workspaceId"
+            AND active."leadId" = c."leadId"
+            AND active.status = 'LEASED'
+            AND active."leaseExpiresAt" > ${now}
+            AND active.id != c.id
+            AND c."leadId" IS NOT NULL
+        )
+      ),
+      ranked AS (
+        SELECT e.*,
+          ROW_NUMBER() OVER (
+            PARTITION BY COALESCE(e."leadId", e.id)
+            ORDER BY e.priority ASC, e."runAt" ASC, e."createdAt" ASC
+          ) AS rn
+        FROM eligible e
+      ),
+      to_lease AS (
+        SELECT id FROM ranked WHERE rn = 1 LIMIT ${limit}
+      )
+      UPDATE "AutomationJob" aj
+      SET status = 'LEASED', "leaseExpiresAt" = ${leaseExpiresAt}
+      FROM to_lease tl
+      WHERE aj.id = tl.id
+        AND (
+          aj.status = 'PENDING'
+          OR (aj.status = 'LEASED' AND aj."leaseExpiresAt" <= ${now})
+        )
+      RETURNING aj.*
+    `;
+
+    timer.success({
+      leasedCount: leased.length,
+      leasedJobIds: leased.map((job) => job.id),
+    });
+    return leased;
+  } catch (error) {
+    // Fallback to serial lease on SQL error (e.g. schema mismatch)
+    logger.warn("leaseDueAutomationJobs.batchLeaseFailed", { error });
+    return leaseDueAutomationJobsSerial(limit, leaseMs, candidateScanLimit, timer);
+  }
+}
+
+/** Serial fallback lease — used if the batch CTE fails. */
+async function leaseDueAutomationJobsSerial(
+  limit: number,
+  leaseMs: number,
+  candidateScanLimit: number,
+  timer: ReturnType<ReturnType<typeof createLogger>["startTimer"]>
+) {
+  const now = new Date();
   const candidates = await prisma.automationJob.findMany({
     where: {
       runAt: { lte: now },
       OR: [
         { status: "PENDING" },
-        {
-          status: "LEASED",
-          leaseExpiresAt: { lte: now },
-        },
+        { status: "LEASED", leaseExpiresAt: { lte: now } },
       ],
     },
     orderBy: [{ priority: "asc" }, { runAt: "asc" }, { createdAt: "asc" }],
@@ -134,21 +425,8 @@ export async function leaseDueAutomationJobs(
   });
 
   const leased: AutomationJob[] = [];
-  logger.debug("leaseDueAutomationJobs.candidates", {
-    limit,
-    candidateCount: candidates.length,
-    candidateIds: candidates.map((candidate) => candidate.id),
-  });
-
   for (const candidate of candidates) {
-    if (await hasActiveLeaseForSameLead(candidate, now)) {
-      logger.debug("leaseDueAutomationJobs.skippedLeadActiveLease", {
-        jobId: candidate.id,
-        workspaceId: candidate.workspaceId,
-        leadId: candidate.leadId,
-      });
-      continue;
-    }
+    if (await hasActiveLeaseForSameLead(candidate, now)) continue;
 
     const leaseExpiresAt = new Date(Date.now() + leaseMs);
     const result = await prisma.automationJob.updateMany({
@@ -159,25 +437,20 @@ export async function leaseDueAutomationJobs(
           { status: "LEASED", leaseExpiresAt: { lte: now } },
         ],
       },
-      data: {
-        status: "LEASED",
-        leaseExpiresAt,
-      },
+      data: { status: "LEASED", leaseExpiresAt },
     });
 
     if (result.count === 1) {
       leased.push({ ...candidate, status: "LEASED", leaseExpiresAt });
     }
-
-    if (leased.length >= limit) {
-      break;
-    }
+    if (leased.length >= limit) break;
   }
 
   timer.success({
     candidateCount: candidates.length,
     leasedCount: leased.length,
     leasedJobIds: leased.map((job) => job.id),
+    serialFallback: true,
   });
   return leased;
 }

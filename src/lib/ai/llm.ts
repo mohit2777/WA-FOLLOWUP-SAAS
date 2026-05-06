@@ -38,7 +38,7 @@ export interface EmbeddingRequestConfig {
 }
 
 const logger = createLogger({ component: "llmGateway" });
-const CHAT_COMPLETION_TIMEOUT_MS = 25_000;
+const CHAT_COMPLETION_TIMEOUT_MS = 15_000;
 
 export async function chatCompletion(
   provider: LLMProvider,
@@ -245,7 +245,7 @@ async function groqChat(
   const client = new OpenAI({
     apiKey,
     baseURL: "https://api.groq.com/openai/v1",
-    timeout: 25000,
+    timeout: CHAT_COMPLETION_TIMEOUT_MS,
   });
   const effectiveModel = model || "openai/gpt-oss-120b";
   const response = await executeWithOptionalTemperature({
@@ -295,7 +295,7 @@ async function githubChat(
         ...runtime.headers,
         ...buildGitHubCopilotDynamicHeaders(messages),
       },
-      timeout: 25000,
+      timeout: CHAT_COMPLETION_TIMEOUT_MS,
     });
     const response = await executeWithOptionalTemperature({
       provider: "GITHUB",

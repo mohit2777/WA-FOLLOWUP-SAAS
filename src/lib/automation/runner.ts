@@ -1,4 +1,5 @@
 import {
+  compactPendingInboundMessageJobs,
   completeAutomationJob,
   failAutomationJob,
   leaseAutomationJobsByIds,
@@ -26,24 +27,32 @@ async function processLeasedAutomationJobs(input: {
 }) {
   let processed = 0;
   const concurrency = normalizeWorkerConcurrency(input.concurrency);
-  const groupedJobs = groupJobsByLead(input.leasedJobs);
+
+  // Step 1: Group by workspace, then by lead within each workspace.
+  // This ensures fair scheduling — no single workspace can starve others.
+  const workspaceQueues = groupJobsByWorkspaceThenLead(input.leasedJobs);
 
   logger.info("processAutomationJobs.jobsLeased", {
     source: input.source,
     leasedJobCount: input.leasedJobs.length,
     leasedJobIds: input.leasedJobs.map((job) => job.id),
-    jobGroupCount: groupedJobs.length,
+    workspaceCount: workspaceQueues.length,
     concurrency,
   });
 
+  // Step 2: Interleave workspace lead-groups in round-robin order.
+  // Example: WS-A has [lead1, lead2, lead3], WS-B has [lead4, lead5]
+  // Interleaved: [lead1, lead4, lead2, lead5, lead3]
+  const interleavedGroups = interleaveWorkspaceGroups(workspaceQueues);
+
+  // Step 3: Process with worker pool (respects concurrency limit).
   let nextGroupIndex = 0;
   async function processNextGroup() {
     for (;;) {
-      const group = groupedJobs[nextGroupIndex];
+      const groupIndex = nextGroupIndex;
       nextGroupIndex += 1;
-      if (!group) {
-        return;
-      }
+      const group = interleavedGroups[groupIndex];
+      if (!group) return;
 
       for (const job of group) {
         processed += await processSingleAutomationJobWithDrain(
@@ -55,7 +64,7 @@ async function processLeasedAutomationJobs(input: {
   }
 
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, groupedJobs.length) }, () =>
+    Array.from({ length: Math.min(concurrency, interleavedGroups.length) }, () =>
       processNextGroup()
     )
   );
@@ -116,18 +125,70 @@ async function processSingleAutomationJob(job: AutomationJob, source: string) {
   }
 }
 
-function groupJobsByLead(jobs: AutomationJob[]) {
-  const groups = new Map<string, AutomationJob[]>();
+/**
+ * Groups jobs first by workspace, then by lead within each workspace.
+ * Returns an array of workspace queues, where each queue is an array of
+ * lead-groups (jobs for the same lead are grouped together).
+ */
+function groupJobsByWorkspaceThenLead(jobs: AutomationJob[]) {
+  const workspaceMap = new Map<string, Map<string, AutomationJob[]>>();
+
   for (const job of jobs) {
-    const key = job.leadId
-      ? `${job.workspaceId}:${job.leadId}`
-      : `${job.workspaceId}:${job.id}`;
-    const group = groups.get(key) || [];
+    let leadMap = workspaceMap.get(job.workspaceId);
+    if (!leadMap) {
+      leadMap = new Map();
+      workspaceMap.set(job.workspaceId, leadMap);
+    }
+
+    const leadKey = job.leadId || job.id;
+    const group = leadMap.get(leadKey) || [];
     group.push(job);
-    groups.set(key, group);
+    leadMap.set(leadKey, group);
   }
 
-  return Array.from(groups.values());
+  // Convert to array of arrays: each workspace is an array of lead-groups
+  return Array.from(workspaceMap.values()).map((leadMap) =>
+    Array.from(leadMap.values())
+  );
+}
+
+/**
+ * Interleaves lead-groups across workspaces in round-robin order.
+ * This prevents workspace starvation: workspace A with 100 jobs won't
+ * block workspace B with 5 jobs from being processed.
+ *
+ * Input:  [[WS-A lead groups...], [WS-B lead groups...], [WS-C lead groups...]]
+ * Output: [WS-A[0], WS-B[0], WS-C[0], WS-A[1], WS-B[1], WS-C[1], ...]
+ */
+function interleaveWorkspaceGroups(
+  workspaceQueues: AutomationJob[][][]
+) {
+  const result: AutomationJob[][] = [];
+  const cursors = workspaceQueues.map(() => 0);
+  let remaining = true;
+
+  while (remaining) {
+    remaining = false;
+    for (let wsIndex = 0; wsIndex < workspaceQueues.length; wsIndex++) {
+      const groups = workspaceQueues[wsIndex];
+      const cursor = cursors[wsIndex];
+      if (cursor < groups.length) {
+        result.push(groups[cursor]);
+        cursors[wsIndex] = cursor + 1;
+        if (cursor + 1 < groups.length) {
+          remaining = true;
+        }
+      }
+    }
+    // Check if any workspace still has groups
+    if (!remaining) {
+      remaining = cursors.some(
+        (cursor, index) => cursor < workspaceQueues[index].length
+      );
+    }
+  }
+
+  return result;
 }
 
 function normalizeWorkerConcurrency(value?: number) {
@@ -164,6 +225,10 @@ export async function processDueAutomationJobsBatch(input?: {
   const recovered = await recoverExpiredAutomationLeases({
     limit,
   });
+  const compacted = await compactPendingInboundMessageJobs({
+    limit: candidateScanLimit,
+    source,
+  });
   const leasedJobs =
     leaseMs === undefined
       ? await leaseDueAutomationJobs(limit, undefined, candidateScanLimit)
@@ -177,12 +242,14 @@ export async function processDueAutomationJobsBatch(input?: {
   timer.success({
     source,
     recoveredLeaseCount: recovered.recoveredCount,
+    supersededInboundJobCount: compacted.supersededCount,
     leasedJobCount: leasedJobs.length,
     processed,
   });
 
   return {
     recoveredLeaseCount: recovered.recoveredCount,
+    supersededInboundJobCount: compacted.supersededCount,
     leasedJobs,
     leasedCount: leasedJobs.length,
     processed,
