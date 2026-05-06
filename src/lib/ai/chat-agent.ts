@@ -30,6 +30,7 @@ import { redactSensitiveText } from "@/lib/redaction";
 
 const logger = createLogger({ component: "toolChatAgent" });
 const TOOL_AGENT_PROVIDER_TIMEOUT_MS = 12_000;
+const GITHUB_COPILOT_TOOL_AGENT_TIMEOUT_MS = 5_500;
 
 type ToolModeRequest = {
   toolChoice: "auto" | "required";
@@ -1435,6 +1436,7 @@ async function createGitHubCopilotToolChatCompletion(input: {
 }) {
   const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
   const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const timeoutMs = getGitHubCopilotToolAgentTimeoutMs();
   const runRequest = async (
     includeTemperature: boolean,
     toolMode: ToolModeRequest
@@ -1461,7 +1463,7 @@ async function createGitHubCopilotToolChatCompletion(input: {
         max_tokens: input.maxOutputTokens,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(TOOL_AGENT_PROVIDER_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     const rawBody = await response.text();
@@ -1499,6 +1501,26 @@ async function createGitHubCopilotToolChatCompletion(input: {
           runRequest(includeTemperature, toolMode),
       }),
   });
+}
+
+function getGitHubCopilotToolAgentTimeoutMs() {
+  const raw =
+    process.env.GITHUB_COPILOT_TOOL_AGENT_TIMEOUT_MS ||
+    process.env.TOOL_AGENT_GITHUB_TIMEOUT_MS;
+  if (!raw) {
+    return GITHUB_COPILOT_TOOL_AGENT_TIMEOUT_MS;
+  }
+
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    logger.warn("githubCopilotToolAgent.invalidTimeoutEnv", {
+      value: raw,
+      fallback: GITHUB_COPILOT_TOOL_AGENT_TIMEOUT_MS,
+    });
+    return GITHUB_COPILOT_TOOL_AGENT_TIMEOUT_MS;
+  }
+
+  return Math.min(Math.max(parsed, 2_500), 12_000);
 }
 
 async function createGitHubModelsToolChatCompletion(input: {
