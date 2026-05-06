@@ -6,11 +6,14 @@ export async function deleteWorkspaceCascade(
   db: WorkspaceDbClient,
   workspaceId: string
 ) {
+  await db.agentTurnTrace.deleteMany({ where: { workspaceId } });
   await db.message.deleteMany({ where: { conversation: { workspaceId } } });
   await db.outboundMessage.deleteMany({ where: { workspaceId } });
   await db.providerEvent.deleteMany({ where: { workspaceId } });
   await db.automationJob.deleteMany({ where: { workspaceId } });
   await db.leadAutomationState.deleteMany({ where: { workspaceId } });
+  await db.leadTimelineEvent.deleteMany({ where: { workspaceId } });
+  await db.leadMemory.deleteMany({ where: { workspaceId } });
   await db.conversation.deleteMany({ where: { workspaceId } });
   await db.booking.deleteMany({ where: { workspaceId } });
   await db.callLog.deleteMany({ where: { lead: { workspaceId } } });
@@ -22,7 +25,10 @@ export async function deleteWorkspaceCascade(
   await db.knowledgeBase.deleteMany({ where: { workspaceId } });
   await db.crmSyncLog.deleteMany({ where: { workspaceId } });
   await db.lead.deleteMany({ where: { workspaceId } });
+  await db.whatsAppTemplateLearning.deleteMany({ where: { workspaceId } });
   await db.whatsAppTemplate.deleteMany({ where: { workspaceId } });
+  await db.whatsAppTokenRenewalLog.deleteMany({ where: { workspaceId } });
+  await db.businessAsset.deleteMany({ where: { workspaceId } });
   await db.crmConfig.deleteMany({ where: { workspaceId } });
   await db.whatsAppConfig.deleteMany({ where: { workspaceId } });
   await db.vapiConfig.deleteMany({ where: { workspaceId } });
