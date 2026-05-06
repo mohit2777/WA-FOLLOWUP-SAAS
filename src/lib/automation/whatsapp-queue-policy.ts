@@ -47,10 +47,11 @@ export function shouldProcessInlineWhatsAppJobs(
 export function shouldFallbackInlineWhenQueueKickFails(
   env: WhatsAppQueuePolicyEnv = process.env
 ) {
-  return (
-    readBooleanEnv("WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE", env) ===
-    true
+  const configured = readBooleanEnv(
+    "WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE",
+    env
   );
+  return configured ?? true;
 }
 
 export function getInlineWhatsAppJobLimit(

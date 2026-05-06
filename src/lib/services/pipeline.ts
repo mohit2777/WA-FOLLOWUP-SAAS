@@ -18,6 +18,10 @@ import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { runToolAgent } from "@/lib/ai/chat-agent";
 import {
+  buildPropertyNeedFallbackReply,
+  hasPropertySearchIntent,
+} from "@/lib/ai/whatsapp-property-intent";
+import {
   buildWhatsAppChatAgentToolGuidance,
   createWhatsAppChatAgentTools,
 } from "@/lib/ai/chat-agent-tools";
@@ -168,6 +172,63 @@ export async function handleIncomingMessage(data: {
 
   let traceStage = "load_workspace_config";
   try {
+    traceStage = "stale_inbound_check";
+    const staleInboundTurn = await detectStaleInboundTurn({
+      conversationId,
+      inboundExternalMessageId: data.inboundExternalMessageId,
+    });
+    if (staleInboundTurn.skip) {
+      if (traceId) {
+        await recordAgentTurnTraceSucceeded({
+          traceId,
+          executedTools: [],
+          finalPayload: {
+            skipped: true,
+            reason: "superseded_by_newer_inbound_message",
+            latestInboundExternalMessageId:
+              staleInboundTurn.latestInboundExternalMessageId,
+            latestInboundPreview: staleInboundTurn.latestInboundPreview,
+          },
+          finalReplyText: null,
+          usedDirectAiFallback: false,
+          usedTechnicalFallback: false,
+          diagnostics: {
+            inboundMessageType: inboundMessageType || null,
+            aiProcessingMode: aiProcessingMode || null,
+            staleInboundTurn: true,
+            latestInboundExternalMessageId:
+              staleInboundTurn.latestInboundExternalMessageId,
+          },
+        }).catch((error) => {
+          logger.warn("handleIncomingMessage.staleTurnTraceUpdateFailed", {
+            workspaceId,
+            leadId,
+            conversationId,
+            traceId,
+            error,
+          });
+        });
+      }
+
+      logger.warn("handleIncomingMessage.staleInboundTurnSkipped", {
+        workspaceId,
+        leadId,
+        conversationId,
+        inboundExternalMessageId: data.inboundExternalMessageId || null,
+        latestInboundExternalMessageId:
+          staleInboundTurn.latestInboundExternalMessageId,
+      });
+      timer.success({
+        skipped: true,
+        reason: "superseded_by_newer_inbound_message",
+      });
+      return {
+        skipped: true,
+        reason: "superseded_by_newer_inbound_message",
+      };
+    }
+
+    traceStage = "load_workspace_config";
     const [aiConfig, waConfig, workspace] = await Promise.all([
       prisma.aIConfig.findUnique({ where: { workspaceId } }),
       prisma.whatsAppConfig.findUnique({ where: { workspaceId } }),
@@ -243,9 +304,8 @@ export async function handleIncomingMessage(data: {
     const shouldPrefetchKnowledge = shouldPrefetchKnowledgeForInboundMessage(
       messageContent
     );
-    const shouldPrefetchInteractionMemory =
-      architecture.orchestration.useLeadMemory &&
-      shouldPrefetchInteractionMemoryForInboundMessage(messageContent);
+    const shouldIncludeInteractionMemory =
+      architecture.orchestration.useLeadMemory;
     const unifiedCtx = await buildUnifiedContext(
       workspaceId,
       leadId,
@@ -253,7 +313,7 @@ export async function handleIncomingMessage(data: {
       undefined,
       {
         enableKnowledgeSearch: shouldPrefetchKnowledge,
-        includeInteractionMemory: shouldPrefetchInteractionMemory,
+        includeInteractionMemory: shouldIncludeInteractionMemory,
         includeBusinessAssets: false,
       }
     );
@@ -264,7 +324,7 @@ export async function handleIncomingMessage(data: {
       hasCallContext: Boolean(unifiedCtx.callContext),
       assetCount: unifiedCtx.businessAssets.length,
       hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
-      interactionMemoryPrefetchEnabled: shouldPrefetchInteractionMemory,
+      interactionMemoryIncluded: shouldIncludeInteractionMemory,
       knowledgePrefetchEnabled: shouldPrefetchKnowledge,
       knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
     });
@@ -1108,6 +1168,53 @@ function compactPromptText(text: string, maxChars: number) {
   return `${text.slice(0, maxChars).trim()}\n\n[Context trimmed for faster WhatsApp response. Use tools for exact knowledge-base details.]`;
 }
 
+async function detectStaleInboundTurn(input: {
+  conversationId: string;
+  inboundExternalMessageId?: string | null;
+}) {
+  if (!input.inboundExternalMessageId) {
+    return { skip: false as const };
+  }
+
+  const [currentMessage, latestUserMessage] = await Promise.all([
+    prisma.message.findUnique({
+      where: { whatsappMsgId: input.inboundExternalMessageId },
+      select: {
+        id: true,
+        createdAt: true,
+      },
+    }),
+    prisma.message.findFirst({
+      where: {
+        conversationId: input.conversationId,
+        role: "USER",
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        content: true,
+        whatsappMsgId: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  if (
+    !currentMessage ||
+    !latestUserMessage ||
+    latestUserMessage.id === currentMessage.id ||
+    latestUserMessage.createdAt < currentMessage.createdAt
+  ) {
+    return { skip: false as const };
+  }
+
+  return {
+    skip: true as const,
+    latestInboundExternalMessageId: latestUserMessage.whatsappMsgId || null,
+    latestInboundPreview: latestUserMessage.content.slice(0, 160),
+  };
+}
+
 async function buildDeterministicAssetTurn(input: {
   workspaceId: string;
   leadId: string;
@@ -1611,7 +1718,11 @@ function isContextualShortReply(
   message: string,
   conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }>
 ) {
-  if (!isSimpleAcknowledgement(message) && !isShortAssetConfirmation(message)) {
+  if (
+    !isSimpleAcknowledgement(message) &&
+    !isShortAssetConfirmation(message) &&
+    !isAffirmativeContinuation(message)
+  ) {
     return false;
   }
 
@@ -1622,9 +1733,15 @@ function isContextualShortReply(
     return false;
   }
 
-  return /\b(send|share|book|call|meeting|site visit|email|whatsapp|which|what|when|where|do you want)\b/i.test(
+  return /\b(send|share|book|call|meeting|site visit|email|whatsapp|which|what|when|where|do you want|are you looking|looking to|need help|property-management)\b/i.test(
     lastAssistantMessage
   );
+}
+
+function isAffirmativeContinuation(message: string) {
+  return /^(yes|yeah|yep|sure|ok|okay)(\s+(i|we)\s+(do|need|want))?(\s+please)?[\s!.]*$/i.test(
+    message
+  ) || /^(i|we)\s+(do|need|want)(\s+.+)?[\s!.]*$/i.test(message);
 }
 
 function normalizeInboundText(messageContent: string) {
@@ -1660,6 +1777,10 @@ function hasActionableWhatsAppIntent(message: string) {
     return true;
   }
 
+  if (hasPropertySearchIntent(normalized)) {
+    return true;
+  }
+
   return [
     "book",
     "call",
@@ -1671,6 +1792,8 @@ function hasActionableWhatsAppIntent(message: string) {
     "budget",
     "availability",
     "available",
+    "option",
+    "options",
     "condition",
     "terms",
     "rise",
@@ -1757,37 +1880,6 @@ function shouldPrefetchKnowledgeForInboundMessage(messageContent: string) {
   ].some((needle) => message.includes(needle));
 }
 
-function shouldPrefetchInteractionMemoryForInboundMessage(messageContent: string) {
-  const message = normalizeInboundText(messageContent).toLowerCase();
-  if (!message) {
-    return false;
-  }
-
-  if (detectInteractionMemoryIntent(message)) {
-    return true;
-  }
-
-  return [
-    "appointment",
-    "book",
-    "booking",
-    "call",
-    "called",
-    "follow up",
-    "follow-up",
-    "followup",
-    "last message",
-    "last reply",
-    "last time",
-    "previous",
-    "earlier",
-    "reschedule",
-    "schedule",
-    "you sent",
-    "you shared",
-  ].some((needle) => message.includes(needle));
-}
-
 function buildFallbackQualificationResult(
   plainText: string
 ): QualificationResult {
@@ -1862,6 +1954,7 @@ async function attemptDirectQualificationFallback(input: {
       undefined,
       {
         enableKnowledgeSearch: true,
+        includeInteractionMemory: true,
         includeBusinessAssets: false,
       }
     );
@@ -2307,6 +2400,18 @@ function ensureLeadFacingReply(
   }
 ) {
   const cleaned = redactSensitiveText(String(reply || "").trim());
+  const propertyFallback = buildPropertyNeedFallbackReply(
+    input.latestUserMessage || ""
+  );
+  if (
+    propertyFallback &&
+    (!cleaned ||
+      isInternalJsonPayload(cleaned) ||
+      isStarterQualificationReply(cleaned))
+  ) {
+    return propertyFallback;
+  }
+
   if (cleaned && !isInternalJsonPayload(cleaned)) {
     return cleaned;
   }
@@ -2324,6 +2429,12 @@ function ensureLeadFacingReply(
   }
 
   return "Thanks for your message. I have received it. Could you share one more detail so I can guide you properly?";
+}
+
+function isStarterQualificationReply(reply: string) {
+  return /\b(are you looking to buy|are you exploring a property|looking to buy,\s*rent\/lease|property-management help)\b/i.test(
+    reply
+  );
 }
 
 function buildKnowledgeBackedFallbackReply(

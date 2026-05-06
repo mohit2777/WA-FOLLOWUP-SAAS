@@ -3,23 +3,18 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity,
+  AlertTriangle,
   ArrowRight,
   BookOpen,
   Bot,
+  CheckCircle2,
   DollarSign,
   GitBranch,
   LucideIcon,
   MessageSquare,
   Phone,
-  PhoneCall,
   RefreshCw,
-  ShieldCheck,
-  Target,
-  TrendingUp,
-  TriangleAlert,
   Users,
-  Wifi,
 } from "lucide-react";
 
 interface Metrics {
@@ -56,849 +51,604 @@ interface Expenditure {
   };
 }
 
-export default function AdminDashboard() {
+type LoadState = "loading" | "ready" | "error";
+type AttentionTone = "critical" | "warning" | "healthy";
+
+export default function AdminOverviewPage() {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [expenditure, setExpenditure] = useState<Expenditure | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<LoadState>("loading");
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
+  async function loadOverview() {
+    try {
+      setState((current) => (current === "ready" ? "ready" : "loading"));
+      setError("");
 
-    async function load() {
-      try {
-        setLoading(true);
-        setError("");
+      const [metricsResponse, expenditureResponse] = await Promise.all([
+        fetch("/api/admin/metrics", { cache: "no-store" }),
+        fetch("/api/admin/expenditure", { cache: "no-store" }),
+      ]);
 
-        const [metricsResponse, expenditureResponse] = await Promise.all([
-          fetch("/api/admin/metrics"),
-          fetch("/api/admin/expenditure"),
-        ]);
-
-        if (!metricsResponse.ok || !expenditureResponse.ok) {
-          throw new Error("The platform dashboard could not be loaded.");
-        }
-
-        const [metricsData, expenditureData] = await Promise.all([
-          metricsResponse.json(),
-          expenditureResponse.json(),
-        ]);
-
-        if (cancelled) {
-          return;
-        }
-
-        setMetrics(metricsData.metrics);
-        setExpenditure(expenditureData.expenditure);
-      } catch (caughtError) {
-        if (!cancelled) {
-          setError(
-            caughtError instanceof Error
-              ? caughtError.message
-              : "The platform dashboard could not be loaded."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+      if (!metricsResponse.ok || !expenditureResponse.ok) {
+        throw new Error("Admin overview data could not be loaded.");
       }
+
+      const [metricsData, expenditureData] = await Promise.all([
+        metricsResponse.json(),
+        expenditureResponse.json(),
+      ]);
+
+      setMetrics(metricsData.metrics);
+      setExpenditure(expenditureData.expenditure);
+      setState("ready");
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Admin overview data could not be loaded."
+      );
+      setState("error");
     }
+  }
 
-    void load();
-
-    return () => {
-      cancelled = true;
-    };
+  useEffect(() => {
+    void loadOverview();
   }, []);
 
-  const summaryCards = useMemo(() => {
-    if (!metrics) {
-      return [];
-    }
+  const attentionItems = useMemo(
+    () => buildAttentionItems(metrics),
+    [metrics]
+  );
 
-    return [
-      {
-        label: "Client Workspaces",
-        value: formatCount(metrics.totalWorkspaces),
-        hint:
-          metrics.totalWorkspaces === 0
-            ? "No tenants created yet"
-            : `${formatCount(metrics.activeWhatsApp)} WhatsApp live`,
-        icon: Users,
-        iconClassName: "text-rose-200",
-        chipClassName: "bg-rose-500/14 border-rose-400/18",
-      },
-      {
-        label: "Lead Inventory",
-        value: formatCount(metrics.totalLeads),
-        hint: `${formatCount(metrics.recentLeads)} added in the last 7 days`,
-        icon: Target,
-        iconClassName: "text-emerald-200",
-        chipClassName: "bg-emerald-500/14 border-emerald-400/18",
-      },
-      {
-        label: "Conversations",
-        value: formatCount(metrics.totalConversations),
-        hint: `${formatCount(metrics.totalMessages)} total messages sent`,
-        icon: MessageSquare,
-        iconClassName: "text-sky-200",
-        chipClassName: "bg-sky-500/14 border-sky-400/18",
-      },
-      {
-        label: "Voice Activity",
-        value: formatCount(metrics.totalCalls),
-        hint:
-          metrics.activeVapi > 0
-            ? `${formatCount(metrics.activeVapi)} voice stacks live`
-            : "Voice layer not active yet",
-        icon: Phone,
-        iconClassName: "text-amber-200",
-        chipClassName: "bg-amber-500/14 border-amber-400/18",
-      },
-      {
-        label: "Sequences Live",
-        value: formatCount(metrics.totalSequences),
-        hint:
-          metrics.totalSequences === 0
-            ? "No automated follow-up paths yet"
-            : "Automation paths ready to enroll leads",
-        icon: GitBranch,
-        iconClassName: "text-cyan-200",
-        chipClassName: "bg-cyan-500/14 border-cyan-400/18",
-      },
-      {
-        label: "Knowledge Loaded",
-        value: formatCount(metrics.totalKBDocs),
-        hint:
-          metrics.totalKBDocs === 0
-            ? "No RAG documents uploaded yet"
-            : "Documents available for agent grounding",
-        icon: BookOpen,
-        iconClassName: "text-fuchsia-200",
-        chipClassName: "bg-fuchsia-500/14 border-fuchsia-400/18",
-      },
-    ];
-  }, [metrics]);
-
-  const platformSignals = useMemo(() => {
-    if (!metrics) {
-      return [];
-    }
-
-    const workspaceCount = metrics.totalWorkspaces;
-    const workspaceSafeCount = workspaceCount || 1;
-
-    return [
-      {
-        label: "WhatsApp coverage",
-        value: `${formatCount(metrics.activeWhatsApp)} / ${formatCount(workspaceCount)}`,
-        percent:
-          workspaceCount === 0
-            ? 0
-            : Math.round((metrics.activeWhatsApp / workspaceSafeCount) * 100),
-        note:
-          metrics.activeWhatsApp === workspaceCount && workspaceCount > 0
-            ? "All workspaces can message"
-            : "Some workspaces still need channel setup",
-      },
-      {
-        label: "Voice coverage",
-        value: `${formatCount(metrics.activeVapi)} / ${formatCount(workspaceCount)}`,
-        percent:
-          workspaceCount === 0
-            ? 0
-            : Math.round((metrics.activeVapi / workspaceSafeCount) * 100),
-        note:
-          metrics.activeVapi === 0
-            ? "Voice automation is still offline"
-            : "Vapi is only live on part of the fleet",
-      },
-      {
-        label: "Knowledge depth",
-        value: formatCount(metrics.totalKBDocs),
-        percent:
-          workspaceCount === 0
-            ? 0
-            : Math.min(
-                100,
-                Math.round((metrics.totalKBDocs / workspaceSafeCount) * 100)
-              ),
-        note:
-          metrics.totalKBDocs === 0
-            ? "RAG has not been seeded yet"
-            : "Knowledge volume is growing across clients",
-      },
-      {
-        label: "Automation rollout",
-        value: formatCount(metrics.totalSequences),
-        percent:
-          workspaceCount === 0
-            ? 0
-            : Math.min(
-                100,
-                Math.round((metrics.totalSequences / workspaceSafeCount) * 100)
-              ),
-        note:
-          metrics.totalSequences === 0
-            ? "No repeatable follow-up systems exist yet"
-            : "Sequences are available for active workspaces",
-      },
-    ];
-  }, [metrics]);
-
-  const actionItems = useMemo(() => {
-    if (!metrics) {
-      return [];
-    }
-
-    const items = [];
-
-    if (metrics.totalWorkspaces === 0) {
-      items.push({
-        title: "Create the first client workspace",
-        description:
-          "Nothing else in the platform can turn on until the first client workspace exists.",
-        href: "/admin/customers",
-        cta: "Create client",
-        urgent: true,
-      });
-    }
-
-    if (metrics.totalWorkspaces > 0 && metrics.activeWhatsApp === 0) {
-      items.push({
-        title: "Finish the first WhatsApp rollout",
-        description:
-          "All current workspaces are still disconnected from the channel that drives follow-up volume.",
-        href: "/admin/customers",
-        cta: "Open customers",
-        urgent: true,
-      });
-    }
-
-    if (metrics.totalWorkspaces > 0 && metrics.activeVapi < metrics.totalWorkspaces) {
-      items.push({
-        title: "Extend voice coverage",
-        description:
-          "Some clients still cannot receive AI call follow-ups, which leaves a gap in the automation stack.",
-        href: "/admin/customers",
-        cta: "Review clients",
-        urgent: false,
-      });
-    }
-
-    if (metrics.totalKBDocs === 0) {
-      items.push({
-        title: "Seed the knowledge layer",
-        description:
-          "The assistants are running without grounded documents, which weakens both RAG replies and call tools.",
-        href: "/admin/customers",
-        cta: "Open clients",
-        urgent: false,
-      });
-    }
-
-    if (metrics.totalSequences === 0) {
-      items.push({
-        title: "Publish the first sequence",
-        description:
-          "No workspaces have reusable follow-up automation yet, so operators are still carrying everything manually.",
-        href: "/admin/customers",
-        cta: "Go to customers",
-        urgent: false,
-      });
-    }
-
-    if (items.length === 0) {
-      items.push({
-        title: "Platform foundation looks healthy",
-        description:
-          "All major control layers are present. Shift attention to spend anomalies, client outcomes, and optimization.",
-        href: "/admin/expenditure",
-        cta: "Review spend",
-        urgent: false,
-      });
-    }
-
-    return items.slice(0, 4);
-  }, [metrics]);
-
-  if (loading) {
+  if (state === "loading") {
     return <AdminOverviewSkeleton />;
   }
 
-  if (error || !metrics || !expenditure) {
+  if (state === "error" || !metrics || !expenditure) {
     return (
-      <div className="rounded-[30px] border border-red-500/20 bg-red-500/10 p-8 text-white shadow-[0_24px_80px_rgba(120,28,28,0.16)]">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-          <div className="max-w-2xl">
-            <p className="text-xs uppercase tracking-[0.28em] text-red-200/80">
-              Dashboard unavailable
+      <section className="rounded-lg border border-red-500/30 bg-red-950/30 p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-red-200">
+              Admin overview failed
             </p>
-            <h1 className="mt-3 text-3xl font-semibold">
-              The super-admin control room did not load.
+            <h1 className="mt-2 text-2xl font-semibold text-white">
+              Metrics are unavailable
             </h1>
-            <p className="mt-3 text-sm leading-6 text-red-100/85">
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-red-100/80">
               {error ||
-                "A platform request failed before the dashboard could render."}
+                "The page could not load platform metrics or expenditure data."}
             </p>
           </div>
           <button
-            onClick={() => window.location.reload()}
-            className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.08] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-white/[0.14]"
+            onClick={() => void loadOverview()}
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-red-300/20 bg-red-500/10 px-4 text-sm font-medium text-red-50 hover:bg-red-500/20"
           >
             <RefreshCw className="h-4 w-4" />
-            Reload page
+            Retry
           </button>
         </div>
-      </div>
+      </section>
     );
   }
 
-  const stackCoverage =
-    metrics.totalWorkspaces === 0
-      ? 0
-      : Math.round(
-          ((metrics.activeWhatsApp + metrics.activeVapi) /
-            (metrics.totalWorkspaces * 2)) *
-            100
-        );
+  const whatsappCoverage = coverage(metrics.activeWhatsApp, metrics.totalWorkspaces);
+  const vapiCoverage = coverage(metrics.activeVapi, metrics.totalWorkspaces);
+  const sequenceCoverage = coverage(metrics.totalSequences, metrics.totalWorkspaces);
+  const knowledgeCoverage = coverage(metrics.totalKBDocs, metrics.totalWorkspaces);
 
   return (
-    <div className="space-y-6 lg:space-y-8">
-      <section className="relative overflow-hidden rounded-[32px] border border-white/10 bg-[linear-gradient(145deg,rgba(13,20,39,0.96),rgba(9,14,28,0.92))] p-6 shadow-[0_24px_90px_rgba(3,6,18,0.55)] sm:p-8 lg:p-10">
-        <div className="pointer-events-none absolute inset-0">
-          <div className="absolute left-0 top-0 h-40 w-40 rounded-full bg-red-500/12 blur-3xl" />
-          <div className="absolute bottom-0 right-0 h-48 w-48 rounded-full bg-cyan-400/12 blur-3xl" />
-        </div>
+    <div className="space-y-6">
+      <PageHeader onRefresh={() => void loadOverview()} />
 
-        <div className="relative flex flex-col gap-8 xl:flex-row xl:items-end xl:justify-between">
-          <div className="max-w-3xl">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs uppercase tracking-[0.28em] text-slate-300">
-              <ShieldCheck className="h-3.5 w-3.5 text-red-200" />
-              Platform command
-            </div>
-            <h1 className="mt-5 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-              See the fleet, the gaps, and the cost pressure from one operator view.
-            </h1>
-            <p className="mt-4 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
-              This dashboard is the super-admin cockpit for client rollout health,
-              recent lead motion, and channel readiness across every workspace.
-            </p>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Client workspaces"
+          value={formatCount(metrics.totalWorkspaces)}
+          detail={`${formatCount(metrics.activeWhatsApp)} WhatsApp active`}
+          icon={Users}
+        />
+        <StatCard
+          label="Lead records"
+          value={formatCount(metrics.totalLeads)}
+          detail={`${formatCount(metrics.recentLeads)} new in 7 days`}
+          icon={Bot}
+        />
+        <StatCard
+          label="Conversations"
+          value={formatCount(metrics.totalConversations)}
+          detail={`${formatCount(metrics.totalMessages)} total messages`}
+          icon={MessageSquare}
+        />
+        <StatCard
+          label="Estimated spend"
+          value={formatCurrency(expenditure.thisMonth.total)}
+          detail="Current month total"
+          icon={DollarSign}
+        />
+      </section>
 
-            <div className="mt-6 flex flex-wrap gap-3">
-              <HeroChip
-                label="Stack coverage"
-                value={`${stackCoverage}%`}
-              />
-              <HeroChip
-                label="This month spend"
-                value={formatCurrency(expenditure.thisMonth.total)}
-              />
-              <HeroChip
-                label="Recent motion"
-                value={formatCount(metrics.recentLeads + metrics.recentMessages)}
-              />
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 xl:w-[30rem]">
-            <HeroSnapshot
-              label="Client workspaces"
-              value={formatCount(metrics.totalWorkspaces)}
-              detail={
-                metrics.totalWorkspaces === 0
-                  ? "No tenant accounts yet"
-                  : `${formatCount(metrics.activeWhatsApp)} on WhatsApp`
-              }
+      <section className="grid gap-4 xl:grid-cols-[1fr_0.9fr]">
+        <Panel
+          eyebrow="Rollout Readiness"
+          title="Client setup coverage"
+          action={
+            <PanelLink href="/admin/customers" label="Open clients" />
+          }
+        >
+          <div className="grid gap-3 md:grid-cols-2">
+            <CoverageRow
+              label="WhatsApp configured"
+              value={`${formatCount(metrics.activeWhatsApp)} of ${formatCount(
+                metrics.totalWorkspaces
+              )}`}
+              percent={whatsappCoverage}
+              helper="Client workspaces that can receive and send WhatsApp messages."
             />
-            <HeroSnapshot
-              label="Voice-enabled clients"
-              value={formatCount(metrics.activeVapi)}
-              detail={
-                metrics.activeVapi === 0
-                  ? "Voice layer offline"
-                  : `${formatCount(metrics.totalCalls)} total calls logged`
-              }
+            <CoverageRow
+              label="Vapi configured"
+              value={`${formatCount(metrics.activeVapi)} of ${formatCount(
+                metrics.totalWorkspaces
+              )}`}
+              percent={vapiCoverage}
+              helper="Client workspaces with voice calling enabled."
             />
-            <HeroSnapshot
+            <CoverageRow
+              label="Sequences available"
+              value={formatCount(metrics.totalSequences)}
+              percent={sequenceCoverage}
+              helper="Reusable follow-up flows across all clients."
+            />
+            <CoverageRow
               label="Knowledge documents"
               value={formatCount(metrics.totalKBDocs)}
-              detail="Grounding available for RAG and tools"
-            />
-            <HeroSnapshot
-              label="All-time estimated spend"
-              value={formatCurrency(expenditure.allTime.estimatedTotal)}
-              detail="Messages, voice, and AI processing"
+              percent={knowledgeCoverage}
+              helper="Documents available for grounded AI answers."
             />
           </div>
-        </div>
+        </Panel>
+
+        <Panel eyebrow="Attention" title="What to fix next">
+          <div className="space-y-3">
+            {attentionItems.map((item) => (
+              <AttentionItem key={item.title} {...item} />
+            ))}
+          </div>
+        </Panel>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {summaryCards.map((card) => (
-          <MetricCard key={card.label} {...card} />
-        ))}
-      </section>
+      <section className="grid gap-4 xl:grid-cols-[0.9fr_1fr]">
+        <Panel
+          eyebrow="Usage"
+          title="Current platform activity"
+          action={<PanelLink href="/admin/expenditure" label="View spend" />}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <CompactStat
+              label="Messages this week"
+              value={formatCount(metrics.recentMessages)}
+              helper={`${formatCount(metrics.totalMessages)} all time`}
+              icon={MessageSquare}
+            />
+            <CompactStat
+              label="Calls logged"
+              value={formatCount(metrics.totalCalls)}
+              helper={`${formatCount(metrics.activeVapi)} voice-enabled clients`}
+              icon={Phone}
+            />
+            <CompactStat
+              label="Sequences"
+              value={formatCount(metrics.totalSequences)}
+              helper="Follow-up paths available"
+              icon={GitBranch}
+            />
+            <CompactStat
+              label="Knowledge docs"
+              value={formatCount(metrics.totalKBDocs)}
+              helper="RAG and tool grounding"
+              icon={BookOpen}
+            />
+          </div>
+        </Panel>
 
-      <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-        <div className="space-y-6">
-          <section className="rounded-[30px] border border-white/10 bg-white/[0.04] p-6 shadow-[0_18px_70px_rgba(3,6,18,0.42)] sm:p-7">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="text-xs uppercase tracking-[0.26em] text-slate-400">
-                  Activity pulse
-                </p>
-                <h2 className="mt-2 text-2xl font-semibold text-white">
-                  Last 7 days
-                </h2>
-              </div>
-              <div className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-300">
-                Current totals stay visible underneath
-              </div>
-            </div>
-
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
-              <SpotlightStat
-                label="New leads"
-                value={formatCount(metrics.recentLeads)}
-                helper="Fresh contacts entering the platform this week"
-                toneClassName="text-emerald-200"
-              />
-              <SpotlightStat
-                label="Messages sent"
-                value={formatCount(metrics.recentMessages)}
-                helper="Outbound volume crossing all workspaces"
-                toneClassName="text-sky-200"
-              />
-            </div>
-
-            <div className="mt-6 grid gap-4 lg:grid-cols-2">
-              <div className="rounded-[24px] border border-white/10 bg-[#091324] p-5">
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4 text-emerald-300" />
-                  <h3 className="text-sm font-semibold text-white">
-                    Workload ledger
-                  </h3>
-                </div>
-                <div className="mt-4 space-y-4">
-                  <SignalMeter
-                    label="Conversations"
-                    value={formatCount(metrics.totalConversations)}
-                    percent={
-                      metrics.totalMessages === 0
-                        ? 0
-                        : Math.min(
-                            100,
-                            Math.round(
-                              (metrics.totalConversations /
-                                Math.max(metrics.totalMessages, 1)) *
-                                100
-                            )
-                          )
-                    }
-                    note="Conversation shells relative to total message volume"
-                  />
-                  <SignalMeter
-                    label="Messages"
-                    value={formatCount(metrics.totalMessages)}
-                    percent={100}
-                    note="Complete outbound and inbound message inventory"
-                  />
-                  <SignalMeter
-                    label="Calls"
-                    value={formatCount(metrics.totalCalls)}
-                    percent={
-                      metrics.totalMessages === 0
-                        ? 0
-                        : Math.min(
-                            100,
-                            Math.round(
-                              (metrics.totalCalls / Math.max(metrics.totalMessages, 1)) *
-                                100
-                            )
-                          )
-                    }
-                    note="Voice follow-up footprint versus message activity"
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-[24px] border border-white/10 bg-[#091324] p-5">
-                <div className="flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-cyan-300" />
-                  <h3 className="text-sm font-semibold text-white">
-                    Control cues
-                  </h3>
-                </div>
-                <div className="mt-4 space-y-4 text-sm text-slate-300">
-                  <InsightRow
-                    label="Connected stack"
-                    value={`${stackCoverage}%`}
-                    note="WhatsApp and voice readiness across the full workspace fleet"
-                  />
-                  <InsightRow
-                    label="Recent motion"
-                    value={formatCount(metrics.recentLeads + metrics.recentMessages)}
-                    note="Combined signal from new leads and outbound volume"
-                  />
-                  <InsightRow
-                    label="Automation inventory"
-                    value={formatCount(metrics.totalSequences)}
-                    note="Reusable follow-up paths available for operators"
-                  />
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="rounded-[30px] border border-white/10 bg-white/[0.04] p-6 shadow-[0_18px_70px_rgba(3,6,18,0.42)] sm:p-7">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="text-xs uppercase tracking-[0.26em] text-slate-400">
-                  Operator queue
-                </p>
-                <h2 className="mt-2 text-2xl font-semibold text-white">
-                  What needs attention next
-                </h2>
-              </div>
-              <Link
-                href="/admin/customers"
-                className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/[0.08] hover:text-white"
-              >
-                Open customers
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-
-            <div className="mt-6 space-y-3">
-              {actionItems.map((item) => (
-                <div
-                  key={item.title}
-                  className="rounded-[24px] border border-white/10 bg-[#091324] p-5"
-                >
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        {item.urgent ? (
-                          <TriangleAlert className="h-4 w-4 text-amber-300" />
-                        ) : (
-                          <Bot className="h-4 w-4 text-cyan-300" />
-                        )}
-                        <h3 className="text-sm font-semibold text-white">
-                          {item.title}
-                        </h3>
-                      </div>
-                      <p className="mt-2 text-sm leading-6 text-slate-300">
-                        {item.description}
-                      </p>
-                    </div>
-
-                    <Link
-                      href={item.href}
-                      className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-4 py-2 text-sm font-medium text-white transition hover:bg-white/[0.1]"
-                    >
-                      {item.cta}
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-
-        <div className="space-y-6">
-          <section className="rounded-[30px] border border-white/10 bg-white/[0.04] p-6 shadow-[0_18px_70px_rgba(3,6,18,0.42)] sm:p-7">
-            <div className="flex items-center gap-2">
-              <DollarSign className="h-5 w-5 text-red-200" />
-              <div>
-                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">
-                  Spend radar
-                </p>
-                <h2 className="mt-1 text-2xl font-semibold text-white">
-                  Estimated platform expenditure
-                </h2>
-              </div>
-            </div>
-
-            <div className="mt-6 rounded-[24px] border border-red-400/16 bg-[linear-gradient(135deg,rgba(127,29,29,0.28),rgba(9,14,28,0.8))] p-5">
-              <p className="text-xs uppercase tracking-[0.24em] text-red-100/80">
-                This month
-              </p>
-              <p className="mt-3 text-4xl font-semibold text-white">
+        <Panel eyebrow="Cost" title="Estimated expenditure">
+          <div className="grid gap-3 lg:grid-cols-[0.85fr_1fr]">
+            <div className="rounded-lg border border-slate-700 bg-slate-950 p-4">
+              <p className="text-sm text-slate-400">This month</p>
+              <p className="mt-2 text-3xl font-semibold text-white">
                 {formatCurrency(expenditure.thisMonth.total)}
               </p>
-              <p className="mt-2 text-sm text-red-100/80">
-                Variable cost across messaging, AI calling, and model processing.
+              <p className="mt-2 text-sm leading-6 text-slate-400">
+                Based on WhatsApp messages, voice call minutes, and estimated AI
+                token use.
               </p>
             </div>
 
-            <div className="mt-6 space-y-3">
+            <div className="space-y-2">
               <CostLine
                 label="WhatsApp messages"
                 value={formatCurrency(expenditure.thisMonth.whatsapp)}
               />
               <CostLine
-                label="AI calls (Vapi)"
+                label="AI calls"
                 value={formatCurrency(expenditure.thisMonth.calls)}
               />
               <CostLine
                 label="AI processing"
                 value={formatCurrency(expenditure.thisMonth.ai)}
               />
-            </div>
-
-            <div className="mt-6 grid gap-3 sm:grid-cols-2">
-              <MiniSpendCard
-                label="Last month"
-                value={formatCurrency(expenditure.lastMonth.total)}
-              />
-              <MiniSpendCard
-                label="All time"
-                value={formatCurrency(expenditure.allTime.estimatedTotal)}
-              />
-            </div>
-          </section>
-
-          <section className="rounded-[30px] border border-white/10 bg-white/[0.04] p-6 shadow-[0_18px_70px_rgba(3,6,18,0.42)] sm:p-7">
-            <div className="flex items-center gap-2">
-              <PhoneCall className="h-5 w-5 text-cyan-200" />
-              <div>
-                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">
-                  Channel readiness
-                </p>
-                <h2 className="mt-1 text-2xl font-semibold text-white">
-                  Rollout coverage
-                </h2>
-              </div>
-            </div>
-
-            <div className="mt-6 space-y-4">
-              {platformSignals.map((signal) => (
-                <SignalMeter
-                  key={signal.label}
-                  label={signal.label}
-                  value={signal.value}
-                  percent={signal.percent}
-                  note={signal.note}
+              <div className="grid gap-2 pt-1 sm:grid-cols-2">
+                <MiniCost
+                  label="Last month"
+                  value={formatCurrency(expenditure.lastMonth.total)}
                 />
-              ))}
-            </div>
-
-            <div className="mt-6 rounded-[24px] border border-white/10 bg-[#091324] p-5">
-              <div className="flex items-center gap-2">
-                <Wifi className="h-4 w-4 text-emerald-300" />
-                <h3 className="text-sm font-semibold text-white">
-                  Platform balance
-                </h3>
+                <MiniCost
+                  label="All time"
+                  value={formatCurrency(expenditure.allTime.estimatedTotal)}
+                />
               </div>
-              <p className="mt-3 text-sm leading-6 text-slate-300">
-                The platform is strongest when client creation, channel rollout,
-                knowledge loading, and automation publishing advance together.
-                Use the queue on the left to close whichever layer is lagging.
-              </p>
             </div>
-          </section>
-        </div>
-      </div>
+          </div>
+        </Panel>
+      </section>
     </div>
   );
 }
 
-function MetricCard({
+function PageHeader({ onRefresh }: { onRefresh: () => void }) {
+  return (
+    <section className="rounded-lg border border-slate-800 bg-slate-950 p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+            Super Admin / Overview
+          </p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">
+            Platform operations
+          </h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
+            Global client count, channel setup, lead activity, automation
+            coverage, knowledge coverage, and estimated spend.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/admin/customers"
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-700 bg-slate-900 px-4 text-sm font-medium text-slate-100 hover:bg-slate-800"
+          >
+            <Users className="h-4 w-4" />
+            Customers
+          </Link>
+          <button
+            onClick={onRefresh}
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-slate-700 bg-slate-900 px-4 text-sm font-medium text-slate-100 hover:bg-slate-800"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Refresh
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function StatCard({
   label,
   value,
-  hint,
+  detail,
   icon: Icon,
-  iconClassName,
-  chipClassName,
 }: {
   label: string;
   value: string;
-  hint: string;
+  detail: string;
   icon: LucideIcon;
-  iconClassName: string;
-  chipClassName: string;
 }) {
   return (
-    <article className="rounded-[26px] border border-white/10 bg-white/[0.04] p-5 shadow-[0_18px_60px_rgba(3,6,18,0.36)]">
+    <article className="rounded-lg border border-slate-800 bg-slate-950 p-4">
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-sm text-slate-400">{label}</p>
-          <p className="mt-3 text-3xl font-semibold text-white">{value}</p>
+          <p className="mt-2 text-3xl font-semibold text-white">{value}</p>
         </div>
-        <div
-          className={`flex h-12 w-12 items-center justify-center rounded-2xl border ${chipClassName}`}
-        >
-          <Icon className={`h-5 w-5 ${iconClassName}`} />
+        <div className="flex h-10 w-10 items-center justify-center rounded-md border border-slate-700 bg-slate-900 text-slate-300">
+          <Icon className="h-5 w-5" />
         </div>
       </div>
-      <p className="mt-4 text-sm leading-6 text-slate-300">{hint}</p>
+      <p className="mt-3 text-sm text-slate-500">{detail}</p>
     </article>
   );
 }
 
-function SpotlightStat({
-  label,
-  value,
-  helper,
-  toneClassName,
+function Panel({
+  eyebrow,
+  title,
+  action,
+  children,
 }: {
-  label: string;
-  value: string;
-  helper: string;
-  toneClassName: string;
+  eyebrow: string;
+  title: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-[24px] border border-white/10 bg-[#091324] p-5">
-      <p className="text-sm text-slate-400">{label}</p>
-      <p className={`mt-3 text-4xl font-semibold ${toneClassName}`}>{value}</p>
-      <p className="mt-3 text-sm leading-6 text-slate-300">{helper}</p>
-    </div>
+    <section className="rounded-lg border border-slate-800 bg-slate-950 p-5">
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+            {eyebrow}
+          </p>
+          <h2 className="mt-1 text-lg font-semibold text-white">{title}</h2>
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
   );
 }
 
-function SignalMeter({
+function PanelLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      className="inline-flex h-9 items-center gap-2 rounded-md border border-slate-700 bg-slate-900 px-3 text-sm font-medium text-slate-200 hover:bg-slate-800"
+    >
+      {label}
+      <ArrowRight className="h-4 w-4" />
+    </Link>
+  );
+}
+
+function CoverageRow({
   label,
   value,
   percent,
-  note,
+  helper,
 }: {
   label: string;
   value: string;
   percent: number;
-  note: string;
+  helper: string;
 }) {
   return (
-    <div className="rounded-[20px] border border-white/10 bg-white/[0.03] p-4">
-      <div className="flex items-center justify-between gap-4">
+    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4">
+      <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-sm font-medium text-white">{label}</p>
-          <p className="mt-1 text-xs text-slate-400">{note}</p>
+          <p className="mt-1 text-sm text-slate-500">{helper}</p>
         </div>
-        <div className="text-right">
-          <p className="text-sm font-semibold text-white">{value}</p>
-          <p className="mt-1 text-xs text-slate-500">{percent}%</p>
-        </div>
+        <span className="text-sm font-semibold text-slate-200">{value}</span>
       </div>
-      <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/8">
-        <div
-          className="h-full rounded-full bg-[linear-gradient(90deg,rgba(248,113,113,0.95),rgba(34,211,238,0.95))]"
-          style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
-        />
+      <div className="mt-3 flex items-center gap-3">
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+          <div
+            className={progressColor(percent)}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+        <span className="w-10 text-right text-xs font-medium text-slate-400">
+          {percent}%
+        </span>
       </div>
     </div>
   );
 }
 
-function InsightRow({
+function AttentionItem({
+  title,
+  description,
+  href,
+  cta,
+  tone,
+}: {
+  title: string;
+  description: string;
+  href: string;
+  cta: string;
+  tone: AttentionTone;
+}) {
+  const Icon = tone === "healthy" ? CheckCircle2 : AlertTriangle;
+  const toneClass =
+    tone === "critical"
+      ? "text-red-300"
+      : tone === "warning"
+        ? "text-amber-300"
+        : "text-emerald-300";
+
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4">
+      <div className="flex gap-3">
+        <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${toneClass}`} />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-white">{title}</h3>
+          <p className="mt-1 text-sm leading-6 text-slate-400">{description}</p>
+          <Link
+            href={href}
+            className="mt-3 inline-flex items-center gap-2 text-sm font-medium text-blue-300 hover:text-blue-200"
+          >
+            {cta}
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CompactStat({
   label,
   value,
-  note,
+  helper,
+  icon: Icon,
 }: {
   label: string;
   value: string;
-  note: string;
+  helper: string;
+  icon: LucideIcon;
 }) {
   return (
-    <div className="rounded-[20px] border border-white/10 bg-white/[0.03] p-4">
-      <div className="flex items-center justify-between gap-4">
-        <span className="font-medium text-white">{label}</span>
-        <span className="rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-slate-100">
-          {value}
-        </span>
+    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm text-slate-400">{label}</p>
+          <p className="mt-2 text-2xl font-semibold text-white">{value}</p>
+          <p className="mt-1 text-sm text-slate-500">{helper}</p>
+        </div>
+        <Icon className="h-5 w-5 text-slate-500" />
       </div>
-      <p className="mt-2 text-xs leading-5 text-slate-400">{note}</p>
     </div>
   );
 }
 
 function CostLine({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-4 rounded-[20px] border border-white/10 bg-[#091324] px-4 py-3">
+    <div className="flex items-center justify-between gap-4 rounded-md border border-slate-800 bg-slate-900/60 px-4 py-3">
       <span className="text-sm text-slate-300">{label}</span>
       <span className="text-sm font-semibold text-white">{value}</span>
     </div>
   );
 }
 
-function MiniSpendCard({
-  label,
-  value,
-}: {
-  label: string;
-  value: string;
-}) {
+function MiniCost({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-[22px] border border-white/10 bg-[#091324] p-4">
-      <p className="text-xs uppercase tracking-[0.2em] text-slate-500">{label}</p>
-      <p className="mt-3 text-2xl font-semibold text-white">{value}</p>
-    </div>
-  );
-}
-
-function HeroChip({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-full border border-white/10 bg-white/[0.05] px-4 py-2">
-      <p className="text-[11px] uppercase tracking-[0.22em] text-slate-500">
+    <div className="rounded-md border border-slate-800 bg-slate-900/60 p-3">
+      <p className="text-xs uppercase tracking-[0.16em] text-slate-500">
         {label}
       </p>
-      <p className="mt-1 text-sm font-semibold text-white">{value}</p>
-    </div>
-  );
-}
-
-function HeroSnapshot({
-  label,
-  value,
-  detail,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-}) {
-  return (
-    <div className="rounded-[22px] border border-white/10 bg-white/[0.05] p-4">
-      <p className="text-xs uppercase tracking-[0.2em] text-slate-500">{label}</p>
-      <p className="mt-3 text-2xl font-semibold text-white">{value}</p>
-      <p className="mt-2 text-sm leading-6 text-slate-300">{detail}</p>
+      <p className="mt-2 text-lg font-semibold text-white">{value}</p>
     </div>
   );
 }
 
 function AdminOverviewSkeleton() {
   return (
-    <div className="space-y-6">
-      <div className="overflow-hidden rounded-[32px] border border-white/10 bg-white/[0.04] p-8">
-        <div className="h-4 w-36 animate-pulse rounded-full bg-white/10" />
-        <div className="mt-5 h-10 w-full max-w-3xl animate-pulse rounded-2xl bg-white/10" />
-        <div className="mt-4 h-5 w-full max-w-2xl animate-pulse rounded-full bg-white/5" />
-        <div className="mt-8 grid gap-3 sm:grid-cols-3">
-          {[0, 1, 2].map((index) => (
-            <div
-              key={index}
-              className="h-20 animate-pulse rounded-[22px] bg-white/5"
-            />
-          ))}
-        </div>
-      </div>
+    <div className="space-y-6" aria-label="Loading admin overview">
+      <section className="rounded-lg border border-slate-800 bg-slate-950 p-5">
+        <div className="h-3 w-40 rounded bg-slate-800" />
+        <div className="mt-3 h-8 w-64 rounded bg-slate-800" />
+        <div className="mt-3 h-4 w-full max-w-2xl rounded bg-slate-900" />
+      </section>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {Array.from({ length: 6 }).map((_, index) => (
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
           <div
             key={index}
-            className="h-40 animate-pulse rounded-[26px] border border-white/10 bg-white/[0.04]"
+            className="h-32 animate-pulse rounded-lg border border-slate-800 bg-slate-950"
           />
         ))}
-      </div>
+      </section>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <div className="h-[28rem] animate-pulse rounded-[30px] border border-white/10 bg-white/[0.04]" />
-        <div className="h-[28rem] animate-pulse rounded-[30px] border border-white/10 bg-white/[0.04]" />
-      </div>
+      <section className="grid gap-4 xl:grid-cols-[1fr_0.9fr]">
+        <div className="h-80 animate-pulse rounded-lg border border-slate-800 bg-slate-950" />
+        <div className="h-80 animate-pulse rounded-lg border border-slate-800 bg-slate-950" />
+      </section>
+
+      <section className="grid gap-4 xl:grid-cols-[0.9fr_1fr]">
+        <div className="h-72 animate-pulse rounded-lg border border-slate-800 bg-slate-950" />
+        <div className="h-72 animate-pulse rounded-lg border border-slate-800 bg-slate-950" />
+      </section>
     </div>
   );
+}
+
+function buildAttentionItems(metrics: Metrics | null) {
+  if (!metrics) {
+    return [];
+  }
+
+  const items: Array<{
+    title: string;
+    description: string;
+    href: string;
+    cta: string;
+    tone: AttentionTone;
+  }> = [];
+
+  if (metrics.totalWorkspaces === 0) {
+    items.push({
+      title: "No client workspaces",
+      description: "Create a client workspace before configuring channels or importing leads.",
+      href: "/admin/customers",
+      cta: "Create client",
+      tone: "critical",
+    });
+  }
+
+  if (metrics.totalWorkspaces > 0 && metrics.activeWhatsApp < metrics.totalWorkspaces) {
+    items.push({
+      title: "WhatsApp setup incomplete",
+      description: `${formatCount(
+        metrics.totalWorkspaces - metrics.activeWhatsApp
+      )} workspace(s) do not have active WhatsApp configuration.`,
+      href: "/admin/customers",
+      cta: "Review clients",
+      tone: metrics.activeWhatsApp === 0 ? "critical" : "warning",
+    });
+  }
+
+  if (metrics.totalWorkspaces > 0 && metrics.activeVapi < metrics.totalWorkspaces) {
+    items.push({
+      title: "Voice calling not fully configured",
+      description: `${formatCount(
+        metrics.totalWorkspaces - metrics.activeVapi
+      )} workspace(s) are missing active Vapi configuration.`,
+      href: "/admin/customers",
+      cta: "Open clients",
+      tone: "warning",
+    });
+  }
+
+  if (metrics.totalKBDocs === 0) {
+    items.push({
+      title: "Knowledge base is empty",
+      description: "Agents will have weak grounding until client documents are uploaded.",
+      href: "/admin/customers",
+      cta: "Add knowledge",
+      tone: "warning",
+    });
+  }
+
+  if (metrics.totalSequences === 0) {
+    items.push({
+      title: "No follow-up sequences",
+      description: "Reusable follow-up paths have not been published for any workspace.",
+      href: "/admin/customers",
+      cta: "Configure automation",
+      tone: "warning",
+    });
+  }
+
+  if (items.length === 0) {
+    items.push({
+      title: "Core setup is complete",
+      description: "Client, messaging, voice, knowledge, and sequence layers are present.",
+      href: "/admin/expenditure",
+      cta: "Check costs",
+      tone: "healthy",
+    });
+  }
+
+  return items.slice(0, 5);
+}
+
+function coverage(active: number, total: number) {
+  if (total <= 0) {
+    return 0;
+  }
+
+  return Math.max(0, Math.min(100, Math.round((active / total) * 100)));
+}
+
+function progressColor(percent: number) {
+  const color =
+    percent >= 80
+      ? "bg-emerald-400"
+      : percent >= 40
+        ? "bg-amber-400"
+        : "bg-red-400";
+
+  return `h-full rounded-full ${color}`;
 }
 
 function formatCount(value: number) {

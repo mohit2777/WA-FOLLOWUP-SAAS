@@ -561,21 +561,19 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      const shouldDeferReadReceiptToAiReply =
-        conversation.isAiEnabled && normalizedMessage.shouldDispatchToAi;
-      if (!shouldDeferReadReceiptToAiReply) {
-        await markInboundMessageAsReadSafely({
-          client: waClient,
-          messageId: parsed.message.id,
-          logger: messageLogger,
-        });
-      } else {
-        messageLogger.info("webhooks.whatsapp.markAsReadDeferredToAiReply", {
-          leadId: lead.id,
-          conversationId: conversation.id,
-          messageType: normalizedMessage.messageType,
-        });
-      }
+      const readReceiptMarked = await markInboundMessageAsReadSafely({
+        client: waClient,
+        messageId: parsed.message.id,
+        logger: messageLogger,
+      });
+      messageLogger.info("webhooks.whatsapp.inboundMarkedRead", {
+        leadId: lead.id,
+        conversationId: conversation.id,
+        messageType: normalizedMessage.messageType,
+        readReceiptMarked,
+        aiReplyQueued:
+          conversation.isAiEnabled && normalizedMessage.shouldDispatchToAi,
+      });
 
       messageLogger.info("webhooks.whatsapp.replyStateUpdated", {
         leadId: lead.id,

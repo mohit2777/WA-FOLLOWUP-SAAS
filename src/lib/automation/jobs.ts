@@ -20,6 +20,24 @@ function readTraceIdFromJob(job: AutomationJob) {
   return typeof payload.traceId === "string" ? payload.traceId : null;
 }
 
+async function hasActiveLeaseForSameLead(job: AutomationJob, now: Date) {
+  if (!job.leadId) {
+    return false;
+  }
+
+  const activeLeaseCount = await prisma.automationJob.count({
+    where: {
+      workspaceId: job.workspaceId,
+      leadId: job.leadId,
+      status: "LEASED",
+      leaseExpiresAt: { gt: now },
+      NOT: { id: job.id },
+    },
+  });
+
+  return activeLeaseCount > 0;
+}
+
 export async function enqueueAutomationJob(input: {
   workspaceId: string;
   leadId?: string | null;
@@ -117,6 +135,15 @@ export async function leaseDueAutomationJobs(limit = 10, leaseMs = DEFAULT_LEASE
   });
 
   for (const candidate of candidates) {
+    if (await hasActiveLeaseForSameLead(candidate, now)) {
+      logger.debug("leaseDueAutomationJobs.skippedLeadActiveLease", {
+        jobId: candidate.id,
+        workspaceId: candidate.workspaceId,
+        leadId: candidate.leadId,
+      });
+      continue;
+    }
+
     const leaseExpiresAt = new Date(Date.now() + leaseMs);
     const result = await prisma.automationJob.updateMany({
       where: {
@@ -191,6 +218,15 @@ export async function leaseAutomationJobsByIds(
   });
 
   for (const candidate of candidates) {
+    if (await hasActiveLeaseForSameLead(candidate, now)) {
+      logger.debug("leaseAutomationJobsByIds.skippedLeadActiveLease", {
+        jobId: candidate.id,
+        workspaceId: candidate.workspaceId,
+        leadId: candidate.leadId,
+      });
+      continue;
+    }
+
     const leaseExpiresAt = new Date(Date.now() + leaseMs);
     const result = await prisma.automationJob.updateMany({
       where: {
@@ -217,6 +253,126 @@ export async function leaseAutomationJobsByIds(
     leasedJobIds: leased.map((job) => job.id),
   });
   return leased;
+}
+
+export async function recoverExpiredAutomationLeases(input?: {
+  limit?: number;
+  now?: Date;
+}) {
+  const limit = Math.max(1, Math.min(250, input?.limit ?? 100));
+  const now = input?.now || new Date();
+  const timer = logger.startTimer("recoverExpiredAutomationLeases", {
+    limit,
+    now,
+  });
+
+  const expiredJobs = await prisma.automationJob.findMany({
+    where: {
+      status: "LEASED",
+      leaseExpiresAt: { lte: now },
+    },
+    select: {
+      id: true,
+    },
+    orderBy: [{ leaseExpiresAt: "asc" }, { createdAt: "asc" }],
+    take: limit,
+  });
+  const expiredJobIds = expiredJobs.map((job) => job.id);
+
+  if (expiredJobIds.length === 0) {
+    timer.success({ recoveredCount: 0 });
+    return { recoveredCount: 0, recoveredJobIds: [] as string[] };
+  }
+
+  const result = await prisma.automationJob.updateMany({
+    where: {
+      id: { in: expiredJobIds },
+      status: "LEASED",
+      leaseExpiresAt: { lte: now },
+    },
+    data: {
+      status: "PENDING",
+      leaseExpiresAt: null,
+    },
+  });
+
+  await prisma.agentTurnTrace.updateMany({
+    where: {
+      automationJobId: { in: expiredJobIds },
+      status: "RUNNING",
+    },
+    data: {
+      status: "QUEUED",
+      startedAt: null,
+      errorStage: null,
+      errorMessage: null,
+    },
+  });
+
+  timer.success({
+    recoveredCount: result.count,
+    recoveredJobIds: expiredJobIds,
+  });
+  return { recoveredCount: result.count, recoveredJobIds: expiredJobIds };
+}
+
+export async function leaseNextDueAutomationJobForLead(input: {
+  workspaceId: string;
+  leadId: string;
+  leaseMs?: number;
+}) {
+  const now = new Date();
+  const candidate = await prisma.automationJob.findFirst({
+    where: {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      runAt: { lte: now },
+      OR: [
+        { status: "PENDING" },
+        {
+          status: "LEASED",
+          leaseExpiresAt: { lte: now },
+        },
+      ],
+    },
+    orderBy: [{ priority: "asc" }, { runAt: "asc" }, { createdAt: "asc" }],
+  });
+
+  if (!candidate || (await hasActiveLeaseForSameLead(candidate, now))) {
+    return null;
+  }
+
+  const leaseExpiresAt = new Date(
+    Date.now() + (input.leaseMs ?? DEFAULT_LEASE_MS)
+  );
+  const result = await prisma.automationJob.updateMany({
+    where: {
+      id: candidate.id,
+      OR: [
+        { status: "PENDING" },
+        {
+          status: "LEASED",
+          leaseExpiresAt: { lte: now },
+        },
+      ],
+    },
+    data: {
+      status: "LEASED",
+      leaseExpiresAt,
+    },
+  });
+
+  if (result.count !== 1) {
+    return null;
+  }
+
+  logger.debug("leaseNextDueAutomationJobForLead.leased", {
+    jobId: candidate.id,
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+  });
+
+  return { ...candidate, status: "LEASED" as const, leaseExpiresAt };
 }
 
 export async function completeAutomationJob(jobId: string) {

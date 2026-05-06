@@ -3,6 +3,8 @@ import {
   failAutomationJob,
   leaseAutomationJobsByIds,
   leaseDueAutomationJobs,
+  leaseNextDueAutomationJobForLead,
+  recoverExpiredAutomationLeases,
 } from "@/lib/automation/jobs";
 import type { AutomationJob } from "@prisma/client";
 import { processAutomationJob } from "@/lib/automation/process";
@@ -37,10 +39,10 @@ async function processLeasedAutomationJobs(input: {
       }
 
       for (const job of group) {
-        const didProcess = await processSingleAutomationJob(job, input.source);
-        if (didProcess) {
-          processed += 1;
-        }
+        processed += await processSingleAutomationJobWithDrain(
+          job,
+          input.source
+        );
       }
     }
   }
@@ -50,6 +52,41 @@ async function processLeasedAutomationJobs(input: {
       processNextGroup()
     )
   );
+
+  return processed;
+}
+
+async function processSingleAutomationJobWithDrain(
+  job: AutomationJob,
+  source: string
+) {
+  let processed = (await processSingleAutomationJob(job, source)) ? 1 : 0;
+  if (!job.leadId) {
+    return processed;
+  }
+
+  const drainLimit = getLeadDrainLimit();
+  for (let drained = 0; drained < drainLimit; drained += 1) {
+    const nextJob = await leaseNextDueAutomationJobForLead({
+      workspaceId: job.workspaceId,
+      leadId: job.leadId,
+    });
+    if (!nextJob) {
+      break;
+    }
+
+    logger.info("processAutomationJobs.drainingLeadQueue", {
+      source,
+      leadId: job.leadId,
+      workspaceId: job.workspaceId,
+      jobId: nextJob.id,
+      drained: drained + 1,
+      drainLimit,
+    });
+    if (await processSingleAutomationJob(nextJob, source)) {
+      processed += 1;
+    }
+  }
 
   return processed;
 }
@@ -96,6 +133,15 @@ function normalizeWorkerConcurrency(value?: number) {
   return Math.max(1, Math.min(8, Math.round(configured)));
 }
 
+function getLeadDrainLimit() {
+  const configured = Number(process.env.AUTOMATION_LEAD_DRAIN_LIMIT || "3");
+  if (!Number.isFinite(configured)) {
+    return 3;
+  }
+
+  return Math.max(0, Math.min(10, Math.round(configured)));
+}
+
 function getAppBaseUrl() {
   const baseUrl =
     process.env.APP_URL || process.env.NEXTAUTH_URL || "http://localhost:3000";
@@ -117,6 +163,9 @@ export async function processDueAutomationJobsBatch(input?: {
     source,
   });
 
+  const recovered = await recoverExpiredAutomationLeases({
+    limit,
+  });
   const leasedJobs =
     leaseMs === undefined
       ? await leaseDueAutomationJobs(limit)
@@ -129,11 +178,13 @@ export async function processDueAutomationJobsBatch(input?: {
 
   timer.success({
     source,
+    recoveredLeaseCount: recovered.recoveredCount,
     leasedJobCount: leasedJobs.length,
     processed,
   });
 
   return {
+    recoveredLeaseCount: recovered.recoveredCount,
     leasedJobs,
     leasedCount: leasedJobs.length,
     processed,

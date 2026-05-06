@@ -11,7 +11,6 @@ import {
   LogOut,
   Menu,
   Shield,
-  Sparkles,
   Users,
   X,
 } from "lucide-react";
@@ -20,8 +19,8 @@ import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 
 const adminNavItems = [
-  { href: "/admin/overview", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/admin/customers", label: "Customers", icon: Users },
+  { href: "/admin/overview", label: "Overview", icon: LayoutDashboard },
+  { href: "/admin/customers", label: "Client Workspaces", icon: Users },
   { href: "/admin/expenditure", label: "Expenditure", icon: DollarSign },
 ];
 
@@ -86,7 +85,7 @@ export default function AdminShell({
                       LeadFlow AI
                     </p>
                     <p className="truncate text-lg font-semibold text-white">
-                      Super Admin
+                      Admin
                     </p>
                   </div>
                 ) : null}
@@ -117,11 +116,11 @@ export default function AdminShell({
             {!collapsed ? (
               <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
                 <p className="text-xs uppercase tracking-[0.24em] text-slate-400">
-                  Platform status
+                  Session
                 </p>
                 <div className="mt-2 flex items-center gap-2 text-sm text-slate-200">
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.65)]" />
-                  Command center online
+                  Super admin access
                 </div>
               </div>
             ) : null}
@@ -160,10 +159,10 @@ export default function AdminShell({
                       <p className="truncate">{item.label}</p>
                       <p className="truncate text-xs text-slate-500">
                         {item.href === "/admin/overview"
-                          ? "Platform pulse"
+                          ? "Metrics and rollout"
                           : item.href === "/admin/customers"
-                            ? "Workspace roster"
-                            : "Spend visibility"}
+                            ? "Tenants and config"
+                            : "Usage and costs"}
                       </p>
                     </div>
                   ) : null}
@@ -207,15 +206,11 @@ export default function AdminShell({
 
               <div className="min-w-0">
                 <p className="text-[11px] uppercase tracking-[0.26em] text-slate-500">
-                  Super Admin
+                  Admin
                 </p>
                 <div className="flex items-center gap-2">
                   <span className="truncate text-sm font-semibold text-white sm:text-base">
                     {activeItem.label}
-                  </span>
-                  <span className="hidden items-center gap-1 rounded-full border border-emerald-400/18 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-200 sm:inline-flex">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Live control room
                   </span>
                 </div>
               </div>

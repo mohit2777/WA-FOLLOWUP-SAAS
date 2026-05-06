@@ -35,7 +35,9 @@ Long model/tool work inside the webhook can exceed serverless request budgets an
 - Inline webhook processing is opt-in through `WHATSAPP_WEBHOOK_INLINE_PROCESSING=true`.
 - Inline limits default to one job with one worker and stay bounded even when inline mode is enabled.
 - The queue-first worker kick uses a short bounded wait so the webhook does not spend most of its 60-second budget waiting for cron.
-- Queue-kick failure inline fallback is disabled by default and controlled by `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE=true`.
+- Queue-kick failure inline fallback is enabled by default for the fresh inbound job only, so a missing or unreachable worker trigger does not make WhatsApp go silent.
+- Set `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE=false` only when an external worker is guaranteed to pick up jobs immediately.
+- The worker now drains a small number of follow-up jobs for the same lead after each completed job, keeping fast back-to-back WhatsApp replies in order.
 - `test/whatsapp-queue-policy.test.cjs` covers queue-first defaults and inline override limits.
 
 ### Files
@@ -51,14 +53,14 @@ When inline processing was disabled, the webhook attempted `kickAutomationQueueP
 
 ### Why This Is A Bug
 
-Disabling inline processing should mean the webhook stays queue-first. A failed worker kick should be visible as an operational problem, not silently converted into long webhook execution.
+Disabling normal inline processing should mean the webhook stays queue-first. But if the worker kick cannot even be requested, the app still needs a bounded rescue path for the fresh inbound message; otherwise customers see read/reply gaps even though the message was stored.
 
 ### Fix Applied
 
-- Queue-kick inline fallback now has its own explicit boolean gate.
-- A failed queue kick logs `webhooks.whatsapp.queueKickFailedInlineFallbackSkipped` instead of running the AI turn inside the webhook.
-- The related `AgentTurnTrace` diagnostics record that the job remains queued and the worker is expected to pick it up.
-- Operators can still opt in to emergency inline fallback with `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE=true`.
+- Queue-kick inline fallback has its own explicit boolean gate and is on by default for the newly queued inbound job.
+- A failed queue kick now uses a bounded inline rescue unless `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE=false`.
+- If the rescue is disabled, the related `AgentTurnTrace` diagnostics record that the job remains queued and the worker is expected to pick it up.
+- The normal path remains queue-first; `WHATSAPP_WEBHOOK_INLINE_PROCESSING=true` is still required to intentionally run webhook inline processing before trying the queue.
 
 ### Files
 
@@ -80,9 +82,9 @@ The app has memory, but the primary agent path could still act memory-poor on no
 
 ### Fix Applied
 
-- The main WhatsApp inbound context now prefetches structured interaction memory for memory-sensitive turns when the workspace architecture has lead memory enabled.
-- Ordinary turns still receive durable `LeadMemory`, while the heavier interaction-memory lookup is reserved for messages about previous chats, sent assets, calls, bookings, schedules, or follow-ups.
-- Trace diagnostics now record whether interaction memory context was present and whether prefetch was enabled for the inbound turn.
+- The main WhatsApp inbound context now includes structured interaction memory on every AI-dispatched WhatsApp turn when the workspace architecture has lead memory enabled.
+- This gives ordinary replies like "yes", "I do need", or "show options" the recent WhatsApp transcript, last assistant action, durable lead memory, calls, bookings, and outbound history without relying on the model to call a memory tool first.
+- Trace diagnostics record whether interaction memory context was present for the inbound turn.
 
 ### Files
 
@@ -101,6 +103,29 @@ Operators need a short incident-oriented file that says what to inspect first. W
 ### Fix Applied
 
 - Added this focused bug file.
+
+## Bug 5: Older Queued Turns Could Reply After Newer User Messages
+
+### Evidence
+
+The WhatsApp thread showed the customer sending specific intent such as `hello, i need 2 bhk` and `rent 2bhk`, while the assistant replied with the first-touch greeting again. That can happen when an older queued job finishes after a newer inbound message has already been stored.
+
+### Why This Is A Bug
+
+A job should only answer the message it was created for. If a newer user message exists in the same conversation, replying to the older job creates confusing duplicate greetings and makes the agent look like it ignored memory.
+
+### Fix Applied
+
+- `handleIncomingMessage` now checks whether its inbound WhatsApp message is still the latest user message before building AI context or sending a reply.
+- If a newer user message exists, the old job is marked as a skipped/succeeded stale turn and sends no WhatsApp reply.
+- Property-specific messages such as `2 bhk`, `rent 2bhk`, `options`, or budget/location requests now have a deterministic fallback that asks for the missing property details instead of repeating the starter greeting.
+- `test/whatsapp-property-intent.test.cjs` covers the exact short BHK/rent cases.
+
+### Files
+
+- `src/lib/services/pipeline.ts`
+- `src/lib/ai/whatsapp-property-intent.ts`
+- `test/whatsapp-property-intent.test.cjs`
 
 ## What To Inspect First In Production
 
@@ -121,7 +146,7 @@ For repeated generic fallback replies:
 
 ## Remaining Follow-Up Work
 
-- Add an admin/API recovery action to requeue stale `LEASED` jobs safely.
-- Add a queue health panel that groups jobs by status, age, type, and workspace.
+- Add an admin action for operators to manually kick/recover the queue from the dashboard.
+- Extend the queue health panel to group jobs by age, type, and workspace.
 - Add an alert for successful traces with `executedTools = []` and technical fallback.
 - Add a production-safe database health script that prints queue, trace, provider-event, and memory coverage without exposing secrets.

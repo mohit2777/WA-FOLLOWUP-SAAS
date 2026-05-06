@@ -74,8 +74,14 @@ test("WhatsApp inline processing requires an explicit true value", () => {
   );
 });
 
-test("queue-kick inline fallback is also opt-in", () => {
-  assert.equal(policy.shouldFallbackInlineWhenQueueKickFails({}), false);
+test("queue-kick inline fallback is enabled by default for fresh inbound replies", () => {
+  assert.equal(policy.shouldFallbackInlineWhenQueueKickFails({}), true);
+  assert.equal(
+    policy.shouldFallbackInlineWhenQueueKickFails({
+      WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE: "false",
+    }),
+    false
+  );
   assert.equal(
     policy.shouldFallbackInlineWhenQueueKickFails({
       WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE: "yes",
