@@ -148,8 +148,7 @@ export async function POST(req: NextRequest) {
       results.push(
         vapiToolError(
           toolCall,
-          "Human handoff tool is disabled for this workspace.",
-          "requestHumanHandoff"
+          "Human handoff tool is disabled for this workspace."
         )
       );
       continue;
@@ -224,8 +223,7 @@ export async function POST(req: NextRequest) {
             handoffReason,
             conversationId: conversation?.id || null,
             message: "Human handoff requested successfully.",
-          },
-          "requestHumanHandoff"
+          }
         )
       );
     } catch (error) {
@@ -234,8 +232,7 @@ export async function POST(req: NextRequest) {
           toolCall,
           error instanceof Error
             ? `Human handoff failed: ${error.message}`
-            : "Human handoff failed.",
-          "requestHumanHandoff"
+            : "Human handoff failed."
         )
       );
     }

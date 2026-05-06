@@ -168,8 +168,7 @@ export async function POST(req: NextRequest) {
                 }
               : null,
             message: messageText,
-          },
-          "bookCustomerAppointment"
+          }
         )
       );
     } catch (error) {
@@ -178,8 +177,7 @@ export async function POST(req: NextRequest) {
           toolCall,
           error instanceof Error
             ? `Booking failed: ${error.message}`
-            : "Booking failed.",
-          "bookCustomerAppointment"
+            : "Booking failed."
         )
       );
     }
@@ -195,5 +193,5 @@ function disabledToolResults(
 ) {
   return input
     .filter((toolCall) => getVapiToolName(toolCall) === toolName)
-    .map((toolCall) => vapiToolError(toolCall, message, toolName));
+    .map((toolCall) => vapiToolError(toolCall, message));
 }

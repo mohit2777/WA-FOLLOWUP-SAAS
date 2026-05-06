@@ -129,8 +129,7 @@ export async function POST(req: NextRequest) {
             durableMemory: memory.durableMemory,
             latestCall: memory.callLogs[0] || null,
             latestBooking: memory.bookings[0] || null,
-          },
-          "lookupInteractionMemory"
+          }
         )
       );
     } catch (error) {
@@ -139,8 +138,7 @@ export async function POST(req: NextRequest) {
           toolCall,
           error instanceof Error
             ? `Interaction memory lookup failed: ${error.message}`
-            : "Interaction memory lookup failed.",
-          "lookupInteractionMemory"
+            : "Interaction memory lookup failed."
         )
       );
     }

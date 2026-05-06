@@ -171,8 +171,7 @@ export async function POST(req: NextRequest) {
           {
             matches,
             context: formatKnowledgeMatches(matches),
-          },
-          "lookupKnowledgeBase"
+          }
         )
       );
     } catch (error) {
@@ -181,8 +180,7 @@ export async function POST(req: NextRequest) {
           toolCall,
           error instanceof Error
             ? `Knowledge lookup failed: ${error.message}`
-            : "Knowledge lookup failed.",
-          "lookupKnowledgeBase"
+            : "Knowledge lookup failed."
         )
       );
     }
@@ -198,5 +196,5 @@ function toolCallsToDisabledResults(
 ) {
   return toolCalls
     .filter((toolCall) => getVapiToolName(toolCall) === toolName)
-    .map((toolCall) => vapiToolError(toolCall, message, toolName));
+    .map((toolCall) => vapiToolError(toolCall, message));
 }

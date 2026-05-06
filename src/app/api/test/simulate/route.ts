@@ -14,6 +14,7 @@ import { processVapiServerMessage } from "@/lib/vapi-events";
 import { getCurrentUser } from "@/lib/session";
 import { hasWorkspaceRole } from "@/lib/permissions";
 import { isMockValue } from "@/lib/mock-mode";
+import { resolveSimulatorVapiServerSecret } from "@/lib/vapi-simulator-auth";
 
 /**
  * Test simulation API — bypasses WhatsApp/Vapi external APIs and injects
@@ -1724,11 +1725,12 @@ async function callVapiToolRoute(
   path: string,
   body: Record<string, unknown>
 ) {
+  const vapiServerSecret = resolveSimulatorVapiServerSecret();
   const request = new NextRequest(`http://localhost:3000${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${process.env.VAPI_SERVER_SECRET || "mock_vapi_secret"}`,
+      authorization: `Bearer ${vapiServerSecret}`,
     },
     body: JSON.stringify(body),
   });

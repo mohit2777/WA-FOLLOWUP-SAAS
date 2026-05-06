@@ -165,8 +165,7 @@ export async function POST(req: NextRequest) {
       results.push(
         vapiToolError(
           toolCall,
-          "Lead status tool is disabled for this workspace.",
-          "updateLeadStatus"
+          "Lead status tool is disabled for this workspace."
         )
       );
       continue;
@@ -184,8 +183,7 @@ export async function POST(req: NextRequest) {
         results.push(
           vapiToolError(
             toolCall,
-            `Unsupported lead status: ${requestedStatus || "missing"}.`,
-            "updateLeadStatus"
+            `Unsupported lead status: ${requestedStatus || "missing"}.`
           )
         );
         continue;
@@ -250,8 +248,7 @@ export async function POST(req: NextRequest) {
             success: true,
             status: requestedStatus,
             message: "Lead status updated successfully.",
-          },
-          "updateLeadStatus"
+          }
         )
       );
     } catch (error) {
@@ -260,8 +257,7 @@ export async function POST(req: NextRequest) {
           toolCall,
           error instanceof Error
             ? `Lead status update failed: ${error.message}`
-            : "Lead status update failed.",
-          "updateLeadStatus"
+            : "Lead status update failed."
         )
       );
     }

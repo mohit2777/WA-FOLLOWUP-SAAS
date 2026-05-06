@@ -7,6 +7,7 @@ import {
   getWorkspaceBusinessProfile,
 } from "@/lib/workspace-profile";
 import { VAPI_OUTBOUND_VARIABLE_KEYS } from "@/lib/vapi-placeholders";
+import { normalizeVapiCustomerNumber } from "@/lib/vapi-phone";
 
 const VAPI_API_BASE = "https://api.vapi.ai";
 const VAPI_TOOL_TIMEOUT_SECONDS = 12;
@@ -114,11 +115,18 @@ export async function createVapiCall(input: CreateCallInput) {
     throw new Error("A saved assistantId or transient assistant is required.");
   }
 
+  const customerNumber = normalizeVapiCustomerNumber(input.customerNumber);
+  if (!customerNumber) {
+    throw new Error(
+      "Vapi customer phone number must include a country code in E.164 format."
+    );
+  }
+
   const body: Record<string, unknown> = {
     name: input.name,
     phoneNumberId: input.phoneNumberId,
     customer: {
-      number: input.customerNumber,
+      number: customerNumber,
       name: input.customerName,
     },
     metadata: input.metadata || {},
@@ -264,7 +272,9 @@ export async function buildOutboundAssistantOverrides(input: {
         input.lead.company ||
         input.unifiedContext.leadProfile.company ||
         "",
-      leadPhone: input.lead.whatsappPhone,
+      leadPhone:
+        normalizeVapiCustomerNumber(input.lead.whatsappPhone) ||
+        input.lead.whatsappPhone,
       leadEmail: input.lead.email || input.unifiedContext.leadProfile.email || "",
       leadStatus: input.lead.status,
       leadScore: String(input.lead.score ?? input.unifiedContext.leadProfile.score ?? 0),

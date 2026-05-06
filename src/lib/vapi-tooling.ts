@@ -80,11 +80,9 @@ export function getVapiContextValue(
 
 export function vapiToolResult(
   toolCall: VapiToolCall,
-  result: unknown,
-  name = getVapiToolName(toolCall)
+  result: unknown
 ) {
   return {
-    name,
     toolCallId: toolCall.id,
     result: serializeVapiToolPayload(result),
   };
@@ -92,11 +90,9 @@ export function vapiToolResult(
 
 export function vapiToolError(
   toolCall: VapiToolCall,
-  error: unknown,
-  name = getVapiToolName(toolCall)
+  error: unknown
 ) {
   return {
-    name,
     toolCallId: toolCall.id,
     error: toVapiErrorMessage(error),
   };
@@ -122,7 +118,7 @@ export function vapiToolErrorResponse(
   }
 
   return vapiToolResultsResponse(
-    matchingToolCalls.map((toolCall) => vapiToolError(toolCall, error, toolName))
+    matchingToolCalls.map((toolCall) => vapiToolError(toolCall, error))
   );
 }
 
