@@ -76,7 +76,7 @@ async function runProviderToolAgent<TFinalPayload>(
     case "GITHUB":
       return isGitHubCopilotAnthropicModel(input.model)
         ? runGitHubCopilotAnthropicToolAgent(input)
-        : runGitHubCopilotResponsesToolAgent(input);
+        : runOpenAICompatibleToolAgent(input);
     case "OPENAI":
     case "GROQ":
     case "OPENROUTER":
@@ -146,7 +146,18 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
       maxOutputTokens,
     });
     const response =
-      input.provider === "GITHUB_MODELS"
+      input.provider === "GITHUB"
+        ? await createGitHubCopilotToolChatCompletion({
+            apiKey: input.apiKey,
+            model: input.model,
+            messages,
+            tools,
+            temperature: input.temperature ?? 0.2,
+            toolChoice,
+            parallelToolCalls,
+            maxOutputTokens,
+          })
+        : input.provider === "GITHUB_MODELS"
         ? await createGitHubModelsToolChatCompletion({
             apiKey: input.apiKey,
             model: input.model,
@@ -1410,6 +1421,84 @@ function collectToolModeErrorText(error: unknown) {
   }
 
   return parts.join(" ");
+}
+
+async function createGitHubCopilotToolChatCompletion(input: {
+  apiKey: string;
+  model: string;
+  messages: Array<Record<string, unknown>>;
+  tools: Array<Record<string, unknown>>;
+  temperature: number;
+  toolChoice: "auto" | "required";
+  parallelToolCalls: boolean;
+  maxOutputTokens: number;
+}) {
+  const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
+  const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const runRequest = async (
+    includeTemperature: boolean,
+    toolMode: ToolModeRequest
+  ) => {
+    const response = await fetch(`${runtime.apiBaseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${runtime.token}`,
+        ...runtime.headers,
+        ...buildGitHubCopilotDynamicHeaders(
+          input.messages.map((message) => ({
+            role: message.role,
+            content: message.content,
+          }))
+        ),
+      },
+      body: JSON.stringify({
+        model,
+        messages: input.messages,
+        tools: input.tools,
+        tool_choice: toolMode.toolChoice,
+        parallel_tool_calls: toolMode.parallelToolCalls,
+        ...(includeTemperature ? { temperature: input.temperature } : {}),
+        max_tokens: input.maxOutputTokens,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(TOOL_AGENT_PROVIDER_TIMEOUT_MS),
+    });
+
+    const rawBody = await response.text();
+    const result = tryParseJson(rawBody);
+    if (!response.ok) {
+      const message =
+        readProviderErrorMessage(result) ||
+        rawBody.trim() ||
+        `GitHub Copilot tool request failed (${response.status})`;
+      throw new Error(message);
+    }
+
+    if (!result || typeof result !== "object") {
+      throw new Error(
+        "GitHub Copilot tool request returned an invalid response body."
+      );
+    }
+
+    return result as any;
+  };
+
+  return executeWithOptionalToolMode({
+    provider: "GITHUB",
+    model,
+    operation: "tool.chat.completions",
+    toolChoice: input.toolChoice,
+    parallelToolCalls: input.parallelToolCalls,
+    execute: (toolMode) =>
+      executeWithOptionalTemperature({
+        provider: "GITHUB",
+        model,
+        temperature: input.temperature,
+        operation: "tool.chat.completions",
+        execute: (includeTemperature) =>
+          runRequest(includeTemperature, toolMode),
+      }),
+  });
 }
 
 async function createGitHubModelsToolChatCompletion(input: {
