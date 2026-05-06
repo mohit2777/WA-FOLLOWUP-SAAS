@@ -24,9 +24,11 @@ async function processLeasedAutomationJobs(input: {
   leasedJobs: AutomationJob[];
   source: string;
   concurrency?: number;
+  drainLeadQueue?: boolean;
 }) {
   let processed = 0;
   const concurrency = normalizeWorkerConcurrency(input.concurrency);
+  const drainLeadQueue = input.drainLeadQueue ?? true;
 
   // Step 1: Group by workspace, then by lead within each workspace.
   // This ensures fair scheduling — no single workspace can starve others.
@@ -38,6 +40,7 @@ async function processLeasedAutomationJobs(input: {
     leasedJobIds: input.leasedJobs.map((job) => job.id),
     workspaceCount: workspaceQueues.length,
     concurrency,
+    drainLeadQueue,
   });
 
   // Step 2: Interleave workspace lead-groups in round-robin order.
@@ -57,7 +60,8 @@ async function processLeasedAutomationJobs(input: {
       for (const job of group) {
         processed += await processSingleAutomationJobWithDrain(
           job,
-          input.source
+          input.source,
+          drainLeadQueue
         );
       }
     }
@@ -74,10 +78,11 @@ async function processLeasedAutomationJobs(input: {
 
 async function processSingleAutomationJobWithDrain(
   job: AutomationJob,
-  source: string
+  source: string,
+  drainLeadQueue: boolean
 ) {
   let processed = (await processSingleAutomationJob(job, source)) ? 1 : 0;
-  if (!job.leadId) {
+  if (!drainLeadQueue || !job.leadId) {
     return processed;
   }
 
@@ -261,6 +266,7 @@ export async function processAutomationJobsByIds(input: {
   leaseMs?: number;
   source?: string;
   concurrency?: number;
+  drainLeadQueue?: boolean;
 }) {
   const jobIds = input.jobIds.map((jobId) => jobId.trim()).filter(Boolean);
   const leaseMs = input.leaseMs;
@@ -280,6 +286,7 @@ export async function processAutomationJobsByIds(input: {
     leasedJobs,
     source,
     concurrency: input.concurrency,
+    drainLeadQueue: input.drainLeadQueue,
   });
 
   timer.success({

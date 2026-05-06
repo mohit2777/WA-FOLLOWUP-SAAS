@@ -765,6 +765,7 @@ export async function POST(req: NextRequest) {
             source: "whatsapp_webhook_inline",
             leaseMs: 2 * 60 * 1000,
             concurrency: getInlineWhatsAppJobConcurrency(),
+            drainLeadQueue: false,
           });
           logger.info("webhooks.whatsapp.inlineAutomationProcessingCompleted", {
             queuedAiJobCount,
@@ -830,6 +831,7 @@ export async function POST(req: NextRequest) {
               source: "whatsapp_webhook_kick_failed_inline_fallback",
               leaseMs: 2 * 60 * 1000,
               concurrency: getInlineWhatsAppJobConcurrency(),
+              drainLeadQueue: false,
             });
             logger.info("webhooks.whatsapp.queueKickFailedInlineFallbackCompleted", {
               queuedAiJobCount,
