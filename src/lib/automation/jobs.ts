@@ -21,13 +21,6 @@ function readTraceIdFromJob(job: AutomationJob) {
   return typeof payload.traceId === "string" ? payload.traceId : null;
 }
 
-function readMessageContentFromJob(job: AutomationJob) {
-  const payload = (job.payload || {}) as Record<string, unknown>;
-  return typeof payload.messageContent === "string"
-    ? payload.messageContent
-    : null;
-}
-
 function buildLeadJobKey(job: Pick<AutomationJob, "workspaceId" | "leadId">) {
   return `${job.workspaceId}:${job.leadId || "no-lead"}`;
 }
@@ -64,6 +57,21 @@ async function markInboundJobsSuperseded(input: {
 
   const now = new Date();
   const supersededJobIds = jobs.map((job) => job.id);
+  const traceIds = jobs
+    .map(readTraceIdFromJob)
+    .filter((traceId): traceId is string => Boolean(traceId));
+  const providerEventIds = jobs
+    .map(readProviderEventIdFromJob)
+    .filter((eventId): eventId is string => Boolean(eventId));
+  const supersededPayload = {
+    mode: "SUPERSEDED_BY_NEWER_INBOUND",
+    reason: input.reason,
+    source: input.source,
+    supersededByJobId: input.supersededByJobId || null,
+    supersededByTraceId: input.supersededByTraceId || null,
+    supersededJobCount: supersededJobIds.length,
+    supersededAt: now.toISOString(),
+  };
 
   await prisma.automationJob.updateMany({
     where: {
@@ -78,69 +86,57 @@ async function markInboundJobsSuperseded(input: {
     },
   });
 
-  await Promise.all(
-    jobs.map(async (job) => {
-      const traceId = readTraceIdFromJob(job);
-      const providerEventId = readProviderEventIdFromJob(job);
-      const messageContent = readMessageContentFromJob(job);
-
-      if (traceId) {
-        await prisma.agentTurnTrace
-          .updateMany({
-            where: {
-              id: traceId,
-              status: { in: ["QUEUED", "RUNNING"] },
-            },
-            data: {
-              status: "SUCCEEDED",
-              completedAt: now,
-              errorStage: null,
-              errorMessage: null,
-              finalPayload: {
-                mode: "SUPERSEDED_BY_NEWER_INBOUND",
-                reason: input.reason,
-                source: input.source,
-                jobId: job.id,
-                supersededByJobId: input.supersededByJobId || null,
-                supersededByTraceId: input.supersededByTraceId || null,
-                messagePreview: messageContent?.slice(0, 180) || null,
-                supersededAt: now.toISOString(),
-              },
-              diagnostics: {
-                superseded: true,
-                reason: input.reason,
-                source: input.source,
-                jobId: job.id,
-                supersededByJobId: input.supersededByJobId || null,
-                supersededByTraceId: input.supersededByTraceId || null,
-                supersededAt: now.toISOString(),
-              },
-            },
-          })
-          .catch((error) => {
-            logger.warn("markInboundJobsSuperseded.traceUpdateFailed", {
-              jobId: job.id,
-              traceId,
-              error,
-            });
-          });
-      }
-
-      if (providerEventId) {
-        await markProviderEventProcessed(providerEventId).catch((error) => {
-          logger.warn("markInboundJobsSuperseded.providerEventUpdateFailed", {
-            jobId: job.id,
-            providerEventId,
-            error,
-          });
+  if (traceIds.length > 0) {
+    await prisma.agentTurnTrace
+      .updateMany({
+        where: {
+          id: { in: traceIds },
+          status: { in: ["QUEUED", "RUNNING"] },
+        },
+        data: {
+          status: "SUCCEEDED",
+          completedAt: now,
+          errorStage: null,
+          errorMessage: null,
+          finalPayload: supersededPayload,
+          diagnostics: {
+            superseded: true,
+            ...supersededPayload,
+          },
+        },
+      })
+      .catch((error) => {
+        logger.warn("markInboundJobsSuperseded.traceBulkUpdateFailed", {
+          traceCount: traceIds.length,
+          error,
         });
-      }
-    })
-  );
+      });
+  }
+
+  if (providerEventIds.length > 0) {
+    await prisma.providerEvent
+      .updateMany({
+        where: {
+          id: { in: providerEventIds },
+          processStatus: "PENDING",
+        },
+        data: {
+          processStatus: "PROCESSED",
+          processedAt: now,
+          error: null,
+        },
+      })
+      .catch((error) => {
+        logger.warn("markInboundJobsSuperseded.providerEventBulkUpdateFailed", {
+          providerEventCount: providerEventIds.length,
+          error,
+        });
+      });
+  }
 
   logger.info("markInboundJobsSuperseded.completed", {
     supersededCount: supersededJobIds.length,
-    supersededJobIds,
+    supersededJobIds: supersededJobIds.slice(0, 25),
     supersededByJobId: input.supersededByJobId || null,
     reason: input.reason,
     source: input.source,
@@ -161,7 +157,7 @@ export async function supersedePendingInboundMessageJobsForLead(input: {
   source?: string;
   limit?: number;
 }) {
-  const limit = Math.max(1, Math.min(100, input.limit ?? 50));
+  const limit = Math.max(1, Math.min(100, input.limit ?? 25));
   const jobs = await prisma.automationJob.findMany({
     where: {
       workspaceId: input.workspaceId,

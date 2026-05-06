@@ -5,6 +5,17 @@ import { createLogger } from "@/lib/logging";
 const logger = createLogger({ component: "prismaDb" });
 const globalForPrisma = globalThis as unknown as { prisma: PrismaClient };
 
+function readBoundedNumber(
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+) {
+  const parsed = Number(value);
+  const next = Number.isFinite(parsed) ? parsed : fallback;
+  return Math.max(min, Math.min(max, Math.round(next)));
+}
+
 function resolveRuntimeDatabaseUrl() {
   const configuredUrl =
     process.env.PRISMA_RUNTIME_DATABASE_URL || process.env.DATABASE_URL;
@@ -30,18 +41,37 @@ function resolveRuntimeDatabaseUrl() {
         parsed.searchParams.set("pgbouncer", "true");
       }
 
-      if (!parsed.searchParams.has("connection_limit")) {
+      const desiredConnectionLimit = readBoundedNumber(
+        process.env.PRISMA_CONNECTION_LIMIT,
+        10,
+        1,
+        50
+      );
+      const currentConnectionLimit = Number(
+        parsed.searchParams.get("connection_limit")
+      );
+      if (
+        !Number.isFinite(currentConnectionLimit) ||
+        currentConnectionLimit < desiredConnectionLimit
+      ) {
         parsed.searchParams.set(
           "connection_limit",
-          process.env.PRISMA_CONNECTION_LIMIT || "10"
+          String(desiredConnectionLimit)
         );
       }
 
-      if (!parsed.searchParams.has("pool_timeout")) {
-        parsed.searchParams.set(
-          "pool_timeout",
-          process.env.PRISMA_POOL_TIMEOUT || "20"
-        );
+      const desiredPoolTimeout = readBoundedNumber(
+        process.env.PRISMA_POOL_TIMEOUT,
+        30,
+        5,
+        120
+      );
+      const currentPoolTimeout = Number(parsed.searchParams.get("pool_timeout"));
+      if (
+        !Number.isFinite(currentPoolTimeout) ||
+        currentPoolTimeout < desiredPoolTimeout
+      ) {
+        parsed.searchParams.set("pool_timeout", String(desiredPoolTimeout));
       }
 
       logger.debug("prisma.runtimeUrlRewrittenForSupabasePooler", {
