@@ -6,6 +6,7 @@ import {
 } from "@/lib/automation/jobs";
 import { markAgentTurnTraceRunning } from "@/lib/ai/turn-trace";
 import { createLogger } from "@/lib/logging";
+import { refreshLeadMemory } from "@/lib/automation/memory";
 import {
   bookLeadUsingCalendar,
   executeSequenceNode,
@@ -112,6 +113,18 @@ export async function processAutomationJob(job: AutomationJob) {
           title?: string;
           source: "WHATSAPP" | "VAPI" | "MANUAL";
         });
+        if (job.leadId) {
+          await refreshLeadMemory({
+            workspaceId: job.workspaceId,
+            leadId: job.leadId,
+            mode: "light",
+          }).catch((err) => {
+            logger.warn("processAutomationJob.postBookingMemoryRefreshFailed", {
+              jobId: job.id,
+              error: err,
+            });
+          });
+        }
         break;
 
       case "SYNC_TEMPLATE_STATUS":

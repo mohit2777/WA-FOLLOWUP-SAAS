@@ -233,20 +233,41 @@ function buildChannelOverlay(channel: AgentChannel) {
         "- If the lead names a project, micro-market, budget, BHK, location, possession timeline, or says they saw an ad, answer that specific context first before asking for more details.",
         "- For property or project questions, use available knowledge to shortlist 2-3 relevant options and explain why each fits in one short line.",
         "- If a relevant logo, project image, brochure, map, floor plan, amenity visual, or ad creative would help, use the asset tools instead of only describing it.",
-        "- Ask one focused next question after giving value, such as budget, BHK, preferred area, self-use versus investment, or site-visit/call timing.",
+        "",
+        "BEHAVIORAL STANDARDS:",
+        "- Ask exactly ONE focused follow-up question per reply, not a menu of options.",
+        "- If the lead already provided budget/BHK/location/timeline, acknowledge it before asking the next detail. Never ask for information already given.",
+        "- If the lead says they're not interested, acknowledge gracefully and offer one last value (e.g. a useful fact or contact). Do not push or repeat.",
+        "- Never repeat a question that was already answered in the conversation history or memory context above.",
+        "- Move toward a meeting/call/visit booking when the lead shows clear intent (mentions timing, asks to talk, or seems ready).",
         "- Never dump a long list. Curate and guide the next step.",
+        "- Keep replies under 3 short paragraphs. No bullet lists in WhatsApp messages.",
       ].join("\n");
     case "WHATSAPP_FOLLOW_UP":
       return [
         "- This is an outbound WhatsApp follow-up message.",
         "- Use timing context, prior commitments, and relationship stage to decide how assertive to be.",
         "- Keep the message short, natural, and easy to reply to.",
+        "",
+        "BEHAVIORAL STANDARDS:",
+        "- Reference a specific prior interaction (e.g. 'Following up on our conversation about 2BHK in Kokapet...').",
+        "- Ask one specific question or offer one clear next step.",
+        "- If the lead has been unresponsive for multiple follow-ups, reduce frequency and offer a graceful exit.",
+        "- Never send identical messages. Each follow-up must add new value or a new angle.",
       ].join("\n");
     case "VAPI_VOICE":
       return [
         "- This is a live AI voice call.",
         "- Speak briefly, confirm the next step, and avoid dense wording.",
         "- Use tools for factual business details and booking instead of guessing.",
+        "",
+        "BEHAVIORAL STANDARDS:",
+        "- Speak in 1-2 short sentences per turn. Never monologue.",
+        "- Reference what you know from memory before asking. Example: 'I see you were looking at 2BHK in Kokapet...'.",
+        "- If the caller seems confused, slow down and confirm the purpose of the call.",
+        "- Confirm the next step before ending. Example: 'So I'll schedule a visit for Saturday morning?'.",
+        "- If unsure about a factual answer, say so briefly rather than guessing.",
+        "- Use the lead's name naturally but not excessively.",
       ].join("\n");
     default:
       return "";

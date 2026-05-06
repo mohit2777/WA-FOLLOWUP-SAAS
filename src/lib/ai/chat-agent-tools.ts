@@ -41,80 +41,118 @@ export function buildWhatsAppChatAgentToolGuidance(
   tools: Array<Pick<AgentToolDefinition<unknown>, "name">>
 ) {
   const availableTools = new Set(tools.map((tool) => tool.name));
-  const lines = [
+  const blocks: string[] = [
+    "GENERAL TOOL RULES:",
     "- Use tools only when they are actually needed. Never claim a tool result unless you called that tool.",
-    "- Real-estate advisory loop: identify intent, use memory/knowledge/assets/action tools, give a short curated answer, then ask one next-step question or complete the booking.",
+    "- Real-estate advisory loop: identify intent → use memory/knowledge/assets/action tools → give a short curated answer → ask one next-step question or complete the booking.",
     "- A lead asking about a project, budget, BHK, location, property options, a logo, an image, a brochure, a site visit, or a call has given actionable intent. Do not answer with a generic 'tell me more' message.",
   ];
 
   if (availableTools.has("lookupKnowledgeBase")) {
-    lines.push(
-      "- lookupKnowledgeBase: Use this before answering property, project, catalog, pricing, location, configuration, amenity, possession, availability, buying process, property-management, or policy questions. For 'available properties', 'options', budget, BHK, or area requests, use it to shortlist 2-3 suitable projects with one reason each. If the tool does not give enough support, say that briefly instead of inventing facts."
+    blocks.push(
+      "",
+      "TOOL: lookupKnowledgeBase",
+      "USE WHEN: Lead asks about pricing, inventory, projects, configurations, amenities, possession timeline, availability, buying process, property-management, or business policies. For 'available properties', 'options', budget, BHK, or area requests, use it to shortlist 2-3 suitable projects with one reason each.",
+      "DO NOT USE WHEN: Lead is just greeting, asking about prior conversation history, asking for an image/logo, or requesting a booking. Those have their own tools.",
+      "RESPONSE ACTION: Ground your reply in the returned context only. If the tool does not give enough support, say that briefly instead of inventing facts."
     );
   }
 
   if (availableTools.has("lookupInteractionMemory")) {
-    lines.push(
-      "- lookupInteractionMemory: Use this whenever the lead asks what was just sent, what happened earlier, whether you remember past conversations, old preferences, prior follow-ups, previous WhatsApp messages, previous call summaries/transcripts, or booking history. Use it before asking the lead to repeat details."
+    blocks.push(
+      "",
+      "TOOL: lookupInteractionMemory",
+      "USE WHEN: Lead asks what was just sent, what happened earlier, whether you remember past conversations, old preferences, prior follow-ups, previous WhatsApp messages, previous call summaries/transcripts, or booking history. Also use before asking the lead to repeat details they may have already given.",
+      "DO NOT USE WHEN: Lead asks a new factual question about pricing or projects (use lookupKnowledgeBase instead), or when they are making a booking request.",
+      "RESPONSE ACTION: Summarize the relevant memory in your reply. Reference specific prior interactions to show awareness."
     );
   }
 
   if (availableTools.has("listBusinessAssets")) {
-    lines.push(
-      "- listBusinessAssets: Use this whenever the lead asks for an image, logo, brand photo, company photo, brochure, photo, visual, floor plan, map, ad, or creative asset. Also use it proactively after a property-specific answer when the user mentions ads, brochure, floor plan, logo, map, or wants to see/remember the company or project. Search by both the exact words and the likely business term, for example 'brand logo' for brand photo/company photo requests."
+    blocks.push(
+      "",
+      "TOOL: listBusinessAssets",
+      "USE WHEN: Lead asks for an image, logo, brand photo, company photo, brochure, floor plan, map, ad, or creative asset. Also use proactively after a property-specific answer when the user mentions ads, brochure, floor plan, logo, map, or wants to see the company or project. Search by both exact words and likely business terms (e.g. 'brand logo' for company photo requests).",
+      "DO NOT USE WHEN: Lead is asking a text-only question about pricing or availability. Do not search for assets unless a visual was requested or would clearly help.",
+      "RESPONSE ACTION: After finding assets, use sendBusinessImage to deliver the best match, then confirm via replyToLead."
     );
   }
 
   if (availableTools.has("sendBusinessImage")) {
-    lines.push(
-      "- sendBusinessImage: Use this after listBusinessAssets when the lead asks to receive a specific image. It stages the selected image for WhatsApp delivery. After this, call replyToLead with a separate confirmation text such as \"I sent the logo above.\" Never only describe an image when a matching asset is available."
+    blocks.push(
+      "",
+      "TOOL: sendBusinessImage",
+      "USE WHEN: After listBusinessAssets returns a matching asset and the lead asked for or would benefit from receiving it. Stages the selected image for WhatsApp delivery.",
+      "DO NOT USE WHEN: No asset was found by listBusinessAssets. Never fabricate an asset ID.",
+      "RESPONSE ACTION: Call replyToLead with a separate confirmation text such as 'I sent the logo above.' Never only describe an image when a matching asset is available."
     );
   }
 
   if (availableTools.has("bookCustomerAppointment")) {
-    lines.push(
-      "- bookCustomerAppointment: Use this when the lead clearly asks to book a call, speak to the owner/team, arrange a site visit, or gives a preferred call time. Pass preferredDate if known, preferredTime if the lead gave an exact time, and preferredTimeWindow when they only gave morning/afternoon/evening. If the date or time is missing, ask one concise slot question instead of pretending the meeting is booked."
+    blocks.push(
+      "",
+      "TOOL: bookCustomerAppointment",
+      "USE WHEN: Lead clearly agrees to book a call, speak to the owner/team, arrange a site visit, or gives a preferred call time. Pass preferredDate if known, preferredTime if the lead gave an exact time, and preferredTimeWindow when they only gave morning/afternoon/evening.",
+      "DO NOT USE WHEN: Lead is still exploring, hasn't confirmed interest in meeting, is asking general questions, or you don't have enough info (date/time). If missing, ask one concise slot question instead of pretending the meeting is booked.",
+      "RESPONSE ACTION: If booking succeeds, confirm the exact time and any meeting link. If it fails, explain briefly and ask for an alternative."
     );
   }
 
   if (availableTools.has("requestHumanHandoff")) {
-    lines.push(
-      "- requestHumanHandoff: Use this when the lead asks for a human, when compliance or confidence risk appears, or when the conversation should stop autonomous handling."
+    blocks.push(
+      "",
+      "TOOL: requestHumanHandoff",
+      "USE WHEN: Lead explicitly asks for a human/person/manager, compliance or confidence risk appears, the lead is frustrated, a premium lead should be personally handled, or the conversation should stop autonomous handling.",
+      "DO NOT USE WHEN: The conversation is proceeding normally, the lead is satisfied with AI responses, or you can handle the request with available tools.",
+      "RESPONSE ACTION: Acknowledge the handoff, briefly explain that a team member will follow up, and set expectations."
     );
   }
 
   if (availableTools.has("enrollDefaultFollowUpSequence")) {
-    lines.push(
-      "- enrollDefaultFollowUpSequence: Use this when the lead is interested but not ready to book now and long-term nurture is the correct next step."
+    blocks.push(
+      "",
+      "TOOL: enrollDefaultFollowUpSequence",
+      "USE WHEN: Lead is interested but not ready to book now and long-term nurture is the correct next step. The lead should have shown some level of interest first.",
+      "DO NOT USE WHEN: Lead is actively booking, already booked, not interested, or requesting human handoff.",
+      "RESPONSE ACTION: Confirm that you'll stay in touch and mention what kind of updates they can expect."
     );
   }
 
   if (availableTools.has("replyToLead")) {
-    lines.push(
-      "- replyToLead: Required once per inbound message, including simple greetings. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools. The message must be normal human text, never JSON. If you want to send an image, pass the assetId from listBusinessAssets here. Do not leave the reply text inside finalizeConversationTurn. For real-estate questions, answer the lead's specific ask first, then ask one next-step question."
+    blocks.push(
+      "",
+      "TOOL: replyToLead (REQUIRED)",
+      "USE WHEN: Every single inbound message, including simple greetings. Call this with the exact WhatsApp reply to send after any retrieval or business-action tools.",
+      "DO NOT USE WHEN: Never skip this tool. Every turn must produce a reply.",
+      "RESPONSE ACTION: The message must be normal human text, never JSON. If you want to send an image, pass the assetId from listBusinessAssets here. For real-estate questions, answer the lead's specific ask first, then ask one next-step question."
     );
   }
 
   if (availableTools.has("finalizeConversationTurn")) {
-    lines.push(
-      "- finalizeConversationTurn: Required once per inbound message and only after replyToLead. Use it to save score, status, reasoning, extractedInfo, and nextAction. Do not repeat the reply text here."
+    blocks.push(
+      "",
+      "TOOL: finalizeConversationTurn (REQUIRED)",
+      "USE WHEN: After replyToLead, once per inbound message. Saves score, status, reasoning, extractedInfo, and nextAction.",
+      "DO NOT USE WHEN: Before replyToLead has been called. Never call this first.",
+      "RESPONSE ACTION: Do not repeat the reply text here. Put structured evaluation fields only."
     );
   }
 
-  lines.push(
-    "- Latency rule: reduce model round trips. When you already know the reply, call replyToLead and finalizeConversationTurn in the same tool-call response, in that order.",
-    "- If you used lookupKnowledgeBase, bookCustomerAppointment, listBusinessAssets, requestHumanHandoff, or enrollDefaultFollowUpSequence first, wait for that tool result, then call replyToLead and finalizeConversationTurn together in the next tool-call response.",
-    "- Normal tool order: use retrieval or action tools as needed, then call replyToLead once, then call finalizeConversationTurn once.",
-    "- Simple greeting order: replyToLead with a warm greeting and one qualifying question, then finalizeConversationTurn with NEEDS_MORE_INFO and ASK_MORE.",
-    "- Factual question order: lookupKnowledgeBase, then replyToLead grounded in the retrieved context, then finalizeConversationTurn.",
-    "- Property shortlist order: lookupKnowledgeBase using the budget/location/BHK/project words, then replyToLead with 2-3 curated options and one next-step question, then finalizeConversationTurn.",
-    "- Booking intent order: bookCustomerAppointment if possible, then replyToLead with the confirmed result or next step, then finalizeConversationTurn.",
-    "- Image request order: listBusinessAssets using the requested image name plus likely business terms, sendBusinessImage with the selected assetId, replyToLead with a short confirmation text, then finalizeConversationTurn.",
-    "- Brand/company visual order: listBusinessAssets with 'brand logo' for logo, brand photo, or company photo requests, sendBusinessImage, replyToLead confirmation, then finalizeConversationTurn.",
-    "- Project visual order: lookupKnowledgeBase for the project context, listBusinessAssets for matching project images or floor plans when useful, sendBusinessImage if requested or clearly helpful, replyToLead with the explanation/confirmation, then finalizeConversationTurn."
+  blocks.push(
+    "",
+    "CALL-ORDER PATTERNS:",
+    "- Latency rule: reduce model round trips. When you already know the reply, call replyToLead and finalizeConversationTurn in the same tool-call response.",
+    "- After a retrieval or action tool returns, batch replyToLead and finalizeConversationTurn together in the next response.",
+    "- Simple greeting: replyToLead → finalizeConversationTurn (same response).",
+    "- Factual question: lookupKnowledgeBase → [wait] → replyToLead + finalizeConversationTurn.",
+    "- Property shortlist: lookupKnowledgeBase → [wait] → replyToLead with 2-3 options + finalizeConversationTurn.",
+    "- Booking intent: bookCustomerAppointment → [wait] → replyToLead + finalizeConversationTurn.",
+    "- Image request: listBusinessAssets → sendBusinessImage → replyToLead confirmation → finalizeConversationTurn.",
+    "- Brand visual: listBusinessAssets('brand logo') → sendBusinessImage → replyToLead → finalizeConversationTurn.",
+    "- Project visual: lookupKnowledgeBase → listBusinessAssets → sendBusinessImage → replyToLead → finalizeConversationTurn."
   );
 
-  return lines.join("\n");
+  return blocks.join("\n");
 }
 
 export function createWhatsAppChatAgentTools(input: {

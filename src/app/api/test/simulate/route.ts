@@ -384,6 +384,34 @@ async function handleWhatsAppSimulation(body: {
     }
   }
 
+  // Capture post-pipeline memory state for diagnostics
+  let memorySnapshot = null;
+  let updatedLead = null;
+  try {
+    const { getLeadInteractionMemory } = await import("@/lib/lead-interaction-memory");
+    const memory = await getLeadInteractionMemory({
+      workspaceId,
+      leadId: lead.id,
+      recentMessageLimit: 5,
+      oldestMessageLimit: 0,
+      outboundLimit: 3,
+      callLimit: 1,
+      bookingLimit: 1,
+      timelineLimit: 3,
+    });
+    memorySnapshot = {
+      lastAssistantAction: memory.lastAssistantAction || null,
+      durableMemorySummary: memory.durableMemory?.summary || null,
+      totals: memory.totals,
+      recentMessageCount: memory.recentMessages.length,
+    };
+    updatedLead = await prisma.lead.findUnique({
+      where: { id: lead.id },
+      select: { status: true, score: true, name: true },
+    });
+  } catch {
+    // non-critical diagnostic
+  }
   return NextResponse.json({
     success: true,
     simulation: "whatsapp_message",
@@ -402,6 +430,16 @@ async function handleWhatsAppSimulation(body: {
       note: pipelineTriggered
         ? "Message saved and the outbound WhatsApp reply was triggered."
         : "Message saved, but no usable AI runtime was resolved for the configured provider.",
+      diagnostics: {
+        memorySnapshot,
+        leadStateAfter: updatedLead,
+        conversationContinuity: {
+          isExistingLead: Boolean(lead.createdAt < savedMessage.createdAt),
+          hasLastAssistantAction: Boolean(memorySnapshot?.lastAssistantAction),
+          hasDurableMemory: Boolean(memorySnapshot?.durableMemorySummary),
+          totalPriorMessages: memorySnapshot?.totals?.messageCount || 0,
+        },
+      },
     },
   });
 }

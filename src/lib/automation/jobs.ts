@@ -445,14 +445,15 @@ export async function failAutomationJob(job: AutomationJob, error: unknown) {
     await markProviderEventFailed(providerEventId, error);
   }
 
-  if (!hasAttemptsLeft && job.type === "PROCESS_INBOUND_MESSAGE" && job.leadId) {
+  if (!hasAttemptsLeft && job.leadId) {
+    const deadLetterSummary = buildDeadLetterSummary(job.type, message);
+    const deadLetterSource = buildDeadLetterSource(job.type);
     await recordLeadTimelineEvent({
       workspaceId: job.workspaceId,
       leadId: job.leadId,
       type: "NOTE_ADDED",
-      source: "WHATSAPP_AI_QUEUE",
-      summary:
-        "Queued WhatsApp AI processing failed after all retry attempts and needs operator attention.",
+      source: deadLetterSource,
+      summary: deadLetterSummary,
       details: {
         jobId: job.id,
         jobType: job.type,
@@ -582,4 +583,112 @@ export async function markProviderEventFailed(eventId: string, error: unknown) {
       error: error instanceof Error ? error.message : "Unknown provider event error",
     },
   });
+}
+
+function buildDeadLetterSummary(jobType: string, errorMessage: string): string {
+  const truncatedError = errorMessage.length > 200
+    ? `${errorMessage.slice(0, 197)}...`
+    : errorMessage;
+
+  switch (jobType) {
+    case "PROCESS_INBOUND_MESSAGE":
+      return `Queued WhatsApp AI processing failed after all retry attempts and needs operator attention. Error: ${truncatedError}`;
+    case "START_VAPI_CALL":
+      return `Scheduled AI voice call failed after all retry attempts. The call was not completed. Error: ${truncatedError}`;
+    case "PROCESS_VAPI_RESULT":
+      return `Processing of Vapi call result failed after all retry attempts. Call data may be incomplete. Error: ${truncatedError}`;
+    case "ATTEMPT_BOOKING":
+      return `Automated booking attempt failed after all retries. Manual booking may be needed. Error: ${truncatedError}`;
+    case "ADVANCE_SEQUENCE":
+      return `Follow-up sequence step failed after all retry attempts. Sequence may be stalled. Error: ${truncatedError}`;
+    case "CRM_SYNC":
+      return `CRM sync failed after all retry attempts. Lead data may be out of sync. Error: ${truncatedError}`;
+    case "SEND_WHATSAPP_MESSAGE":
+      return `Scheduled WhatsApp message delivery failed after all retry attempts. Error: ${truncatedError}`;
+    default:
+      return `Automation job (${jobType}) failed after all retry attempts and needs operator attention. Error: ${truncatedError}`;
+  }
+}
+
+function buildDeadLetterSource(jobType: string): string {
+  switch (jobType) {
+    case "PROCESS_INBOUND_MESSAGE":
+      return "WHATSAPP_AI_QUEUE";
+    case "START_VAPI_CALL":
+    case "PROCESS_VAPI_RESULT":
+      return "VAPI_QUEUE";
+    case "ATTEMPT_BOOKING":
+      return "BOOKING_QUEUE";
+    case "ADVANCE_SEQUENCE":
+      return "SEQUENCE_QUEUE";
+    case "CRM_SYNC":
+      return "CRM_QUEUE";
+    case "SEND_WHATSAPP_MESSAGE":
+      return "WHATSAPP_DELIVERY_QUEUE";
+    default:
+      return "AUTOMATION_QUEUE";
+  }
+}
+
+export async function getDeadLetterSummary(workspaceId: string) {
+  const [deadLetterCounts, recentDeadLetters, pendingStats] = await Promise.all([
+    prisma.automationJob.groupBy({
+      by: ["type"],
+      where: {
+        workspaceId,
+        status: "DEAD_LETTER",
+      },
+      _count: { id: true },
+    }),
+    prisma.automationJob.findMany({
+      where: {
+        workspaceId,
+        status: "DEAD_LETTER",
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        type: true,
+        leadId: true,
+        lastError: true,
+        attempts: true,
+        maxAttempts: true,
+        updatedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.automationJob.aggregate({
+      where: {
+        workspaceId,
+        status: "PENDING",
+      },
+      _count: { id: true },
+      _min: { runAt: true },
+    }),
+  ]);
+
+  const totalDeadLetters = deadLetterCounts.reduce(
+    (sum, group) => sum + group._count.id,
+    0
+  );
+
+  const oldestPendingAge = pendingStats._min.runAt
+    ? Math.max(
+        0,
+        Math.floor(
+          (Date.now() - pendingStats._min.runAt.getTime()) / (1000 * 60)
+        )
+      )
+    : null;
+
+  return {
+    totalDeadLetters,
+    deadLettersByType: Object.fromEntries(
+      deadLetterCounts.map((group) => [group.type, group._count.id])
+    ),
+    recentDeadLetters,
+    pendingJobCount: pendingStats._count.id,
+    oldestPendingAgeMinutes: oldestPendingAge,
+  };
 }

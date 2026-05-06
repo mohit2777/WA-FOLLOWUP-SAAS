@@ -80,6 +80,9 @@ import {
 import { validateSequenceDefinition } from "@/lib/sequences/validation";
 import { createLogger } from "@/lib/logging";
 import { redactSensitiveText } from "@/lib/redaction";
+import { buildAgentDecision, type AgentDecision } from "@/lib/ai/agent-decision";
+import { attributeFailure } from "@/lib/ai/trace-attribution";
+import { composeAgentPrompt } from "@/lib/ai/compose-agent-prompt";
 
 const logger = createLogger({ component: "pipeline" });
 const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 2;
@@ -330,24 +333,6 @@ export async function handleIncomingMessage(data: {
     });
 
     const businessProfile = getWorkspaceBusinessProfile(workspace.metadata);
-    const promptLayers = decoratePromptLayers(
-      buildChannelSystemPromptLayers({
-        channel: "WHATSAPP_QUALIFICATION",
-        basePrompt:
-          aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
-        workspaceName: workspace.name,
-        businessProfile,
-        agentArchitecture: architecture,
-      })
-    );
-    const qualificationPrompt = composeChannelSystemPrompt({
-      channel: "WHATSAPP_QUALIFICATION",
-      basePrompt:
-        aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
-      workspaceName: workspace.name,
-      businessProfile,
-      agentArchitecture: architecture,
-    });
     const tools = createWhatsAppChatAgentTools({
       workspaceId,
       leadId,
@@ -383,10 +368,22 @@ export async function handleIncomingMessage(data: {
       provider: runtimeAiConfig.provider,
       model: runtimeAiConfig.model,
     });
-    const systemPrompt = buildWhatsAppToolAgentInstruction({
-      qualificationPrompt,
+
+    // Use the unified prompt composer — produces all 8 named sections
+    const composedPrompt = composeAgentPrompt({
+      channel: "WHATSAPP_QUALIFICATION",
+      basePrompt:
+        aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
+      workspaceName: workspace.name,
+      businessProfile,
+      architecture,
+      interactionMemory: unifiedCtx.interactionMemory,
+      leadStatus: unifiedCtx.leadProfile.status,
+      leadName: unifiedCtx.leadProfile.name,
       toolGuidance: buildWhatsAppChatAgentToolGuidance(tools),
     });
+    const systemPrompt = composedPrompt.systemPrompt;
+    const promptLayers = decoratePromptLayers(composedPrompt.promptLayers);
     const referenceContext = buildWhatsAppToolAgentReferenceContext(unifiedCtx);
     logger.info("handleIncomingMessage.promptBuilt", {
       workspaceId,
@@ -395,6 +392,7 @@ export async function handleIncomingMessage(data: {
       systemPromptLength: systemPrompt.length,
       referenceContextLength: referenceContext.length,
       chatHistoryCount: unifiedCtx.chatHistory.length,
+      promptLayerCount: promptLayers.length,
     });
 
     if (traceId) {
@@ -572,7 +570,7 @@ export async function handleIncomingMessage(data: {
           leadId,
           messageContent,
           runtimeAiConfig,
-          qualificationPrompt,
+          qualificationPrompt: composedPrompt.systemPrompt,
           contactName: data.contactName,
         });
         if (directAiFallback.qualification) {
@@ -629,6 +627,24 @@ export async function handleIncomingMessage(data: {
       nextAction: qualification.nextAction,
       executedToolNames: agentRun.executedTools.map((tool) => tool.name),
       hasAssetSuggestion: Boolean(qualification.assetId),
+    });
+
+    // Build the decision object — captures what the system brain decided
+    const agentDecision = buildAgentDecision({
+      qualification,
+      executedTools: agentRun.executedTools,
+      interactionMemory: unifiedCtx.interactionMemory,
+      messageContent,
+    });
+    logger.info("handleIncomingMessage.decisionBuilt", {
+      workspaceId,
+      leadId,
+      conversationId,
+      detectedIntent: agentDecision.detectedIntent,
+      confidence: agentDecision.confidence,
+      selectedAction: agentDecision.selectedAction,
+      humanReviewNeeded: agentDecision.humanReviewNeeded,
+      isReturningLead: agentDecision.memoryUsed.isReturningLead,
     });
 
     let bookingResult = findToolResult(
@@ -1085,6 +1101,7 @@ export async function handleIncomingMessage(data: {
           finalAutomationStatus,
           executedToolNames: agentRun.executedTools.map((tool) => tool.name),
           knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+          decision: agentDecision,
         },
       }).catch((error) => {
         logger.warn("handleIncomingMessage.successTraceUpdateFailed", {
@@ -1117,6 +1134,10 @@ export async function handleIncomingMessage(data: {
         diagnostics: {
           inboundMessageType: inboundMessageType || null,
           aiProcessingMode: aiProcessingMode || null,
+          failureAttribution: attributeFailure(
+            traceStage,
+            error instanceof Error ? error.message : String(error)
+          ),
         },
       }).catch(() => {});
     }
@@ -1128,16 +1149,26 @@ export async function handleIncomingMessage(data: {
 function buildWhatsAppToolAgentInstruction(input: {
   qualificationPrompt: string;
   toolGuidance: string;
+  interactionMemory?: LeadInteractionMemory | null;
+  leadStatus?: string;
+  leadName?: string;
 }) {
+  const continuityBlock = buildConversationContinuityBlock(
+    input.interactionMemory,
+    input.leadStatus,
+    input.leadName
+  );
+
   return [
     input.qualificationPrompt,
     "",
+    ...(continuityBlock ? [continuityBlock, ""] : []),
     "TOOL OPERATING CONTRACT:",
     "- You are a tool-using WhatsApp qualification agent for this workspace.",
     "- The server will send exactly the reply that you stage through replyToLead after the turn is finalized.",
     "- The turn is only complete after you call replyToLead and then finalizeConversationTurn.",
     "- In this tool-agent mode, ignore any older instruction that asks you to answer with raw JSON. Never write JSON as assistant text and never put JSON in replyToLead. Put structured fields only inside finalizeConversationTurn.",
-    "- For every inbound message, even a greeting like \"hi\" or \"hello\", stage a useful WhatsApp reply with replyToLead. Never finish silently.",
+    "- CRITICAL: This is a CONTINUATION of an ongoing conversation. Never start with a generic greeting like \"Hi! Welcome!\" if you already have prior context above. Instead, continue naturally from where you left off. For every inbound message, even a greeting like \"hi\" or \"hello\", stage a useful WhatsApp reply with replyToLead. Never finish silently.",
     "- If the lead asks what was just sent, what happened earlier, whether you remember prior chats, previous follow-ups, call history, or bookings, use lookupInteractionMemory before replyToLead.",
     "- If the lead asks a factual business question, use lookupKnowledgeBase before replyToLead. If the lead asks for an image, logo, brochure, photo, or visual, use listBusinessAssets and sendBusinessImage when available. If the lead asks to book, use bookCustomerAppointment when available. If they ask for a person or the situation is risky, use requestHumanHandoff when available.",
     "- If no specialized tool is needed, still answer naturally with replyToLead and save the state with finalizeConversationTurn.",
@@ -1151,13 +1182,180 @@ function buildWhatsAppToolAgentInstruction(input: {
   ].join("\n");
 }
 
+/**
+ * Builds a non-truncatable conversation continuity block from the interaction
+ * memory. This is injected directly into the system prompt so the AI always
+ * knows what it said/did last, regardless of reference context truncation.
+ */
+function buildConversationContinuityBlock(
+  interactionMemory: LeadInteractionMemory | null | undefined,
+  leadStatus?: string,
+  leadName?: string
+): string | null {
+  if (!interactionMemory) {
+    return null;
+  }
+
+  const lines: string[] = ["CONVERSATION CONTINUITY (read this before replying):"];
+
+  // Last action the assistant took
+  const lastAction = interactionMemory.lastAssistantAction;
+  if (lastAction) {
+    const actionParts = [
+      `- Your last action: ${lastAction.kind || "reply"}`,
+    ];
+    if (lastAction.description) {
+      actionParts.push(`  Preview: "${lastAction.description}"`);
+    } else if (lastAction.content) {
+      actionParts.push(`  Preview: "${lastAction.content.slice(0, 120)}"`);
+    }
+    if (lastAction.at) {
+      actionParts.push(`  When: ${lastAction.at}`);
+    }
+    lines.push(...actionParts);
+  }
+
+  // Lead current state
+  if (leadStatus) {
+    lines.push(`- Lead status: ${leadStatus}`);
+  }
+  if (leadName && leadName !== "Unknown") {
+    lines.push(`- Lead name: ${leadName}`);
+  }
+
+  // Durable memory summary
+  const durable = interactionMemory.durableMemory;
+  if (durable?.summary) {
+    lines.push(`- Conversation summary: ${durable.summary}`);
+  }
+  if (durable?.latestUserIntent) {
+    lines.push(`- Latest user intent: ${durable.latestUserIntent}`);
+  }
+  if (durable?.relationshipStage) {
+    lines.push(`- Relationship stage: ${durable.relationshipStage}`);
+  }
+  if (durable?.nextBestAction) {
+    lines.push(`- Suggested next step: ${durable.nextBestAction}`);
+  }
+
+  // Totals for awareness
+  const totals = interactionMemory.totals;
+  if (totals) {
+    const countParts: string[] = [];
+    if (totals.messageCount > 0) countParts.push(`${totals.messageCount} messages`);
+    if (totals.callCount > 0) countParts.push(`${totals.callCount} calls`);
+    if (totals.bookingCount > 0) countParts.push(`${totals.bookingCount} bookings`);
+    if (countParts.length > 0) {
+      lines.push(`- Interaction history: ${countParts.join(", ")}`);
+    }
+  }
+
+  if (lines.length <= 1) {
+    return null;
+  }
+
+  lines.push(
+    "- RULE: Continue the conversation naturally from this context. Do NOT re-introduce yourself or repeat your greeting if you have already been talking with this lead."
+  );
+
+  return lines.join("\n");
+}
+
 function buildWhatsAppToolAgentReferenceContext(
   unifiedCtx: Awaited<ReturnType<typeof buildUnifiedContext>>
 ) {
-  return compactPromptText(
-    formatContextForPrompt(unifiedCtx),
+  return buildPriorityTruncatedReferenceContext(
+    unifiedCtx,
     WHATSAPP_REFERENCE_CONTEXT_MAX_CHARS
   );
+}
+
+/**
+ * Builds reference context with priority-based truncation.
+ * Memory and lead profile are HIGH priority and get reserved space.
+ * Knowledge context is LOW priority and gets the remaining budget.
+ * This prevents memory truncation that causes the greeting-restart bug.
+ */
+function buildPriorityTruncatedReferenceContext(
+  ctx: Awaited<ReturnType<typeof buildUnifiedContext>>,
+  maxChars: number
+) {
+  const MEMORY_RESERVED_CHARS = 800;
+  const LEAD_PROFILE_RESERVED_CHARS = 300;
+
+  // High priority: Lead profile (always included, never truncated)
+  const leadProfileSection = `LEAD PROFILE:\n- Name: ${ctx.leadProfile.name}\n- Company: ${ctx.leadProfile.company}\n- Score: ${ctx.leadProfile.score}/100\n- Status: ${ctx.leadProfile.status}${ctx.leadProfile.tags.length > 0 ? `\n- Tags: ${ctx.leadProfile.tags.join(", ")}` : ""}`;
+
+  // High priority: Memory context (reserved budget, not easily truncated)
+  let memorySection = "";
+  if (ctx.interactionMemoryContext) {
+    memorySection = compactPromptText(
+      `INTERACTION MEMORY:\n${ctx.interactionMemoryContext}`,
+      MEMORY_RESERVED_CHARS
+    );
+  } else if (ctx.leadMemory?.summary) {
+    const memoryLines = [
+      `Summary: ${ctx.leadMemory.summary}`,
+      ctx.leadMemory.latestUserIntent ? `Latest intent: ${ctx.leadMemory.latestUserIntent}` : "",
+      ctx.leadMemory.relationshipStage ? `Relationship stage: ${ctx.leadMemory.relationshipStage}` : "",
+      ctx.leadMemory.nextBestAction ? `Suggested next step: ${ctx.leadMemory.nextBestAction}` : "",
+    ].filter(Boolean);
+    memorySection = compactPromptText(
+      `LEAD MEMORY:\n${memoryLines.join("\n")}`,
+      MEMORY_RESERVED_CHARS
+    );
+  }
+
+  // Medium priority: Call context
+  let callSection = "";
+  if (ctx.callContext) {
+    callSection = `PREVIOUS CALL OUTCOMES:\n${ctx.callContext}`;
+  }
+
+  // Medium priority: Temporal context
+  const temporalSection = buildTemporalContextSection(ctx);
+
+  // Low priority: Knowledge context (gets whatever space remains)
+  let knowledgeSection = "";
+  if (ctx.knowledgeContext) {
+    knowledgeSection = `KNOWLEDGE BASE:\n${ctx.knowledgeContext}`;
+  }
+
+  // Build priority-ordered sections
+  const highPrioritySections = [leadProfileSection, memorySection].filter(Boolean);
+  const medPrioritySections = [callSection, temporalSection].filter(Boolean);
+  const lowPrioritySections = [knowledgeSection].filter(Boolean);
+
+  const highPriorityText = highPrioritySections.join("\n\n---\n\n");
+  const medPriorityText = medPrioritySections.join("\n\n---\n\n");
+
+  // Calculate remaining budget for low priority
+  const usedChars = highPriorityText.length + medPriorityText.length + 20; // separators
+  const remainingBudget = Math.max(200, maxChars - usedChars);
+  const lowPriorityText = lowPrioritySections.length > 0
+    ? compactPromptText(lowPrioritySections.join("\n\n---\n\n"), remainingBudget)
+    : "";
+
+  const allSections = [highPriorityText, medPriorityText, lowPriorityText].filter(Boolean);
+  return allSections.join("\n\n---\n\n");
+}
+
+function buildTemporalContextSection(
+  ctx: Awaited<ReturnType<typeof buildUnifiedContext>>
+) {
+  const tc = ctx.temporalContext;
+  const parts = [
+    `- Current datetime: ${tc.currentDateTime}`,
+    `- Current date: ${tc.currentDate}`,
+  ];
+  if (tc.lastInboundAt) parts.push(`- Last inbound at: ${tc.lastInboundAt}`);
+  if (tc.lastOutboundAt) parts.push(`- Last outbound at: ${tc.lastOutboundAt}`);
+  if (tc.lastCallAt) parts.push(`- Last AI call at: ${tc.lastCallAt}`);
+  if (tc.lastCallOutcome) parts.push(`- Last AI call outcome: ${tc.lastCallOutcome}`);
+  if (tc.daysSinceLastInbound !== undefined) parts.push(`- Days since last inbound: ${tc.daysSinceLastInbound}`);
+  if (tc.daysSinceLastOutbound !== undefined) parts.push(`- Days since last outbound: ${tc.daysSinceLastOutbound}`);
+  if (tc.daysSinceLastCall !== undefined) parts.push(`- Days since last call: ${tc.daysSinceLastCall}`);
+  return `TEMPORAL CONTEXT:\n${parts.join("\n")}`;
 }
 
 function compactPromptText(text: string, maxChars: number) {
