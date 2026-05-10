@@ -26,7 +26,6 @@ import {
   Bell,
   Blocks,
   Command,
-  Home,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -56,7 +55,6 @@ function hasRole(role: MemberRole | null, minimum: MemberRole) {
 
 const navItems: NavItem[] = [
   { href: "/dashboard", label: "Control Room", icon: LayoutDashboard, section: "Operate", minimumRole: "MEMBER" },
-  { href: "/dashboard/thinkbig-demo", label: "Owner Demo", icon: Home, section: "Operate", minimumRole: "MEMBER" },
   { href: "/dashboard/conversations", label: "Inbox", icon: MessageSquare, section: "Operate", minimumRole: "MEMBER" },
   { href: "/dashboard/leads", label: "Leads", icon: Users, section: "Operate", minimumRole: "MEMBER" },
   { href: "/dashboard/bookings", label: "Bookings", icon: Calendar, section: "Operate", minimumRole: "MEMBER" },
