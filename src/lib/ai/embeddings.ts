@@ -152,16 +152,9 @@ export async function resolveEmbeddingConfig(
     (provider === "OPENAI" || provider === "OPENROUTER")
       ? trimOrNull(config?.apiKey)
       : null;
-  const envKey =
-    provider === "OPENAI"
-      ? trimOrNull(process.env.OPENAI_API_KEY)
-      : provider === "OPENROUTER"
-        ? trimOrNull(process.env.OPENROUTER_API_KEY)
-        : null;
   const apiKey =
     workspaceEmbeddingKey ||
     legacySharedProviderKey ||
-    envKey ||
     (isNonProduction() ? `mock_${provider.toLowerCase()}` : null);
 
   if (!apiKey) {
@@ -169,13 +162,8 @@ export async function resolveEmbeddingConfig(
       provider === "OPENROUTER"
         ? "OpenRouter"
         : "OpenAI";
-    const envLabel =
-      provider === "OPENROUTER"
-        ? "OPENROUTER_API_KEY"
-        : "OPENAI_API_KEY";
-
     throw new Error(
-      `${providerLabel} embedding credentials are required for document indexing and RAG. Save an embedding API key in Settings or set ${envLabel}.`
+      `${providerLabel} embedding credentials are required for document indexing and RAG. Save an embedding API key in Settings -> AI for this workspace.`
     );
   }
 
@@ -188,14 +176,11 @@ export async function resolveEmbeddingConfig(
       ? "workspace_embedding_key"
       : legacySharedProviderKey
         ? "legacy_shared_chat_key"
-        : envKey
-          ? "environment"
-          : isNonProduction()
+        : isNonProduction()
             ? "mock"
             : "missing",
     hasWorkspaceEmbeddingKey: Boolean(workspaceEmbeddingKey),
     hasLegacySharedKey: Boolean(legacySharedProviderKey),
-    hasEnvKey: Boolean(envKey),
     hadUnsupportedStoredProvider: Boolean(
       originalProvider &&
         originalProvider !== "OPENAI" &&

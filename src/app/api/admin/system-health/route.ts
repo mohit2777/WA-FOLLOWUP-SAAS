@@ -280,17 +280,6 @@ export async function GET() {
 
   pushCheck(
     checks,
-    "email_sender",
-    hasValue(process.env.RESEND_API_KEY) && hasValue(process.env.RESEND_FROM_EMAIL)
-      ? "pass"
-      : "warn",
-    hasValue(process.env.RESEND_API_KEY) && hasValue(process.env.RESEND_FROM_EMAIL)
-      ? "Resend email delivery is configured."
-      : "Resend email delivery is not fully configured."
-  );
-
-  pushCheck(
-    checks,
     "billing_mode",
     "info",
     "Billing is intentionally disabled in this admin-managed deployment."

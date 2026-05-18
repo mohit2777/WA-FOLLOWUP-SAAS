@@ -97,5 +97,3 @@ Ensure these are set in your Vercel dashboard:
 | `STRIPE_ENTERPRISE_MONTHLY_PRICE_ID` | Enterprise plan monthly Stripe Price ID |
 | `STRIPE_ENTERPRISE_YEARLY_PRICE_ID` | Enterprise plan yearly Stripe Price ID |
 | `CRON_SECRET` | Secret for cron job authentication |
-| `RESEND_API_KEY` | Email sending via Resend |
-| `RESEND_FROM_EMAIL` | Sender email address |

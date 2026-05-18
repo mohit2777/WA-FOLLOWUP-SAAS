@@ -10,7 +10,7 @@ The running system has four layers:
 
 1. Next.js app: dashboard, admin, API routes, webhooks, settings, simulators.
 2. PostgreSQL with pgvector: Prisma schema, workspace data, leads, jobs, traces, provider events, RAG chunks.
-3. Provider integrations: Meta WhatsApp Cloud API, Vapi, at least one LLM provider, optional Resend, Google Calendar, CRM.
+3. Provider integrations: Meta WhatsApp Cloud API, Vapi, at least one LLM provider, Google Calendar, CRM.
 4. Automation execution: `/api/cron/sequences`, inline WhatsApp processing, or the standalone automation worker.
 
 Do not treat the system as ready just because the dashboard opens. The runtime proof is: database schema healthy, settings saved, WhatsApp inbound creates a job, AI produces an outbound reply, Vapi webhook queues a result, cron/worker drains jobs, and traces show the actual decisions.
@@ -41,9 +41,8 @@ Install or prepare:
 - A public HTTPS URL for real WhatsApp/Vapi webhooks. Use Vercel for production, or a tunnel such as ngrok/cloudflared for local testing.
 - Meta developer app with WhatsApp Cloud API access.
 - Vapi account with a connected phone number.
-- At least one LLM provider key or a configured GitHub/Copilot connection from the dashboard.
+- At least one workspace-level LLM provider key or a configured GitHub/Copilot connection from the dashboard.
 - Supabase Storage or another durable storage path for production uploads.
-- Resend only if invites/email flows are needed.
 
 ## 4. Install Dependencies
 

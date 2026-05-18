@@ -41,12 +41,6 @@ These are the external accounts you need BEFORE configuring any env vars.
 - **Why**: Billing, subscriptions, payment processing
 - **Result**: API keys, webhook endpoint
 
-### Step 1.4 — Resend Account
-- **URL**: https://resend.com/signup
-- **Action**: Create account
-- **Why**: Transactional emails (invite, password reset, verification, notifications)
-- **Result**: API key (`re_...`)
-
 ### Step 1.5 — Google Cloud Project
 - **URL**: https://console.cloud.google.com
 - **Action**: Create project, enable APIs
@@ -84,7 +78,7 @@ These are the external accounts you need BEFORE configuring any env vars.
 3. Select **Business** type
 4. Name it (e.g., "LeadFlow AI")
 5. Link it to your Meta Business Account
-6. **Result**: App ID (`META_APP_ID`) and App Secret (`META_APP_SECRET`)
+6. **Result**: App ID and App Secret, saved per workspace in the app
 
 ### Step 2.2 — Add WhatsApp Product
 1. In your Meta App dashboard → **Add Product** → **WhatsApp**
@@ -117,7 +111,7 @@ These are the external accounts you need BEFORE configuring any env vars.
 1. In Meta App → **WhatsApp** → **Embedded Signup**
 2. Create a Configuration
 3. Set redirect URL: `https://wa-followup-saas-bmbj.vercel.app`
-4. **Result**: `META_EMBEDDED_SIGNUP_CONFIG_ID`
+4. **Result**: Embedded signup configuration ID, saved per workspace in the app
 5. This lets YOUR customers connect their own WhatsApp Business accounts through your app
 
 ### Step 2.7 — Request Advanced Access (for production)
@@ -170,7 +164,7 @@ For each: Create the product → Add both monthly and yearly Price objects → C
 1. Google Cloud Console → **APIs & Services** → **Credentials**
 2. Create **OAuth Client ID** (Web Application)
 3. Authorized redirect URI: `https://wa-followup-saas-bmbj.vercel.app/api/auth/callback/google`
-4. **Result**: `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`
+4. **Result**: Google OAuth credentials, saved per workspace in the app
 
 ### Step 4.2 — Configure Consent Screen
 1. **APIs & Services** → **OAuth consent screen**
@@ -185,22 +179,9 @@ Enable these APIs in your Google Cloud project:
 
 ---
 
-## PHASE 5: Resend Email Setup
+## PHASE 5: Workspace-Owned Provider Credentials
 
-**Prerequisite**: Phase 1.4 (Resend Account)
-
-### Step 5.1 — Verify Domain
-1. Resend Dashboard → **Domains** → Add your domain
-2. Add DNS records (provided by Resend):
-   - SPF record
-   - DKIM record (2 CNAME records)
-   - DMARC record (optional but recommended)
-3. Wait for verification (usually minutes)
-4. **Result**: Can send from `noreply@yourdomain.com`
-
-### Step 5.2 — Get API Key
-1. Resend Dashboard → **API Keys** → Create
-2. **Result**: `RESEND_API_KEY` (`re_...`)
+Provider credentials for email, Meta, AI, calendar, and phone tooling are saved inside each workspace from the app UI/settings instead of Vercel environment variables.
 
 ---
 
@@ -221,10 +202,6 @@ DIRECT_URL=<from Supabase — direct connection string>
 NEXT_PUBLIC_SUPABASE_URL=<from Supabase project settings>
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<from Supabase project settings>
 SUPABASE_SERVICE_ROLE_KEY=<from Supabase project settings>
-GOOGLE_CLIENT_ID=<from Phase 4.1>
-GOOGLE_CLIENT_SECRET=<from Phase 4.1>
-RESEND_API_KEY=<from Phase 5.2>
-RESEND_FROM_EMAIL=noreply@yourdomain.com
 APP_URL=https://wa-followup-saas-bmbj.vercel.app
 CRON_SECRET=<generate: openssl rand -base64 32>
 ```
@@ -243,20 +220,14 @@ STRIPE_ENTERPRISE_YEARLY_PRICE_ID=<price_xxxxx from Phase 3.1>
 
 ### WhatsApp (required for core messaging)
 ```
-META_APP_ID=<from Phase 2.1>
-META_APP_SECRET=<from Phase 2.1>
-META_EMBEDDED_SIGNUP_CONFIG_ID=<from Phase 2.6>
 WHATSAPP_VERIFY_TOKEN=<from Phase 2.4>
 ```
 
 ### Optional (per-workspace or fallback defaults)
 ```
-OPENAI_API_KEY=<from Phase 1.6> ← RECOMMENDED even as fallback
 WHATSAPP_ACCESS_TOKEN=<from Phase 2.3>
 WHATSAPP_PHONE_NUMBER_ID=<from Phase 2.5>
 WHATSAPP_BUSINESS_ACCOUNT_ID=<from Phase 2.2>
-TWILIO_ACCOUNT_SID=<from Phase 1.7>
-TWILIO_AUTH_TOKEN=<from Phase 1.7>
 RETELL_API_KEY=<from Phase 1.8>
 ```
 

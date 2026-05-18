@@ -471,7 +471,7 @@ This section lists the important system-level functions. Tiny internal helpers a
 | `formatContextForPrompt` | Converts unified context into prompt text. |
 | `chatCompletion` | Main LLM gateway for non-tool chat calls. |
 | `generateEmbedding` / `generateEmbeddings` | Create vector embeddings for RAG search. |
-| `resolveChatConfig` | Chooses provider/model/key for chat, including workspace, environment, mock, and GitHub token logic. |
+| `resolveChatConfig` | Chooses provider/model/key for chat from workspace settings, mock mode, and GitHub token logic. |
 | `resolveGitHubModelsAccessToken` | Refreshes or selects GitHub Copilot/GitHub Models runtime token. |
 | `resolveEmbeddingConfig` | Chooses provider/model/key for embeddings. |
 | `runToolAgent` | Runs a provider-specific tool-calling agent. Supports OpenAI-compatible providers, Anthropic, Gemini, GitHub, and mock mode. |

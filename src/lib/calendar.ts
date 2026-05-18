@@ -40,10 +40,7 @@ export class GoogleCalendarClient implements CalendarClient {
     refreshToken: string | null,
     calendarId: string = "primary"
   ) {
-    const auth = new google.auth.OAuth2(
-      process.env.GOOGLE_CLIENT_ID,
-      process.env.GOOGLE_CLIENT_SECRET
-    );
+    const auth = new google.auth.OAuth2();
     auth.setCredentials({
       access_token: accessToken,
       refresh_token: refreshToken,

@@ -149,7 +149,6 @@ async function main() {
     defaultChatModel(provider);
   const apiKey =
     readString(args["api-key"], process.env.THINKBIG_DEMO_LLM_API_KEY) ||
-    readString(undefined, chatProviderEnvKey(provider)) ||
     (useMockProviders ? `mock_${provider.toLowerCase()}` : "");
 
   const embeddingProvider = normalizeEmbeddingProvider(
@@ -163,7 +162,6 @@ async function main() {
     defaultEmbeddingModel(embeddingProvider);
   const embeddingApiKey =
     readString(args["embedding-api-key"], process.env.THINKBIG_DEMO_EMBEDDING_API_KEY) ||
-    readString(undefined, embeddingProviderEnvKey(embeddingProvider)) ||
     (useMockProviders ? `mock_${embeddingProvider.toLowerCase()}` : null);
   const shouldIndexKnowledge = readBoolean(
     args["index-knowledge"],
@@ -468,9 +466,7 @@ async function upsertWhatsAppConfig({ workspaceId, args }) {
       phoneNumberId,
       businessAccountId,
       verifyToken,
-      webhookSecret:
-        readString(args["whatsapp-webhook-secret"], process.env.META_APP_SECRET) ||
-        null,
+      webhookSecret: readString(args["whatsapp-webhook-secret"]) || null,
       displayPhoneNumber:
         readString(args["whatsapp-display-phone"], process.env.THINKBIG_DEMO_WHATSAPP_DISPLAY_PHONE) ||
         null,
@@ -481,9 +477,7 @@ async function upsertWhatsAppConfig({ workspaceId, args }) {
       phoneNumberId,
       businessAccountId,
       verifyToken,
-      webhookSecret:
-        readString(args["whatsapp-webhook-secret"], process.env.META_APP_SECRET) ||
-        null,
+      webhookSecret: readString(args["whatsapp-webhook-secret"]) || null,
       displayPhoneNumber:
         readString(args["whatsapp-display-phone"], process.env.THINKBIG_DEMO_WHATSAPP_DISPLAY_PHONE) ||
         null,
@@ -1047,20 +1041,6 @@ function defaultEmbeddingModel(provider) {
   return provider === "OPENROUTER"
     ? "openai/text-embedding-3-small"
     : "text-embedding-3-small";
-}
-
-function chatProviderEnvKey(provider) {
-  if (provider === "OPENAI") return process.env.OPENAI_API_KEY;
-  if (provider === "ANTHROPIC") return process.env.ANTHROPIC_API_KEY;
-  if (provider === "GEMINI") return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (provider === "OPENROUTER") return process.env.OPENROUTER_API_KEY;
-  return null;
-}
-
-function embeddingProviderEnvKey(provider) {
-  return provider === "OPENROUTER"
-    ? process.env.OPENROUTER_API_KEY
-    : process.env.OPENAI_API_KEY;
 }
 
 function inferMimeType(fileName) {

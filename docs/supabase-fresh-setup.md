@@ -105,9 +105,6 @@ SUPABASE_URL=https://tlxgqgmndtgczpbdbsdk.supabase.co
 CRON_SECRET=replace-with-your-secret
 VAPI_SERVER_SECRET=replace-with-your-secret
 WHATSAPP_VERIFY_TOKEN=replace-with-your-secret
-
-RESEND_API_KEY=replace-with-your-key
-RESEND_FROM_EMAIL=LeadFlow AI <verify@leveromate.me>
 ```
 
 ## 3. Important notes
@@ -115,7 +112,7 @@ RESEND_FROM_EMAIL=LeadFlow AI <verify@leveromate.me>
 - `SUPABASE_SERVICE_ROLE_KEY` is required for:
   - knowledge base uploads
   - business asset uploads
-  - queued email / edge-function server calls
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` is enough for browser-side Supabase helpers
 - this repo's auth session flow is still `NextAuth`, not Supabase Auth
+- Provider credentials for Meta, AI models, email, calendar, and phone tooling are workspace-owned. Do not add those as deployment-level Vercel env vars.
 - if you want to run Prisma directly against the fresh DB later, use the direct host in `DIRECT_URL`

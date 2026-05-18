@@ -34,14 +34,18 @@ interface EmbeddedSignupExchangeResult {
  * for a long-lived access token and provision the WhatsApp account.
  */
 export async function exchangeEmbeddedSignupCode(
-  code: string
+  code: string,
+  input: {
+    metaAppId: string;
+    appSecret: string;
+  },
 ): Promise<EmbeddedSignupExchangeResult> {
   // Step 1: Exchange code for access token
   const tokenRes = await fetch(
     `${META_GRAPH_URL}/oauth/access_token?` +
       new URLSearchParams({
-        client_id: process.env.META_APP_ID!,
-        client_secret: process.env.META_APP_SECRET!,
+        client_id: input.metaAppId,
+        client_secret: input.appSecret,
         code,
       }),
     { method: "GET" }
@@ -56,7 +60,7 @@ export async function exchangeEmbeddedSignupCode(
 
   // Step 2: Debug token to get the WABA info
   const debugRes = await fetch(
-    `${META_GRAPH_URL}/debug_token?input_token=${access_token}&access_token=${process.env.META_APP_ID}|${process.env.META_APP_SECRET}`
+    `${META_GRAPH_URL}/debug_token?input_token=${access_token}&access_token=${input.metaAppId}|${input.appSecret}`
   );
   const debugData = await debugRes.json();
   const granularScopes = debugData.data?.granular_scopes || [];
@@ -108,7 +112,11 @@ export async function exchangeEmbeddedSignupCode(
  */
 export async function saveEmbeddedSignupResult(
   workspaceId: string,
-  result: EmbeddedSignupExchangeResult
+  result: EmbeddedSignupExchangeResult,
+  input: {
+    metaAppId: string;
+    appSecret: string;
+  },
 ) {
   const verifyToken = generateVerifyToken();
 
@@ -121,9 +129,9 @@ export async function saveEmbeddedSignupResult(
       wabaId: result.wabaId,
       accessToken: result.accessToken,
       verifyToken,
-      webhookSecret: process.env.META_APP_SECRET ?? null,
+      webhookSecret: input.appSecret,
       displayPhoneNumber: result.displayPhoneNumber,
-      metaAppId: process.env.META_APP_ID,
+      metaAppId: input.metaAppId,
       embeddedSignupCompleted: true,
       isActive: true,
     },
@@ -133,9 +141,9 @@ export async function saveEmbeddedSignupResult(
       wabaId: result.wabaId,
       accessToken: result.accessToken,
       verifyToken,
-      webhookSecret: process.env.META_APP_SECRET ?? undefined,
+      webhookSecret: input.appSecret,
       displayPhoneNumber: result.displayPhoneNumber,
-      metaAppId: process.env.META_APP_ID,
+      metaAppId: input.metaAppId,
       embeddedSignupCompleted: true,
       isActive: true,
     },

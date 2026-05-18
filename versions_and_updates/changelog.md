@@ -184,8 +184,7 @@ Comprehensive OWASP-style security audit identified and fixed 9 vulnerabilities 
 - **S14 (Token Hashing):** Invite tokens hashed with SHA-256 before storage/lookup
 - **S15 (Pagination):** Leads limit clamped to 1–100
 - **S16 (JSON Safety):** `safeJsonParse` helper for CRM sync route
-- **S17 (Email Config):** Removed fallback email, requires `RESEND_FROM_EMAIL` env var
-- **S19 (Workspace Limit):** Max 5 workspaces per user
+- **S17 (Email Config):** Removed fallback email, requires - **S19 (Workspace Limit):** Max 5 workspaces per user
 - **S20 (Email Normalization):** `toLowerCase().trim()` on registration
 
 ### Rate Limiting Integration
@@ -233,7 +232,7 @@ Comprehensive OWASP-style security audit identified and fixed 9 vulnerabilities 
 
 ### Build Fixes
 - Fixed `useSearchParams()` Suspense boundary errors on reset-password and verify-email pages
-- Lazy-initialized Resend client in `email.ts` (prevents build-time crashes without env vars)
+- Removed deployment-level Resend client from `email.ts`
 - Lazy-initialized Stripe client in `stripe.ts`
 - Lazy-initialized Supabase client in KB upload route
 - Fixed Stripe SDK v22 API version (`2026-03-25.dahlia`)
@@ -328,7 +327,7 @@ Comprehensive OWASP-style security audit identified and fixed 9 vulnerabilities 
 - `consumePasswordResetToken(tokenId)` — Deletes token after password update
 
 ### Email Library (`src/lib/email.ts`)
-- Added `sendOrQueueEmail()` — Routes emails through Supabase Edge Function when `SUPABASE_EMAIL_QUEUE_URL` is set, otherwise sends directly via Resend
+- Added `sendOrQueueEmail()` — No-ops until workspace-owned email delivery is configured
 - Added `sendVerificationEmail()` — Verification magic link email (24h expiry notice)
 - Added `sendResendVerificationEmail()` — Re-sends verification link for expired tokens
 - Refactored `sendInviteEmail()`, `sendWelcomeEmail()`, `sendPasswordResetEmail()` to use `sendOrQueueEmail()` for consistent queue support
@@ -359,7 +358,7 @@ Comprehensive OWASP-style security audit identified and fixed 9 vulnerabilities 
 - Added `/verify-email`, `/forgot-password`, `/reset-password` to public paths
 
 ### Supabase Edge Functions (Heavy Load Email Queue)
-- `supabase/functions/send-email/index.ts` — Receives email payloads, stores in `email_queue` table, sends via Resend API, tracks status
+- `supabase/functions/send-email/index.ts` — Removed deployment-level email sender
 - `supabase/functions/retry-failed-emails/index.ts` — Cron-scheduled retry worker for failed emails (max 3 attempts, 5-min cooldown, batch of 50)
 - `supabase/migrations/001_email_queue.sql` — `email_queue` table with status tracking, retry logic, auto-updated timestamps, and `retry_failed_emails()` SQL function
 
@@ -601,7 +600,7 @@ Real-time CRM integration with Salesforce, HubSpot, and LeadSquared. Qualified l
 
 ---
 
-## v2.0.0 — Multi‑Tenant SaaS, Team Management, WhatsApp Embedded Signup & Resend Email
+## v2.0.0 — Multi‑Tenant SaaS, Team Management, WhatsApp Embedded Signup
 
 ### Overview
 Transformed the system into a full multi-tenant SaaS platform. Users can create multiple workspaces, invite team members with role-based permissions, switch between workspaces, and self-serve WhatsApp setup via Meta Embedded Signup. Added Resend for transactional emails (invitations, welcome, password reset) and Retell phone number provisioning directly from the dashboard.
@@ -619,7 +618,7 @@ Transformed the system into a full multi-tenant SaaS platform. Users can create 
 - Updated all API routes (`settings`, `leads`, `sequences`, `dashboard`, `knowledge-base`) to use `getWorkspaceForAPI()` instead of `findFirst` for correct workspace resolution
 
 ### Team Management
-- `src/app/api/team/route.ts` — GET list members + pending invitations; POST invite with secure token, Resend email
+- `src/app/api/team/route.ts` — GET list members + pending invitations; POST invite with secure token
 - `src/app/api/team/[memberId]/route.ts` — PATCH update role (OWNER only); DELETE remove member (OWNER/ADMIN)
 - `src/app/api/team/invitations/[inviteId]/route.ts` — DELETE revoke pending invitation
 - `src/app/api/invite/[token]/route.ts` — GET public invite details; POST accept (validates email match, creates membership in transaction)
@@ -640,9 +639,8 @@ Transformed the system into a full multi-tenant SaaS platform. Users can create 
 - `src/app/api/retell/numbers/route.ts` — GET list numbers; POST purchase and auto-assign to agent
 - Settings page Retell tab: number purchase with area code, existing numbers list, active number indicator
 
-### Resend Email Integration
-- `src/lib/email.ts` — Resend SDK integration: `sendInviteEmail()`, `sendWelcomeEmail()`, `sendPasswordResetEmail()` with HTML templates
-- `package.json` — Added `resend` dependency
+### Workspace-Owned Email Integration
+- `src/lib/email.ts` no longer depends on deployment-level email provider env vars.
 
 ### Onboarding & Auth
 - `src/app/(auth)/onboarding/page.tsx` — 2-step workspace creation wizard (name → confirm) → redirects to settings
@@ -653,9 +651,4 @@ Transformed the system into a full multi-tenant SaaS platform. Users can create 
 - `src/app/(dashboard)/layout.tsx` — Added workspace switcher below logo; added "Team" nav item with UserPlus icon
 
 ### Environment Variables Added
-- `META_APP_ID` — Meta app ID for Embedded Signup
-- `META_APP_SECRET` — Meta app secret for code exchange
-- `META_EMBEDDED_SIGNUP_CONFIG_ID` — Facebook Login config ID
-- `RESEND_API_KEY` — Resend transactional email API key
-- `RESEND_FROM_EMAIL` — From address for outbound emails
-- `APP_URL` — Base URL for email links
+- - - - - - `APP_URL` — Base URL for email links

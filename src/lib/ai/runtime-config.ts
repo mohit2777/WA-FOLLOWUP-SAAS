@@ -62,43 +62,6 @@ function normalizeChatProvider(value: unknown): LLMProvider {
   return "OPENAI";
 }
 
-function getChatEnvApiKey(provider: LLMProvider) {
-  switch (provider) {
-    case "ANTHROPIC":
-      return trimOrNull(process.env.ANTHROPIC_API_KEY);
-    case "GEMINI":
-      return (
-        trimOrNull(process.env.GEMINI_API_KEY) ||
-        trimOrNull(process.env.GOOGLE_API_KEY)
-      );
-    case "GROQ":
-      return trimOrNull(process.env.GROQ_API_KEY);
-    case "OPENROUTER":
-      return trimOrNull(process.env.OPENROUTER_API_KEY);
-    case "OPENAI":
-      return trimOrNull(process.env.OPENAI_API_KEY);
-    default:
-      return null;
-  }
-}
-
-function getChatEnvLabel(provider: LLMProvider) {
-  switch (provider) {
-    case "ANTHROPIC":
-      return "ANTHROPIC_API_KEY";
-    case "GEMINI":
-      return "GEMINI_API_KEY or GOOGLE_API_KEY";
-    case "GROQ":
-      return "GROQ_API_KEY";
-    case "OPENROUTER":
-      return "OPENROUTER_API_KEY";
-    case "OPENAI":
-      return "OPENAI_API_KEY";
-    default:
-      return "provider-specific API key";
-  }
-}
-
 function hasGitHubRuntimeFields(config: AIConfigRuntimeShape) {
   if (!config) {
     return false;
@@ -266,10 +229,8 @@ export async function resolveChatConfig(
   }
 
   const workspaceApiKey = trimOrNull(config?.apiKey);
-  const envApiKey = getChatEnvApiKey(provider);
   const apiKey =
     workspaceApiKey ||
-    envApiKey ||
     (isNonProduction() ? `mock_${provider.toLowerCase()}` : null);
 
   logger.info("resolveChatConfig.resolved", {
@@ -278,20 +239,15 @@ export async function resolveChatConfig(
     model,
     keySource: workspaceApiKey
       ? "workspace_ai_config"
-      : envApiKey
-        ? "environment"
-        : isNonProduction()
+      : isNonProduction()
           ? "mock"
           : "missing",
     hasStoredApiKey: Boolean(workspaceApiKey),
-    hasEnvApiKey: Boolean(envApiKey),
   });
 
   if (!apiKey) {
     throw new Error(
-      `${provider} API credentials are required before this workspace can use chat completions. Save a provider key in Settings -> AI or set ${getChatEnvLabel(
-        provider
-      )}.`
+      `${provider} API credentials are required before this workspace can use chat completions. Save the provider key in Settings -> AI for this workspace.`
     );
   }
 

@@ -605,7 +605,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     void loadPageData();
-  }, [loadPageData]);
+  }, [loadPageData, whatsappForm.metaAppId, whatsappForm.webhookSecret]);
 
   useEffect(() => {
     const requestedTab = searchParams.get("tab");
@@ -1267,16 +1267,17 @@ export default function SettingsPage() {
   const startEmbeddedSignup = useCallback(async () => {
     setEmbeddedSignupLoading(true);
     try {
-      const configResp = await fetch("/api/whatsapp/embedded-signup");
-      const configData = await readJsonResponse<{
-        metaAppId?: string;
-        appId?: string;
-        configId?: string;
-      }>(configResp, "Failed to load WhatsApp signup configuration");
-      const metaAppId = configData.metaAppId || configData.appId;
+      const metaAppId = whatsappForm.metaAppId.trim();
+      const appSecret = whatsappForm.webhookSecret.trim();
 
       if (!metaAppId) {
-        toast.error("META_APP_ID is not configured.");
+        toast.error("Enter the workspace Meta App ID first.");
+        setEmbeddedSignupLoading(false);
+        return;
+      }
+
+      if (!appSecret) {
+        toast.error("Enter the workspace Meta App Secret/Webhook Secret first.");
         setEmbeddedSignupLoading(false);
         return;
       }
@@ -1311,7 +1312,11 @@ export default function SettingsPage() {
             const exchangeResp = await fetch("/api/whatsapp/embedded-signup", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ code: response.authResponse.code }),
+              body: JSON.stringify({
+                code: response.authResponse.code,
+                metaAppId,
+                appSecret,
+              }),
             });
             const result = await readJsonResponse<{
               phoneNumberId?: string;
@@ -1347,7 +1352,6 @@ export default function SettingsPage() {
           }
         },
         {
-          config_id: configData.configId,
           response_type: "code",
           override_default_response_type: true,
           extras: {
@@ -1361,7 +1365,7 @@ export default function SettingsPage() {
       toast.error("Failed to start WhatsApp Embedded Signup");
       setEmbeddedSignupLoading(false);
     }
-  }, [loadPageData]);
+  }, [loadPageData, whatsappForm.metaAppId, whatsappForm.webhookSecret]);
 
   if (loading) {
     return <div className="h-96 animate-pulse rounded-2xl bg-card" />;
@@ -1825,7 +1829,7 @@ export default function SettingsPage() {
               <Field
                 label="Meta App ID"
                 value={whatsappForm.metaAppId}
-                placeholder="Uses server META_APP_ID when left blank"
+                placeholder="Enter the Meta App ID for this workspace"
                 onChange={(value) =>
                   setWhatsappForm((current) => ({
                     ...current,

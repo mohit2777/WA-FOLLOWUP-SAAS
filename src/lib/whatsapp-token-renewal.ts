@@ -125,9 +125,8 @@ export async function checkAndRenewWhatsAppAccessToken(
 ): Promise<WhatsAppTokenRenewalResult> {
   const now = options.now || new Date();
   const source = options.source || "manual_check";
-  const appId = trimOrNull(config.metaAppId) || trimOrNull(process.env.META_APP_ID);
-  const appSecret =
-    trimOrNull(config.webhookSecret) || trimOrNull(process.env.META_APP_SECRET);
+  const appId = trimOrNull(config.metaAppId);
+  const appSecret = trimOrNull(config.webhookSecret);
   const accessToken = trimOrNull(config.accessToken);
 
   if (!accessToken) {

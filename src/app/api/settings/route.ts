@@ -269,9 +269,7 @@ export async function GET() {
             metaAppId: whatsappConfig.metaAppId,
             hasAccessToken: Boolean(whatsappConfig.accessToken),
             hasVerifyToken: Boolean(whatsappConfig.verifyToken),
-            hasWebhookSecret: Boolean(
-              whatsappConfig.webhookSecret || process.env.META_APP_SECRET,
-            ),
+            hasWebhookSecret: Boolean(whatsappConfig.webhookSecret),
             tokenRenewal: {
               status: whatsappConfig.accessTokenRenewalStatus,
               error: whatsappConfig.accessTokenRenewalError,
@@ -371,7 +369,6 @@ export async function PUT(req: NextRequest) {
       const metaAppId =
         trimOrNull(body.metaAppId) ||
         existing?.metaAppId ||
-        process.env.META_APP_ID ||
         null;
 
       const savedConfig = await prisma.whatsAppConfig.upsert({
@@ -382,10 +379,7 @@ export async function PUT(req: NextRequest) {
           businessAccountId: body.businessAccountId,
           accessToken: incomingAccessToken || "",
           verifyToken: body.verifyToken,
-          webhookSecret:
-            trimOrNull(body.webhookSecret) ||
-            process.env.META_APP_SECRET ||
-            null,
+          webhookSecret: trimOrNull(body.webhookSecret) || null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
           metaAppId,
           isActive: body.isActive ?? true,
@@ -400,7 +394,6 @@ export async function PUT(req: NextRequest) {
           webhookSecret:
             trimOrNull(body.webhookSecret) ??
             existing?.webhookSecret ??
-            process.env.META_APP_SECRET ??
             null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
           metaAppId,
