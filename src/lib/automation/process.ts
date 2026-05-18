@@ -16,6 +16,7 @@ import {
   syncLeadToCrm,
   triggerAICall,
 } from "@/lib/services/pipeline";
+import { processBolnaServerMessage } from "@/lib/bolna-events";
 import { processVapiServerMessage } from "@/lib/vapi-events";
 import { syncTemplateStatus } from "@/lib/whatsapp-templates";
 
@@ -88,6 +89,7 @@ export async function processAutomationJob(job: AutomationJob) {
         break;
 
       case "START_VAPI_CALL":
+      case "START_AI_CALL":
         result = await triggerAICall(payload as {
           workspaceId: string;
           leadId: string;
@@ -102,7 +104,33 @@ export async function processAutomationJob(job: AutomationJob) {
             : null;
 
         try {
-          result = await processVapiServerMessage(payload.message);
+          result =
+            payload.provider === "BOLNA"
+              ? await processBolnaServerMessage(payload.message)
+              : await processVapiServerMessage(payload.message);
+          if (providerEventId) {
+            await markProviderEventProcessed(providerEventId);
+          }
+        } catch (error) {
+          if (providerEventId) {
+            await markProviderEventFailed(providerEventId, error);
+          }
+          throw error;
+        }
+        break;
+      }
+
+      case "PROCESS_AI_CALL_RESULT": {
+        const providerEventId =
+          typeof payload.providerEventId === "string"
+            ? payload.providerEventId
+            : null;
+
+        try {
+          result =
+            payload.provider === "BOLNA"
+              ? await processBolnaServerMessage(payload.message)
+              : await processVapiServerMessage(payload.message);
           if (providerEventId) {
             await markProviderEventProcessed(providerEventId);
           }
@@ -125,7 +153,7 @@ export async function processAutomationJob(job: AutomationJob) {
           preferredTimeWindow?: string;
           notes?: string;
           title?: string;
-          source: "WHATSAPP" | "VAPI" | "MANUAL";
+          source: "WHATSAPP" | "VAPI" | "BOLNA" | "MANUAL";
         });
         if (job.leadId) {
           await refreshLeadMemory({

@@ -20,7 +20,7 @@ import {
 
 import { PromptEditorField } from "@/components/settings/prompt-editor-field";
 import { AgentArchitecturePanel } from "@/components/settings/agent-architecture-panel";
-import { VapiSettingsPanel } from "@/components/settings/vapi-settings-panel";
+import { AICallingSettingsPanel } from "@/components/settings/ai-calling-settings-panel";
 import {
   getCuratedChatModelOptions,
   getDefaultChatModel,
@@ -157,13 +157,13 @@ type AIModelCatalogItem = {
   provider: string;
 };
 
-type Tab = "workspace" | "whatsapp" | "architecture" | "vapi" | "ai" | "crm";
+type Tab = "workspace" | "whatsapp" | "architecture" | "calling" | "ai" | "crm";
 
 const VALID_TABS: Tab[] = [
   "workspace",
   "whatsapp",
   "architecture",
-  "vapi",
+  "calling",
   "ai",
   "crm",
 ];
@@ -609,12 +609,13 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const requestedTab = searchParams.get("tab");
+    const normalizedTab = requestedTab === "vapi" ? "calling" : requestedTab;
     if (
-      requestedTab &&
-      VALID_TABS.includes(requestedTab as Tab) &&
-      requestedTab !== activeTab
+      normalizedTab &&
+      VALID_TABS.includes(normalizedTab as Tab) &&
+      normalizedTab !== activeTab
     ) {
-      setActiveTab(requestedTab as Tab);
+      setActiveTab(normalizedTab as Tab);
     }
   }, [activeTab, searchParams]);
 
@@ -1533,7 +1534,7 @@ export default function SettingsPage() {
           { id: "workspace", label: "Workspace" },
           { id: "whatsapp", label: "WhatsApp" },
           { id: "architecture", label: "Architecture" },
-          { id: "vapi", label: "Vapi AI" },
+          { id: "calling", label: "AI Calling" },
           { id: "ai", label: "AI Prompts" },
           { id: "crm", label: "CRM Sync" },
         ].map((tab) => (
@@ -1557,7 +1558,7 @@ export default function SettingsPage() {
             {!workspaceReady ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
                 Complete the workspace name, business type, and timezone so the
-                chat, follow-up, and Vapi layers all receive stable business
+                chat, follow-up, and AI calling layers all receive stable business
                 context.
               </div>
             ) : null}
@@ -2188,7 +2189,7 @@ export default function SettingsPage() {
 
         {activeTab === "architecture" && <AgentArchitecturePanel />}
 
-        {activeTab === "vapi" && <VapiSettingsPanel />}
+        {activeTab === "calling" && <AICallingSettingsPanel />}
 
         {activeTab === "ai" && (
           <div className="space-y-5">

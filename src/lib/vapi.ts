@@ -27,7 +27,7 @@ export type LeadContext = {
 };
 
 export type VapiConfigShape = {
-  apiKey: string;
+  apiKey?: string | null;
   publicKey?: string | null;
   phoneNumberId?: string | null;
   assistantName?: string | null;
@@ -194,10 +194,15 @@ export async function getVapiCall(apiKey: string, callId: string) {
 export async function provisionWorkspaceVapiAssistant(
   input: ProvisionAssistantInput
 ) {
+  const apiKey = input.config.apiKey?.trim();
+  if (!apiKey) {
+    throw new Error("Vapi API key is required to provision the assistant.");
+  }
+
   const assistant = await buildSavedAssistant(input);
   const existingAssistantId = input.config.assistantId?.trim();
 
-  if (shouldUseMockService(input.config.apiKey)) {
+  if (shouldUseMockService(apiKey)) {
     return {
       assistantId:
         existingAssistantId || `mock_vapi_assistant_${input.workspaceId}`,
@@ -206,11 +211,11 @@ export async function provisionWorkspaceVapiAssistant(
   }
 
   const savedAssistant = existingAssistantId
-    ? await updateVapiAssistant(input.config.apiKey, existingAssistantId, assistant)
-    : await createVapiAssistant(input.config.apiKey, assistant);
+    ? await updateVapiAssistant(apiKey, existingAssistantId, assistant)
+    : await createVapiAssistant(apiKey, assistant);
 
   if (input.config.phoneNumberId) {
-    await updateVapiPhoneNumber(input.config.apiKey, input.config.phoneNumberId, {
+    await updateVapiPhoneNumber(apiKey, input.config.phoneNumberId, {
       assistantId: savedAssistant.id,
     });
   }
@@ -443,6 +448,7 @@ async function buildSavedAssistant(input: ProvisionAssistantInput) {
   if (agentArchitecture.vapiVoice.allowLeadStatusTool) {
     tools.push(buildLeadStatusTool(input.appBaseUrl, input.serverSecret));
   }
+  tools.push(buildFinalizeCallTool(input.appBaseUrl, input.serverSecret));
   if (agentArchitecture.vapiVoice.allowEndCallTool) {
     tools.push({
       type: "endCall",
@@ -586,6 +592,7 @@ export function buildVoiceBasePromptTemplate(
     ...toolRules,
     "- If the caller is uninterested, wrap up politely.",
     "- Confirm the next step before ending the call.",
+    "- Before ending the call, call finalizeAiCallOutcome once with the final outcome, summary, next step, and whether follow-up is needed.",
     "",
     "Available knowledge labels:",
     "{{knowledgeCatalog}}",
@@ -874,6 +881,65 @@ function buildLeadStatusTool(appBaseUrl: string, serverSecret?: string) {
     },
     server: {
       url: `${appBaseUrl}/api/vapi/tools/lead-status`,
+      timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
+      ...(serverSecret ? { secret: serverSecret } : {}),
+    },
+    messages: [],
+  };
+}
+
+function buildFinalizeCallTool(appBaseUrl: string, serverSecret?: string) {
+  return {
+    type: "function",
+    async: false,
+    strict: true,
+    maxTokens: VAPI_TOOL_MAX_TOKENS,
+    function: {
+      name: "finalizeAiCallOutcome",
+      description:
+        "Use this once before ending the call to persist the final outcome, summary, next step, and follow-up need in the app.",
+      parameters: {
+        type: "object",
+        properties: {
+          outcome: {
+            type: "string",
+            enum: [
+              "BOOKED",
+              "INTERESTED",
+              "NOT_INTERESTED",
+              "CALLBACK_REQUESTED",
+              "VOICEMAIL",
+              "NO_ANSWER",
+              "UNRESOLVED",
+            ],
+            description: "The final call disposition.",
+          },
+          summary: {
+            type: "string",
+            description: "Short factual call summary.",
+          },
+          nextStep: {
+            type: "string",
+            description: "The next action the app or human should take.",
+          },
+          followUpNeeded: {
+            type: "boolean",
+            description: "Whether the lead needs a follow-up after the call.",
+          },
+          bookingScheduled: {
+            type: "boolean",
+            description: "Whether a booking was scheduled during the call.",
+          },
+          notes: {
+            type: "string",
+            description: "Optional operational notes for the workspace team.",
+          },
+        },
+        required: ["outcome", "summary"],
+      },
+    },
+    server: {
+      url: `${appBaseUrl}/api/vapi/tools/finalize-call`,
       timeoutSeconds: VAPI_TOOL_TIMEOUT_SECONDS,
       ...(serverSecret ? { secret: serverSecret } : {}),
     },

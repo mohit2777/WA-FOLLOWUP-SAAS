@@ -222,11 +222,16 @@ model WhatsAppTokenRenewalLog {
 model VapiConfig {
   id                    String    @id @default(cuid())
   workspaceId           String    @unique
-  apiKey                String    @db.Text
+  callingProvider       String    @default("VAPI")
+  apiKey                String?   @db.Text
   publicKey             String?
   phoneNumberId         String?
   assistantName         String?
   assistantId           String?
+  bolnaApiKey           String?   @db.Text
+  bolnaAgentId          String?
+  bolnaFromPhoneNumber  String?
+  bolnaVoiceId          String?
   modelProvider         String    @default("openai")
   modelName             String    @default("gpt-4o")
   voiceProvider         String    @default("vapi")
@@ -737,6 +742,8 @@ enum AutomationJobType {
   SEND_WHATSAPP_MESSAGE
   START_VAPI_CALL
   PROCESS_VAPI_RESULT
+  START_AI_CALL
+  PROCESS_AI_CALL_RESULT
   ATTEMPT_BOOKING
   SYNC_TEMPLATE_STATUS
   RECONCILE_WHATSAPP_MESSAGE
@@ -772,6 +779,7 @@ model ProviderEvent {
 enum ProviderEventSource {
   WHATSAPP
   VAPI
+  BOLNA
 }
 
 enum ProviderProcessStatus {
@@ -859,6 +867,7 @@ model CallLog {
 
 enum CallProvider {
   VAPI
+  BOLNA
   LEGACY
 }
 
@@ -906,6 +915,7 @@ model Booking {
 enum BookingSource {
   WHATSAPP
   VAPI
+  BOLNA
   MANUAL
 }
 

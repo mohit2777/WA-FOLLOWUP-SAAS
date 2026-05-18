@@ -96,7 +96,7 @@ export async function bookLeadUsingCalendar(input: {
   preferredTime?: string;
   notes?: string;
   title?: string;
-  source: "WHATSAPP" | "VAPI" | "MANUAL";
+  source: "WHATSAPP" | "VAPI" | "BOLNA" | "MANUAL";
 }) {
   const timer = logger.startTimer("bookLeadUsingCalendar", {
     workspaceId: input.workspaceId,

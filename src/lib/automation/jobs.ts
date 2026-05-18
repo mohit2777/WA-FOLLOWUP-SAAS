@@ -788,7 +788,7 @@ export async function touchLeadAutomationState(input: {
 
 export async function recordProviderEvent(input: {
   workspaceId?: string | null;
-  provider: "WHATSAPP" | "VAPI";
+  provider: "WHATSAPP" | "VAPI" | "BOLNA";
   externalEventId: string;
   eventType: string;
   payload: Prisma.InputJsonValue;
@@ -873,9 +873,11 @@ function buildDeadLetterSummary(jobType: string, errorMessage: string): string {
     case "PROCESS_INBOUND_MESSAGE":
       return `Queued WhatsApp AI processing failed after all retry attempts and needs operator attention. Error: ${truncatedError}`;
     case "START_VAPI_CALL":
+    case "START_AI_CALL":
       return `Scheduled AI voice call failed after all retry attempts. The call was not completed. Error: ${truncatedError}`;
     case "PROCESS_VAPI_RESULT":
-      return `Processing of Vapi call result failed after all retry attempts. Call data may be incomplete. Error: ${truncatedError}`;
+    case "PROCESS_AI_CALL_RESULT":
+      return `Processing of AI call result failed after all retry attempts. Call data may be incomplete. Error: ${truncatedError}`;
     case "ATTEMPT_BOOKING":
       return `Automated booking attempt failed after all retries. Manual booking may be needed. Error: ${truncatedError}`;
     case "ADVANCE_SEQUENCE":
@@ -894,8 +896,10 @@ function buildDeadLetterSource(jobType: string): string {
     case "PROCESS_INBOUND_MESSAGE":
       return "WHATSAPP_AI_QUEUE";
     case "START_VAPI_CALL":
+    case "START_AI_CALL":
     case "PROCESS_VAPI_RESULT":
-      return "VAPI_QUEUE";
+    case "PROCESS_AI_CALL_RESULT":
+      return "AI_CALL_QUEUE";
     case "ATTEMPT_BOOKING":
       return "BOOKING_QUEUE";
     case "ADVANCE_SEQUENCE":

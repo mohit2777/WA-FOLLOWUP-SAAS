@@ -11,6 +11,7 @@ import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { validateWhatsAppAgentRuntime } from "@/lib/ai/runtime-validation";
 import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
+import { normalizeAICallingProvider } from "@/lib/ai-calling";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
@@ -183,10 +184,14 @@ export async function GET() {
         vapiConfig: {
           select: {
             id: true,
+            callingProvider: true,
             publicKey: true,
             phoneNumberId: true,
             assistantName: true,
             assistantId: true,
+            bolnaAgentId: true,
+            bolnaFromPhoneNumber: true,
+            bolnaVoiceId: true,
             modelProvider: true,
             modelName: true,
             voiceProvider: true,
@@ -201,6 +206,7 @@ export async function GET() {
             customKeywords: true,
             customKeyterms: true,
             apiKey: true,
+            bolnaApiKey: true,
             assistantLastSyncedAt: true,
             assistantSyncError: true,
             isActive: true,
@@ -296,8 +302,20 @@ export async function GET() {
         ? {
             ...vapiConfig,
             apiKey: undefined,
+            bolnaApiKey: undefined,
             managementMode: getWorkspaceVapiManagementMode(workspace.metadata),
             hasApiKey: Boolean(vapiConfig.apiKey),
+            hasBolnaApiKey: Boolean(vapiConfig.bolnaApiKey),
+          }
+        : null,
+      calling: vapiConfig
+        ? {
+            ...vapiConfig,
+            apiKey: undefined,
+            bolnaApiKey: undefined,
+            managementMode: getWorkspaceVapiManagementMode(workspace.metadata),
+            hasApiKey: Boolean(vapiConfig.apiKey),
+            hasBolnaApiKey: Boolean(vapiConfig.bolnaApiKey),
           }
         : null,
       ai: aiConfig
@@ -429,6 +447,7 @@ export async function PUT(req: NextRequest) {
       break;
     }
 
+    case "calling":
     case "vapi": {
       const workspace = await prisma.workspace.findUnique({
         where: { id: workspaceId },
@@ -445,11 +464,47 @@ export async function PUT(req: NextRequest) {
         where: { workspaceId },
       });
 
+      const callingProvider = normalizeAICallingProvider(body.callingProvider);
       const apiKey = trimOrNull(body.apiKey) || existing?.apiKey || null;
+      const bolnaApiKey =
+        trimOrNull(body.bolnaApiKey) || existing?.bolnaApiKey || null;
+      const isActive = body.isActive ?? true;
 
-      if (!apiKey) {
+      if (callingProvider === "VAPI" && isActive && !apiKey) {
         return NextResponse.json(
-          { error: "Vapi API key is required for the initial save." },
+          { error: "Vapi API key is required before enabling Vapi calls." },
+          { status: 400 },
+        );
+      }
+
+      if (callingProvider === "BOLNA" && isActive && !bolnaApiKey) {
+        return NextResponse.json(
+          { error: "Bolna API key is required before enabling Bolna calls." },
+          { status: 400 },
+        );
+      }
+
+      if (
+        callingProvider === "BOLNA" &&
+        isActive &&
+        (!trimOrNull(body.bolnaAgentId) && !existing?.bolnaAgentId)
+      ) {
+        return NextResponse.json(
+          { error: "Bolna Agent ID is required before enabling Bolna calls." },
+          { status: 400 },
+        );
+      }
+
+      if (
+        callingProvider === "BOLNA" &&
+        isActive &&
+        (!trimOrNull(body.bolnaFromPhoneNumber) && !existing?.bolnaFromPhoneNumber)
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Bolna outbound phone number is required before enabling Bolna calls.",
+          },
           { status: 400 },
         );
       }
@@ -460,8 +515,9 @@ export async function PUT(req: NextRequest) {
           : getWorkspaceVapiManagementMode(workspace.metadata);
 
       if (
+        callingProvider === "VAPI" &&
         managementMode === "managed_in_vapi" &&
-        (body.isActive ?? true) &&
+        isActive &&
         !trimOrNull(body.assistantId)
       ) {
         return NextResponse.json(
@@ -474,12 +530,20 @@ export async function PUT(req: NextRequest) {
       }
 
       const vapiData = {
+        callingProvider,
         apiKey,
         publicKey: trimOrNull(body.publicKey),
         phoneNumberId: trimOrNull(body.phoneNumberId),
         assistantName: trimOrNull(body.assistantName),
         assistantId:
           trimOrNull(body.assistantId) || existing?.assistantId || null,
+        bolnaApiKey,
+        bolnaAgentId: trimOrNull(body.bolnaAgentId) || existing?.bolnaAgentId || null,
+        bolnaFromPhoneNumber:
+          trimOrNull(body.bolnaFromPhoneNumber) ||
+          existing?.bolnaFromPhoneNumber ||
+          null,
+        bolnaVoiceId: trimOrNull(body.bolnaVoiceId),
         modelProvider: trimOrNull(body.modelProvider) || "openai",
         modelName: trimOrNull(body.modelName) || "gpt-4o",
         voiceProvider: trimOrNull(body.voiceProvider) || "vapi",
@@ -497,7 +561,7 @@ export async function PUT(req: NextRequest) {
         customKeyterms: Array.isArray(body.customKeyterms)
           ? body.customKeyterms
           : [],
-        isActive: body.isActive ?? true,
+        isActive,
       };
 
       const savedConfig = await prisma.vapiConfig.upsert({
@@ -519,6 +583,25 @@ export async function PUT(req: NextRequest) {
         data: { metadata },
       });
 
+      if (callingProvider === "BOLNA") {
+        await prisma.vapiConfig.update({
+          where: { workspaceId },
+          data: {
+            assistantSyncError: null,
+            assistantLastSyncedAt: null,
+          },
+        });
+
+        responsePayload = {
+          ...responsePayload,
+          provider: "BOLNA",
+          synced: false,
+          manualMode: true,
+          assistantId: savedConfig.bolnaAgentId,
+        };
+        break;
+      }
+
       if (managementMode === "managed_in_vapi") {
         await prisma.vapiConfig.update({
           where: { workspaceId },
@@ -538,10 +621,16 @@ export async function PUT(req: NextRequest) {
       }
 
       try {
+        if (!apiKey) {
+          throw new Error("Vapi API key is required before provisioning.");
+        }
         const provisioned = await provisionWorkspaceVapiAssistant({
           workspaceId,
           workspaceName: workspace.name,
-          config: savedConfig,
+          config: {
+            ...savedConfig,
+            apiKey,
+          },
           appBaseUrl: getAppBaseUrl(),
           serverSecret: process.env.VAPI_SERVER_SECRET,
         });

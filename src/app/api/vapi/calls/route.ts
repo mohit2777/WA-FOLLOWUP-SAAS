@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      provider: "VAPI",
+      provider: call.leadFlow.provider,
       callId: providerCallId,
       callLogId: call.leadFlow.callLogId,
       assistantId: call.leadFlow.assistantId,

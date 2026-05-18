@@ -1,10 +1,22 @@
 /**
- * Vapi Call Service — handles triggering AI voice calls via Vapi.
- * Extracted from pipeline.ts for module separation.
+ * AI Calling Service - starts outbound voice calls through the selected
+ * workspace provider. Vapi remains supported; Bolna.ai is handled through the
+ * same app-owned call log, memory, sequence, and webhook pipeline.
  */
 
-import { prisma } from "@/lib/db";
 import { buildUnifiedContext } from "@/lib/ai/context";
+import {
+  buildAICallingPromptToolContract,
+  createBolnaCall,
+  getAppBaseUrlFromEnv,
+  getAICallingProviderLabel,
+  normalizeAICallingProvider,
+  type AICallingProvider,
+} from "@/lib/ai-calling";
+import { touchLeadAutomationState } from "@/lib/automation/jobs";
+import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
+import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logging";
 import {
   buildOutboundAssistantOverrides,
   createVapiCall,
@@ -14,21 +26,18 @@ import {
   getWorkspaceAgentArchitecture,
   getWorkspaceVapiManagementMode,
 } from "@/lib/workspace-profile";
-import { touchLeadAutomationState } from "@/lib/automation/jobs";
-import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
-import { createLogger } from "@/lib/logging";
 
-const logger = createLogger({ component: "vapiCalls" });
+const logger = createLogger({ component: "aiCalls" });
 
 export type TriggerAICallResult = Record<string, unknown> & {
   id: string;
   leadFlow: {
-    provider: "VAPI";
+    provider: AICallingProvider;
     providerCallId: string;
     callLogId: string;
     status: string;
-    assistantId: string;
-    phoneNumberId: string;
+    assistantId: string | null;
+    phoneNumberId: string | null;
     workspaceId: string;
     leadId: string;
     conversationId: string | null;
@@ -37,34 +46,7 @@ export type TriggerAICallResult = Record<string, unknown> & {
 };
 
 export function getAppBaseUrl() {
-  return (
-    process.env.APP_URL ||
-    process.env.NEXTAUTH_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
-}
-
-function readVapiCallStringField(
-  call: unknown,
-  fields: string[]
-): string | null {
-  if (!call || typeof call !== "object") return null;
-  const record = call as Record<string, unknown>;
-  for (const field of fields) {
-    const value = record[field];
-    if (typeof value === "string" && value.trim()) {
-      return value.trim();
-    }
-  }
-  return null;
-}
-
-function readVapiProviderCallId(call: unknown) {
-  return readVapiCallStringField(call, ["id", "call_id", "callId"]);
-}
-
-function readVapiCallStatus(call: unknown) {
-  return readVapiCallStringField(call, ["status"]) || "initiated";
+  return getAppBaseUrlFromEnv();
 }
 
 export async function triggerAICall(data: {
@@ -79,7 +61,7 @@ export async function triggerAICall(data: {
     enrollmentId: data.enrollmentId || null,
   });
 
-  const [workspace, vapiConfig, lead] = await Promise.all([
+  const [workspace, callingConfig, lead] = await Promise.all([
     prisma.workspace.findUnique({
       where: { id: workspaceId },
       select: { id: true, name: true, metadata: true },
@@ -98,68 +80,18 @@ export async function triggerAICall(data: {
     timer.fail(error);
     throw error;
   }
+  if (!callingConfig?.isActive) {
+    const error = new Error("No active AI calling configuration found");
+    timer.fail(error);
+    throw error;
+  }
+
+  const provider = normalizeAICallingProvider(callingConfig.callingProvider);
   const architecture = getWorkspaceAgentArchitecture(workspace.metadata);
-  if (!vapiConfig?.isActive) {
-    const error = new Error("No active Vapi voice configuration found");
-    timer.fail(error);
-    throw error;
-  }
   if (!architecture.vapiVoice.enabled) {
-    const error = new Error(
-      "Vapi voice layer is disabled in the agent architecture."
-    );
+    const error = new Error("AI voice calling is disabled in the agent architecture.");
     timer.fail(error);
     throw error;
-  }
-
-  const vapiManagementMode = getWorkspaceVapiManagementMode(workspace.metadata);
-  if (!vapiConfig.phoneNumberId) {
-    const error = new Error("Vapi phone number is not configured");
-    timer.fail(error);
-    throw error;
-  }
-  logger.info("triggerAICall.configurationLoaded", {
-    workspaceId,
-    leadId,
-    enrollmentId: data.enrollmentId || null,
-    vapiManagementMode,
-    hasAssistantId: Boolean(vapiConfig.assistantId),
-    phoneNumberId: vapiConfig.phoneNumberId,
-  });
-
-  let assistantId = vapiConfig.assistantId || "";
-  if (!assistantId) {
-    if (vapiManagementMode === "managed_in_vapi") {
-      const error = new Error(
-        "Vapi manual mode is enabled, so a saved Assistant ID is required."
-      );
-      timer.fail(error);
-      throw error;
-    }
-
-    const provisioned = await provisionWorkspaceVapiAssistant({
-      workspaceId,
-      workspaceName: workspace.name,
-      config: vapiConfig,
-      appBaseUrl: getAppBaseUrl(),
-      serverSecret: process.env.VAPI_SERVER_SECRET,
-    });
-
-    assistantId = provisioned.assistantId;
-
-    await prisma.vapiConfig.update({
-      where: { workspaceId },
-      data: {
-        assistantId,
-        assistantLastSyncedAt: new Date(),
-        assistantSyncError: null,
-      },
-    });
-    logger.info("triggerAICall.assistantProvisioned", {
-      workspaceId,
-      leadId,
-      assistantId,
-    });
   }
 
   const unifiedCtx = await buildUnifiedContext(workspaceId, leadId, undefined, undefined, {
@@ -176,85 +108,261 @@ export async function triggerAICall(data: {
     lead,
     unifiedContext: unifiedCtx,
   });
-  logger.info("triggerAICall.assistantOverridesBuilt", {
+
+  logger.info("triggerAICall.configurationLoaded", {
     workspaceId,
     leadId,
+    provider,
+    enrollmentId: data.enrollmentId || null,
     hasKnowledgeContext: Boolean(unifiedCtx.knowledgeContext),
     hasCallContext: Boolean(unifiedCtx.callContext),
     hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
     chatHistoryCount: unifiedCtx.chatHistory.length,
   });
 
+  if (provider === "BOLNA") {
+    return triggerBolnaCall({
+      workspace,
+      config: callingConfig,
+      lead,
+      latestConversationId: latestConversation?.id || null,
+      assistantOverrides,
+      unifiedCtx,
+      enrollmentId: data.enrollmentId || null,
+      timer,
+    });
+  }
+
+  return triggerVapiCall({
+    workspace,
+    config: callingConfig,
+    lead,
+    latestConversationId: latestConversation?.id || null,
+    assistantOverrides,
+    unifiedCtx,
+    enrollmentId: data.enrollmentId || null,
+    timer,
+  });
+}
+
+async function triggerVapiCall(input: TriggerProviderInput) {
+  const { workspace, config, lead, assistantOverrides, unifiedCtx, timer } = input;
+  const apiKey = config.apiKey?.trim();
+  if (!apiKey) {
+    const error = new Error("Vapi API key is not configured for this workspace.");
+    timer.fail(error);
+    throw error;
+  }
+  if (!config.phoneNumberId) {
+    const error = new Error("Vapi phone number is not configured.");
+    timer.fail(error);
+    throw error;
+  }
+
+  const vapiManagementMode = getWorkspaceVapiManagementMode(workspace.metadata);
+  let assistantId = config.assistantId || "";
+  if (!assistantId) {
+    if (vapiManagementMode === "managed_in_vapi") {
+      const error = new Error(
+        "Vapi manual mode is enabled, so a saved Assistant ID is required."
+      );
+      timer.fail(error);
+      throw error;
+    }
+
+    const provisioned = await provisionWorkspaceVapiAssistant({
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      config: {
+        ...config,
+        apiKey,
+      } as any,
+      appBaseUrl: getAppBaseUrl(),
+      serverSecret: process.env.VAPI_SERVER_SECRET,
+    });
+
+    assistantId = provisioned.assistantId;
+
+    await prisma.vapiConfig.update({
+      where: { workspaceId: workspace.id },
+      data: {
+        assistantId,
+        assistantLastSyncedAt: new Date(),
+        assistantSyncError: null,
+      },
+    });
+    logger.info("triggerAICall.vapiAssistantProvisioned", {
+      workspaceId: workspace.id,
+      leadId: lead.id,
+      assistantId,
+    });
+  }
+
   const call = await createVapiCall({
-    apiKey: vapiConfig.apiKey,
-    phoneNumberId: vapiConfig.phoneNumberId,
+    apiKey,
+    phoneNumberId: config.phoneNumberId,
     customerNumber: lead.whatsappPhone,
     customerName: lead.name || lead.whatsappName || undefined,
     assistantId,
     assistantOverrides,
-    name: `${workspace.name} follow-up for ${lead.name || lead.whatsappName || lead.whatsappPhone}`,
+    name: `${workspace.name} follow-up for ${
+      lead.name || lead.whatsappName || lead.whatsappPhone
+    }`,
     metadata: {
-      workspaceId,
-      leadId,
-      conversationId: latestConversation?.id || "",
-      enrollmentId: data.enrollmentId || "",
+      workspaceId: workspace.id,
+      leadId: lead.id,
+      conversationId: input.latestConversationId || "",
+      enrollmentId: input.enrollmentId || "",
       provider: "VAPI",
     },
   });
-  const providerCallId = readVapiProviderCallId(call);
+  const providerCallId = readProviderCallId(call);
   if (!providerCallId) {
     const error = new Error("Vapi call response did not include a call id.");
     timer.fail(error, {
       assistantId,
-      phoneNumberId: vapiConfig.phoneNumberId,
+      phoneNumberId: config.phoneNumberId,
     });
     throw error;
   }
-  const callStatus = readVapiCallStatus(call);
+  const callStatus = readProviderCallStatus(call);
 
+  return persistStartedCall({
+    provider: "VAPI",
+    rawCall: call,
+    workspaceId: workspace.id,
+    leadId: lead.id,
+    conversationId: input.latestConversationId,
+    enrollmentId: input.enrollmentId,
+    providerCallId,
+    callStatus,
+    assistantId,
+    phoneNumberId: config.phoneNumberId,
+    sourceSummary: "AI follow-up call initiated through Vapi.",
+    metadata: {
+      assistantId,
+      phoneNumberId: config.phoneNumberId,
+      vapiStatus: callStatus,
+      assistantOverrides,
+      sequence: {
+        enrollmentId: input.enrollmentId,
+      },
+      context: buildCallContextMetadata(unifiedCtx),
+    },
+    timer,
+  });
+}
+
+async function triggerBolnaCall(input: TriggerProviderInput) {
+  const { workspace, config, lead, assistantOverrides, unifiedCtx, timer } = input;
+  const apiKey = config.bolnaApiKey?.trim();
+  const agentId = config.bolnaAgentId?.trim();
+  const fromPhoneNumber = config.bolnaFromPhoneNumber?.trim();
+
+  if (!apiKey) {
+    const error = new Error("Bolna API key is not configured for this workspace.");
+    timer.fail(error);
+    throw error;
+  }
+  if (!agentId) {
+    const error = new Error("Bolna Agent ID is not configured for this workspace.");
+    timer.fail(error);
+    throw error;
+  }
+  if (!fromPhoneNumber) {
+    const error = new Error("Bolna outbound phone number is not configured.");
+    timer.fail(error);
+    throw error;
+  }
+
+  const variableValues = asRecord(assistantOverrides.variableValues);
+  const call = await createBolnaCall({
+    apiKey,
+    agentId,
+    fromPhoneNumber,
+    recipientPhoneNumber: lead.whatsappPhone,
+    userData: {
+      ...variableValues,
+      workspaceId: workspace.id,
+      leadId: lead.id,
+      conversationId: input.latestConversationId || "",
+      enrollmentId: input.enrollmentId || "",
+      callProvider: "BOLNA",
+      provider: "BOLNA",
+      toolContract: buildAICallingPromptToolContract(getAppBaseUrl()),
+    },
+    agentData: {
+      ...(config.bolnaVoiceId ? { voice_id: config.bolnaVoiceId } : {}),
+    },
+  });
+  const providerCallId = readProviderCallId(call);
+  if (!providerCallId) {
+    const error = new Error("Bolna call response did not include an execution id.");
+    timer.fail(error, {
+      agentId,
+      fromPhoneNumber,
+    });
+    throw error;
+  }
+  const callStatus = readProviderCallStatus(call);
+
+  return persistStartedCall({
+    provider: "BOLNA",
+    rawCall: call,
+    workspaceId: workspace.id,
+    leadId: lead.id,
+    conversationId: input.latestConversationId,
+    enrollmentId: input.enrollmentId,
+    providerCallId,
+    callStatus,
+    assistantId: agentId,
+    phoneNumberId: fromPhoneNumber,
+    sourceSummary: "AI follow-up call initiated through Bolna.ai.",
+    metadata: {
+      agentId,
+      fromPhoneNumber,
+      bolnaStatus: callStatus,
+      userData: variableValues,
+      sequence: {
+        enrollmentId: input.enrollmentId,
+      },
+      context: buildCallContextMetadata(unifiedCtx),
+    },
+    timer,
+  });
+}
+
+async function persistStartedCall(input: PersistStartedCallInput) {
   const callLog = await prisma.callLog.create({
     data: {
-      leadId,
-      providerCallId,
-      provider: "VAPI",
+      leadId: input.leadId,
+      providerCallId: input.providerCallId,
+      provider: input.provider,
       status: "INITIATED",
-      metadata: {
-        assistantId,
-        phoneNumberId: vapiConfig.phoneNumberId,
-        vapiStatus: callStatus,
-        assistantOverrides,
-        sequence: {
-          enrollmentId: data.enrollmentId || null,
-        },
-        context: {
-          leadProfile: unifiedCtx.leadProfile,
-          callContext: unifiedCtx.callContext,
-          interactionMemoryContext: unifiedCtx.interactionMemoryContext,
-          knowledgeContext: unifiedCtx.knowledgeContext,
-        },
-      },
+      metadata: input.metadata as any,
     },
   });
 
   await recordLeadTimelineEvent({
-    workspaceId,
-    leadId,
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
     type: "CALL_INITIATED",
-    source: "VAPI",
-    summary: "AI follow-up call initiated through Vapi.",
+    source: input.provider,
+    summary: input.sourceSummary,
     callLogId: callLog.id,
     occurredAt: callLog.createdAt,
     details: {
-      providerCallId,
-      enrollmentId: data.enrollmentId || null,
-      assistantId,
-      phoneNumberId: vapiConfig.phoneNumberId,
-      vapiStatus: callStatus,
+      providerCallId: input.providerCallId,
+      enrollmentId: input.enrollmentId,
+      assistantId: input.assistantId,
+      phoneNumberId: input.phoneNumberId,
+      providerStatus: input.callStatus,
+      provider: input.provider,
     },
   });
   await touchLeadAutomationState({
-    workspaceId,
-    leadId,
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
     status: "WAITING_FOR_CALL_RESULT",
     patch: {
       lastOutboundAt: new Date(),
@@ -263,32 +371,127 @@ export async function triggerAICall(data: {
   });
 
   await refreshLeadMemory({
-    workspaceId,
-    leadId,
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
     mode: "light",
   });
 
-  timer.success({
-    callId: providerCallId,
+  input.timer.success({
+    callId: input.providerCallId,
     callLogId: callLog.id,
-    assistantId,
+    provider: input.provider,
+    assistantId: input.assistantId,
   });
-  const rawCall = call && typeof call === "object" ? call as Record<string, unknown> : {};
+  const rawCall =
+    input.rawCall && typeof input.rawCall === "object"
+      ? (input.rawCall as Record<string, unknown>)
+      : {};
 
   return {
     ...rawCall,
-    id: providerCallId,
+    id: input.providerCallId,
     leadFlow: {
-      provider: "VAPI",
-      providerCallId,
+      provider: input.provider,
+      providerCallId: input.providerCallId,
       callLogId: callLog.id,
-      status: callStatus,
-      assistantId,
-      phoneNumberId: vapiConfig.phoneNumberId,
-      workspaceId,
-      leadId,
-      conversationId: latestConversation?.id || null,
-      enrollmentId: data.enrollmentId || null,
+      status: input.callStatus,
+      assistantId: input.assistantId,
+      phoneNumberId: input.phoneNumberId,
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      enrollmentId: input.enrollmentId,
     },
   };
+}
+
+type TriggerProviderInput = {
+  workspace: {
+    id: string;
+    name: string;
+    metadata: unknown;
+  };
+  config: {
+    apiKey?: string | null;
+    phoneNumberId?: string | null;
+    assistantId?: string | null;
+    bolnaApiKey?: string | null;
+    bolnaAgentId?: string | null;
+    bolnaFromPhoneNumber?: string | null;
+    bolnaVoiceId?: string | null;
+    [key: string]: unknown;
+  };
+  lead: {
+    id: string;
+    name?: string | null;
+    whatsappName?: string | null;
+    company?: string | null;
+    whatsappPhone: string;
+    score: number;
+    tags: string[];
+    status: string;
+    email?: string | null;
+  };
+  latestConversationId: string | null;
+  assistantOverrides: Record<string, unknown>;
+  unifiedCtx: Awaited<ReturnType<typeof buildUnifiedContext>>;
+  enrollmentId: string | null;
+  timer: ReturnType<typeof logger.startTimer>;
+};
+
+type PersistStartedCallInput = {
+  provider: AICallingProvider;
+  rawCall: unknown;
+  workspaceId: string;
+  leadId: string;
+  conversationId: string | null;
+  enrollmentId: string | null;
+  providerCallId: string;
+  callStatus: string;
+  assistantId: string | null;
+  phoneNumberId: string | null;
+  sourceSummary: string;
+  metadata: Record<string, unknown>;
+  timer: ReturnType<typeof logger.startTimer>;
+};
+
+function readCallStringField(call: unknown, fields: string[]): string | null {
+  if (!call || typeof call !== "object") return null;
+  const record = call as Record<string, unknown>;
+  for (const field of fields) {
+    const value = record[field];
+    if (typeof value === "string" && value.trim()) {
+      return value.trim();
+    }
+  }
+  return null;
+}
+
+function readProviderCallId(call: unknown) {
+  return readCallStringField(call, [
+    "id",
+    "call_id",
+    "callId",
+    "execution_id",
+    "executionId",
+  ]);
+}
+
+function readProviderCallStatus(call: unknown) {
+  return readCallStringField(call, ["status", "call_status", "callStatus"]) || "initiated";
+}
+
+function buildCallContextMetadata(unifiedCtx: Awaited<ReturnType<typeof buildUnifiedContext>>) {
+  return {
+    leadProfile: unifiedCtx.leadProfile,
+    callContext: unifiedCtx.callContext,
+    interactionMemoryContext: unifiedCtx.interactionMemoryContext,
+    knowledgeContext: unifiedCtx.knowledgeContext,
+  };
+}
+
+function asRecord(value: unknown) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
