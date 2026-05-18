@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
+import LeadProfileSummary from "@/components/real-estate/lead-profile-summary";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -243,6 +244,10 @@ export default function LeadDetailPage() {
     );
   }
 
+  const extractedMetadataEntries = lead.metadata
+    ? Object.entries(lead.metadata).filter(([key]) => key !== "realEstateProfile")
+    : [];
+
   return (
     <div className="space-y-6">
       <div className="flex items-start gap-4">
@@ -357,6 +362,8 @@ export default function LeadDetailPage() {
           {error}
         </div>
       ) : null}
+
+      <LeadProfileSummary metadata={lead.metadata} score={lead.score} />
 
       <div className="grid gap-3 md:grid-cols-4">
         <StatCard
@@ -717,11 +724,11 @@ export default function LeadDetailPage() {
             </div>
           </div>
 
-          {lead.metadata && Object.keys(lead.metadata).length > 0 ? (
+          {extractedMetadataEntries.length > 0 ? (
             <div className="rounded-2xl border bg-card p-5">
-              <h2 className="font-semibold">Extracted Details</h2>
+              <h2 className="font-semibold">Other Extracted Details</h2>
               <div className="mt-4 space-y-2 text-sm">
-                {Object.entries(lead.metadata).map(([key, value]) => (
+                {extractedMetadataEntries.map(([key, value]) => (
                   <div
                     key={key}
                     className="flex items-start justify-between gap-4"

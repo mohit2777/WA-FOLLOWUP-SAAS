@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search, Filter, Phone, Mail, Building2 } from "lucide-react";
 import { readJsonResponse } from "@/lib/http";
+import LeadProfileSummary from "@/components/real-estate/lead-profile-summary";
 
 interface Lead {
   id: string;
@@ -14,6 +15,7 @@ interface Lead {
   company: string | null;
   status: string;
   score: number;
+  metadata: Record<string, unknown> | null;
   createdAt: string;
   profilePictureUrl: string | null;
   _count: { conversations: number; bookings: number };
@@ -166,6 +168,9 @@ export default function LeadsPage() {
                     Contact
                   </th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase">
+                    Requirement
+                  </th>
+                  <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase">
                     Score
                   </th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase">
@@ -222,6 +227,13 @@ export default function LeadsPage() {
                           )}
                         </div>
                       </Link>
+                    </td>
+                    <td className="px-4 py-3">
+                      <LeadProfileSummary
+                        metadata={lead.metadata}
+                        score={lead.score}
+                        compact
+                      />
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1 text-xs text-muted-foreground">

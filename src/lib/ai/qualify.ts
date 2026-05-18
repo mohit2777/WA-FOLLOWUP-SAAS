@@ -1,4 +1,5 @@
 import { chatCompletion, ChatMessage, LLMProvider } from "@/lib/ai/llm";
+import type { RealEstateLeadProfile } from "@/lib/real-estate/types";
 
 export interface QualificationResult {
   score: number; // 0-100
@@ -17,6 +18,7 @@ export interface QualificationResult {
   suggestedResponse: string;
   assetId?: string | null;
   assetCaption?: string | null;
+  realEstateProfilePatch?: Partial<RealEstateLeadProfile>;
 }
 
 type QualificationPromptOptions = {

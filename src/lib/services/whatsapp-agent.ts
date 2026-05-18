@@ -60,6 +60,7 @@ import { redactSensitiveText } from "@/lib/redaction";
 import { buildAgentDecision, type AgentDecision } from "@/lib/ai/agent-decision";
 import { attributeFailure } from "@/lib/ai/trace-attribution";
 import { composeAgentPrompt } from "@/lib/ai/compose-agent-prompt";
+import { buildRealEstateLeadUpdate } from "@/lib/real-estate/lead-update";
 import { enrollInDefaultSequence } from "./sequences";
 import { bookLeadUsingCalendar, formatBookingReply, inferPreferredTimeWindow, extractPreferredDate, extractPreferredTime } from "./booking";
 import { syncLeadToCrm } from "./crm-sync";
@@ -652,9 +653,22 @@ export async function handleIncomingMessage(data: {
     }
 
     traceStage = "lead_update";
+    const existingLeadForUpdate = await prisma.lead.findUnique({
+      where: { id: leadId },
+      select: { metadata: true },
+    });
+    const realEstateLeadUpdate = buildRealEstateLeadUpdate({
+      existingMetadata: existingLeadForUpdate?.metadata,
+      qualification,
+      latestMessage: messageContent,
+      nowIso: new Date().toISOString(),
+      hasFutureBooking: Boolean(bookingResult?.success),
+      lastCallOutcome: unifiedCtx.temporalContext.lastCallOutcome || null,
+      automationStatus: handoffResult?.success ? "HANDOFF_REQUIRED" : null,
+    });
     const updateData: Record<string, any> = {
-      score: qualification.score,
-      metadata: qualification.extractedInfo,
+      score: realEstateLeadUpdate.score,
+      metadata: realEstateLeadUpdate.metadata,
     };
 
     if (qualification.extractedInfo.name) {
@@ -691,6 +705,9 @@ export async function handleIncomingMessage(data: {
       leadId,
       updatedStatus: updateData.status || null,
       updatedFields: Object.keys(updateData),
+      realEstateApplied: realEstateLeadUpdate.realEstateApplied,
+      realEstateScoreBand: realEstateLeadUpdate.realEstateScoreBand,
+      realEstateNextAction: realEstateLeadUpdate.realEstateNextAction?.action || null,
       executedToolNames: agentRun.executedTools.map((tool) => tool.name),
     });
 
@@ -703,9 +720,17 @@ export async function handleIncomingMessage(data: {
         summary: `Lead status updated to ${String(updateData.status).toLowerCase()} after inbound WhatsApp processing.`,
         conversationId,
         details: {
-          score: qualification.score,
+          score: realEstateLeadUpdate.score,
           nextAction: qualification.nextAction,
           extractedInfo: qualification.extractedInfo,
+          realEstate: realEstateLeadUpdate.realEstateApplied
+            ? {
+                profile: realEstateLeadUpdate.realEstateProfile,
+                band: realEstateLeadUpdate.realEstateScoreBand,
+                reasons: realEstateLeadUpdate.realEstateScoreReasons,
+                nextAction: realEstateLeadUpdate.realEstateNextAction,
+              }
+            : null,
           executedToolNames: agentRun.executedTools.map((tool) => tool.name),
         },
       });

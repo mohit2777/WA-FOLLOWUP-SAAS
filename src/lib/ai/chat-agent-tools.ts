@@ -22,6 +22,7 @@ import {
   refreshLeadMemory,
 } from "@/lib/automation/memory";
 import { createLogger } from "@/lib/logging";
+import { normalizeRealEstateProfile } from "@/lib/real-estate/profile";
 import type { WorkspaceAgentArchitecture } from "@/lib/workspace-profile";
 
 const logger = createLogger({ component: "whatsAppChatAgentTools" });
@@ -132,9 +133,9 @@ export function buildWhatsAppChatAgentToolGuidance(
     blocks.push(
       "",
       "TOOL: finalizeConversationTurn (REQUIRED)",
-      "USE WHEN: After replyToLead, once per inbound message. Saves score, status, reasoning, extractedInfo, and nextAction.",
+      "USE WHEN: After replyToLead, once per inbound message. Saves score, status, reasoning, extractedInfo, realEstateProfilePatch, and nextAction.",
       "DO NOT USE WHEN: Before replyToLead has been called. Never call this first.",
-      "RESPONSE ACTION: Do not repeat the reply text here. Put structured evaluation fields only."
+      "RESPONSE ACTION: Do not repeat the reply text here. Put structured evaluation fields only. For real-estate leads, include only newly captured or corrected fields in realEstateProfilePatch."
     );
   }
 
@@ -954,6 +955,75 @@ export function createWhatsAppChatAgentTools(input: {
           },
           additionalProperties: false,
         },
+        realEstateProfilePatch: {
+          type: "object",
+          description:
+            "Optional real-estate qualification fields captured or corrected in this turn. Include only fields supported by the schema.",
+          properties: {
+            leadType: {
+              type: "string",
+              enum: [
+                "BUYER",
+                "INVESTOR",
+                "TENANT",
+                "SELLER",
+                "LANDLORD",
+                "UNKNOWN",
+              ],
+            },
+            purpose: {
+              type: "string",
+              enum: [
+                "SELF_USE",
+                "INVESTMENT",
+                "RENTAL",
+                "SELL",
+                "LEASE",
+                "PROPERTY_MANAGEMENT",
+                "UNKNOWN",
+              ],
+            },
+            propertyType: { type: "string" },
+            configuration: { type: "string" },
+            budgetMin: { type: "number" },
+            budgetMax: { type: "number" },
+            budgetCurrency: { type: "string" },
+            preferredLocations: {
+              type: "array",
+              items: { type: "string" },
+            },
+            projectInterest: {
+              type: "array",
+              items: { type: "string" },
+            },
+            timeline: {
+              type: "string",
+              enum: [
+                "IMMEDIATE",
+                "THIS_MONTH",
+                "ONE_TO_THREE_MONTHS",
+                "THREE_TO_SIX_MONTHS",
+                "SIX_PLUS_MONTHS",
+                "BROWSING",
+                "UNKNOWN",
+              ],
+            },
+            financing: { type: "string" },
+            decisionMaker: { type: "string" },
+            siteVisitInterest: {
+              type: "string",
+              enum: ["YES", "NO", "MAYBE", "UNKNOWN"],
+            },
+            preferredCallbackTime: { type: "string" },
+            preferredLanguage: { type: "string" },
+            objections: {
+              type: "array",
+              items: { type: "string" },
+            },
+            sourceCampaign: { type: "string" },
+          },
+          additionalProperties: false,
+        },
         nextAction: {
           type: "string",
           enum: ["BOOK_CALL", "FOLLOW_UP", "DISQUALIFY", "ASK_MORE"],
@@ -1028,6 +1098,9 @@ function normalizeFinalPayload(
   const status = normalizeStatus(args.status);
   const nextAction = normalizeNextAction(args.nextAction);
   const extractedInfo = normalizeExtractedInfo(args.extractedInfo);
+  const realEstateProfilePatch = normalizeRealEstateProfile(
+    args.realEstateProfilePatch
+  );
   const assetId = stagedImage?.assetId || stagedReply.assetId;
   const assetCaption = stagedImage?.caption || stagedReply.assetCaption;
 
@@ -1040,6 +1113,9 @@ function normalizeFinalPayload(
     suggestedResponse: stagedReply.message,
     assetId,
     assetCaption,
+    ...(Object.keys(realEstateProfilePatch).length > 0
+      ? { realEstateProfilePatch }
+      : {}),
   };
 }
 
