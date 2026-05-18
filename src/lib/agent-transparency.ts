@@ -5,10 +5,8 @@ import {
 } from "@/lib/ai/prompting";
 import {
   buildUnifiedContext,
-  formatContextForPrompt,
   type UnifiedContext,
 } from "@/lib/ai/context";
-import { DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
 import { DEFAULT_QUALIFICATION_SYSTEM_PROMPT } from "@/lib/ai/qualify";
 import { prisma } from "@/lib/db";
 import { renderPromptTemplate } from "@/lib/prompt-template";
@@ -27,7 +25,6 @@ import {
 
 export const TRANSPARENCY_AGENT_IDS = [
   "whatsapp-qualification",
-  "whatsapp-follow-up",
   "vapi-voice",
 ] as const;
 
@@ -130,27 +127,19 @@ export function listTransparencyAgents() {
   return [
     {
       id: "whatsapp-qualification" as const,
-      name: "WhatsApp Qualification Agent",
-      shortLabel: "Inbound Qualifier",
+      name: "WhatsApp Agent",
+      shortLabel: "Chat Management",
       channel: "WHATSAPP" as const,
       summary:
-        "Handles inbound WhatsApp messages, qualifies the lead, and decides whether to reply, book, hand off, or continue nurturing.",
-    },
-    {
-      id: "whatsapp-follow-up" as const,
-      name: "WhatsApp Follow-up Writer",
-      shortLabel: "Follow-up Writer",
-      channel: "WHATSAPP" as const,
-      summary:
-        "Generates outbound follow-up messages for sequence steps using shared memory, timing, RAG, and business asset context.",
+        "Manages WhatsApp conversations and app-orchestrated follow-ups, using shared memory to reply, book, hand off, or continue nurturing.",
     },
     {
       id: "vapi-voice" as const,
-      name: "Vapi Voice Agent",
+      name: "Voice Agent",
       shortLabel: "Voice Agent",
       channel: "VAPI" as const,
       summary:
-        "Runs live AI calls in Vapi with model-callable tools for knowledge lookup, booking, handoff, and lead-status updates.",
+        "Runs live AI calls through the configured voice provider with callable tools for knowledge lookup, booking, handoff, and lead-status updates.",
     },
   ];
 }
@@ -173,8 +162,6 @@ export async function buildAgentTransparencyPayload(input: {
   switch (input.agentId) {
     case "whatsapp-qualification":
       return buildQualificationPayload(snapshot, meta);
-    case "whatsapp-follow-up":
-      return buildFollowUpPayload(snapshot, meta);
     case "vapi-voice":
       return buildVoicePayload(snapshot, meta);
     default:
@@ -309,69 +296,11 @@ function buildQualificationPayload(
     tools: buildQualificationTools(snapshot.architecture),
     connectedKnowledge: mapKnowledge(snapshot),
     notes: [
+      "This is the single WhatsApp AI agent surface. Sequence follow-ups remain app-side orchestration that uses shared memory and prompt policy under this WhatsApp channel.",
       "This agent now uses real model-callable tools through the shared tool-agent runner.",
       "The allowKnowledgeBaseLookup toggle still works alongside the shared orchestration.useKnowledgeBase flag, which remains the hard gate for knowledge usage.",
       "The model must stage the outbound reply through replyToLead before finalizeConversationTurn can complete successfully.",
       "Server code still performs the actual persistence, WhatsApp send, CRM sync, and automation-state updates after tool finalization.",
-    ],
-  };
-}
-
-function buildFollowUpPayload(
-  snapshot: WorkspaceSnapshot,
-  meta: TransparencyAgentMeta
-): AgentTransparencyPayload {
-  const basePrompt = snapshot.aiConfig?.followUpPrompt || DEFAULT_FOLLOW_UP_PROMPT;
-  const systemLayers = mapPromptLayers(
-    buildChannelSystemPromptLayers({
-      channel: "WHATSAPP_FOLLOW_UP",
-      basePrompt,
-      workspaceName: snapshot.workspace.name,
-      businessProfile: snapshot.businessProfile,
-      agentArchitecture: snapshot.architecture,
-    })
-  );
-  const renderedSystemPrompt = composeChannelSystemPrompt({
-    channel: "WHATSAPP_FOLLOW_UP",
-    basePrompt,
-    workspaceName: snapshot.workspace.name,
-    businessProfile: snapshot.businessProfile,
-    agentArchitecture: snapshot.architecture,
-  });
-
-  return {
-    workspace: {
-      id: snapshot.workspace.id,
-      name: snapshot.workspace.name,
-    },
-    agent: {
-      id: meta.id,
-      name: meta.name,
-      shortLabel: meta.shortLabel,
-      channel: meta.channel,
-      executionMode: "server_orchestrated_structured_output",
-      summary: meta.summary,
-      promptSurface:
-        "System prompt plus a user-side runtime context block. Long histories may be summarized before follow-up generation.",
-      outputMode:
-        "Structured JSON with message, tone, reasoning, and optional assetId.",
-    },
-    lead: mapLead(snapshot.lead),
-    model: {
-      provider: snapshot.aiConfig?.provider || null,
-      model: snapshot.aiConfig?.model || null,
-    },
-    systemPrompt: {
-      rendered: renderedSystemPrompt,
-      layers: systemLayers,
-    },
-    runtimeBlocks: buildFollowUpRuntimeBlocks(snapshot),
-    tools: buildFollowUpTools(snapshot.architecture),
-    connectedKnowledge: mapKnowledge(snapshot),
-    notes: [
-      "This agent also has no model-callable tools today. It writes a draft response and the orchestrator decides how to send it.",
-      "If chat history exceeds 20 messages, the follow-up flow first summarizes the conversation before building the final prompt.",
-      "Template variables, image sends, and WhatsApp-window compliance are enforced by server code around the LLM, not by the LLM itself.",
     ],
   };
 }
@@ -485,53 +414,6 @@ function buildQualificationRuntimeBlocks(snapshot: WorkspaceSnapshot) {
   return runtimeBlocks;
 }
 
-function buildFollowUpRuntimeBlocks(snapshot: WorkspaceSnapshot) {
-  const runtimeBlocks: AgentTransparencyPayload["runtimeBlocks"] = [];
-  const context = snapshot.unifiedContext;
-
-  if (!context) {
-    runtimeBlocks.push({
-      id: "lead-selection-needed",
-      title: "Lead-Specific Runtime Context",
-      kind: "runtime_context",
-      contrastTone: "slate",
-      content:
-        "Select a lead to inspect the full context block and conversation window the follow-up writer would receive.",
-    });
-    return runtimeBlocks;
-  }
-
-  runtimeBlocks.push({
-    id: "unified-context",
-    title: "Unified Context User Block",
-    kind: "runtime_context",
-    contrastTone: "cyan",
-    content: formatContextForPrompt(context),
-    note:
-      "This becomes the user-side context block before the follow-up model writes the outbound message.",
-  });
-
-  runtimeBlocks.push({
-    id: "conversation-window",
-    title: "Conversation Window Logic",
-    kind: "conversation_history",
-    contrastTone: "amber",
-    content: buildFollowUpConversationWindow(context),
-    note:
-      "If chatHistory exceeds 20 messages, summarizeConversation() runs first. Otherwise raw history is appended.",
-  });
-
-  runtimeBlocks.push({
-    id: "sequence-context",
-    title: "Sequence Step Context",
-    kind: "runtime_context",
-    contrastTone: "violet",
-    content:
-      "At runtime, the sequence engine may append: step number, total send steps, and days since last contact. Those values are only known during live sequence execution.",
-  });
-
-  return runtimeBlocks;
-}
 
 async function buildVoiceRuntimeBlocks(
   snapshot: WorkspaceSnapshot,
@@ -767,83 +649,6 @@ function buildQualificationTools(
   ];
 }
 
-function buildFollowUpTools(
-  architecture: WorkspaceAgentArchitecture
-): AgentTransparencyPayload["tools"] {
-  return [
-    {
-      id: "followup-unified-context",
-      name: "Unified Context Injection",
-      kind: "context_injection",
-      availability: "enabled",
-      modelCallable: false,
-      description:
-        "Lead memory, timing, call outcomes, business assets, and optionally RAG are assembled and attached before generation.",
-      trigger: "buildUnifiedContext -> formatContextForPrompt",
-      guardrail:
-        "Hard-gated by shared orchestration flags, not by follow-up-specific prompt text alone.",
-    },
-    {
-      id: "followup-conversation-summary",
-      name: "Conversation Summarizer",
-      kind: "server_action",
-      availability: "conditional",
-      modelCallable: false,
-      description:
-        "For long histories, the system first asks another LLM call to summarize the conversation before the final follow-up prompt is built.",
-      trigger: "chatHistory.length > 20",
-    },
-    {
-      id: "followup-ai-free-text",
-      name: "AI Free-Text Generation",
-      kind: "server_action",
-      availability: architecture.whatsappFollowUp.allowAiGeneratedFreeText
-        ? "enabled"
-        : "disabled",
-      modelCallable: false,
-      description:
-        "Controls whether the follow-up writer is allowed to generate a fresh WhatsApp message instead of falling back to static node text.",
-      trigger: "sequence send-message execution",
-    },
-    {
-      id: "followup-template-variables",
-      name: "Approved Template Variable Generation",
-      kind: "server_action",
-      availability: architecture.whatsappFollowUp.allowTemplateVariableGeneration
-        ? "enabled"
-        : "disabled",
-      modelCallable: false,
-      description:
-        "Lets server code fill approved WhatsApp template variables using lead context before sending.",
-      trigger: "approved template path in sequence execution",
-    },
-    {
-      id: "followup-asset-selection",
-      name: "Business Asset Selection",
-      kind: "server_action",
-      availability: architecture.whatsappFollowUp.allowAssetSelection
-        ? "enabled"
-        : "disabled",
-      modelCallable: false,
-      description:
-        "The model may return an assetId in JSON and the orchestrator decides whether to send one image with the follow-up.",
-      trigger: "followUp.assetId -> sendBusinessAssetMessage",
-    },
-    {
-      id: "followup-template-window-guard",
-      name: "24-Hour Window Compliance",
-      kind: "provider_executor",
-      availability: architecture.orchestration.requireApprovedTemplateOutside24h
-        ? "enabled"
-        : "informational",
-      modelCallable: false,
-      description:
-        "The orchestrator blocks unsupported free-text sends outside the WhatsApp 24-hour window and requires approved templates.",
-      trigger: "pre-send compliance guard",
-    },
-  ];
-}
-
 function buildVoiceTools(
   architecture: WorkspaceAgentArchitecture
 ): AgentTransparencyPayload["tools"] {
@@ -944,25 +749,6 @@ function buildQualificationKnowledgeContext(context: UnifiedContext) {
   }
 
   return enrichedKnowledge || "No additional knowledge context is attached for this lead.";
-}
-
-function buildFollowUpConversationWindow(context: UnifiedContext) {
-  const previewMessages = context.chatHistory
-    .slice(-12)
-    .map(
-      (message) => `${message.role.toUpperCase()}: ${truncate(message.content, 220)}`
-    );
-
-  return [
-    `Current chatHistory count: ${context.chatHistory.length}`,
-    context.chatHistory.length > 20
-      ? "Mode right now: conversation summary path would run before the final follow-up prompt."
-      : "Mode right now: raw conversation history would be appended directly.",
-    "",
-    previewMessages.length > 0
-      ? previewMessages.join("\n")
-      : "No conversation history is available for this lead.",
-  ].join("\n");
 }
 
 function formatConversationHistory(context: UnifiedContext) {

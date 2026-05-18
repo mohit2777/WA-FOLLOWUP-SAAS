@@ -14,10 +14,11 @@ export default function AgentsIndexPage() {
             Agent Transparency
           </p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
-            Understand every prompt layer, tool path, and knowledge connection.
+            Understand the two live AI agent surfaces.
           </h1>
           <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600 sm:text-base">
-            Each agent gets its own page with a node-based execution map, the
+            The app exposes one WhatsApp chat-management agent and one voice
+            agent. Each page shows the
             exact layered prompt, runtime inputs, connected knowledge bases, and
             the real distinction between policy guidance, server actions, and
             true model-callable tools.
@@ -43,7 +44,7 @@ export default function AgentsIndexPage() {
         </div>
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-3">
+      <section className="grid gap-5 lg:grid-cols-2">
         {agents.map((agent) => {
           const ChannelIcon =
             agent.channel === "VAPI" ? PhoneCall : MessageSquare;

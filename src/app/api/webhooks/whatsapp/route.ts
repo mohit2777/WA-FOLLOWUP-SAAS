@@ -233,7 +233,11 @@ function verifyWebhookForPhoneId(input: {
 }
 
 export async function GET(req: NextRequest) {
-  await ensureWhatsAppTokenRenewalSchema();
+  const requestId = createCorrelationId("wa_verify");
+  const logger = createLogger({
+    component: "whatsappWebhook",
+    requestId,
+  });
 
   const searchParams = req.nextUrl.searchParams;
   const mode = searchParams.get("hub.mode");
@@ -246,11 +250,24 @@ export async function GET(req: NextRequest) {
       return new NextResponse(challenge, { status: 200 });
     }
 
-    const config = await prisma.whatsAppConfig.findFirst({
-      where: { verifyToken: token },
-    });
+    let config: { id: string; workspaceId: string } | null = null;
+    try {
+      config = await prisma.whatsAppConfig.findFirst({
+        where: { verifyToken: token },
+        select: { id: true, workspaceId: true },
+      });
+    } catch (error) {
+      logger.error("webhooks.whatsapp.verifyTokenLookupFailed", error);
+      return new NextResponse("Webhook verification unavailable", {
+        status: 503,
+      });
+    }
 
     if (config) {
+      logger.info("webhooks.whatsapp.verifyTokenAccepted", {
+        workspaceId: config.workspaceId,
+        configId: config.id,
+      });
       return new NextResponse(challenge, { status: 200 });
     }
   }
