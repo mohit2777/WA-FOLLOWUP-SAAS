@@ -7,3 +7,11 @@ storage
 supabase/.temp
 *.log
 tmp_*
+.gitnexus
+.claude
+.vscode
+AGENTS.md
+CLAUDE.md
+tsconfig.tsbuildinfo
+versions_and_updates
+data/demo
