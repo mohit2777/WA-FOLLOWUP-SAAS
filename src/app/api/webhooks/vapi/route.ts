@@ -7,6 +7,8 @@ import {
   recordProviderEvent,
 } from "@/lib/automation/jobs";
 import { createCorrelationId, createLogger } from "@/lib/logging";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 import { verifyVapiRequest } from "@/lib/vapi";
 import { type VapiServerMessage } from "@/lib/vapi-events";
 
@@ -71,6 +73,13 @@ function buildExternalEventId(message: VapiServerMessage) {
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "webhook:vapi",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const requestId = createCorrelationId("vapi_webhook");
   const logger = createLogger({
     component: "vapiWebhook",

@@ -15,6 +15,9 @@ import {
   verifyAICallingToolRequest,
   type AICallingProvider,
 } from "@/lib/ai-calling";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
+import { assertLeadBelongsToWorkspace } from "@/lib/voice-tool-security";
 import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
 
 type ToolName =
@@ -54,6 +57,13 @@ export async function handleAICallingToolRequest(
   req: NextRequest,
   toolName: ToolName
 ) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    `ai-calling-tool:${toolName}`,
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const body = await req.json();
 
   if (!verifyAICallingToolRequest(getAuthHeader(req))) {
@@ -96,7 +106,7 @@ export async function executeAICallingToolRequestBody(
 }
 
 async function lookupInteractionMemory(body: unknown) {
-  const context = readToolContext(body);
+  const context = await readVerifiedToolContext(body);
   const query =
     readStringField(body, "query") || "Retrieve prior interaction memory for this lead.";
   const memory = await getLeadInteractionMemory({
@@ -118,7 +128,7 @@ async function lookupInteractionMemory(body: unknown) {
 }
 
 async function lookupKnowledgeBase(body: unknown) {
-  const context = readToolContext(body);
+  const context = await readVerifiedToolContext(body);
   const query = readStringField(body, "query");
   if (!query) {
     throw new Error("query is required");
@@ -148,7 +158,7 @@ async function lookupKnowledgeBase(body: unknown) {
 }
 
 async function bookCustomerAppointment(body: unknown) {
-  const context = readToolContext(body);
+  const context = await readVerifiedToolContext(body);
   const architecture = await getVoiceArchitecture(context.workspaceId);
   if (!architecture.allowBookingTool) {
     throw new Error("Booking tool is disabled for this workspace.");
@@ -188,7 +198,7 @@ async function bookCustomerAppointment(body: unknown) {
 }
 
 async function requestHumanHandoff(body: unknown) {
-  const context = readToolContext(body);
+  const context = await readVerifiedToolContext(body);
   const architecture = await getVoiceArchitecture(context.workspaceId);
   if (!architecture.allowHumanHandoffTool) {
     throw new Error("Human handoff tool is disabled for this workspace.");
@@ -261,7 +271,7 @@ async function requestHumanHandoff(body: unknown) {
 }
 
 async function updateLeadStatus(body: unknown) {
-  const context = readToolContext(body);
+  const context = await readVerifiedToolContext(body);
   const architecture = await getVoiceArchitecture(context.workspaceId);
   if (!architecture.allowLeadStatusTool) {
     throw new Error("Lead status tool is disabled for this workspace.");
@@ -328,7 +338,7 @@ async function updateLeadStatus(body: unknown) {
 }
 
 async function finalizeAiCallOutcome(body: unknown) {
-  const context = readToolContext(body);
+  const context = await readVerifiedToolContext(body);
   const outcome = normalizeOutcome(readStringField(body, "outcome"));
   const summary = readStringField(body, "summary");
   const nextStep = readStringField(body, "nextStep");
@@ -443,6 +453,9 @@ async function findRelevantCallLog(context: ToolContext) {
       where: {
         providerCallId: context.providerCallId,
         leadId: context.leadId,
+        lead: {
+          workspaceId: context.workspaceId,
+        },
       },
     });
     if (callLog) {
@@ -453,6 +466,9 @@ async function findRelevantCallLog(context: ToolContext) {
   return prisma.callLog.findFirst({
     where: {
       leadId: context.leadId,
+      lead: {
+        workspaceId: context.workspaceId,
+      },
       provider: context.provider,
     },
     orderBy: { createdAt: "desc" },
@@ -482,6 +498,12 @@ function readToolContext(body: unknown): ToolContext {
       readStringField(body, "callId") ||
       null,
   };
+}
+
+async function readVerifiedToolContext(body: unknown): Promise<ToolContext> {
+  const context = readToolContext(body);
+  await assertLeadBelongsToWorkspace(context.workspaceId, context.leadId);
+  return context;
 }
 
 function getAuthHeader(req: NextRequest) {

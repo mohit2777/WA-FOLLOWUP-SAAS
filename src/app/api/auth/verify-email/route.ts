@@ -2,9 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateEmailVerificationToken } from "@/lib/tokens";
 import { sendWelcomeEmail } from "@/lib/email";
 import { prisma } from "@/lib/db";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 
 export async function POST(req: NextRequest) {
   try {
+    const rateLimitResponse = await enforceRateLimit(
+      req,
+      "verify-email",
+      RATE_LIMITS.auth
+    );
+    if (rateLimitResponse) return rateLimitResponse;
+
     const { token } = await req.json();
 
     if (!token || typeof token !== "string") {

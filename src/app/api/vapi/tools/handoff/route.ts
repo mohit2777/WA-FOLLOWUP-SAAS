@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import { prisma } from "@/lib/db";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 import { verifyVapiRequest } from "@/lib/vapi";
 import {
   getVapiToolArgs,
@@ -14,13 +16,20 @@ import {
   vapiToolResult,
   vapiToolResultsResponse,
 } from "@/lib/vapi-tooling";
-import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
+import { getWorkspaceAgentArchitectureForLead } from "@/lib/voice-tool-security";
 
 function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "vapi-tool:handoff",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const expectedSecret = process.env.VAPI_SERVER_SECRET;
   const body = await req.json();
 
@@ -38,11 +47,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const workspace = await prisma.workspace.findUnique({
-      where: { id: workspaceId },
-      select: { metadata: true },
-    });
-    const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+    let architecture;
+    try {
+      architecture = await getWorkspaceAgentArchitectureForLead(
+        workspaceId,
+        leadId
+      );
+    } catch {
+      return NextResponse.json(
+        { error: "Lead not found in workspace." },
+        { status: 404 }
+      );
+    }
     if (!architecture.vapiVoice.allowHumanHandoffTool) {
       return NextResponse.json(
         { error: "Human handoff tool is disabled for this workspace." },
@@ -132,11 +148,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const workspace = await prisma.workspace.findUnique({
-    where: { id: workspaceId },
-    select: { metadata: true },
-  });
-  const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+  let architecture;
+  try {
+    architecture = await getWorkspaceAgentArchitectureForLead(workspaceId, leadId);
+  } catch (error) {
+    return vapiToolErrorResponse(
+      toolCalls,
+      "requestHumanHandoff",
+      error instanceof Error ? error.message : "Lead not found in workspace."
+    );
+  }
   const results = [];
 
   for (const toolCall of toolCalls) {

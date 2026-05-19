@@ -16,6 +16,7 @@ const publicPrefixes = [
   "/invite",
   "/api/webhooks",
   "/api/cron",
+  "/api/ai-calling/tools",
   "/api/vapi/tools",
   "/api/assets/public",
   "/api/conversations/media",
@@ -58,7 +59,7 @@ function applySecurityHeaders(response: NextResponse, isDev: boolean) {
   if (!isDev) {
     response.headers.set(
       "Strict-Transport-Security",
-      "max-age=31536000; includeSubDomains; preload"
+      "max-age=63072000; includeSubDomains; preload"
     );
   }
 

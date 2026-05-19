@@ -107,13 +107,16 @@ export async function bookLeadUsingCalendar(input: {
     preferredTime: input.preferredTime || null,
   });
   const [lead, calConfig, existingBooking] = await Promise.all([
-    prisma.lead.findUnique({ where: { id: input.leadId } }),
+    prisma.lead.findFirst({
+      where: { id: input.leadId, workspaceId: input.workspaceId },
+    }),
     prisma.calendarConfig.findFirst({
       where: { workspaceId: input.workspaceId, isActive: true },
     }),
     prisma.booking.findFirst({
       where: {
         leadId: input.leadId,
+        workspaceId: input.workspaceId,
         startTime: { gte: new Date() },
         status: "CONFIRMED",
       },

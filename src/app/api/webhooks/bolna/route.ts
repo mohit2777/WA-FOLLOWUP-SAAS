@@ -12,6 +12,8 @@ import {
 } from "@/lib/ai-calling";
 import { readBolnaCallId, type BolnaServerMessage } from "@/lib/bolna-events";
 import { createCorrelationId, createLogger } from "@/lib/logging";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 
 function getAuthHeader(req: NextRequest) {
   return (
@@ -62,6 +64,13 @@ function buildExternalEventId(message: BolnaServerMessage) {
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "webhook:bolna",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const provider: AICallingProvider = "BOLNA";
   const requestId = createCorrelationId("bolna_webhook");
   const logger = createLogger({

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 
-interface RateLimitConfig {
+export interface RateLimitConfig {
   limit: number;
   windowSeconds: number;
 }

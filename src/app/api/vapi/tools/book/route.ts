@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { bookLeadUsingCalendar } from "@/lib/services/pipeline";
 import { verifyVapiRequest } from "@/lib/vapi";
-import { prisma } from "@/lib/db";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 import {
   getVapiToolArgs,
   getVapiContextValue,
@@ -14,13 +15,20 @@ import {
   vapiToolResultsResponse,
   type VapiToolCall,
 } from "@/lib/vapi-tooling";
-import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
+import { getWorkspaceAgentArchitectureForLead } from "@/lib/voice-tool-security";
 
 function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "vapi-tool:book",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const expectedSecret = process.env.VAPI_SERVER_SECRET;
   const body = await req.json();
 
@@ -38,11 +46,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const workspace = await prisma.workspace.findUnique({
-      where: { id: workspaceId },
-      select: { metadata: true },
-    });
-    const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+    let architecture;
+    try {
+      architecture = await getWorkspaceAgentArchitectureForLead(
+        workspaceId,
+        leadId
+      );
+    } catch {
+      return NextResponse.json(
+        { error: "Lead not found in workspace." },
+        { status: 404 }
+      );
+    }
     if (!architecture.vapiVoice.allowBookingTool) {
       return NextResponse.json(
         { error: "Booking tool is disabled for this workspace." },
@@ -101,11 +116,16 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const workspace = await prisma.workspace.findUnique({
-    where: { id: workspaceId },
-    select: { metadata: true },
-  });
-  const architecture = getWorkspaceAgentArchitecture(workspace?.metadata);
+  let architecture;
+  try {
+    architecture = await getWorkspaceAgentArchitectureForLead(workspaceId, leadId);
+  } catch (error) {
+    return vapiToolErrorResponse(
+      toolCalls,
+      "bookCustomerAppointment",
+      error instanceof Error ? error.message : "Lead not found in workspace."
+    );
+  }
   if (!architecture.vapiVoice.allowBookingTool) {
     return vapiToolResultsResponse(
       disabledToolResults(

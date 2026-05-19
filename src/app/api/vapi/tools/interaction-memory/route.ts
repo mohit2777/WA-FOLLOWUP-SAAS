@@ -4,6 +4,8 @@ import {
   formatLeadInteractionMemoryForPrompt,
   getLeadInteractionMemory,
 } from "@/lib/lead-interaction-memory";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 import { verifyVapiRequest } from "@/lib/vapi";
 import {
   getVapiToolArgs,
@@ -15,6 +17,7 @@ import {
   vapiToolResult,
   vapiToolResultsResponse,
 } from "@/lib/vapi-tooling";
+import { assertLeadBelongsToWorkspace } from "@/lib/voice-tool-security";
 
 function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
@@ -35,6 +38,13 @@ const VAPI_MEMORY_FORMAT_LIMITS = {
 };
 
 export async function POST(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "vapi-tool:interaction-memory",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const expectedSecret = process.env.VAPI_SERVER_SECRET;
   const body = await req.json();
 
@@ -49,6 +59,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "workspaceId or leadId missing from request body" },
         { status: 400 }
+      );
+    }
+    try {
+      await assertLeadBelongsToWorkspace(workspaceId, leadId);
+    } catch {
+      return NextResponse.json(
+        { error: "Lead not found in workspace." },
+        { status: 404 }
       );
     }
 
@@ -92,6 +110,15 @@ export async function POST(req: NextRequest) {
       toolCalls,
       "lookupInteractionMemory",
       "workspaceId or leadId missing from call metadata"
+    );
+  }
+  try {
+    await assertLeadBelongsToWorkspace(workspaceId, leadId);
+  } catch (error) {
+    return vapiToolErrorResponse(
+      toolCalls,
+      "lookupInteractionMemory",
+      error instanceof Error ? error.message : "Lead not found in workspace."
     );
   }
 

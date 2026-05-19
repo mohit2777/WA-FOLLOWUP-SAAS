@@ -5,6 +5,8 @@ import { formatKnowledgeMatches, searchKnowledgeBaseDetailed } from "@/lib/ai/ra
 import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { verifyVapiRequest } from "@/lib/vapi";
 import { prisma } from "@/lib/db";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 import {
   getVapiToolArgs,
   getVapiContextValue,
@@ -17,6 +19,7 @@ import {
   type VapiToolCall,
 } from "@/lib/vapi-tooling";
 import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
+import { assertLeadBelongsToWorkspace } from "@/lib/voice-tool-security";
 
 function getAuthHeader(req: NextRequest) {
   return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
@@ -32,12 +35,34 @@ function normalizeVapiMaxResults(value: unknown) {
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "vapi-tool:rag",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const expectedSecret = process.env.VAPI_SERVER_SECRET;
   const body = await req.json();
   const isVapiAuthorized = verifyVapiRequest(getAuthHeader(req), expectedSecret);
 
   if (body?.query && isVapiAuthorized && body?.workspaceId) {
     const workspaceId = String(body.workspaceId);
+    const leadId = typeof body.leadId === "string" ? body.leadId : "";
+    if (!leadId) {
+      return NextResponse.json(
+        { error: "leadId is required for voice knowledge lookup." },
+        { status: 400 }
+      );
+    }
+    try {
+      await assertLeadBelongsToWorkspace(workspaceId, leadId);
+    } catch {
+      return NextResponse.json(
+        { error: "Lead not found in workspace." },
+        { status: 404 }
+      );
+    }
     const workspace = await prisma.workspace.findUnique({
       where: { id: workspaceId },
       select: { metadata: true },
@@ -106,11 +131,21 @@ export async function POST(req: NextRequest) {
 
   const toolCalls = getVapiToolCalls(message);
   const workspaceId = getVapiContextValue(message, toolCalls, ["workspaceId"], body);
-  if (!workspaceId) {
+  const leadId = getVapiContextValue(message, toolCalls, ["leadId"], body);
+  if (!workspaceId || !leadId) {
     return vapiToolErrorResponse(
       toolCalls,
       "lookupKnowledgeBase",
-      "workspaceId missing from call metadata"
+      "workspaceId or leadId missing from call metadata"
+    );
+  }
+  try {
+    await assertLeadBelongsToWorkspace(workspaceId, leadId);
+  } catch (error) {
+    return vapiToolErrorResponse(
+      toolCalls,
+      "lookupKnowledgeBase",
+      error instanceof Error ? error.message : "Lead not found in workspace."
     );
   }
 

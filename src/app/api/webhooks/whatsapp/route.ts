@@ -42,6 +42,8 @@ import {
   refreshLeadMemory,
 } from "@/lib/automation/memory";
 import { ensureWhatsAppTokenRenewalSchema } from "@/lib/production-schema-repair";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 
 export const maxDuration = 60;
 
@@ -233,6 +235,13 @@ function verifyWebhookForPhoneId(input: {
 }
 
 export async function GET(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "webhook:whatsapp-verify",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const requestId = createCorrelationId("wa_verify");
   const logger = createLogger({
     component: "whatsappWebhook",
@@ -276,6 +285,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "webhook:whatsapp",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   await ensureWhatsAppTokenRenewalSchema();
 
   const requestId = createCorrelationId("wa_webhook");

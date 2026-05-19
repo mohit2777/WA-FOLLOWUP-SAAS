@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { executeAICallingToolRequestBody } from "@/lib/ai-calling-tools";
+import { RATE_LIMITS } from "@/lib/rate-limit";
+import { enforceRateLimit } from "@/lib/request-security";
 import { verifyVapiRequest } from "@/lib/vapi";
 import {
   getVapiContextValue,
@@ -18,6 +20,13 @@ function getAuthHeader(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    "vapi-tool:finalize-call",
+    RATE_LIMITS.webhook
+  );
+  if (rateLimitResponse) return rateLimitResponse;
+
   const expectedSecret = process.env.VAPI_SERVER_SECRET;
   const body = await req.json();
 
