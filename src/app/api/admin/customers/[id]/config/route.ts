@@ -55,12 +55,13 @@ function getAppBaseUrl() {
 // PUT /api/admin/customers/[id]/config — save WhatsApp/Vapi/AI config for a workspace
 export async function PUT(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const { error } = await requireSuperAdmin();
   if (error) return error;
 
-  const workspaceId = params.id;
+  const workspaceId = id;
   const workspace = await prisma.workspace.findUnique({
     where: { id: workspaceId },
     select: { id: true, name: true },
@@ -385,13 +386,14 @@ export async function PUT(
 // GET /api/admin/customers/[id]/config — get config for admin (secrets redacted)
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const { error } = await requireSuperAdmin();
   if (error) return error;
 
   const workspace = await prisma.workspace.findUnique({
-    where: { id: params.id },
+    where: { id },
     include: {
       whatsappConfig: true,
       vapiConfig: true,

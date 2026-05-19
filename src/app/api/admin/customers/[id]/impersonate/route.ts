@@ -7,13 +7,14 @@ import { createAuditLog } from "@/lib/audit";
 // POST /api/admin/customers/[id]/impersonate — switch admin into customer workspace
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const { error, user } = await requireSuperAdmin();
   if (error) return error;
 
   const workspace = await prisma.workspace.findUnique({
-    where: { id: params.id },
+    where: { id },
     select: { id: true, name: true },
   });
 
@@ -40,7 +41,7 @@ export async function POST(
   }
 
   // Set the active workspace cookie
-  setActiveWorkspaceId(workspace.id);
+  await setActiveWorkspaceId(workspace.id);
 
   // Audit log the impersonation
   createAuditLog({

@@ -4,8 +4,9 @@ import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -13,7 +14,7 @@ export async function GET(
   if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
 
   const lead = await prisma.lead.findFirst({
-    where: { id: params.id, workspaceId: membership.workspaceId },
+    where: { id, workspaceId: membership.workspaceId },
     include: {
       conversations: {
         include: {
@@ -39,8 +40,9 @@ export async function GET(
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -49,7 +51,7 @@ export async function PATCH(
 
   // Verify lead belongs to the user's workspace
   const existing = await prisma.lead.findFirst({
-    where: { id: params.id, workspaceId: membership.workspaceId },
+    where: { id, workspaceId: membership.workspaceId },
   });
   if (!existing) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
@@ -62,7 +64,7 @@ export async function PATCH(
   }
 
   const lead = await prisma.lead.update({
-    where: { id: params.id },
+    where: { id },
     data: updateData,
   });
 

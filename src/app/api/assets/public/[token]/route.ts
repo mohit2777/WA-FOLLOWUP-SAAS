@@ -7,12 +7,13 @@ import { safeContentDispositionInline } from "@/lib/upload-validation";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { token: string } }
+  { params }: { params: Promise<{ token: string }> }
 ) {
+  const { token } = await params;
   let asset;
   try {
     asset = await prisma.businessAsset.findUnique({
-      where: { publicToken: params.token },
+      where: { publicToken: token },
       select: {
         fileUrl: true,
         mimeType: true,

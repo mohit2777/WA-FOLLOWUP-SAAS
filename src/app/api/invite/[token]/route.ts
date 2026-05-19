@@ -10,9 +10,10 @@ function hashToken(token: string): string {
 // GET /api/invite/[token] — get invite details (public, no auth needed for display)
 export async function GET(
   _req: NextRequest,
-  { params }: { params: { token: string } }
+  { params }: { params: Promise<{ token: string }> }
 ) {
-  const hashedToken = hashToken(params.token);
+  const { token } = await params;
+  const hashedToken = hashToken(token);
   const invite = await prisma.workspaceInvitation.findUnique({
     where: { token: hashedToken },
     include: {
@@ -45,14 +46,15 @@ export async function GET(
 // POST /api/invite/[token] — accept the invitation (requires auth)
 export async function POST(
   _req: NextRequest,
-  { params }: { params: { token: string } }
+  { params }: { params: Promise<{ token: string }> }
 ) {
+  const { token } = await params;
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Please sign in to accept this invitation" }, { status: 401 });
   }
 
-  const hashedToken = hashToken(params.token);
+  const hashedToken = hashToken(token);
   const invite = await prisma.workspaceInvitation.findUnique({
     where: { token: hashedToken },
   });

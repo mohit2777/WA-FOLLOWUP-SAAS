@@ -16,13 +16,14 @@ function getWorkspaceDescription(metadata: unknown) {
 // GET /api/admin/customers/[id] — full customer workspace details
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const { error } = await requireSuperAdmin();
   if (error) return error;
 
   const workspace = await prisma.workspace.findUnique({
-    where: { id: params.id },
+    where: { id },
     include: {
       members: {
         include: {
@@ -84,8 +85,9 @@ export async function GET(
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const { error } = await requireSuperAdmin();
   if (error) return error;
 
@@ -100,7 +102,7 @@ export async function PATCH(
   }
 
   const existing = await prisma.workspace.findUnique({
-    where: { id: params.id },
+    where: { id },
     select: { metadata: true },
   });
 
@@ -120,7 +122,7 @@ export async function PATCH(
   }
 
   const workspace = await prisma.workspace.update({
-    where: { id: params.id },
+    where: { id },
     data: {
       name,
       metadata: metadata as Prisma.InputJsonValue,
@@ -144,13 +146,14 @@ export async function PATCH(
 // DELETE /api/admin/customers/[id] — delete workspace completely
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const { error } = await requireSuperAdmin();
   if (error) return error;
 
   const workspace = await prisma.workspace.findUnique({
-    where: { id: params.id },
+    where: { id },
   });
 
   if (!workspace) {

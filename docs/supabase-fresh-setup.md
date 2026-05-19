@@ -23,6 +23,11 @@ Recommended path:
 3. Paste the contents of `supabase/reset-schema.sql`.
 4. Run it once on the empty database.
 
+After running the SQL, confirm at minimum that `User`, `SecurityThrottle`,
+`Workspace`, `AutomationJob`, `AgentTurnTrace`, `WhatsAppConfig`, and
+`VapiConfig` exist. Admin login depends on `User` and `SecurityThrottle` before
+the app can validate `ADMIN_LOGIN_ID` and `ADMIN_PASSWORD`.
+
 This creates:
 
 - all enums

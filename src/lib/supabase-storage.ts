@@ -58,7 +58,6 @@ type ManagedStorageBucketStatus = {
 type StorageBucketEnsureCache = Map<string, Promise<void>>;
 
 declare global {
-  // eslint-disable-next-line no-var
   var __leadflowSupabaseBucketEnsureCache:
     | StorageBucketEnsureCache
     | undefined;

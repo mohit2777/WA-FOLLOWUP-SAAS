@@ -5,8 +5,9 @@ import { getCurrentUser } from "@/lib/session";
 // DELETE /api/team/invitations/[inviteId] — revoke an invitation
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: { inviteId: string } }
+  { params }: { params: Promise<{ inviteId: string }> }
 ) {
+  await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return NextResponse.json(

@@ -14,13 +14,14 @@ import {
 // GET /api/admin/customers/[id]/members — list customer access accounts
 export async function GET(
   _req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const { error } = await requireSuperAdmin();
   if (error) return error;
 
   const workspace = await prisma.workspace.findUnique({
-    where: { id: params.id },
+    where: { id },
     select: {
       id: true,
       name: true,
@@ -70,8 +71,9 @@ export async function GET(
 // POST /api/admin/customers/[id]/members — create a customer login account
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const { error, user } = await requireSuperAdmin();
   if (error) return error;
 
@@ -103,7 +105,7 @@ export async function POST(
   }
 
   const workspace = await prisma.workspace.findUnique({
-    where: { id: params.id },
+    where: { id },
     select: { id: true, name: true },
   });
 

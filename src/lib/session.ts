@@ -18,7 +18,7 @@ export async function requireUser() {
 export async function getCurrentWorkspace() {
   const user = await requireUser();
 
-  const activeId = getActiveWorkspaceId();
+  const activeId = await getActiveWorkspaceId();
 
   // If an active workspace is set, verify the user still has access
   if (activeId) {
@@ -66,7 +66,7 @@ export async function requireWorkspaceAccess(workspaceId: string) {
  * Returns { workspace, membership } or null (won't redirect/throw).
  */
 export async function getWorkspaceForAPI(userId: string) {
-  const activeId = getActiveWorkspaceId();
+  const activeId = await getActiveWorkspaceId();
 
   if (activeId) {
     const membership = await prisma.workspaceMember.findUnique({

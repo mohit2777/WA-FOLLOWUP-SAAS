@@ -1,9 +1,11 @@
 import TraceDetailClient from "@/components/ai-traces/trace-detail-client";
 
-export default function AiTraceDetailsPage({
+export default async function AiTraceDetailsPage({
   params,
 }: {
-  params: { traceId: string };
+  params: Promise<{ traceId: string }>;
 }) {
-  return <TraceDetailClient traceId={params.traceId} />;
+  const { traceId } = await params;
+
+  return <TraceDetailClient traceId={traceId} />;
 }

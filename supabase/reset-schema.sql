@@ -1,4 +1,4 @@
-﻿-- CreateExtension
+-- CreateExtension
 CREATE EXTENSION IF NOT EXISTS "vector";
 
 -- CreateEnum
@@ -11,10 +11,10 @@ CREATE TYPE "MemberRole" AS ENUM ('OWNER', 'ADMIN', 'MEMBER');
 CREATE TYPE "CalendarProvider" AS ENUM ('GOOGLE', 'OUTLOOK', 'CALENDLY');
 
 -- CreateEnum
-CREATE TYPE "LLMProvider" AS ENUM ('OPENAI', 'ANTHROPIC', 'GEMINI', 'GITHUB', 'OPENROUTER');
+CREATE TYPE "LLMProvider" AS ENUM ('OPENAI', 'ANTHROPIC', 'GEMINI', 'GITHUB', 'GITHUB_MODELS', 'GROQ', 'OPENROUTER');
 
 -- CreateEnum
-CREATE TYPE "EmbeddingProvider" AS ENUM ('OPENAI', 'GEMINI', 'OPENROUTER', 'GITHUB');
+CREATE TYPE "EmbeddingProvider" AS ENUM ('OPENAI', 'OPENROUTER');
 
 -- CreateEnum
 CREATE TYPE "LeadStatus" AS ENUM ('NEW', 'QUALIFYING', 'QUALIFIED', 'INTERESTED', 'NOT_INTERESTED', 'BOOKED', 'CONVERTED', 'LOST');
@@ -53,19 +53,22 @@ CREATE TYPE "AutomationStatus" AS ENUM ('ACTIVE', 'PAUSED', 'WAITING_FOR_REPLY',
 CREATE TYPE "HandoffReason" AS ENUM ('LOW_CONFIDENCE', 'NO_RAG_MATCH', 'DELIVERY_FAILURE', 'TEMPLATE_NOT_APPROVED', 'BOOKING_CONFLICT', 'CUSTOMER_REQUESTED_HUMAN', 'HIGH_VALUE_LEAD', 'COMPLIANCE_RISK');
 
 -- CreateEnum
-CREATE TYPE "AutomationJobType" AS ENUM ('PROCESS_INBOUND_MESSAGE', 'ADVANCE_SEQUENCE', 'SEND_WHATSAPP_MESSAGE', 'START_VAPI_CALL', 'PROCESS_VAPI_RESULT', 'ATTEMPT_BOOKING', 'SYNC_TEMPLATE_STATUS', 'RECONCILE_WHATSAPP_MESSAGE', 'RECONCILE_VAPI_CALL', 'CRM_SYNC');
+CREATE TYPE "AutomationJobType" AS ENUM ('PROCESS_INBOUND_MESSAGE', 'ADVANCE_SEQUENCE', 'SEND_WHATSAPP_MESSAGE', 'START_VAPI_CALL', 'PROCESS_VAPI_RESULT', 'START_AI_CALL', 'PROCESS_AI_CALL_RESULT', 'ATTEMPT_BOOKING', 'SYNC_TEMPLATE_STATUS', 'RECONCILE_WHATSAPP_MESSAGE', 'RECONCILE_VAPI_CALL', 'CRM_SYNC');
 
 -- CreateEnum
 CREATE TYPE "AutomationJobStatus" AS ENUM ('PENDING', 'LEASED', 'SUCCEEDED', 'FAILED', 'DEAD_LETTER');
 
 -- CreateEnum
-CREATE TYPE "ProviderEventSource" AS ENUM ('WHATSAPP', 'VAPI');
+CREATE TYPE "ProviderEventSource" AS ENUM ('WHATSAPP', 'VAPI', 'BOLNA');
 
 -- CreateEnum
 CREATE TYPE "ProviderProcessStatus" AS ENUM ('PENDING', 'PROCESSED', 'FAILED');
 
 -- CreateEnum
-CREATE TYPE "CallProvider" AS ENUM ('VAPI', 'LEGACY');
+CREATE TYPE "AgentTurnTraceStatus" AS ENUM ('QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED');
+
+-- CreateEnum
+CREATE TYPE "CallProvider" AS ENUM ('VAPI', 'BOLNA', 'LEGACY');
 
 -- CreateEnum
 CREATE TYPE "CallStatus" AS ENUM ('INITIATED', 'RINGING', 'IN_PROGRESS', 'COMPLETED', 'FAILED', 'NO_ANSWER');
@@ -74,7 +77,7 @@ CREATE TYPE "CallStatus" AS ENUM ('INITIATED', 'RINGING', 'IN_PROGRESS', 'COMPLE
 CREATE TYPE "CallOutcome" AS ENUM ('BOOKED', 'INTERESTED', 'NOT_INTERESTED', 'CALLBACK_REQUESTED', 'VOICEMAIL');
 
 -- CreateEnum
-CREATE TYPE "BookingSource" AS ENUM ('WHATSAPP', 'VAPI', 'MANUAL');
+CREATE TYPE "BookingSource" AS ENUM ('WHATSAPP', 'VAPI', 'BOLNA', 'MANUAL');
 
 -- CreateEnum
 CREATE TYPE "BookingStatus" AS ENUM ('CONFIRMED', 'CANCELLED', 'COMPLETED', 'NO_SHOW');
@@ -218,6 +221,11 @@ CREATE TABLE "WhatsAppConfig" (
     "verifyToken" TEXT NOT NULL,
     "webhookSecret" TEXT,
     "isActive" BOOLEAN NOT NULL DEFAULT false,
+    "accessTokenExpiresAt" TIMESTAMP(3),
+    "accessTokenLastCheckedAt" TIMESTAMP(3),
+    "accessTokenLastRenewedAt" TIMESTAMP(3),
+    "accessTokenRenewalStatus" TEXT,
+    "accessTokenRenewalError" TEXT,
     "embeddedSignupCompleted" BOOLEAN NOT NULL DEFAULT false,
     "metaAppId" TEXT,
     "displayPhoneNumber" TEXT,
@@ -226,14 +234,35 @@ CREATE TABLE "WhatsAppConfig" (
 );
 
 -- CreateTable
+CREATE TABLE "WhatsAppTokenRenewalLog" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "whatsappConfigId" TEXT,
+    "status" TEXT NOT NULL,
+    "action" TEXT NOT NULL,
+    "message" TEXT,
+    "previousExpiresAt" TIMESTAMP(3),
+    "nextExpiresAt" TIMESTAMP(3),
+    "metadata" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "WhatsAppTokenRenewalLog_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "VapiConfig" (
     "id" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
-    "apiKey" TEXT NOT NULL,
+    "callingProvider" TEXT NOT NULL DEFAULT 'VAPI',
+    "apiKey" TEXT,
     "publicKey" TEXT,
     "phoneNumberId" TEXT,
     "assistantName" TEXT,
     "assistantId" TEXT,
+    "bolnaApiKey" TEXT,
+    "bolnaAgentId" TEXT,
+    "bolnaFromPhoneNumber" TEXT,
+    "bolnaVoiceId" TEXT,
     "modelProvider" TEXT NOT NULL DEFAULT 'openai',
     "modelName" TEXT NOT NULL DEFAULT 'gpt-4o',
     "voiceProvider" TEXT NOT NULL DEFAULT 'vapi',
@@ -289,7 +318,6 @@ CREATE TABLE "AIConfig" (
     "githubModelsRefreshTokenExpiresAt" TIMESTAMP(3),
     "chatSystemPrompt" TEXT,
     "followUpPrompt" TEXT,
-    "qualificationCriteria" JSONB,
 
     CONSTRAINT "AIConfig_pkey" PRIMARY KEY ("id")
 );
@@ -446,10 +474,33 @@ CREATE TABLE "WhatsAppTemplate" (
     "metaTemplateId" TEXT,
     "rejectionReason" TEXT,
     "isPrebuilt" BOOLEAN NOT NULL DEFAULT false,
+    "generatedByAgent" BOOLEAN NOT NULL DEFAULT false,
+    "agentRationale" TEXT,
+    "approvalAttemptCount" INTEGER NOT NULL DEFAULT 0,
+    "lastSubmittedAt" TIMESTAMP(3),
+    "lastSyncedAt" TIMESTAMP(3),
+    "sourceTemplateId" TEXT,
+    "metadata" JSONB,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "WhatsAppTemplate_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "WhatsAppTemplateLearning" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "templateId" TEXT,
+    "source" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "lesson" TEXT NOT NULL,
+    "correction" TEXT,
+    "rejectionReason" TEXT,
+    "metadata" JSONB,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "WhatsAppTemplateLearning_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -554,6 +605,45 @@ CREATE TABLE "ProviderEvent" (
     "error" TEXT,
 
     CONSTRAINT "ProviderEvent_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "AgentTurnTrace" (
+    "id" TEXT NOT NULL,
+    "workspaceId" TEXT NOT NULL,
+    "leadId" TEXT,
+    "conversationId" TEXT,
+    "agentId" TEXT NOT NULL,
+    "channel" TEXT NOT NULL,
+    "triggerSource" TEXT NOT NULL,
+    "status" "AgentTurnTraceStatus" NOT NULL DEFAULT 'QUEUED',
+    "dedupeKey" TEXT,
+    "automationJobId" TEXT,
+    "providerEventId" TEXT,
+    "inboundExternalMessageId" TEXT,
+    "messageContent" TEXT,
+    "provider" TEXT,
+    "model" TEXT,
+    "systemPrompt" TEXT,
+    "promptLayers" JSONB,
+    "conversationHistory" JSONB,
+    "runtimeContext" JSONB,
+    "knowledgeMatches" JSONB,
+    "availableTools" JSONB,
+    "executedTools" JSONB,
+    "finalPayload" JSONB,
+    "finalReplyText" TEXT,
+    "diagnostics" JSONB,
+    "errorStage" TEXT,
+    "errorMessage" TEXT,
+    "usedDirectAiFallback" BOOLEAN NOT NULL DEFAULT false,
+    "usedTechnicalFallback" BOOLEAN NOT NULL DEFAULT false,
+    "startedAt" TIMESTAMP(3),
+    "completedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "AgentTurnTrace_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -825,6 +915,12 @@ CREATE UNIQUE INDEX "WorkspaceInvitation_workspaceId_email_key" ON "WorkspaceInv
 CREATE UNIQUE INDEX "WhatsAppConfig_workspaceId_key" ON "WhatsAppConfig"("workspaceId");
 
 -- CreateIndex
+CREATE INDEX "WhatsAppTokenRenewalLog_workspaceId_createdAt_idx" ON "WhatsAppTokenRenewalLog"("workspaceId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppTokenRenewalLog_whatsappConfigId_createdAt_idx" ON "WhatsAppTokenRenewalLog"("whatsappConfigId", "createdAt");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "VapiConfig_workspaceId_key" ON "VapiConfig"("workspaceId");
 
 -- CreateIndex
@@ -897,7 +993,19 @@ CREATE INDEX "LeadTimelineEvent_workspaceId_type_occurredAt_idx" ON "LeadTimelin
 CREATE INDEX "WhatsAppTemplate_workspaceId_status_idx" ON "WhatsAppTemplate"("workspaceId", "status");
 
 -- CreateIndex
+CREATE INDEX "WhatsAppTemplate_workspaceId_generatedByAgent_idx" ON "WhatsAppTemplate"("workspaceId", "generatedByAgent");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "WhatsAppTemplate_workspaceId_name_key" ON "WhatsAppTemplate"("workspaceId", "name");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppTemplateLearning_workspaceId_createdAt_idx" ON "WhatsAppTemplateLearning"("workspaceId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppTemplateLearning_workspaceId_source_idx" ON "WhatsAppTemplateLearning"("workspaceId", "source");
+
+-- CreateIndex
+CREATE INDEX "WhatsAppTemplateLearning_templateId_idx" ON "WhatsAppTemplateLearning"("templateId");
 
 -- CreateIndex
 CREATE INDEX "Sequence_workspaceId_idx" ON "Sequence"("workspaceId");
@@ -943,6 +1051,27 @@ CREATE INDEX "ProviderEvent_workspaceId_receivedAt_idx" ON "ProviderEvent"("work
 
 -- CreateIndex
 CREATE UNIQUE INDEX "ProviderEvent_provider_externalEventId_key" ON "ProviderEvent"("provider", "externalEventId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AgentTurnTrace_dedupeKey_key" ON "AgentTurnTrace"("dedupeKey");
+
+-- CreateIndex
+CREATE INDEX "AgentTurnTrace_workspaceId_createdAt_idx" ON "AgentTurnTrace"("workspaceId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AgentTurnTrace_workspaceId_status_createdAt_idx" ON "AgentTurnTrace"("workspaceId", "status", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AgentTurnTrace_leadId_createdAt_idx" ON "AgentTurnTrace"("leadId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AgentTurnTrace_conversationId_createdAt_idx" ON "AgentTurnTrace"("conversationId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AgentTurnTrace_automationJobId_idx" ON "AgentTurnTrace"("automationJobId");
+
+-- CreateIndex
+CREATE INDEX "AgentTurnTrace_providerEventId_idx" ON "AgentTurnTrace"("providerEventId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "CallLog_providerCallId_key" ON "CallLog"("providerCallId");
@@ -1047,6 +1176,12 @@ ALTER TABLE "WorkspaceInvitation" ADD CONSTRAINT "WorkspaceInvitation_workspaceI
 ALTER TABLE "WhatsAppConfig" ADD CONSTRAINT "WhatsAppConfig_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "WhatsAppTokenRenewalLog" ADD CONSTRAINT "WhatsAppTokenRenewalLog_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WhatsAppTokenRenewalLog" ADD CONSTRAINT "WhatsAppTokenRenewalLog_whatsappConfigId_fkey" FOREIGN KEY ("whatsappConfigId") REFERENCES "WhatsAppConfig"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "VapiConfig" ADD CONSTRAINT "VapiConfig_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -1086,6 +1221,12 @@ ALTER TABLE "LeadTimelineEvent" ADD CONSTRAINT "LeadTimelineEvent_leadId_fkey" F
 ALTER TABLE "WhatsAppTemplate" ADD CONSTRAINT "WhatsAppTemplate_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "WhatsAppTemplateLearning" ADD CONSTRAINT "WhatsAppTemplateLearning_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "WhatsAppTemplateLearning" ADD CONSTRAINT "WhatsAppTemplateLearning_templateId_fkey" FOREIGN KEY ("templateId") REFERENCES "WhatsAppTemplate"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "Sequence" ADD CONSTRAINT "Sequence_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -1096,6 +1237,15 @@ ALTER TABLE "SequenceEnrollment" ADD CONSTRAINT "SequenceEnrollment_sequenceId_f
 
 -- AddForeignKey
 ALTER TABLE "SequenceEnrollment" ADD CONSTRAINT "SequenceEnrollment_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AgentTurnTrace" ADD CONSTRAINT "AgentTurnTrace_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AgentTurnTrace" ADD CONSTRAINT "AgentTurnTrace_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AgentTurnTrace" ADD CONSTRAINT "AgentTurnTrace_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "Conversation"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "CallLog" ADD CONSTRAINT "CallLog_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead"("id") ON DELETE CASCADE ON UPDATE CASCADE;

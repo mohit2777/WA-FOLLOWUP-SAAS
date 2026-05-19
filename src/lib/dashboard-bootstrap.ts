@@ -41,7 +41,7 @@ export async function getDashboardBootstrap(): Promise<DashboardBootstrap | null
     orderBy: { createdAt: "asc" },
   });
 
-  const activeWorkspaceId = getActiveWorkspaceId();
+  const activeWorkspaceId = await getActiveWorkspaceId();
   const resolvedActiveWorkspaceId =
     memberships.some((membership) => membership.workspaceId === activeWorkspaceId)
       ? activeWorkspaceId

@@ -5,8 +5,9 @@ import { getCurrentUser } from "@/lib/session";
 // PATCH /api/team/[memberId] — update member role
 export async function PATCH(
   _req: NextRequest,
-  { params }: { params: { memberId: string } }
+  { params }: { params: Promise<{ memberId: string }> }
 ) {
+  await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return NextResponse.json(
@@ -18,8 +19,9 @@ export async function PATCH(
 // DELETE /api/team/[memberId] — remove member
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: { memberId: string } }
+  { params }: { params: Promise<{ memberId: string }> }
 ) {
+  await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return NextResponse.json(

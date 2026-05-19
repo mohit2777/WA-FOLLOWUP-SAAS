@@ -9,8 +9,9 @@ import { getCurrentUser } from "@/lib/session";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { agentId: string } }
+  { params }: { params: Promise<{ agentId: string }> }
 ) {
+  const { agentId } = await params;
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -30,7 +31,7 @@ export async function GET(
     );
   }
 
-  if (!isTransparencyAgentId(params.agentId)) {
+  if (!isTransparencyAgentId(agentId)) {
     return NextResponse.json({ error: "Unknown agent" }, { status: 404 });
   }
 
@@ -38,7 +39,7 @@ export async function GET(
     const leadId = req.nextUrl.searchParams.get("leadId");
     const payload = await buildAgentTransparencyPayload({
       workspaceId: membership.workspaceId,
-      agentId: params.agentId,
+      agentId,
       leadId,
     });
 

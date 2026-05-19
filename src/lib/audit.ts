@@ -45,7 +45,7 @@ interface AuditLogParams {
 
 export async function createAuditLog(params: AuditLogParams): Promise<void> {
   try {
-    const headersList = headers();
+    const headersList = await headers();
     const ipAddress =
       headersList.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       headersList.get("x-real-ip") ||

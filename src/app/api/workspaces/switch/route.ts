@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Access denied" }, { status: 403 });
   }
 
-  setActiveWorkspaceId(workspaceId);
+  await setActiveWorkspaceId(workspaceId);
 
   return NextResponse.json({ success: true, workspaceId });
 }

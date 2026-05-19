@@ -73,7 +73,7 @@ export async function DELETE(req: NextRequest) {
   });
 
   if (fallbackMembership?.workspaceId) {
-    setActiveWorkspaceId(fallbackMembership.workspaceId);
+    await setActiveWorkspaceId(fallbackMembership.workspaceId);
   }
 
   return NextResponse.json({

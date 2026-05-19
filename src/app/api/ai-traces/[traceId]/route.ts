@@ -6,8 +6,9 @@ import { getCurrentUser } from "@/lib/session";
 
 export async function GET(
   _req: Request,
-  { params }: { params: { traceId: string } }
+  { params }: { params: Promise<{ traceId: string }> }
 ) {
+  const { traceId } = await params;
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -29,7 +30,7 @@ export async function GET(
 
   const trace = await getAgentTurnTraceDetail(
     membership.workspaceId,
-    params.traceId
+    traceId
   );
   if (!trace) {
     return NextResponse.json({ error: "Trace not found" }, { status: 404 });

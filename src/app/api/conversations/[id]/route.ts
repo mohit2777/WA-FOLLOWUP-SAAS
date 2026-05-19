@@ -158,8 +158,9 @@ function buildMediaMetadata(input: {
  */
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   try {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -176,7 +177,7 @@ export async function GET(
 
     const conversation = await prisma.conversation.findFirst({
       where: {
-        id: params.id,
+        id,
         workspaceId: membership.workspaceId,
       },
       select: {
@@ -256,8 +257,9 @@ export async function GET(
  */
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   try {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -266,7 +268,7 @@ export async function PATCH(
     if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
 
     const conversation = await prisma.conversation.findFirst({
-      where: { id: params.id, workspaceId: membership.workspaceId },
+      where: { id, workspaceId: membership.workspaceId },
     });
     if (!conversation) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
 
@@ -275,12 +277,12 @@ export async function PATCH(
 
     const [updated] = await prisma.$transaction([
       prisma.conversation.update({
-        where: { id: params.id },
+        where: { id },
         data: { isAiEnabled: nextIsAiEnabled },
       }),
       prisma.message.create({
         data: {
-          conversationId: params.id,
+          conversationId: id,
           role: "SYSTEM",
           content: nextIsAiEnabled
             ? "AI chatbot re-enabled by agent"
@@ -298,7 +300,7 @@ export async function PATCH(
         summary: nextIsAiEnabled
           ? "AI chatbot was re-enabled for the conversation."
           : "Conversation was handed over to a human agent.",
-        conversationId: params.id,
+        conversationId: id,
         details: {
           isAiEnabled: nextIsAiEnabled,
           previousValue: conversation.isAiEnabled,
@@ -325,7 +327,7 @@ export async function PATCH(
       userId: user.id!,
       action: "conversation.handoff",
       resource: "conversation",
-      resourceId: params.id,
+      resourceId: id,
       details: nextIsAiEnabled
         ? "AI chatbot re-enabled by workspace member"
         : "Conversation handed over to human agent",
@@ -342,8 +344,9 @@ export async function PATCH(
  */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   try {
     const user = await getCurrentUser();
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -352,7 +355,7 @@ export async function POST(
     if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
 
     const conversation = await prisma.conversation.findFirst({
-      where: { id: params.id, workspaceId: membership.workspaceId },
+      where: { id, workspaceId: membership.workspaceId },
       include: { lead: true },
     });
     if (!conversation) return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
@@ -573,7 +576,7 @@ export async function POST(
       userId,
       action: "conversation.manual_message",
       resource: "conversation",
-      resourceId: params.id,
+      resourceId: id,
       details:
         canSendWhatsApp && createdMessages.length > 0
           ? `Manual WhatsApp reply sent by workspace member to lead ${leadId}`

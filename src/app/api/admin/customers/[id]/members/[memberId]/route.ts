@@ -14,8 +14,9 @@ import {
 // PATCH /api/admin/customers/[id]/members/[memberId] — update role or rotate credentials
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: { id: string; memberId: string } }
+  { params }: { params: Promise<{ id: string; memberId: string }> }
 ) {
+  const { id, memberId } = await params;
   const { error, user } = await requireSuperAdmin();
   if (error) return error;
 
@@ -23,8 +24,8 @@ export async function PATCH(
 
   const member = await prisma.workspaceMember.findFirst({
     where: {
-      id: params.memberId,
-      workspaceId: params.id,
+      id: memberId,
+      workspaceId: id,
     },
     include: {
       user: {
@@ -195,15 +196,16 @@ export async function PATCH(
 // DELETE /api/admin/customers/[id]/members/[memberId] — revoke workspace access
 export async function DELETE(
   _req: NextRequest,
-  { params }: { params: { id: string; memberId: string } }
+  { params }: { params: Promise<{ id: string; memberId: string }> }
 ) {
+  const { id, memberId } = await params;
   const { error, user } = await requireSuperAdmin();
   if (error) return error;
 
   const member = await prisma.workspaceMember.findFirst({
     where: {
-      id: params.memberId,
-      workspaceId: params.id,
+      id: memberId,
+      workspaceId: id,
     },
     include: {
       user: {

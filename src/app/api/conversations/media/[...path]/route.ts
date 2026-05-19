@@ -25,11 +25,12 @@ function guessContentType(fileName: string) {
 
 export async function GET(
   _req: Request,
-  { params }: { params: { path: string[] } }
+  { params }: { params: Promise<{ path: string[] }> }
 ) {
+  const { path } = await params;
   try {
-    const relativePath = params.path.join("/");
-    const fileName = params.path[params.path.length - 1] || "media";
+    const relativePath = path.join("/");
+    const fileName = path[path.length - 1] || "media";
     const buffer = await readConversationMediaFile(relativePath);
 
     return new NextResponse(buffer, {

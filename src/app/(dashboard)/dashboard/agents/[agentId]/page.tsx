@@ -6,18 +6,20 @@ import {
   type TransparencyAgentId,
 } from "@/lib/agent-transparency";
 
-export default function AgentDetailsPage({
+export default async function AgentDetailsPage({
   params,
 }: {
-  params: { agentId: string };
+  params: Promise<{ agentId: string }>;
 }) {
-  if (!isTransparencyAgentId(params.agentId)) {
+  const { agentId } = await params;
+
+  if (!isTransparencyAgentId(agentId)) {
     notFound();
   }
 
   return (
     <AgentTransparencyClient
-      agentId={params.agentId as TransparencyAgentId}
+      agentId={agentId as TransparencyAgentId}
     />
   );
 }

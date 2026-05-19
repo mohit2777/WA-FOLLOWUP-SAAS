@@ -171,6 +171,8 @@ Before testing WhatsApp or Vapi, prove the schema exists. In Supabase SQL Editor
 
 ```sql
 select
+  to_regclass('public."User"') as user_table,
+  to_regclass('public."SecurityThrottle"') as security_throttle_table,
   to_regclass('public."Workspace"') as workspace_table,
   to_regclass('public."Lead"') as lead_table,
   to_regclass('public."AutomationJob"') as automation_job_table,
@@ -691,4 +693,3 @@ The system is not production-ready until all of these are true:
 8. Vapi webhook authenticates and a real call result updates the lead.
 9. Cron/worker drains jobs repeatedly without stuck leases.
 10. AI traces and provider events give enough evidence to debug failures.
-

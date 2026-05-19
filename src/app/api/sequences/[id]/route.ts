@@ -7,8 +7,9 @@ import { validateSequenceDefinition } from "@/lib/sequences/validation";
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -21,7 +22,7 @@ export async function GET(
   }
 
   const sequence = await prisma.sequence.findFirst({
-    where: { id: params.id, workspaceId: membership.workspaceId },
+    where: { id, workspaceId: membership.workspaceId },
     include: {
       nodes: true,
       enrollments: {
@@ -51,8 +52,9 @@ export async function GET(
 
 export async function PUT(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -66,7 +68,7 @@ export async function PUT(
 
   // Verify sequence belongs to workspace
   const existing = await prisma.sequence.findFirst({
-    where: { id: params.id, workspaceId: membership.workspaceId },
+    where: { id, workspaceId: membership.workspaceId },
   });
   if (!existing) return NextResponse.json({ error: "Sequence not found" }, { status: 404 });
 
@@ -134,7 +136,7 @@ export async function PUT(
     }
 
     const updated = await tx.sequence.update({
-      where: { id: params.id },
+      where: { id },
       data: {
         ...(name !== undefined && { name }),
         ...(description !== undefined && { description }),
@@ -147,13 +149,13 @@ export async function PUT(
     // Sync nodes if provided
     if (nodes && Array.isArray(nodes)) {
       // Delete old nodes
-      await tx.sequenceNode.deleteMany({ where: { sequenceId: params.id } });
+      await tx.sequenceNode.deleteMany({ where: { sequenceId: id } });
       
       // Create new nodes
       for (const node of nodes) {
         await tx.sequenceNode.create({
           data: {
-            sequenceId: params.id,
+            sequenceId: id,
             nodeId: node.id,
             type: node.type,
             config: node.data || {},
@@ -175,8 +177,9 @@ export async function PUT(
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -190,10 +193,10 @@ export async function DELETE(
 
   // Verify sequence belongs to workspace
   const existing = await prisma.sequence.findFirst({
-    where: { id: params.id, workspaceId: membership.workspaceId },
+    where: { id, workspaceId: membership.workspaceId },
   });
   if (!existing) return NextResponse.json({ error: "Sequence not found" }, { status: 404 });
 
-  await prisma.sequence.delete({ where: { id: params.id } });
+  await prisma.sequence.delete({ where: { id } });
   return NextResponse.json({ status: "deleted" });
 }
