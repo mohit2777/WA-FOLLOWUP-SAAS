@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -432,6 +433,18 @@ export default function SettingsPage() {
       ) || null,
     [metaTemplates, selectedMetaTemplateId],
   );
+  const trimmedWhatsAppAccessToken = whatsappForm.accessToken.trim();
+  const trimmedWhatsAppBusinessAccountId =
+    whatsappForm.businessAccountId.trim();
+  const canLoadWhatsAppMetadata = Boolean(
+    trimmedWhatsAppBusinessAccountId &&
+      (trimmedWhatsAppAccessToken || whatsappForm.hasAccessToken),
+  );
+  const shouldAutoLoadWhatsAppMetadata = Boolean(
+    trimmedWhatsAppBusinessAccountId &&
+      whatsappForm.hasAccessToken &&
+      !trimmedWhatsAppAccessToken,
+  );
 
   const loadPageData = useCallback(async () => {
     setLoading(true);
@@ -605,7 +618,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     void loadPageData();
-  }, [loadPageData, whatsappForm.metaAppId, whatsappForm.webhookSecret]);
+  }, [loadPageData]);
 
   useEffect(() => {
     const requestedTab = searchParams.get("tab");
@@ -652,12 +665,19 @@ export default function SettingsPage() {
 
   const loadWhatsAppMetadata = useCallback(
     async ({ silent = false }: { silent?: boolean } = {}) => {
+      if (!canLoadWhatsAppMetadata) {
+        setMetaError(
+          silent
+            ? ""
+            : "Save a WhatsApp access token and business account ID before loading Meta metadata.",
+        );
+        return;
+      }
+
       setMetaLoading(true);
       setMetaError("");
       try {
-        const shouldUseDraftCredentials = Boolean(
-          whatsappForm.accessToken.trim(),
-        );
+        const shouldUseDraftCredentials = Boolean(trimmedWhatsAppAccessToken);
         const response = await fetch("/api/integrations/whatsapp/metadata", {
           method: shouldUseDraftCredentials ? "POST" : "GET",
           headers: shouldUseDraftCredentials
@@ -665,8 +685,8 @@ export default function SettingsPage() {
             : undefined,
           body: shouldUseDraftCredentials
             ? JSON.stringify({
-                accessToken: whatsappForm.accessToken,
-                businessAccountId: whatsappForm.businessAccountId,
+                accessToken: trimmedWhatsAppAccessToken,
+                businessAccountId: trimmedWhatsAppBusinessAccountId,
               })
             : undefined,
         });
@@ -724,7 +744,11 @@ export default function SettingsPage() {
         setMetaLoading(false);
       }
     },
-    [whatsappForm.accessToken, whatsappForm.businessAccountId],
+    [
+      canLoadWhatsAppMetadata,
+      trimmedWhatsAppAccessToken,
+      trimmedWhatsAppBusinessAccountId,
+    ],
   );
 
   useEffect(() => {
@@ -732,7 +756,7 @@ export default function SettingsPage() {
       return;
     }
 
-    if (!whatsappForm.businessAccountId && !whatsappForm.phoneNumberId) {
+    if (!shouldAutoLoadWhatsAppMetadata) {
       return;
     }
 
@@ -743,8 +767,7 @@ export default function SettingsPage() {
     loading,
     metaLoadedOnce,
     metaLoading,
-    whatsappForm.businessAccountId,
-    whatsappForm.phoneNumberId,
+    shouldAutoLoadWhatsAppMetadata,
   ]);
 
   const loadChatModels = useCallback(
@@ -1914,9 +1937,7 @@ export default function SettingsPage() {
                 </div>
                 <button
                   onClick={() => void loadWhatsAppMetadata()}
-                  disabled={
-                    metaLoading || !whatsappForm.businessAccountId.trim()
-                  }
+                  disabled={metaLoading || !canLoadWhatsAppMetadata}
                   className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
                 >
                   {metaLoading ? (
@@ -2780,6 +2801,10 @@ function SecretField({
   placeholder?: string;
   helperText?: string;
 }) {
+  const maskedTextStyle = !shown
+    ? ({ WebkitTextSecurity: "disc" } as CSSProperties)
+    : undefined;
+
   return (
     <div className="space-y-1">
       <label className="text-sm font-medium text-muted-foreground">
@@ -2787,9 +2812,12 @@ function SecretField({
       </label>
       <div className="relative">
         <input
-          type={shown ? "text" : "password"}
+          type="text"
           value={value}
           placeholder={placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          style={maskedTextStyle}
           onChange={(event) => onChange(event.target.value)}
           className="w-full rounded-xl border bg-background px-3 py-2 pr-10 text-sm"
         />

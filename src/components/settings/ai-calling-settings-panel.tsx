@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CheckCircle2, Copy, Loader2, PhoneCall, Save } from "lucide-react";
@@ -624,13 +625,21 @@ function Field({
   type?: "text" | "password";
   onChange: (value: string) => void;
 }) {
+  const isSecret = type === "password";
+  const maskedTextStyle = isSecret
+    ? ({ WebkitTextSecurity: "disc" } as CSSProperties)
+    : undefined;
+
   return (
     <div className="space-y-1">
       <label className="text-sm font-medium text-muted-foreground">{label}</label>
       <input
-        type={type}
+        type="text"
         value={value}
         placeholder={placeholder}
+        autoComplete={isSecret ? "off" : undefined}
+        spellCheck={isSecret ? false : undefined}
+        style={maskedTextStyle}
         onChange={(event) => onChange(event.target.value)}
         className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
       />
