@@ -97,6 +97,22 @@ export async function POST(req: NextRequest) {
     : Array.isArray(body.initialTemplateComponents)
       ? body.initialTemplateComponents
       : undefined;
+  const sendFollowUpWhatsApp = body.sendFollowUpWhatsApp !== false;
+  const followUpTemplateName = readString(
+    body.followUpTemplateName ||
+      body.initialFollowUpTemplateName ||
+      body.templateName ||
+      body.initialTemplateName
+  );
+  const followUpTemplateLanguage =
+    readString(body.followUpTemplateLanguage) || templateLanguage;
+  const followUpTemplateComponents = Array.isArray(body.followUpTemplateComponents)
+    ? body.followUpTemplateComponents
+    : templateComponents;
+  const followUpMessagePreview =
+    readString(body.followUpMessagePreview) ||
+    readString(body.messagePreview) ||
+    null;
 
   if (sendInitialWhatsApp && !templateName) {
     return NextResponse.json(
@@ -258,6 +274,15 @@ export async function POST(req: NextRequest) {
     trigger: "FORM_SUBMISSION",
     reason: "form_lead_created",
     assignedByUserId: access.userId || null,
+    whatsAppFollowUp:
+      sendFollowUpWhatsApp && followUpTemplateName
+        ? {
+            templateName: followUpTemplateName,
+            templateLanguage: followUpTemplateLanguage,
+            templateComponents: followUpTemplateComponents || null,
+            content: followUpMessagePreview,
+          }
+        : undefined,
   });
 
   return NextResponse.json({

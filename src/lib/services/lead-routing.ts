@@ -50,6 +50,12 @@ export async function evaluateAndApplyLeadRouting(input: {
   referenceTime?: Date;
   reason?: string;
   assignedByUserId?: string | null;
+  whatsAppFollowUp?: {
+    templateName?: string | null;
+    templateLanguage?: string | null;
+    templateComponents?: Prisma.InputJsonValue | null;
+    content?: string | null;
+  };
 }) {
   const now = input.referenceTime || new Date();
   const snapshot = await loadRoutingSnapshot(input.workspaceId, input.leadId);
@@ -96,6 +102,138 @@ export async function evaluateAndApplyLeadRouting(input: {
     });
 
     return { action: "terminal_state", status: snapshot.status };
+  }
+
+  if (input.trigger === "AI_CALL_COMPLETED" || input.trigger === "AI_CALL_FINALIZED") {
+    const lastCall = snapshot.callLogs[0] || null;
+
+    if (hasActiveBooking(snapshot)) {
+      await touchLeadAutomationState({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        status: "COMPLETED",
+        patch: {
+          replyRequired: false,
+          nextActionAt: null,
+          lastAiDecision: {
+            source: ROUTING_SOURCE,
+            trigger: input.trigger,
+            action: "active_booking_after_call",
+          },
+        },
+      });
+
+      return { action: "active_booking_after_call" };
+    }
+
+    if (isHumanHandoffActive(snapshot)) {
+      await touchLeadAutomationState({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        status: "HANDOFF_REQUIRED",
+        patch: {
+          nextActionAt: null,
+          lastAiDecision: {
+            source: ROUTING_SOURCE,
+            trigger: input.trigger,
+            action: "human_handoff_active",
+            conversationAiEnabled: snapshot.latestConversation?.isAiEnabled ?? null,
+            automationStatus: snapshot.automationState?.status || null,
+          },
+        },
+      });
+
+      return { action: "human_handoff_active" };
+    }
+
+    if (shouldRetryAiCall(lastCall, snapshot.callLogs.length)) {
+      await ensureConsultantAssigned({
+        ...input,
+        reason: input.reason || "ai_callback_retry",
+      });
+      const nextAttempt = Math.min(snapshot.callLogs.length + 1, MAX_AI_CALL_ATTEMPTS);
+      const runAt = addMinutes(now, AI_NO_ANSWER_RETRY_DELAY_MINUTES);
+
+      await scheduleAiCallback({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        runAt,
+        requiresNoInboundAfter: now,
+        callAttempt: nextAttempt,
+        reason: "no_answer_retry",
+        force: isQualifiedEnough(snapshot.status, snapshot.score),
+      });
+
+      await touchLeadAutomationState({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        status: "WAITING_FOR_CALL_RESULT",
+        patch: {
+          replyRequired: false,
+          nextActionAt: runAt,
+          lastAiDecision: {
+            source: ROUTING_SOURCE,
+            trigger: input.trigger,
+            action: "scheduled_ai_call_retry",
+            callAttempt: nextAttempt,
+            runAt: runAt.toISOString(),
+          },
+        },
+      });
+
+      return {
+        action: "scheduled_ai_call_retry",
+        runAt,
+        callAttempt: nextAttempt,
+      };
+    }
+
+    if (snapshot.callLogs.length >= MAX_AI_CALL_ATTEMPTS) {
+      await touchLeadAutomationState({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        status: "HANDOFF_REQUIRED",
+        patch: {
+          replyRequired: true,
+          nextActionAt: null,
+          lastAiDecision: {
+            source: ROUTING_SOURCE,
+            trigger: input.trigger,
+            action: "max_ai_call_attempts_reached",
+          },
+        },
+      });
+
+      return { action: "max_ai_call_attempts_reached" };
+    }
+
+    if (isQualifiedEnough(snapshot.status, snapshot.score)) {
+      const assignment = await ensureConsultantAssigned(input);
+      await touchLeadAutomationState({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        status: "HANDOFF_REQUIRED",
+        patch: {
+          replyRequired: false,
+          nextActionAt: null,
+          lastAiDecision: {
+            source: ROUTING_SOURCE,
+            trigger: input.trigger,
+            action: "consultant_handoff_after_call",
+            status: snapshot.status,
+            score: snapshot.score,
+            consultantId: assignment.consultant?.id || null,
+          },
+        },
+      });
+
+      return {
+        action: "consultant_handoff_after_call",
+        consultantId: assignment.consultant?.id || null,
+      };
+    }
+
+    return { action: "call_result_recorded" };
   }
 
   if (shouldSchedulePriorityAiCall(snapshot, input.trigger)) {
@@ -187,56 +325,27 @@ export async function evaluateAndApplyLeadRouting(input: {
     return { action: "human_handoff_active" };
   }
 
-  if (input.trigger === "AI_CALL_COMPLETED" || input.trigger === "AI_CALL_FINALIZED") {
-    const lastCall = snapshot.callLogs[0] || null;
-    if (shouldRetryAiCall(lastCall, snapshot.callLogs.length)) {
-      await ensureConsultantAssigned({
-        ...input,
-        reason: input.reason || "ai_callback_retry",
-      });
-      const nextAttempt = Math.min(snapshot.callLogs.length + 1, MAX_AI_CALL_ATTEMPTS);
-      const runAt = addMinutes(now, AI_NO_ANSWER_RETRY_DELAY_MINUTES);
-
-      await scheduleAiCallback({
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        runAt,
-        requiresNoInboundAfter: now,
-        callAttempt: nextAttempt,
-        reason: "no_answer_retry",
-      });
-
-      return {
-        action: "scheduled_ai_call_retry",
-        runAt,
-        callAttempt: nextAttempt,
-      };
-    }
-
-    if (snapshot.callLogs.length >= MAX_AI_CALL_ATTEMPTS) {
-      await touchLeadAutomationState({
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        status: "HANDOFF_REQUIRED",
-        patch: {
-          replyRequired: true,
-          nextActionAt: null,
-          lastAiDecision: {
-            source: ROUTING_SOURCE,
-            trigger: input.trigger,
-            action: "max_ai_call_attempts_reached",
-          },
-        },
-      });
-
-      return { action: "max_ai_call_attempts_reached" };
-    }
-
-    return { action: "call_result_recorded" };
-  }
-
   if (input.trigger === "FORM_SUBMISSION") {
+    const followUpTemplateName = input.whatsAppFollowUp?.templateName?.trim();
+    const followUpRunAt = addMinutes(now, WHATSAPP_FOLLOW_UP_DELAY_MINUTES);
     const callRunAt = addMinutes(now, AI_CALL_DELAY_MINUTES);
+    const hasTemplateFollowUp = Boolean(followUpTemplateName);
+
+    if (hasTemplateFollowUp) {
+      await scheduleWhatsAppFollowUp({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        runAt: followUpRunAt,
+        requiresNoInboundAfter: now,
+        leadName: snapshot.name || snapshot.whatsappName || null,
+        reason: "form_submission_template_follow_up",
+        content: input.whatsAppFollowUp?.content || undefined,
+        templateName: followUpTemplateName,
+        templateLanguage: input.whatsAppFollowUp?.templateLanguage || undefined,
+        templateComponents:
+          input.whatsAppFollowUp?.templateComponents || undefined,
+      });
+    }
 
     await touchLeadAutomationState({
       workspaceId: input.workspaceId,
@@ -244,11 +353,17 @@ export async function evaluateAndApplyLeadRouting(input: {
       status: "WAITING_FOR_REPLY",
       patch: {
         replyRequired: false,
-        nextActionAt: callRunAt,
+        nextActionAt: hasTemplateFollowUp ? followUpRunAt : callRunAt,
         lastAiDecision: {
           source: ROUTING_SOURCE,
           trigger: input.trigger,
-          action: "wait_for_whatsapp_engagement_before_call",
+          action: hasTemplateFollowUp
+            ? "scheduled_form_whatsapp_then_ai_call"
+            : "wait_for_whatsapp_engagement_before_call",
+          followUpRunAt: hasTemplateFollowUp
+            ? followUpRunAt.toISOString()
+            : null,
+          callRunAt: callRunAt.toISOString(),
         },
       },
     });
@@ -262,7 +377,13 @@ export async function evaluateAndApplyLeadRouting(input: {
       reason: "form_submission_no_whatsapp_engagement",
     });
 
-    return { action: "scheduled_ai_call_after_form", runAt: callRunAt };
+    return {
+      action: hasTemplateFollowUp
+        ? "scheduled_form_whatsapp_then_ai_call"
+        : "scheduled_ai_call_after_form",
+      followUpRunAt: hasTemplateFollowUp ? followUpRunAt : null,
+      callRunAt,
+    };
   }
 
   if (input.trigger === "WHATSAPP_INBOUND") {
@@ -555,6 +676,11 @@ async function scheduleWhatsAppFollowUp(input: {
   runAt: Date;
   requiresNoInboundAfter: Date;
   leadName?: string | null;
+  reason?: string;
+  content?: string | null;
+  templateName?: string | null;
+  templateLanguage?: string | null;
+  templateComponents?: Prisma.InputJsonValue | null;
 }) {
   const dedupeKey = [
     ROUTING_SOURCE,
@@ -575,8 +701,11 @@ async function scheduleWhatsAppFollowUp(input: {
       source: ROUTING_SOURCE,
       workspaceId: input.workspaceId,
       leadId: input.leadId,
-      reason: "not_qualified_after_whatsapp",
-      content: buildDefaultFollowUpText(input.leadName),
+      reason: input.reason || "not_qualified_after_whatsapp",
+      content: input.content || buildDefaultFollowUpText(input.leadName),
+      templateName: input.templateName || undefined,
+      templateLanguage: input.templateLanguage || undefined,
+      templateComponents: input.templateComponents || undefined,
       requiresNoInboundAfter: input.requiresNoInboundAfter.toISOString(),
     },
   });
