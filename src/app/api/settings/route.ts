@@ -468,11 +468,22 @@ export async function PUT(req: NextRequest) {
       const apiKey = trimOrNull(body.apiKey) || existing?.apiKey || null;
       const bolnaApiKey =
         trimOrNull(body.bolnaApiKey) || existing?.bolnaApiKey || null;
+      const phoneNumberId =
+        trimOrNull(body.phoneNumberId) || existing?.phoneNumberId || null;
+      const assistantId =
+        trimOrNull(body.assistantId) || existing?.assistantId || null;
       const isActive = body.isActive ?? true;
 
       if (callingProvider === "VAPI" && isActive && !apiKey) {
         return NextResponse.json(
           { error: "Vapi API key is required before enabling Vapi calls." },
+          { status: 400 },
+        );
+      }
+
+      if (callingProvider === "VAPI" && isActive && !phoneNumberId) {
+        return NextResponse.json(
+          { error: "Vapi Phone Number ID is required before enabling Vapi calls." },
           { status: 400 },
         );
       }
@@ -518,7 +529,7 @@ export async function PUT(req: NextRequest) {
         callingProvider === "VAPI" &&
         managementMode === "managed_in_vapi" &&
         isActive &&
-        !trimOrNull(body.assistantId)
+        !assistantId
       ) {
         return NextResponse.json(
           {
@@ -532,35 +543,47 @@ export async function PUT(req: NextRequest) {
       const vapiData = {
         callingProvider,
         apiKey,
-        publicKey: trimOrNull(body.publicKey),
-        phoneNumberId: trimOrNull(body.phoneNumberId),
-        assistantName: trimOrNull(body.assistantName),
-        assistantId:
-          trimOrNull(body.assistantId) || existing?.assistantId || null,
+        publicKey: trimOrNull(body.publicKey) || existing?.publicKey || null,
+        phoneNumberId,
+        assistantName:
+          trimOrNull(body.assistantName) || existing?.assistantName || null,
+        assistantId,
         bolnaApiKey,
         bolnaAgentId: trimOrNull(body.bolnaAgentId) || existing?.bolnaAgentId || null,
         bolnaFromPhoneNumber:
           trimOrNull(body.bolnaFromPhoneNumber) ||
           existing?.bolnaFromPhoneNumber ||
           null,
-        bolnaVoiceId: trimOrNull(body.bolnaVoiceId),
-        modelProvider: trimOrNull(body.modelProvider) || "openai",
-        modelName: trimOrNull(body.modelName) || "gpt-4o",
-        voiceProvider: trimOrNull(body.voiceProvider) || "vapi",
-        voiceId: trimOrNull(body.voiceId) || "Elliot",
-        transcriberProvider: trimOrNull(body.transcriberProvider) || "deepgram",
-        transcriberModel: trimOrNull(body.transcriberModel) || "nova-3",
-        language: trimOrNull(body.language) || "en",
-        firstMessage: trimOrNull(body.firstMessage),
-        voicemailMessage: trimOrNull(body.voicemailMessage),
-        endCallMessage: trimOrNull(body.endCallMessage),
-        systemPrompt: trimOrNull(body.systemPrompt),
+        bolnaVoiceId: trimOrNull(body.bolnaVoiceId) || existing?.bolnaVoiceId || null,
+        modelProvider:
+          trimOrNull(body.modelProvider) || existing?.modelProvider || "openai",
+        modelName: trimOrNull(body.modelName) || existing?.modelName || "gpt-4o",
+        voiceProvider:
+          trimOrNull(body.voiceProvider) || existing?.voiceProvider || "vapi",
+        voiceId: trimOrNull(body.voiceId) || existing?.voiceId || "Elliot",
+        transcriberProvider:
+          trimOrNull(body.transcriberProvider) ||
+          existing?.transcriberProvider ||
+          "deepgram",
+        transcriberModel:
+          trimOrNull(body.transcriberModel) ||
+          existing?.transcriberModel ||
+          "nova-3",
+        language: trimOrNull(body.language) || existing?.language || "en",
+        firstMessage:
+          trimOrNull(body.firstMessage) || existing?.firstMessage || null,
+        voicemailMessage:
+          trimOrNull(body.voicemailMessage) || existing?.voicemailMessage || null,
+        endCallMessage:
+          trimOrNull(body.endCallMessage) || existing?.endCallMessage || null,
+        systemPrompt:
+          trimOrNull(body.systemPrompt) || existing?.systemPrompt || null,
         customKeywords: Array.isArray(body.customKeywords)
           ? body.customKeywords
-          : [],
+          : existing?.customKeywords || [],
         customKeyterms: Array.isArray(body.customKeyterms)
           ? body.customKeyterms
-          : [],
+          : existing?.customKeyterms || [],
         isActive,
       };
 

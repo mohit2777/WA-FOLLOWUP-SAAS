@@ -19,8 +19,10 @@ const logger = createLogger({ component: "leadRouting" });
 const ROUTING_SOURCE = "deterministic-lead-routing";
 const WHATSAPP_FOLLOW_UP_DELAY_MINUTES = 30;
 const AI_CALL_DELAY_MINUTES = 120;
+const HOT_LEAD_AI_CALL_DELAY_MINUTES = 15;
 const AI_NO_ANSWER_RETRY_DELAY_MINUTES = 240;
 const MAX_AI_CALL_ATTEMPTS = 3;
+const HOT_LEAD_SCORE_THRESHOLD = 80;
 const WHATSAPP_FREE_TEXT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const TERMINAL_LEAD_STATUSES = new Set([
@@ -94,6 +96,49 @@ export async function evaluateAndApplyLeadRouting(input: {
     });
 
     return { action: "terminal_state", status: snapshot.status };
+  }
+
+  if (shouldSchedulePriorityAiCall(snapshot, input.trigger)) {
+    const assignment = await ensureConsultantAssigned({
+      ...input,
+      reason: input.reason || "priority_ai_callback",
+    });
+    const runAt = addMinutes(now, HOT_LEAD_AI_CALL_DELAY_MINUTES);
+
+    await scheduleAiCallback({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      runAt,
+      requiresNoInboundAfter: now,
+      callAttempt: snapshot.callLogs.length + 1,
+      reason: "hot_or_qualified_lead_callback",
+      force: true,
+    });
+
+    await touchLeadAutomationState({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      status: "WAITING_FOR_CALL_RESULT",
+      patch: {
+        replyRequired: false,
+        nextActionAt: runAt,
+        lastAiDecision: {
+          source: ROUTING_SOURCE,
+          trigger: input.trigger,
+          action: "scheduled_priority_ai_call",
+          status: snapshot.status,
+          score: snapshot.score,
+          runAt: runAt.toISOString(),
+          consultantId: assignment.consultant?.id || null,
+        },
+      },
+    });
+
+    return {
+      action: "scheduled_priority_ai_call",
+      runAt,
+      consultantId: assignment.consultant?.id || null,
+    };
   }
 
   if (isQualifiedEnough(snapshot.status, snapshot.score)) {
@@ -285,10 +330,13 @@ export async function shouldStartScheduledAICall(payload: unknown) {
     return { shouldStart: false, reason: "lead_not_found" };
   }
 
-  if (
-    TERMINAL_LEAD_STATUSES.has(snapshot.status) ||
-    isQualifiedEnough(snapshot.status, snapshot.score)
-  ) {
+  const force = readBoolean(body.force);
+
+  if (TERMINAL_LEAD_STATUSES.has(snapshot.status) || hasActiveBooking(snapshot)) {
+    return { shouldStart: false, reason: "lead_already_resolved" };
+  }
+
+  if (!force && isQualifiedEnough(snapshot.status, snapshot.score)) {
     return { shouldStart: false, reason: "lead_already_resolved" };
   }
 
@@ -541,6 +589,7 @@ async function scheduleAiCallback(input: {
   requiresNoInboundAfter: Date;
   callAttempt: number;
   reason: string;
+  force?: boolean;
 }) {
   const dedupeKey = [
     ROUTING_SOURCE,
@@ -564,6 +613,7 @@ async function scheduleAiCallback(input: {
       leadId: input.leadId,
       callAttempt: input.callAttempt,
       reason: input.reason,
+      force: Boolean(input.force),
       requiresNoInboundAfter: input.requiresNoInboundAfter.toISOString(),
     },
   });
@@ -631,7 +681,7 @@ async function ensureConsultantAssigned(input: {
 }
 
 async function loadRoutingSnapshot(workspaceId: string, leadId: string) {
-  const [lead, latestInbound, latestConversation, automationState] = await Promise.all([
+  const [lead, latestInbound, latestConversation, automationState, activeBooking] = await Promise.all([
     prisma.lead.findFirst({
       where: { id: leadId, workspaceId },
       select: {
@@ -694,6 +744,20 @@ async function loadRoutingSnapshot(workspaceId: string, leadId: string) {
         handoffReason: true,
       },
     }),
+    prisma.booking.findFirst({
+      where: {
+        workspaceId,
+        leadId,
+        status: "CONFIRMED",
+        startTime: { gte: new Date() },
+      },
+      orderBy: { startTime: "asc" },
+      select: {
+        id: true,
+        startTime: true,
+        consultantId: true,
+      },
+    }),
   ]);
 
   if (!lead) return null;
@@ -704,7 +768,46 @@ async function loadRoutingSnapshot(workspaceId: string, leadId: string) {
     latestConversationId: latestConversation?.id || null,
     latestConversation,
     automationState,
+    activeBooking,
   };
+}
+
+function shouldSchedulePriorityAiCall(
+  snapshot: {
+    status: string;
+    score: number;
+    callLogs: Array<unknown>;
+    latestConversation?: { isAiEnabled: boolean } | null;
+    automationState?: { status: string; handoffReason: string | null } | null;
+    activeBooking?: { id: string } | null;
+  },
+  trigger: LeadRoutingTrigger
+) {
+  if (trigger !== "WHATSAPP_INBOUND" && trigger !== "FORM_SUBMISSION") {
+    return false;
+  }
+
+  if (!isPriorityVoiceLead(snapshot.status, snapshot.score)) {
+    return false;
+  }
+
+  if (
+    snapshot.callLogs.length >= MAX_AI_CALL_ATTEMPTS ||
+    hasActiveBooking(snapshot) ||
+    isHumanHandoffActive(snapshot)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function isPriorityVoiceLead(status: string, score: number) {
+  return status === "QUALIFIED" || score >= HOT_LEAD_SCORE_THRESHOLD;
+}
+
+function hasActiveBooking(snapshot: { activeBooking?: { id: string } | null }) {
+  return Boolean(snapshot.activeBooking);
 }
 
 function isHumanHandoffActive(snapshot: {
@@ -767,6 +870,10 @@ function readString(value: unknown) {
 function readNumber(value: unknown) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function readBoolean(value: unknown) {
+  return value === true || value === "true";
 }
 
 function readDate(value: unknown) {

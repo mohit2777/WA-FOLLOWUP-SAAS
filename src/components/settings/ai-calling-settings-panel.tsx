@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import type { CSSProperties, Dispatch, SetStateAction } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   ArrowRight,
@@ -10,11 +11,17 @@ import {
   Database,
   KeyRound,
   Link2,
+  Loader2,
   PhoneCall,
+  Save,
   ShieldCheck,
   Webhook,
   Wrench,
 } from "lucide-react";
+
+import { readJsonResponse } from "@/lib/http";
+
+type CallingProvider = "VAPI" | "BOLNA";
 
 type ProviderGuide = {
   name: string;
@@ -28,7 +35,54 @@ type ProviderGuide = {
   setupSteps: string[];
 };
 
-export function AICallingSettingsPanel() {
+type VoiceConnectionForm = {
+  callingProvider: CallingProvider;
+  isActive: boolean;
+  apiKey: string;
+  phoneNumberId: string;
+  assistantId: string;
+  bolnaApiKey: string;
+  bolnaAgentId: string;
+  bolnaFromPhoneNumber: string;
+  hasApiKey: boolean;
+  hasBolnaApiKey: boolean;
+};
+
+type SettingsResponse = {
+  calling?: Partial<VoiceConnectionForm> & {
+    callingProvider?: string | null;
+    managementMode?: string | null;
+  } | null;
+  vapi?: Partial<VoiceConnectionForm> & {
+    callingProvider?: string | null;
+    managementMode?: string | null;
+  } | null;
+};
+
+const EMPTY_CONNECTION_FORM: VoiceConnectionForm = {
+  callingProvider: "VAPI",
+  isActive: false,
+  apiKey: "",
+  phoneNumberId: "",
+  assistantId: "",
+  bolnaApiKey: "",
+  bolnaAgentId: "",
+  bolnaFromPhoneNumber: "",
+  hasApiKey: false,
+  hasBolnaApiKey: false,
+};
+
+export function AICallingSettingsPanel({
+  showConnection = true,
+}: {
+  showConnection?: boolean;
+}) {
+  const [connection, setConnection] = useState<VoiceConnectionForm>(
+    EMPTY_CONNECTION_FORM
+  );
+  const [loadingConnection, setLoadingConnection] = useState(showConnection);
+  const [savingConnection, setSavingConnection] = useState(false);
+
   const origin =
     typeof window !== "undefined"
       ? window.location.origin
@@ -38,6 +92,116 @@ export function AICallingSettingsPanel() {
   const providerGuides = useMemo(() => buildProviderGuides(routes), [routes]);
   const promptContract = useMemo(() => buildPromptContract(), []);
 
+  useEffect(() => {
+    if (!showConnection) {
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadConnection() {
+      setLoadingConnection(true);
+      try {
+        const response = await fetch("/api/settings");
+        const data = await readJsonResponse<SettingsResponse>(
+          response,
+          "Failed to load voice connection"
+        );
+        const calling = data.calling || data.vapi || null;
+        if (cancelled) {
+          return;
+        }
+
+        setConnection({
+          callingProvider:
+            calling?.callingProvider === "BOLNA" ? "BOLNA" : "VAPI",
+          isActive: Boolean(calling?.isActive),
+          apiKey: "",
+          phoneNumberId: calling?.phoneNumberId || "",
+          assistantId: calling?.assistantId || "",
+          bolnaApiKey: "",
+          bolnaAgentId: calling?.bolnaAgentId || "",
+          bolnaFromPhoneNumber: calling?.bolnaFromPhoneNumber || "",
+          hasApiKey: Boolean(calling?.hasApiKey),
+          hasBolnaApiKey: Boolean(calling?.hasBolnaApiKey),
+        });
+      } catch (error) {
+        if (!cancelled) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Failed to load voice connection"
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingConnection(false);
+        }
+      }
+    }
+
+    loadConnection();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showConnection]);
+
+  async function saveConnection() {
+    setSavingConnection(true);
+    try {
+      const payload =
+        connection.callingProvider === "BOLNA"
+          ? {
+              section: "calling",
+              callingProvider: "BOLNA",
+              isActive: connection.isActive,
+              bolnaApiKey: connection.bolnaApiKey,
+              bolnaAgentId: connection.bolnaAgentId,
+              bolnaFromPhoneNumber: connection.bolnaFromPhoneNumber,
+              managementMode: "managed_in_vapi",
+            }
+          : {
+              section: "calling",
+              callingProvider: "VAPI",
+              isActive: connection.isActive,
+              apiKey: connection.apiKey,
+              phoneNumberId: connection.phoneNumberId,
+              assistantId: connection.assistantId,
+              managementMode: "managed_in_vapi",
+            };
+
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      await readJsonResponse(response, "Failed to save voice connection");
+
+      setConnection((current) => ({
+        ...current,
+        apiKey: "",
+        bolnaApiKey: "",
+        hasApiKey:
+          current.callingProvider === "VAPI" && current.apiKey.trim()
+            ? true
+            : current.hasApiKey,
+        hasBolnaApiKey:
+          current.callingProvider === "BOLNA" && current.bolnaApiKey.trim()
+            ? true
+            : current.hasBolnaApiKey,
+      }));
+      toast.success("Voice connection saved");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to save voice connection"
+      );
+    } finally {
+      setSavingConnection(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <section className="overflow-hidden rounded-lg border bg-background">
@@ -45,27 +209,36 @@ export function AICallingSettingsPanel() {
           <div className="border-b p-5 lg:border-b-0 lg:border-r">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full border bg-accent/40 px-3 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               <PhoneCall className="h-3.5 w-3.5" />
-              Native voice setup only
+              Native voice plus app trigger
             </div>
             <h3 className="text-xl font-semibold text-foreground">
-              Build the voice agent inside Vapi or Bolna.
+              Build the caller in Vapi or Bolna, then let this app trigger it.
             </h3>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              This app does not configure the voice, model, phone number, or API
-              keys here. Use this page only as a wiring map: copy our URLs into
-              the native voice platform, then that platform talks back to this
-              app.
+              Voice, model, prompt, and provider behavior stay in the native
+              platform. This screen stores only the few connection values the
+              app needs to start outbound calls and receive tool/webhook results.
             </p>
           </div>
 
           <div className="grid grid-cols-2 gap-3 p-5">
-            <MiniSignal icon={ShieldCheck} label="No provider keys here" />
+            <MiniSignal icon={ShieldCheck} label="Minimal trigger keys only" />
             <MiniSignal icon={Webhook} label="Paste webhooks there" />
             <MiniSignal icon={Wrench} label="Tools save app data" />
             <MiniSignal icon={Database} label="App keeps the lead memory" />
           </div>
         </div>
       </section>
+
+      {showConnection ? (
+        <VoiceConnectionCard
+          connection={connection}
+          loading={loadingConnection}
+          saving={savingConnection}
+          onChange={setConnection}
+          onSave={saveConnection}
+        />
+      ) : null}
 
       <section className="grid gap-4 md:grid-cols-4">
         <StepCard
@@ -75,18 +248,18 @@ export function AICallingSettingsPanel() {
         />
         <StepCard
           step="2"
+          title="Save the trigger"
+          text="Paste the provider API key and caller IDs here so the app can start calls."
+        />
+        <StepCard
+          step="3"
           title="Paste our URLs"
           text="Add the webhook and tool URLs from this page into that platform."
         />
         <StepCard
-          step="3"
+          step="4"
           title="Send two labels"
           text="Every call must carry workspaceId and leadId so the app knows the lead."
-        />
-        <StepCard
-          step="4"
-          title="Let the app save"
-          text="When tools or call-end webhooks run, the app updates memory, status, and bookings."
         />
       </section>
 
@@ -118,6 +291,272 @@ export function AICallingSettingsPanel() {
         <CopyBlock label="Copy prompt block" value={promptContract} />
       </section>
     </div>
+  );
+}
+
+function VoiceConnectionCard({
+  connection,
+  loading,
+  saving,
+  onChange,
+  onSave,
+}: {
+  connection: VoiceConnectionForm;
+  loading: boolean;
+  saving: boolean;
+  onChange: Dispatch<SetStateAction<VoiceConnectionForm>>;
+  onSave: () => void;
+}) {
+  const isVapi = connection.callingProvider === "VAPI";
+  const providerLabel = isVapi ? "Vapi" : "Bolna.ai";
+
+  return (
+    <section className="rounded-lg border bg-background p-5">
+      <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div>
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full border bg-accent/30 px-3 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <KeyRound className="h-3.5 w-3.5" />
+            Outbound trigger connection
+          </div>
+          <h4 className="text-lg font-semibold text-foreground">
+            Tell the app which native caller to use.
+          </h4>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+            Store only the API key and caller IDs required to launch calls.
+            Configure voice, prompt, language, model, tools, and call behavior
+            inside {providerLabel}.
+          </p>
+        </div>
+
+        <label className="inline-flex items-center gap-3 rounded-lg border bg-accent/10 px-3 py-2 text-sm text-foreground">
+          <input
+            type="checkbox"
+            checked={connection.isActive}
+            onChange={(event) =>
+              onChange((current) => ({
+                ...current,
+                isActive: event.target.checked,
+              }))
+            }
+          />
+          Enable outbound calls
+        </label>
+      </div>
+
+      {loading ? (
+        <div className="flex min-h-36 items-center justify-center rounded-lg border bg-accent/10">
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid gap-2 rounded-lg border bg-accent/10 p-2 sm:grid-cols-2">
+            <ProviderChoice
+              active={isVapi}
+              title="Vapi"
+              text="Use Vapi API key, phone number ID, and assistant ID."
+              onClick={() =>
+                onChange((current) => ({
+                  ...current,
+                  callingProvider: "VAPI",
+                }))
+              }
+            />
+            <ProviderChoice
+              active={!isVapi}
+              title="Bolna.ai"
+              text="Use Bolna API key, agent ID, and outbound phone number."
+              onClick={() =>
+                onChange((current) => ({
+                  ...current,
+                  callingProvider: "BOLNA",
+                }))
+              }
+            />
+          </div>
+
+          {isVapi ? (
+            <div className="grid gap-4 md:grid-cols-3">
+              <SecretField
+                label="Vapi API Key"
+                value={connection.apiKey}
+                stored={connection.hasApiKey}
+                onChange={(value) =>
+                  onChange((current) => ({ ...current, apiKey: value }))
+                }
+              />
+              <ConnectionField
+                label="Vapi Phone Number ID"
+                value={connection.phoneNumberId}
+                placeholder="pn_..."
+                onChange={(value) =>
+                  onChange((current) => ({
+                    ...current,
+                    phoneNumberId: value,
+                  }))
+                }
+              />
+              <ConnectionField
+                label="Vapi Assistant ID"
+                value={connection.assistantId}
+                placeholder="asst_..."
+                onChange={(value) =>
+                  onChange((current) => ({
+                    ...current,
+                    assistantId: value,
+                  }))
+                }
+              />
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-3">
+              <SecretField
+                label="Bolna API Key"
+                value={connection.bolnaApiKey}
+                stored={connection.hasBolnaApiKey}
+                onChange={(value) =>
+                  onChange((current) => ({ ...current, bolnaApiKey: value }))
+                }
+              />
+              <ConnectionField
+                label="Bolna Agent ID"
+                value={connection.bolnaAgentId}
+                placeholder="agent id"
+                onChange={(value) =>
+                  onChange((current) => ({ ...current, bolnaAgentId: value }))
+                }
+              />
+              <ConnectionField
+                label="Outbound Phone Number"
+                value={connection.bolnaFromPhoneNumber}
+                placeholder="+15551234567"
+                onChange={(value) =>
+                  onChange((current) => ({
+                    ...current,
+                    bolnaFromPhoneNumber: value,
+                  }))
+                }
+              />
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3 rounded-lg border bg-accent/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                App routing decides when to call.
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                The selected provider only executes the call and reports tool
+                results back to the workspace.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={saving}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-60"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              Save connection
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ProviderChoice({
+  active,
+  title,
+  text,
+  onClick,
+}: {
+  active: boolean;
+  title: string;
+  text: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-md border p-3 text-left transition ${
+        active
+          ? "border-primary bg-primary/10 text-foreground"
+          : "border-transparent bg-background text-muted-foreground hover:border-border hover:text-foreground"
+      }`}
+    >
+      <span className="text-sm font-semibold">{title}</span>
+      <span className="mt-1 block text-xs leading-5">{text}</span>
+    </button>
+  );
+}
+
+function ConnectionField({
+  label,
+  value,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="space-y-1.5">
+      <span className="text-sm font-medium text-foreground">{label}</span>
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary"
+      />
+    </label>
+  );
+}
+
+function SecretField({
+  label,
+  value,
+  stored,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  stored: boolean;
+  onChange: (value: string) => void;
+}) {
+  const maskedStyle = value
+    ? ({ WebkitTextSecurity: "disc" } as CSSProperties)
+    : undefined;
+
+  return (
+    <label className="space-y-1.5">
+      <span className="flex items-center justify-between gap-3 text-sm font-medium text-foreground">
+        {label}
+        {stored ? (
+          <span className="text-xs font-normal text-emerald-500">
+            Stored
+          </span>
+        ) : null}
+      </span>
+      <input
+        type="text"
+        value={value}
+        placeholder={stored ? "Leave blank to keep saved key" : "Paste API key"}
+        autoComplete="off"
+        spellCheck={false}
+        style={maskedStyle}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary"
+      />
+    </label>
   );
 }
 

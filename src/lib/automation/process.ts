@@ -106,6 +106,7 @@ export async function processAutomationJob(job: AutomationJob) {
           workspaceId: string;
           leadId: string;
           enrollmentId?: string;
+          force?: boolean;
         });
         break;
       }

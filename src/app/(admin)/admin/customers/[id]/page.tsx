@@ -410,7 +410,7 @@ export default function CustomerDetailPage() {
         )}
 
         {activeTab === "vapi" && (
-          <AICallingSettingsPanel />
+          <AICallingSettingsPanel showConnection={false} />
         )}
 
         {activeTab === "ai" && (
