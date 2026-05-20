@@ -110,6 +110,7 @@ export async function GET(req: NextRequest) {
       queue: {
         pending: automationCounts.PENDING || 0,
         running: automationCounts.LEASED || 0,
+        cancelled: automationCounts.CANCELLED || 0,
         failed: automationCounts.FAILED || 0,
         deadLetter: automationCounts.DEAD_LETTER || 0,
         staleLeases: staleLeasedJobs,

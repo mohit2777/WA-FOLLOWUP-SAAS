@@ -17,6 +17,11 @@ const KNOWLEDGE_DIR = path.join(DEMO_DIR, "knowledge-base");
 const KNOWLEDGE_FILES_DIR = path.join(KNOWLEDGE_DIR, "files");
 const ASSET_FILES_DIR = path.join(DEMO_DIR, "assets", "files");
 const PROMPTS_DIR = path.join(DEMO_DIR, "setup", "prompts");
+const DATABASE_DIR = path.join(DEMO_DIR, "database");
+const DEFAULT_SEQUENCE_PATH = path.join(
+  DATABASE_DIR,
+  "default-follow-up-sequence.json"
+);
 
 const CHUNK_SIZE = 700;
 const CHUNK_OVERLAP = 100;
@@ -173,6 +178,10 @@ async function main() {
       readString(args["whatsapp-business-account-id"], process.env.THINKBIG_DEMO_WHATSAPP_BUSINESS_ACCOUNT_ID) &&
       readString(args["whatsapp-verify-token"], process.env.THINKBIG_DEMO_WHATSAPP_VERIFY_TOKEN)
   );
+  const activateSequence = readBoolean(
+    args["activate-sequence"],
+    readBoolean(process.env.THINKBIG_DEMO_ACTIVATE_SEQUENCE, false)
+  );
 
   assertDatabaseUrlPresent();
 
@@ -224,12 +233,18 @@ async function main() {
     shouldIndexKnowledge,
   });
   const assetCount = await seedBusinessAssets(workspace.id);
+  const defaultSequence = await seedDefaultSequence(workspace.id, {
+    activateSequence,
+  });
   const leadCount = await seedLeads(workspace.id);
 
   console.log("\nThinkBig demo seed complete.");
   console.log(`- workspace id: ${workspace.id}`);
   console.log(`- knowledge base: ${knowledgeBase.name}`);
   console.log(`- assets seeded: ${assetCount}`);
+  console.log(
+    `- default sequence: ${defaultSequence.name} (${defaultSequence.isActive ? "active" : "inactive"})`
+  );
   console.log(`- test leads seeded: ${leadCount}`);
   console.log(`- login: ${loginId} or ${email}`);
   console.log(`- password: ${password}`);
@@ -259,6 +274,12 @@ async function main() {
   if (!seedWhatsApp) {
     console.log(
       "\nWhatsApp was left unconfigured. Add real Meta WhatsApp credentials in Dashboard -> Settings before testing inbound production WhatsApp."
+    );
+  }
+
+  if (!activateSequence) {
+    console.log(
+      "\nThe default follow-up sequence was seeded inactive. Activate it after WhatsApp and calling are configured, or rerun with --activate-sequence true."
     );
   }
 }
@@ -606,6 +627,76 @@ async function seedBusinessAssets(workspaceId) {
   }
 
   return rows.length;
+}
+
+async function seedDefaultSequence(workspaceId, options = {}) {
+  const fixture = JSON.parse(readRequiredFile(DEFAULT_SEQUENCE_PATH));
+  const flowData = fixture.flowData || { nodes: [], edges: [] };
+  const flowNodes = Array.isArray(flowData.nodes) ? flowData.nodes : [];
+  const shouldActivate = Boolean(options.activateSequence || fixture.isActive);
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.sequence.findFirst({
+      where: {
+        workspaceId,
+        name: fixture.name,
+      },
+      select: { id: true },
+    });
+
+    let sequence;
+    const sequenceData = {
+      name: fixture.name,
+      description: fixture.description || null,
+      isDefault: fixture.isDefault !== false,
+      isActive: shouldActivate,
+      flowData,
+    };
+
+    if (existing) {
+      sequence = await tx.sequence.update({
+        where: { id: existing.id },
+        data: sequenceData,
+      });
+      await tx.sequenceNode.deleteMany({
+        where: { sequenceId: existing.id },
+      });
+    } else {
+      sequence = await tx.sequence.create({
+        data: {
+          workspaceId,
+          ...sequenceData,
+        },
+      });
+    }
+
+    if (sequence.isDefault) {
+      await tx.sequence.updateMany({
+        where: {
+          workspaceId,
+          isDefault: true,
+          NOT: { id: sequence.id },
+        },
+        data: { isDefault: false },
+      });
+    }
+
+    for (let index = 0; index < flowNodes.length; index += 1) {
+      const node = flowNodes[index] || {};
+      await tx.sequenceNode.create({
+        data: {
+          sequenceId: sequence.id,
+          nodeId: node.id,
+          type: toDbSequenceNodeType(node.type),
+          config: isPlainObject(node.data) ? node.data : {},
+          position: isPlainObject(node.position) ? node.position : { x: 0, y: 0 },
+          order: index,
+        },
+      });
+    }
+
+    return sequence;
+  });
 }
 
 async function seedLeads(workspaceId) {
@@ -1026,6 +1117,33 @@ function normalizeDocumentSource(value) {
     return source;
   }
   return "TEXT";
+}
+
+function toDbSequenceNodeType(type) {
+  const normalized = String(type || "")
+    .trim()
+    .toLowerCase();
+  const map = {
+    trigger: "TRIGGER",
+    wait: "WAIT",
+    sendmessage: "SEND_MESSAGE",
+    scheduledmessage: "SCHEDULED_MESSAGE",
+    aicall: "AI_CALL",
+    end: "END",
+  };
+
+  if (map[normalized]) {
+    return map[normalized];
+  }
+
+  const upper = String(type || "")
+    .trim()
+    .toUpperCase();
+  if (["TRIGGER", "WAIT", "SEND_MESSAGE", "SCHEDULED_MESSAGE", "AI_CALL", "END"].includes(upper)) {
+    return upper;
+  }
+
+  throw new Error(`Unsupported sequence node type in demo fixture: ${type}`);
 }
 
 function defaultChatModel(provider) {

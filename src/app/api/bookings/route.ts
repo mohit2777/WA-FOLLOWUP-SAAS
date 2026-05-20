@@ -41,6 +41,15 @@ export async function GET(req: NextRequest) {
           whatsappPhone: true,
         },
       },
+      consultant: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          title: true,
+        },
+      },
     },
   });
 
@@ -59,6 +68,7 @@ export async function GET(req: NextRequest) {
         name: booking.lead.name || booking.lead.whatsappName,
         phone: booking.lead.whatsappPhone,
       },
+      consultant: booking.consultant,
     })),
   });
 }

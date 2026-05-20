@@ -836,9 +836,9 @@ export async function sendTemplateMessage(params: {
   const { workspaceId, leadId, templateId } = params;
 
   const [template, waConfig, lead] = await Promise.all([
-    prisma.whatsAppTemplate.findUnique({ where: { id: templateId } }),
+    prisma.whatsAppTemplate.findFirst({ where: { id: templateId, workspaceId } }),
     prisma.whatsAppConfig.findUnique({ where: { workspaceId } }),
-    prisma.lead.findUnique({ where: { id: leadId } }),
+    prisma.lead.findFirst({ where: { id: leadId, workspaceId } }),
   ]);
 
   if (!template) return { success: false, error: "Template not found" };

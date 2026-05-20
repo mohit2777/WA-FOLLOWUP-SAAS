@@ -10,6 +10,13 @@ export type LeadInteractionMemory = {
     phone: string;
     status: string;
     score: number;
+    assignedConsultant: {
+      id: string;
+      name: string;
+      email: string | null;
+      phone: string | null;
+      title: string | null;
+    } | null;
   };
   totals: {
     messageCount: number;
@@ -136,8 +143,8 @@ export async function getLeadInteractionMemory(input: {
     bookings,
     timelineEvents,
   ] = await Promise.all([
-    prisma.lead.findUnique({
-      where: { id: input.leadId },
+    prisma.lead.findFirst({
+      where: { id: input.leadId, workspaceId: input.workspaceId },
       select: {
         id: true,
         name: true,
@@ -145,6 +152,15 @@ export async function getLeadInteractionMemory(input: {
         whatsappPhone: true,
         status: true,
         score: true,
+        assignedConsultant: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            title: true,
+          },
+        },
         memory: {
           select: {
             summary: true,
@@ -164,7 +180,10 @@ export async function getLeadInteractionMemory(input: {
       where: { workspaceId: input.workspaceId, leadId: input.leadId },
     }),
     prisma.callLog.count({
-      where: { leadId: input.leadId },
+      where: {
+        leadId: input.leadId,
+        lead: { workspaceId: input.workspaceId },
+      },
     }),
     prisma.booking.count({
       where: { workspaceId: input.workspaceId, leadId: input.leadId },
@@ -220,7 +239,10 @@ export async function getLeadInteractionMemory(input: {
       take: outboundLimit,
     }),
     prisma.callLog.findMany({
-      where: { leadId: input.leadId },
+      where: {
+        leadId: input.leadId,
+        lead: { workspaceId: input.workspaceId },
+      },
       select: {
         id: true,
         providerCallId: true,
@@ -279,6 +301,7 @@ export async function getLeadInteractionMemory(input: {
       phone: lead.whatsappPhone,
       status: lead.status,
       score: lead.score,
+      assignedConsultant: lead.assignedConsultant,
     },
     totals: {
       messageCount,
@@ -335,6 +358,26 @@ export function formatLeadInteractionMemoryForPrompt(
       `Stored activity: ${memory.totals.messageCount} WhatsApp messages, ${memory.totals.outboundMessageCount} outbound/follow-up records, ${memory.totals.callCount} AI calls, ${memory.totals.bookingCount} bookings.`,
     ].join("\n")
   );
+
+  if (memory.lead.assignedConsultant) {
+    sections.push(
+      [
+        "Assigned consultant:",
+        `Name: ${memory.lead.assignedConsultant.name}`,
+        memory.lead.assignedConsultant.title
+          ? `Role: ${memory.lead.assignedConsultant.title}`
+          : "",
+        memory.lead.assignedConsultant.phone
+          ? `Phone: ${memory.lead.assignedConsultant.phone}`
+          : "",
+        memory.lead.assignedConsultant.email
+          ? `Email: ${memory.lead.assignedConsultant.email}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    );
+  }
 
   if (memory.lastAssistantAction) {
     sections.push(

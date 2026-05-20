@@ -14,6 +14,7 @@ import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import { createLogger } from "@/lib/logging";
+import { cancelDeterministicRoutingJobsForLead } from "@/lib/services/lead-routing";
 
 const logger = createLogger({ component: "conversationApi" });
 const MAX_MANUAL_MESSAGE_CHARS = 4096;
@@ -186,6 +187,7 @@ export async function GET(
         isAiEnabled: true,
         createdAt: true,
         updatedAt: true,
+        workspaceId: true,
         leadId: true,
         lead: {
           select: {
@@ -222,7 +224,7 @@ export async function GET(
         },
       }),
       prisma.callLog.findMany({
-        where: { leadId: conversation.leadId },
+        where: { leadId: conversation.leadId, lead: { workspaceId: conversation.workspaceId } },
         orderBy: { createdAt: "desc" },
         take: 5,
         select: {
@@ -316,6 +318,20 @@ export async function PATCH(
         },
       }),
     ]);
+
+    if (!nextIsAiEnabled) {
+      await cancelDeterministicRoutingJobsForLead({
+        workspaceId: membership.workspaceId,
+        leadId: conversation.leadId,
+        reason: "manual_human_takeover",
+      }).catch((error) => {
+        logger.warn("conversationApi.cancelRoutingJobsFailed", {
+          conversationId: id,
+          leadId: conversation.leadId,
+          error,
+        });
+      });
+    }
 
     refreshLeadMemoryInBackground({
       workspaceId: membership.workspaceId,
@@ -564,6 +580,17 @@ export async function POST(
         lastOutboundAt: new Date(),
         replyRequired: false,
       },
+    });
+    await cancelDeterministicRoutingJobsForLead({
+      workspaceId,
+      leadId,
+      reason: "human_manual_reply",
+    }).catch((error) => {
+      logger.warn("conversationApi.manualReplyCancelRoutingJobsFailed", {
+        conversationId,
+        leadId,
+        error,
+      });
     });
 
     refreshLeadMemoryInBackground({

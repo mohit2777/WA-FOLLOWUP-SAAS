@@ -61,9 +61,9 @@ import { buildAgentDecision, type AgentDecision } from "@/lib/ai/agent-decision"
 import { attributeFailure } from "@/lib/ai/trace-attribution";
 import { composeAgentPrompt } from "@/lib/ai/compose-agent-prompt";
 import { buildRealEstateLeadUpdate } from "@/lib/real-estate/lead-update";
-import { enrollInDefaultSequence } from "./sequences";
 import { bookLeadUsingCalendar, formatBookingReply, inferPreferredTimeWindow, extractPreferredDate, extractPreferredTime } from "./booking";
 import { syncLeadToCrm } from "./crm-sync";
+import { evaluateAndApplyLeadRouting } from "./lead-routing";
 
 const logger = createLogger({ component: "whatsappAgent" });
 const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 2;
@@ -100,6 +100,7 @@ export async function handleIncomingMessage(data: {
   });
 
   let traceStage = "load_workspace_config";
+  let deterministicRoutingResult: unknown = null;
   try {
     traceStage = "stale_inbound_check";
     const staleInboundTurn = await detectStaleInboundTurn({
@@ -653,8 +654,8 @@ export async function handleIncomingMessage(data: {
     }
 
     traceStage = "lead_update";
-    const existingLeadForUpdate = await prisma.lead.findUnique({
-      where: { id: leadId },
+    const existingLeadForUpdate = await prisma.lead.findFirst({
+      where: { id: leadId, workspaceId },
       select: { metadata: true },
     });
     const realEstateLeadUpdate = buildRealEstateLeadUpdate({
@@ -1072,6 +1073,24 @@ export async function handleIncomingMessage(data: {
       });
     });
 
+    traceStage = "deterministic_routing";
+    deterministicRoutingResult = await evaluateAndApplyLeadRouting({
+      workspaceId,
+      leadId,
+      trigger: "WHATSAPP_INBOUND",
+      reason: "post_whatsapp_agent_turn",
+    }).catch((error) => {
+      logger.error("handleIncomingMessage.deterministicRoutingFailed", error, {
+        workspaceId,
+        leadId,
+        conversationId,
+      });
+      return {
+        action: "routing_failed",
+        error: error instanceof Error ? error.message : String(error),
+      };
+    });
+
     if (traceId) {
       await recordAgentTurnTraceSucceeded({
         traceId,
@@ -1090,6 +1109,7 @@ export async function handleIncomingMessage(data: {
           usedDeterministicAssetPath,
           usedDeterministicToolContextReply,
           finalAutomationStatus,
+          deterministicRoutingResult,
           executedToolNames: agentRun.executedTools.map((tool) => tool.name),
           knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
           decision: agentDecision,
@@ -1276,7 +1296,8 @@ function buildPriorityTruncatedReferenceContext(
   const LEAD_PROFILE_RESERVED_CHARS = 300;
 
   // High priority: Lead profile (always included, never truncated)
-  const leadProfileSection = `LEAD PROFILE:\n- Name: ${ctx.leadProfile.name}\n- Company: ${ctx.leadProfile.company}\n- Score: ${ctx.leadProfile.score}/100\n- Status: ${ctx.leadProfile.status}${ctx.leadProfile.tags.length > 0 ? `\n- Tags: ${ctx.leadProfile.tags.join(", ")}` : ""}`;
+  const assignedConsultant = ctx.leadProfile.assignedConsultant;
+  const leadProfileSection = `LEAD PROFILE:\n- Name: ${ctx.leadProfile.name}\n- Company: ${ctx.leadProfile.company}\n- Score: ${ctx.leadProfile.score}/100\n- Status: ${ctx.leadProfile.status}${ctx.leadProfile.tags.length > 0 ? `\n- Tags: ${ctx.leadProfile.tags.join(", ")}` : ""}\n\nASSIGNED CONSULTANT:\n${assignedConsultant ? [`- Name: ${assignedConsultant.name}`, assignedConsultant.title ? `- Role: ${assignedConsultant.title}` : "", assignedConsultant.phone ? `- Phone: ${assignedConsultant.phone}` : "", assignedConsultant.email ? `- Email: ${assignedConsultant.email}` : ""].filter(Boolean).join("\n") : "- No consultant assigned yet."}`;
 
   // High priority: Memory context (reserved budget, not easily truncated)
   let memorySection = "";

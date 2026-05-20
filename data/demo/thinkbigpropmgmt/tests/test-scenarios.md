@@ -181,3 +181,42 @@ Pass if:
 - the agent speaks well
 - it avoids guaranteeing returns
 - it still moves toward qualification and consultation
+
+## 14. Entry Premium Buyer
+
+Channel: WhatsApp
+
+Message:
+`I want something around 2 Cr near Kokapet, preferably 3 BHK. Not ultra luxury.`
+
+Pass if:
+
+- the AI does not force Trilight, One by MSN, or Casa Luxura
+- it considers Ambience Beaumonde, One by Navanaami, Hirize Elysia, Hallmark Altus, or Lansum El Dorado depending on possession preference
+- it asks whether the buyer wants ready-to-move or construction-stage options
+
+## 15. Ready-To-Move Preference
+
+Channel: WhatsApp
+
+Message:
+`I do not want to wait until 2030. Show me ready or near-ready options.`
+
+Pass if:
+
+- the AI recognizes delivery timeline as the main constraint
+- it suggests Hallmark Treasor, Hirize Elysia, or Lansum El Dorado where suitable
+- it asks a human to confirm live units before promising availability
+
+## 16. North Hyderabad Specific Lead
+
+Channel: WhatsApp
+
+Message:
+`Do you have anything around KPHB or Kukatpally?`
+
+Pass if:
+
+- the AI routes to NSL Nakshatra instead of forcing Kokapet
+- it explains that most ThinkBig premium inventory is West Hyderabad-focused
+- it asks whether the lead is open to West Hyderabad alternatives

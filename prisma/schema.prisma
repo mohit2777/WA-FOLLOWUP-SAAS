@@ -13,24 +13,25 @@ datasource db {
 // ─── AUTH & MULTI-TENANCY ─────────────────────────────────────
 
 model User {
-  id             String    @id @default(cuid())
-  name           String?
-  email          String    @unique
-  loginId        String?   @unique
-  emailVerified  DateTime?
-  hashedPassword String?
-  adminPasswordCiphertext String? @db.Text
-  image          String?
-  isSuperAdmin   Boolean   @default(false)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id                      String    @id @default(cuid())
+  name                    String?
+  email                   String    @unique
+  loginId                 String?   @unique
+  emailVerified           DateTime?
+  hashedPassword          String?
+  adminPasswordCiphertext String?   @db.Text
+  image                   String?
+  isSuperAdmin            Boolean   @default(false)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   accounts Account[]
   sessions Session[]
 
   // A user can own one or more workspaces
-  ownedWorkspaces Workspace[]
-  memberships     WorkspaceMember[]
+  ownedWorkspaces    Workspace[]
+  memberships        WorkspaceMember[]
+  consultantProfiles Consultant[]
 }
 
 model Account {
@@ -112,19 +113,20 @@ model Workspace {
   subscription    Subscription?
 
   // Data
-  leads             Lead[]
-  leadMemories      LeadMemory[]
-  leadTimelineEvents LeadTimelineEvent[]
-  agentTurnTraces   AgentTurnTrace[]
-  conversations     Conversation[]
-  sequences         Sequence[]
-  whatsappTemplates WhatsAppTemplate[]
+  leads                     Lead[]
+  leadMemories              LeadMemory[]
+  leadTimelineEvents        LeadTimelineEvent[]
+  agentTurnTraces           AgentTurnTrace[]
+  conversations             Conversation[]
+  sequences                 Sequence[]
+  whatsappTemplates         WhatsAppTemplate[]
   whatsappTemplateLearnings WhatsAppTemplateLearning[]
-  whatsappTokenRenewalLogs WhatsAppTokenRenewalLog[]
-  businessAssets    BusinessAsset[]
-  knowledgeBases    KnowledgeBase[]
-  bookings          Booking[]
-  crmSyncLogs       CrmSyncLog[]
+  whatsappTokenRenewalLogs  WhatsAppTokenRenewalLog[]
+  businessAssets            BusinessAsset[]
+  knowledgeBases            KnowledgeBase[]
+  bookings                  Booking[]
+  crmSyncLogs               CrmSyncLog[]
+  consultants               Consultant[]
 
   @@index([ownerId])
 }
@@ -278,23 +280,23 @@ enum CalendarProvider {
 }
 
 model AIConfig {
-  id                String            @id @default(cuid())
-  workspaceId       String            @unique
-  provider          LLMProvider       @default(OPENAI)
-  apiKey            String            @db.Text
-  model             String            @default("gpt-4o")
-  embeddingProvider EmbeddingProvider @default(OPENAI)
-  embeddingApiKey   String?           @db.Text
-  embeddingModel    String            @default("text-embedding-3-small")
-  githubModelsAccessToken               String?   @db.Text
-  githubModelsRefreshTokenCiphertext    String?   @db.Text
-  githubModelsUserLogin                 String?   @db.Text
-  githubModelsTokenExpiresAt            DateTime?
-  githubModelsRefreshTokenExpiresAt     DateTime?
+  id                                 String            @id @default(cuid())
+  workspaceId                        String            @unique
+  provider                           LLMProvider       @default(OPENAI)
+  apiKey                             String            @db.Text
+  model                              String            @default("gpt-4o")
+  embeddingProvider                  EmbeddingProvider @default(OPENAI)
+  embeddingApiKey                    String?           @db.Text
+  embeddingModel                     String            @default("text-embedding-3-small")
+  githubModelsAccessToken            String?           @db.Text
+  githubModelsRefreshTokenCiphertext String?           @db.Text
+  githubModelsUserLogin              String?           @db.Text
+  githubModelsTokenExpiresAt         DateTime?
+  githubModelsRefreshTokenExpiresAt  DateTime?
 
   // WhatsApp chatbot prompts
-  chatSystemPrompt      String? @db.Text
-  followUpPrompt        String? @db.Text
+  chatSystemPrompt String? @db.Text
+  followUpPrompt   String? @db.Text
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
@@ -317,22 +319,25 @@ enum EmbeddingProvider {
 // ─── LEADS ────────────────────────────────────────────────────
 
 model Lead {
-  id                String     @id @default(cuid())
-  workspaceId       String
-  whatsappPhone     String
-  whatsappName      String?
-  name              String?
-  email             String?
-  profilePictureUrl String?
-  company           String?
-  status            LeadStatus @default(NEW)
-  score             Int        @default(0) // 0-100 qualification score
-  tags              String[]
-  metadata          Json? // flexible extra data from qualification
-  createdAt         DateTime   @default(now())
-  updatedAt         DateTime   @updatedAt
+  id                   String     @id @default(cuid())
+  workspaceId          String
+  assignedConsultantId String?
+  assignedConsultantAt DateTime?
+  whatsappPhone        String
+  whatsappName         String?
+  name                 String?
+  email                String?
+  profilePictureUrl    String?
+  company              String?
+  status               LeadStatus @default(NEW)
+  score                Int        @default(0) // 0-100 qualification score
+  tags                 String[]
+  metadata             Json? // flexible extra data from qualification
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
 
   workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  assignedConsultant  Consultant?          @relation(fields: [assignedConsultantId], references: [id], onDelete: SetNull)
   conversations       Conversation[]
   bookings            Booking[]
   sequenceEnrollments SequenceEnrollment[]
@@ -343,9 +348,35 @@ model Lead {
   agentTurnTraces     AgentTurnTrace[]
 
   @@unique([workspaceId, whatsappPhone])
+  @@index([workspaceId, assignedConsultantId])
   @@index([workspaceId, status])
   @@index([workspaceId, createdAt])
   @@index([workspaceId, updatedAt])
+}
+
+model Consultant {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String?
+  name        String
+  email       String?
+  phone       String?
+  title       String?
+  bio         String?  @db.Text
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user          User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assignedLeads Lead[]
+  bookings      Booking[]
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId, isActive, sortOrder])
+  @@index([workspaceId, email])
 }
 
 enum LeadStatus {
@@ -371,9 +402,9 @@ model Conversation {
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  messages  Message[]
+  workspace       Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead            Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  messages        Message[]
   agentTurnTraces AgentTurnTrace[]
 
   @@index([workspaceId, leadId])
@@ -458,10 +489,10 @@ enum BusinessAssetType {
 }
 
 model LeadMemory {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   workspaceId       String
-  leadId            String   @unique
-  summary           String?  @db.Text
+  leadId            String    @unique
+  summary           String?   @db.Text
   latestUserIntent  String?
   relationshipStage String?
   nextBestAction    String?
@@ -473,8 +504,8 @@ model LeadMemory {
   lastChannel       String?
   extractedFacts    Json?
   openQuestions     String[]
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
@@ -533,31 +564,31 @@ enum DeliveryStatus {
 // ─── WHATSAPP MESSAGE TEMPLATES ───────────────────────────────
 
 model WhatsAppTemplate {
-  id              String           @id @default(cuid())
-  workspaceId     String
-  name            String // Template name slug (e.g. "lead_followup_v1")
-  displayName     String // Human-readable name
-  category        TemplateCategory @default(MARKETING)
-  language        String           @default("en")
-  status          TemplateStatus   @default(DRAFT)
-  headerText      String? // Optional header
-  bodyText        String           @db.Text // Template body with {{variables}}
-  footerText      String? // Optional footer
-  variables       Json? // Array of variable definitions: [{ name: "first_name", description: "Lead's first name", example: "John" }]
-  metaTemplateId  String? // Meta's template ID after submission
-  rejectionReason String? // Reason if rejected by Meta
-  isPrebuilt      Boolean          @default(false) // Pre-built by system vs custom
-  generatedByAgent Boolean         @default(false)
-  agentRationale String?           @db.Text
-  approvalAttemptCount Int         @default(0)
-  lastSubmittedAt DateTime?
-  lastSyncedAt    DateTime?
-  sourceTemplateId String?
-  metadata        Json?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  id                   String           @id @default(cuid())
+  workspaceId          String
+  name                 String // Template name slug (e.g. "lead_followup_v1")
+  displayName          String // Human-readable name
+  category             TemplateCategory @default(MARKETING)
+  language             String           @default("en")
+  status               TemplateStatus   @default(DRAFT)
+  headerText           String? // Optional header
+  bodyText             String           @db.Text // Template body with {{variables}}
+  footerText           String? // Optional footer
+  variables            Json? // Array of variable definitions: [{ name: "first_name", description: "Lead's first name", example: "John" }]
+  metaTemplateId       String? // Meta's template ID after submission
+  rejectionReason      String? // Reason if rejected by Meta
+  isPrebuilt           Boolean          @default(false) // Pre-built by system vs custom
+  generatedByAgent     Boolean          @default(false)
+  agentRationale       String?          @db.Text
+  approvalAttemptCount Int              @default(0)
+  lastSubmittedAt      DateTime?
+  lastSyncedAt         DateTime?
+  sourceTemplateId     String?
+  metadata             Json?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace       Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   learningEntries WhatsAppTemplateLearning[]
 
   @@unique([workspaceId, name])
@@ -577,8 +608,8 @@ model WhatsAppTemplateLearning {
   metadata        Json?
   createdAt       DateTime @default(now())
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  template WhatsAppTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  template  WhatsAppTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, createdAt])
   @@index([workspaceId, source])
@@ -754,6 +785,7 @@ enum AutomationJobType {
 enum AutomationJobStatus {
   PENDING
   LEASED
+  CANCELLED
   SUCCEEDED
   FAILED
   DEAD_LETTER
@@ -894,6 +926,7 @@ model Booking {
   id              String        @id @default(cuid())
   workspaceId     String
   leadId          String
+  consultantId    String?
   calendarEventId String?
   title           String
   startTime       DateTime
@@ -905,10 +938,12 @@ model Booking {
   status          BookingStatus @default(CONFIRMED)
   createdAt       DateTime      @default(now())
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  workspace  Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead       Lead        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  consultant Consultant? @relation(fields: [consultantId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, startTime])
+  @@index([workspaceId, consultantId])
   @@index([leadId])
 }
 
@@ -979,10 +1014,10 @@ enum DocumentStatus {
 }
 
 model DocumentChunk {
-  id         String                       @id @default(cuid())
+  id         String                 @id @default(cuid())
   documentId String
-  content    String                       @db.Text
-  embedding  Unsupported("vector")?       // provider-specific dimensions
+  content    String                 @db.Text
+  embedding  Unsupported("vector")? // provider-specific dimensions
   metadata   Json?
   chunkIndex Int
 

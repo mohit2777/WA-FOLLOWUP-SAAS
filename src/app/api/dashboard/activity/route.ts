@@ -384,6 +384,9 @@ function describeJob(
   if (status === "SUCCEEDED") {
     return { severity: "success", title: `${task} completed for ${label}` };
   }
+  if (status === "CANCELLED") {
+    return { severity: "info", title: `${task} cancelled for ${label}` };
+  }
   return { severity: "error", title: `${task} errored for ${label}` };
 }
 

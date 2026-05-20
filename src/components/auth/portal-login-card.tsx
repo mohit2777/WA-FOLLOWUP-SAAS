@@ -55,12 +55,14 @@ function PortalLoginCardContent({
   const isAdmin = portal === "admin";
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-950 px-6 py-12">
-      <div className="w-full max-w-md rounded-3xl border border-gray-800 bg-gray-900 p-8 shadow-2xl">
-        <div className="mb-8 flex items-center gap-3">
+    <div className="ops-shell flex min-h-screen items-center justify-center px-6 py-12">
+      <div className="ops-header-panel w-full max-w-md p-8">
+        <div className="ops-header-content mb-8 flex items-center gap-3">
           <div
-            className={`flex h-12 w-12 items-center justify-center rounded-2xl ${
-              isAdmin ? "bg-red-600/15 text-red-300" : "bg-blue-600/15 text-blue-300"
+            className={`flex h-12 w-12 items-center justify-center rounded-lg border ${
+              isAdmin
+                ? "border-amber-400/30 bg-amber-400/10 text-amber-200"
+                : "border-cyan-400/30 bg-cyan-400/10 text-cyan-200"
             }`}
           >
             {isAdmin ? (
@@ -70,51 +72,53 @@ function PortalLoginCardContent({
             )}
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-white">{title}</h1>
-            <p className="text-sm text-gray-400">{subtitle}</p>
+            <h1 className="ops-mono text-xl font-medium uppercase text-white">
+              {title}
+            </h1>
+            <p className="text-sm text-slate-400">{subtitle}</p>
           </div>
         </div>
 
         {error ? (
-          <div className="mb-6 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+          <div className="mb-6 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
             {error}
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="ops-header-content space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-300">
+            <label className="mb-1.5 block text-sm font-medium text-slate-300">
               Login ID
             </label>
             <input
               type="text"
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
-              className="w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-2.5 text-white outline-none transition focus:border-blue-500"
+              className="ops-input w-full px-3 py-2.5"
               placeholder={isAdmin ? "platform-admin" : "your-login-id"}
               required
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-300">
+            <label className="mb-1.5 block text-sm font-medium text-slate-300">
               Password
             </label>
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-gray-700 bg-gray-950 px-3 py-2.5 text-white outline-none transition focus:border-blue-500"
+              className="ops-input w-full px-3 py-2.5"
               placeholder="Enter password"
               required
             />
           </div>
 
           {!isAdmin ? (
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-slate-500">
               Admin access is only at `/admin`
             </p>
           ) : (
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-slate-500">
               This sign-in is reserved for super-admin access.
             </p>
           )}
@@ -122,9 +126,7 @@ function PortalLoginCardContent({
           <button
             type="submit"
             disabled={loading}
-            className={`w-full rounded-xl py-2.5 font-medium text-white transition disabled:opacity-60 ${
-              isAdmin ? "bg-red-600 hover:bg-red-500" : "bg-blue-600 hover:bg-blue-500"
-            }`}
+            className="ops-button w-full disabled:opacity-60"
           >
             {loading ? "Signing in..." : "Sign in"}
           </button>

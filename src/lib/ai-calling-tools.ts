@@ -11,6 +11,10 @@ import {
 import { prisma } from "@/lib/db";
 import { bookLeadUsingCalendar } from "@/lib/services/booking";
 import {
+  cancelDeterministicRoutingJobsForLead,
+  evaluateAndApplyLeadRouting,
+} from "@/lib/services/lead-routing";
+import {
   normalizeAICallingProvider,
   verifyAICallingToolRequest,
   type AICallingProvider,
@@ -238,6 +242,11 @@ async function requestHumanHandoff(body: unknown) {
       },
     },
   });
+  await cancelDeterministicRoutingJobsForLead({
+    workspaceId: context.workspaceId,
+    leadId: context.leadId,
+    reason: "voice_tool_handoff",
+  }).catch(() => null);
 
   await recordLeadTimelineEvent({
     workspaceId: context.workspaceId,
@@ -261,6 +270,13 @@ async function requestHumanHandoff(body: unknown) {
     leadId: context.leadId,
     mode: "light",
   });
+
+  await evaluateAndApplyLeadRouting({
+    workspaceId: context.workspaceId,
+    leadId: context.leadId,
+    trigger: "HUMAN_HANDOFF",
+    reason: "voice_tool_handoff",
+  }).catch(() => null);
 
   return {
     success: true,
@@ -330,6 +346,13 @@ async function updateLeadStatus(body: unknown) {
     mode: "light",
   });
 
+  await evaluateAndApplyLeadRouting({
+    workspaceId: context.workspaceId,
+    leadId: context.leadId,
+    trigger: "MANUAL_STATUS_CHANGE",
+    reason: "voice_tool_status_update",
+  }).catch(() => null);
+
   return {
     success: true,
     status: requestedStatus,
@@ -344,6 +367,10 @@ async function finalizeAiCallOutcome(body: unknown) {
   const nextStep = readStringField(body, "nextStep");
   const followUpNeeded = readBooleanField(body, "followUpNeeded");
   const bookingScheduled = readBooleanField(body, "bookingScheduled");
+  const alreadySpokeWithConsultant = readBooleanField(
+    body,
+    "alreadySpokeWithConsultant"
+  );
   const notes = readStringField(body, "notes");
 
   if (!summary) {
@@ -371,6 +398,7 @@ async function finalizeAiCallOutcome(body: unknown) {
               nextStep: nextStep || null,
               followUpNeeded,
               bookingScheduled,
+              alreadySpokeWithConsultant,
               notes: notes || null,
               provider: context.provider,
               providerCallId: context.providerCallId || null,
@@ -395,12 +423,15 @@ async function finalizeAiCallOutcome(body: unknown) {
       nextStep: nextStep || null,
       followUpNeeded,
       bookingScheduled,
+      alreadySpokeWithConsultant,
       notes: notes || null,
       providerCallId: context.providerCallId || null,
     },
   });
 
-  const leadStatus = mapCallOutcomeToLeadStatus(outcome, bookingScheduled);
+  const leadStatus = alreadySpokeWithConsultant
+    ? "QUALIFIED"
+    : mapCallOutcomeToLeadStatus(outcome, bookingScheduled);
   if (leadStatus) {
     await prisma.lead.update({
       where: { id: context.leadId },
@@ -418,6 +449,7 @@ async function finalizeAiCallOutcome(body: unknown) {
           tool: "finalizeAiCallOutcome",
           outcome,
           nextStep: nextStep || null,
+          alreadySpokeWithConsultant,
         },
       },
     });
@@ -428,6 +460,15 @@ async function finalizeAiCallOutcome(body: unknown) {
     leadId: context.leadId,
     mode: "light",
   });
+
+  await evaluateAndApplyLeadRouting({
+    workspaceId: context.workspaceId,
+    leadId: context.leadId,
+    trigger: "AI_CALL_FINALIZED",
+    reason: alreadySpokeWithConsultant
+      ? "already_spoke_with_consultant"
+      : "voice_tool_finalized",
+  }).catch(() => null);
 
   return {
     success: true,

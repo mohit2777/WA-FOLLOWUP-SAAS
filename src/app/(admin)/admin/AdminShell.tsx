@@ -48,13 +48,7 @@ export default function AdminShell({
   );
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#050816] text-white">
-      <div className="pointer-events-none absolute inset-0">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(239,68,68,0.16),_transparent_28%),radial-gradient(circle_at_85%_12%,_rgba(56,189,248,0.12),_transparent_24%),linear-gradient(180deg,_rgba(5,8,22,0.98),_rgba(4,7,18,1))]" />
-        <div className="absolute left-[18%] top-24 h-56 w-56 rounded-full bg-red-500/12 blur-3xl" />
-        <div className="absolute bottom-0 right-[8%] h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" />
-      </div>
-
+    <div className="ops-shell bg-[#080C14] text-white">
       {mobileOpen ? (
         <div
           className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm lg:hidden"
@@ -76,12 +70,12 @@ export default function AdminShell({
                 href="/admin/overview"
                 className="flex min-w-0 items-center gap-3"
               >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-red-400/30 bg-red-500/18 text-red-200 shadow-[0_0_0_1px_rgba(248,113,113,0.1)]">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-cyan-400/30 bg-cyan-500/14 text-cyan-100 shadow-[0_0_0_1px_rgba(0,212,255,0.1)]">
                   <Shield className="h-5 w-5" />
                 </div>
                 {!collapsed ? (
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold tracking-[0.18em] text-red-200/80 uppercase">
+                    <p className="ops-label truncate text-cyan-100/80">
                       LeadFlow AI
                     </p>
                     <p className="truncate text-lg font-semibold text-white">
@@ -93,7 +87,7 @@ export default function AdminShell({
 
               <button
                 onClick={() => setCollapsed((current) => !current)}
-                className="ml-auto hidden h-9 w-9 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:bg-white/[0.08] lg:flex"
+                className="ml-auto hidden h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition hover:bg-white/[0.08] lg:flex"
                 aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               >
                 <ChevronLeft
@@ -106,7 +100,7 @@ export default function AdminShell({
 
               <button
                 onClick={() => setMobileOpen(false)}
-                className="ml-auto flex h-9 w-9 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:bg-white/[0.08] lg:hidden"
+                className="ml-auto flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition hover:bg-white/[0.08] lg:hidden"
                 aria-label="Close navigation"
               >
                 <X className="h-4 w-4" />
@@ -114,8 +108,8 @@ export default function AdminShell({
             </div>
 
             {!collapsed ? (
-              <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
-                <p className="text-xs uppercase tracking-[0.24em] text-slate-400">
+              <div className="ops-card mt-4 px-4 py-3">
+                <p className="ops-label text-slate-400">
                   Session
                 </p>
                 <div className="mt-2 flex items-center gap-2 text-sm text-slate-200">
@@ -138,17 +132,17 @@ export default function AdminShell({
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "group flex items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium transition-all",
+                    "group flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition-all",
                     isActive
-                      ? "border border-red-400/20 bg-red-500/16 text-white shadow-[0_16px_32px_rgba(127,29,29,0.18)]"
+                      ? "border border-cyan-400/24 bg-cyan-500/12 text-white shadow-[0_16px_32px_rgba(8,145,178,0.16)]"
                       : "border border-transparent text-slate-400 hover:border-white/10 hover:bg-white/[0.05] hover:text-white"
                   )}
                 >
                   <div
                     className={cn(
-                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl transition-colors",
+                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-colors",
                       isActive
-                        ? "bg-red-500/20 text-red-200"
+                        ? "bg-cyan-400/16 text-cyan-100"
                         : "bg-white/[0.04] text-slate-300 group-hover:bg-white/[0.08] group-hover:text-white"
                     )}
                   >
@@ -174,18 +168,18 @@ export default function AdminShell({
           <div className="border-t border-white/10 p-3">
             <Link
               href="/dashboard"
-              className="flex items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/[0.05] hover:text-white"
+              className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-slate-300 transition hover:bg-white/[0.05] hover:text-white"
             >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/[0.04]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.04]">
                 <ArrowLeft className="h-5 w-5" />
               </div>
               {!collapsed ? <span>Back to app</span> : null}
             </Link>
             <button
               onClick={() => signOut({ callbackUrl: "/admin" })}
-              className="mt-2 flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium text-slate-300 transition hover:bg-red-500/10 hover:text-red-200"
+              className="mt-2 flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-slate-300 transition hover:bg-red-500/10 hover:text-red-200"
             >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/[0.04]">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.04]">
                 <LogOut className="h-5 w-5" />
               </div>
               {!collapsed ? <span>Sign out</span> : null}
@@ -198,7 +192,7 @@ export default function AdminShell({
             <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
               <button
                 onClick={() => setMobileOpen(true)}
-                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-slate-200 transition hover:bg-white/[0.08] lg:hidden"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-200 transition hover:bg-white/[0.08] lg:hidden"
                 aria-label="Open navigation"
               >
                 <Menu className="h-5 w-5" />

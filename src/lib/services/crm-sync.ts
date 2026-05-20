@@ -24,7 +24,7 @@ export async function syncLeadToCrm(data: {
 
   const [crmConfig, lead] = await Promise.all([
     prisma.crmConfig.findUnique({ where: { workspaceId } }),
-    prisma.lead.findUnique({ where: { id: leadId } }),
+    prisma.lead.findFirst({ where: { id: leadId, workspaceId } }),
   ]);
 
   if (!crmConfig?.isActive) {

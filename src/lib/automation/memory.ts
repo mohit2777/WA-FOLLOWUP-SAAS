@@ -125,7 +125,7 @@ export async function refreshLeadMemory(input: {
 
   const [lead, recentMessages, recentCalls, latestOutbound, latestBooking, automationState, aiConfig] =
     await Promise.all([
-      loadLeadWithOptionalMemory(input.leadId),
+      loadLeadWithOptionalMemory(input.workspaceId, input.leadId),
       prisma.message.findMany({
         where: {
           conversation: {
@@ -137,7 +137,10 @@ export async function refreshLeadMemory(input: {
         take: 16,
       }),
       prisma.callLog.findMany({
-        where: { leadId: input.leadId },
+        where: {
+          leadId: input.leadId,
+          lead: { workspaceId: input.workspaceId },
+        },
         orderBy: [{ endedAt: "desc" }, { createdAt: "desc" }],
         take: 4,
       }),
@@ -149,8 +152,8 @@ export async function refreshLeadMemory(input: {
         where: { workspaceId: input.workspaceId, leadId: input.leadId },
         orderBy: [{ startTime: "desc" }, { createdAt: "desc" }],
       }),
-      prisma.leadAutomationState.findUnique({
-        where: { leadId: input.leadId },
+      prisma.leadAutomationState.findFirst({
+        where: { workspaceId: input.workspaceId, leadId: input.leadId },
       }),
       mode === "full"
         ? prisma.aIConfig.findUnique({
@@ -303,11 +306,12 @@ export async function refreshLeadMemory(input: {
 }
 
 async function loadLeadWithOptionalMemory(
+  workspaceId: string,
   leadId: string
 ): Promise<LeadWithOptionalMemory> {
   try {
-    return await prisma.lead.findUnique({
-      where: { id: leadId },
+    return await prisma.lead.findFirst({
+      where: { id: leadId, workspaceId },
       include: { memory: true },
     });
   } catch (error) {
@@ -316,11 +320,12 @@ async function loadLeadWithOptionalMemory(
     }
 
     logger.warn("loadLeadWithOptionalMemory.missingTableFallback", {
+      workspaceId,
       leadId,
     });
 
-    const lead = await prisma.lead.findUnique({
-      where: { id: leadId },
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadId, workspaceId },
       select: {
         id: true,
         name: true,

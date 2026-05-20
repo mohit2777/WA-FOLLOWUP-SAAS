@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { leadId } = await req.json();
+  const { leadId, force } = await req.json();
   if (!leadId) {
     return NextResponse.json({ error: "leadId is required" }, { status: 400 });
   }
@@ -39,6 +39,7 @@ export async function POST(req: NextRequest) {
     const call = await triggerAICall({
       workspaceId: membership.workspaceId,
       leadId,
+      force: force === true,
     });
     const providerCallId =
       call.leadFlow.providerCallId ||

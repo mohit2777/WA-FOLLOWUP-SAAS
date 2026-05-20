@@ -40,6 +40,7 @@ interface LeadDetail {
   metadata: Record<string, unknown> | null;
   profilePictureUrl: string | null;
   createdAt: string;
+  assignedConsultant: ConsultantOption | null;
   conversations: Array<{
     id: string;
     channel: string;
@@ -80,6 +81,16 @@ interface LeadDetail {
   }>;
 }
 
+interface ConsultantOption {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  title: string | null;
+  bio?: string | null;
+  isActive?: boolean;
+}
+
 const statusColors: Record<string, string> = {
   NEW: "bg-blue-100 text-blue-700",
   QUALIFYING: "bg-yellow-100 text-yellow-700",
@@ -102,6 +113,9 @@ export default function LeadDetailPage() {
   const [activeTab, setActiveTab] = useState("conversation");
   const [syncing, setSyncing] = useState(false);
   const [handoffSaving, setHandoffSaving] = useState(false);
+  const [consultants, setConsultants] = useState<ConsultantOption[]>([]);
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
 
   const fetchLead = useCallback(
     async ({ background = false }: { background?: boolean } = {}) => {
@@ -118,6 +132,19 @@ export default function LeadDetailPage() {
           throw new Error(data.error || "Failed to load lead");
         }
         setLead(data);
+        fetch("/api/consultants", { cache: "no-store" })
+          .then((response) => response.json())
+          .then((payload) => {
+            setConsultants(
+              Array.isArray(payload.consultants)
+                ? payload.consultants.filter(
+                    (consultant: ConsultantOption) =>
+                      consultant.isActive !== false
+                  )
+                : []
+            );
+          })
+          .catch(() => setConsultants([]));
         setError("");
       } catch (loadError) {
         setError(
@@ -244,6 +271,80 @@ export default function LeadDetailPage() {
     );
   }
 
+  async function assignConsultant(consultantId: string) {
+    if (!lead) return;
+
+    setAssignmentSaving(true);
+    try {
+      const res = await fetch(`/api/leads/${lead.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignedConsultantId: consultantId }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to assign consultant");
+      }
+      setLead((current) =>
+        current
+          ? {
+              ...current,
+              assignedConsultant: result.assignedConsultant || null,
+            }
+          : current
+      );
+      toast.success(
+        consultantId ? "Consultant assigned" : "Consultant assignment removed"
+      );
+      await fetchLead({ background: true });
+    } catch (assignError) {
+      toast.error(
+        assignError instanceof Error
+          ? assignError.message
+          : "Failed to assign consultant"
+      );
+    } finally {
+      setAssignmentSaving(false);
+    }
+  }
+
+  async function markLeadQualified() {
+    if (!lead) return;
+
+    setStatusSaving(true);
+    try {
+      const res = await fetch(`/api/leads/${lead.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "QUALIFIED" }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to mark lead qualified");
+      }
+      setLead((current) =>
+        current
+          ? {
+              ...current,
+              status: result.status || "QUALIFIED",
+              assignedConsultant:
+                result.assignedConsultant || current.assignedConsultant,
+            }
+          : current
+      );
+      toast.success("Lead marked qualified");
+      await fetchLead({ background: true });
+    } catch (statusError) {
+      toast.error(
+        statusError instanceof Error
+          ? statusError.message
+          : "Failed to mark lead qualified"
+      );
+    } finally {
+      setStatusSaving(false);
+    }
+  }
+
   const extractedMetadataEntries = lead.metadata
     ? Object.entries(lead.metadata).filter(([key]) => key !== "realEstateProfile")
     : [];
@@ -352,6 +453,18 @@ export default function LeadDetailPage() {
                 <Shield className="h-3.5 w-3.5" />
               )}
               Sync to CRM
+            </button>
+            <button
+              onClick={() => void markLeadQualified()}
+              disabled={statusSaving || lead.status === "QUALIFIED"}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {statusSaving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <UserCheck className="h-3.5 w-3.5" />
+              )}
+              Mark qualified
             </button>
           </div>
         </div>
@@ -694,6 +807,61 @@ export default function LeadDetailPage() {
         </div>
 
         <div className="space-y-5">
+          <div className="rounded-2xl border bg-card p-5">
+            <h2 className="font-semibold">Assigned Consultant</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              The WhatsApp and voice agents use this person when explaining the
+              human callback path.
+            </p>
+
+            <div className="mt-4 space-y-3">
+              <select
+                value={lead.assignedConsultant?.id || ""}
+                onChange={(event) => void assignConsultant(event.target.value)}
+                disabled={assignmentSaving}
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+              >
+                <option value="">Unassigned</option>
+                {consultants.map((consultant) => (
+                  <option key={consultant.id} value={consultant.id}>
+                    {consultant.name}
+                    {consultant.title ? ` · ${consultant.title}` : ""}
+                  </option>
+                ))}
+              </select>
+
+              {assignmentSaving ? (
+                <div className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Saving assignment
+                </div>
+              ) : lead.assignedConsultant ? (
+                <div className="rounded-xl border bg-background p-3 text-sm">
+                  <p className="font-medium">{lead.assignedConsultant.name}</p>
+                  {lead.assignedConsultant.title ? (
+                    <p className="text-muted-foreground">
+                      {lead.assignedConsultant.title}
+                    </p>
+                  ) : null}
+                  {lead.assignedConsultant.phone ? (
+                    <p className="mt-2 text-muted-foreground">
+                      {lead.assignedConsultant.phone}
+                    </p>
+                  ) : null}
+                  {lead.assignedConsultant.email ? (
+                    <p className="text-muted-foreground">
+                      {lead.assignedConsultant.email}
+                    </p>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="rounded-xl border bg-muted/40 p-3 text-sm text-muted-foreground">
+                  No consultant is assigned yet.
+                </p>
+              )}
+            </div>
+          </div>
+
           <div className="rounded-2xl border bg-card p-5">
             <h2 className="font-semibold">Lead Snapshot</h2>
             <div className="mt-4 space-y-3 text-sm">

@@ -61,8 +61,9 @@ If the client confirms different live details, update the workspace profile befo
 
 ## Public Property Inventory Extracted
 
-11 project entries were found in the public front-end bundle:
+22 project entries were found in the public front-end bundle and prepared in the demo catalog:
 
+- One by Navanaami
 - Trilight Rise The 9
 - Brigade Gateway Neopolis
 - One by MSN
@@ -73,13 +74,25 @@ If the client confirms different live details, update the workspace profile befo
 - R One Diamond Towers
 - Prestige Clairemont
 - Sattva Lakeridge
+- Ambience Beaumonde
+- AVR Evania
+- CINQ by Raghava
+- Godrej Madison Avenue
+- Hallmark Altus
+- Hallmark Treasor
+- Hirize Elysia
 - Yula Globus Neo
+- Lansum Encanto
+- Lansum El Dorado
+- NSL Nakshatra
 
 Most visible premium inventory clusters around:
 
 - Neopolis, Kokapet
 - Financial District
 - Nanakramguda
+- Narsingi, Kondapur, Puppalaguda
+- KPHB / Kukatpally for North Hyderabad-specific leads
 
 ## Public Service and Messaging Themes
 

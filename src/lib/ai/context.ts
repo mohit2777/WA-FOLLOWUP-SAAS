@@ -23,6 +23,10 @@ import {
   getWorkspaceAgentArchitecture,
   getWorkspaceBusinessProfile,
 } from "@/lib/workspace-profile";
+import {
+  formatConsultantForPrompt,
+  type ConsultantSnapshot,
+} from "@/lib/consultants";
 
 const logger = createLogger({ component: "unifiedContext" });
 
@@ -50,6 +54,7 @@ type LeadWithOptionalMemory = {
   email: string | null;
   metadata: Prisma.JsonValue | null;
   memory: LeadMemoryRecord;
+  assignedConsultant: ConsultantSnapshot | null;
 } | null;
 
 export interface UnifiedContext {
@@ -103,6 +108,7 @@ export interface UnifiedContext {
     status: string;
     tags: string[];
     email?: string;
+    assignedConsultant?: ConsultantSnapshot | null;
   };
 }
 
@@ -132,7 +138,7 @@ export async function buildUnifiedContext(
     businessAssets,
     interactionMemory,
   ] = await Promise.all([
-    loadLeadWithOptionalMemory(leadId),
+    loadLeadWithOptionalMemory(workspaceId, leadId),
     prisma.message.findMany({
       where: {
         conversation: { workspaceId, leadId },
@@ -141,7 +147,11 @@ export async function buildUnifiedContext(
       take: 40,
     }),
     prisma.callLog.findMany({
-      where: { leadId, status: "COMPLETED" },
+      where: {
+        leadId,
+        status: "COMPLETED",
+        lead: { workspaceId },
+      },
       orderBy: { createdAt: "desc" },
       take: 5,
     }),
@@ -287,6 +297,7 @@ export async function buildUnifiedContext(
     status: lead.status,
     tags: lead.tags || [],
     email: lead.email || metadata.email || undefined,
+    assignedConsultant: lead.assignedConsultant || null,
   };
 
   const leadMemory = architecture.orchestration.useLeadMemory && lead.memory
@@ -362,12 +373,13 @@ export async function buildUnifiedContext(
 }
 
 async function loadLeadWithOptionalMemory(
+  workspaceId: string,
   leadId: string
 ): Promise<LeadWithOptionalMemory> {
   try {
-    return await prisma.lead.findUnique({
-      where: { id: leadId },
-      include: { memory: true },
+    return await prisma.lead.findFirst({
+      where: { id: leadId, workspaceId },
+      include: { memory: true, assignedConsultant: true },
     });
   } catch (error) {
     if (!isMissingTableError(error, "LeadMemory")) {
@@ -375,11 +387,12 @@ async function loadLeadWithOptionalMemory(
     }
 
     logger.warn("buildUnifiedContext.missingLeadMemoryTable", {
+      workspaceId,
       leadId,
     });
 
-    const lead = await prisma.lead.findUnique({
-      where: { id: leadId },
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadId, workspaceId },
       select: {
         id: true,
         name: true,
@@ -391,6 +404,7 @@ async function loadLeadWithOptionalMemory(
         tags: true,
         email: true,
         metadata: true,
+        assignedConsultant: true,
       },
     });
 
@@ -448,6 +462,10 @@ export function formatContextForPrompt(ctx: UnifiedContext): string {
 
   sections.push(
     `LEAD PROFILE:\n- Name: ${ctx.leadProfile.name}\n- Company: ${ctx.leadProfile.company}\n- Score: ${ctx.leadProfile.score}/100\n- Status: ${ctx.leadProfile.status}${ctx.leadProfile.tags.length > 0 ? `\n- Tags: ${ctx.leadProfile.tags.join(", ")}` : ""}`
+  );
+
+  sections.push(
+    `ASSIGNED CONSULTANT:\n${formatConsultantForPrompt(ctx.leadProfile.assignedConsultant)}`
   );
 
   if (ctx.callContext) {

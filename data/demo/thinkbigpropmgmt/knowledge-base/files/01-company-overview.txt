@@ -16,6 +16,9 @@ Primary market focus seen on the public site:
 - Neopolis
 - Financial District
 - Nanakramguda
+- Narsingi
+- Kondapur
+- KPHB / Kukatpally when the lead specifically asks outside West Hyderabad
 - West Hyderabad generally
 
 Who ThinkBig appears to serve:
@@ -34,6 +37,12 @@ Why a lead may choose ThinkBig:
 - financing and documentation support
 - premium-project familiarity across key Hyderabad micro-markets
 - owner-side property-management support
+
+Inventory coverage prepared for this demo:
+
+- The demo catalog includes the public site's visible project inventory: 22 project records across Kokapet, Neopolis, Financial District, Narsingi, Kondapur, Puppalaguda, and KPHB.
+- The assistant should not treat the catalog as live availability. It is a public shortlist base for qualification and conversation.
+- For exact unit availability, current price, launch terms, or final negotiation, the assistant should offer a human confirmation.
 
 Public positioning lines and ideas observed across the site:
 

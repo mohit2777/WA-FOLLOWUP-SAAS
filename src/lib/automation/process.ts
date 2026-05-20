@@ -19,6 +19,10 @@ import {
 import { processBolnaServerMessage } from "@/lib/bolna-events";
 import { processVapiServerMessage } from "@/lib/vapi-events";
 import { syncTemplateStatus } from "@/lib/whatsapp-templates";
+import {
+  sendDeterministicWhatsAppMessage,
+  shouldStartScheduledAICall,
+} from "@/lib/services/lead-routing";
 
 const logger = createLogger({ component: "automationProcess" });
 
@@ -89,13 +93,22 @@ export async function processAutomationJob(job: AutomationJob) {
         break;
 
       case "START_VAPI_CALL":
-      case "START_AI_CALL":
+      case "START_AI_CALL": {
+        const callGuard = await shouldStartScheduledAICall(payload);
+        if (!callGuard.shouldStart) {
+          result = {
+            skipped: true,
+            reason: callGuard.reason,
+          };
+          break;
+        }
         result = await triggerAICall(payload as {
           workspaceId: string;
           leadId: string;
           enrollmentId?: string;
         });
         break;
+      }
 
       case "PROCESS_VAPI_RESULT": {
         const providerEventId =
@@ -175,6 +188,10 @@ export async function processAutomationJob(job: AutomationJob) {
           : null;
         break;
 
+      case "SEND_WHATSAPP_MESSAGE":
+        result = await sendDeterministicWhatsAppMessage(payload);
+        break;
+
       case "CRM_SYNC":
         result = await syncLeadToCrm(payload as {
           workspaceId: string;
@@ -185,7 +202,6 @@ export async function processAutomationJob(job: AutomationJob) {
 
       case "RECONCILE_WHATSAPP_MESSAGE":
       case "RECONCILE_VAPI_CALL":
-      case "SEND_WHATSAPP_MESSAGE":
       default:
         result = null;
     }

@@ -1,60 +1,76 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    --destructive: 0 84.2% 60.2%;
+    --ops-bg: #080c14;
+    --ops-bg-2: #0d1117;
+    --ops-bg-3: #111827;
+    --ops-panel: rgba(13, 17, 23, 0.78);
+    --ops-panel-strong: rgba(8, 12, 20, 0.92);
+    --ops-border: rgba(148, 163, 184, 0.18);
+    --ops-border-bright: rgba(0, 212, 255, 0.32);
+    --ops-text: #f8fafc;
+    --ops-muted: #94a3b8;
+    --ops-dim: #64748b;
+    --ops-cyan: #00d4ff;
+    --ops-amber: #f59e0b;
+    --ops-rose: #f43f5e;
+    --ops-emerald: #10b981;
+    --background: 218 43% 5%;
+    --foreground: 210 40% 98%;
+    --card: 215 28% 10%;
+    --card-foreground: 210 40% 98%;
+    --popover: 215 28% 10%;
+    --popover-foreground: 210 40% 98%;
+    --primary: 191 100% 50%;
+    --primary-foreground: 218 43% 5%;
+    --secondary: 217 33% 17%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 217 33% 17%;
+    --accent-foreground: 210 40% 98%;
+    --destructive: 349 89% 60%;
     --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
+    --border: 217 33% 18%;
+    --input: 217 33% 18%;
+    --ring: 191 100% 50%;
     --radius: 0.5rem;
-    --sidebar: 0 0% 98%;
-    --sidebar-foreground: 222.2 84% 4.9%;
-    --sidebar-border: 214.3 31.8% 91.4%;
-    --sidebar-accent: 210 40% 96.1%;
-    --sidebar-accent-foreground: 222.2 47.4% 11.2%;
+    --sidebar: 218 43% 5%;
+    --sidebar-foreground: 210 40% 98%;
+    --sidebar-border: 217 33% 18%;
+    --sidebar-accent: 217 33% 17%;
+    --sidebar-accent-foreground: 210 40% 98%;
   }
 
   .dark {
-    --background: 222.2 84% 4.9%;
+    --background: 218 43% 5%;
     --foreground: 210 40% 98%;
-    --card: 222.2 84% 4.9%;
+    --card: 215 28% 10%;
     --card-foreground: 210 40% 98%;
-    --popover: 222.2 84% 4.9%;
+    --popover: 215 28% 10%;
     --popover-foreground: 210 40% 98%;
-    --primary: 217.2 91.2% 59.8%;
-    --primary-foreground: 222.2 47.4% 11.2%;
-    --secondary: 217.2 32.6% 17.5%;
+    --primary: 191 100% 50%;
+    --primary-foreground: 218 43% 5%;
+    --secondary: 217 33% 17%;
     --secondary-foreground: 210 40% 98%;
-    --muted: 217.2 32.6% 17.5%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 217.2 32.6% 17.5%;
+    --muted: 217 33% 17%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 217 33% 17%;
     --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
+    --destructive: 349 89% 60%;
     --destructive-foreground: 210 40% 98%;
-    --border: 217.2 32.6% 17.5%;
-    --input: 217.2 32.6% 17.5%;
-    --ring: 224.3 76.3% 48%;
-    --sidebar: 222.2 84% 6%;
+    --border: 217 33% 18%;
+    --input: 217 33% 18%;
+    --ring: 191 100% 50%;
+    --sidebar: 218 43% 5%;
     --sidebar-foreground: 210 40% 98%;
-    --sidebar-border: 217.2 32.6% 17.5%;
-    --sidebar-accent: 217.2 32.6% 17.5%;
+    --sidebar-border: 217 33% 18%;
+    --sidebar-accent: 217 33% 17%;
     --sidebar-accent-foreground: 210 40% 98%;
   }
 }
@@ -63,7 +79,308 @@
   * {
     @apply border-border;
   }
+
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 8% 6%, rgba(0, 212, 255, 0.12), transparent 27rem),
+      radial-gradient(circle at 87% 3%, rgba(245, 158, 11, 0.08), transparent 26rem),
+      linear-gradient(135deg, var(--ops-bg), var(--ops-bg-2) 46%, var(--ops-bg-3));
+    color: var(--ops-text);
+    font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  }
+}
+
+@layer components {
+  .ops-shell {
+    position: relative;
+    isolation: isolate;
+    min-height: 100vh;
+    overflow-x: clip;
+    color: var(--ops-text);
+    font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .ops-shell::before,
+  .ops-shell::after {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    content: "";
+  }
+
+  .ops-shell::before {
+    background:
+      radial-gradient(circle at 8% 6%, rgba(0, 212, 255, 0.12), transparent 27rem),
+      radial-gradient(circle at 87% 3%, rgba(245, 158, 11, 0.08), transparent 26rem),
+      linear-gradient(135deg, var(--ops-bg), var(--ops-bg-2) 46%, var(--ops-bg-3));
+  }
+
+  .ops-shell::after {
+    z-index: -1;
+    opacity: 0.16;
+    background-image:
+      radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.32) 1px, transparent 0),
+      linear-gradient(rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+    background-size: 17px 17px, 48px 48px, 48px 48px;
+    mix-blend-mode: screen;
+  }
+
+  .ops-mono {
+    font-family: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    letter-spacing: 0;
+  }
+
+  .ops-label {
+    font-family: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .ops-panel,
+  .ops-card,
+  .ops-header-panel {
+    border: 1px solid var(--ops-border);
+    border-radius: var(--radius);
+    background:
+      linear-gradient(145deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.018)),
+      var(--ops-panel);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(18px);
+  }
+
+  .ops-header-panel {
+    position: relative;
+    overflow: hidden;
+    background:
+      linear-gradient(135deg, rgba(0, 212, 255, 0.08), transparent 36%),
+      linear-gradient(145deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02)),
+      rgba(8, 12, 20, 0.88);
+  }
+
+  .ops-header-panel::before {
+    position: absolute;
+    inset: -38% -8% auto 28%;
+    height: 18rem;
+    content: "";
+    opacity: 0.56;
+    background:
+      radial-gradient(circle at 22% 48%, rgba(0, 212, 255, 0.22), transparent 22%),
+      radial-gradient(circle at 62% 38%, rgba(245, 158, 11, 0.15), transparent 21%),
+      radial-gradient(circle at 86% 58%, rgba(16, 185, 129, 0.13), transparent 18%);
+    filter: blur(24px);
+    animation: opsMeshDrift 10s ease-in-out infinite alternate;
+  }
+
+  .ops-header-panel::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    opacity: 0.32;
+    background-image:
+      linear-gradient(120deg, transparent 0 42%, rgba(0, 212, 255, 0.24) 42.3%, transparent 42.8%),
+      linear-gradient(120deg, transparent 0 58%, rgba(255, 255, 255, 0.12) 58.2%, transparent 58.6%),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 54px 54px;
+    mask-image: linear-gradient(90deg, transparent, black 25%, black 82%, transparent);
+  }
+
+  .ops-header-content {
+    position: relative;
+    z-index: 1;
+  }
+
+  .ops-card {
+    transition:
+      transform 180ms ease,
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      background-color 180ms ease;
+  }
+
+  .ops-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(0, 212, 255, 0.28);
+    box-shadow: 0 24px 72px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(0, 212, 255, 0.06);
+  }
+
+  .ops-button {
+    display: inline-flex;
+    min-height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 999px;
+    background: rgba(0, 212, 255, 0.045);
+    color: #c6f6ff;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition:
+      transform 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease,
+      box-shadow 180ms ease;
+  }
+
+  .ops-button:hover {
+    transform: translateY(-1px);
+    border-color: var(--ops-border-bright);
+    box-shadow: 0 12px 32px rgba(0, 212, 255, 0.12);
+  }
+
+  .ops-danger-button {
+    border-color: rgba(244, 63, 94, 0.28);
+    background: rgba(244, 63, 94, 0.1);
+    color: #fecdd3;
+  }
+
+  .ops-input {
+    border: 1px solid var(--ops-border);
+    border-radius: var(--radius);
+    background: rgba(8, 12, 20, 0.74);
+    color: var(--ops-text);
+    outline: none;
+    transition:
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      background-color 180ms ease;
+  }
+
+  .ops-input::placeholder {
+    color: var(--ops-dim);
+  }
+
+  .ops-input:focus {
+    border-color: rgba(0, 212, 255, 0.52);
+    box-shadow: 0 0 0 3px rgba(0, 212, 255, 0.08);
+  }
+
+  .ops-shell .bg-white,
+  .ops-shell .bg-gray-50,
+  .ops-shell .bg-slate-50,
+  .ops-shell .bg-background,
+  .ops-shell .bg-card {
+    background-color: rgba(13, 17, 23, 0.78) !important;
+  }
+
+  .ops-shell .bg-gray-800,
+  .ops-shell .bg-gray-900,
+  .ops-shell .bg-gray-950,
+  .ops-shell .bg-slate-900,
+  .ops-shell .bg-slate-950,
+  .ops-shell .bg-muted,
+  .ops-shell .bg-accent {
+    background-color: rgba(17, 24, 39, 0.72) !important;
+  }
+
+  .ops-shell .text-black,
+  .ops-shell .text-gray-900,
+  .ops-shell .text-slate-900,
+  .ops-shell .text-slate-950,
+  .ops-shell .text-foreground {
+    color: var(--ops-text) !important;
+  }
+
+  .ops-shell .text-gray-500,
+  .ops-shell .text-gray-600,
+  .ops-shell .text-gray-300,
+  .ops-shell .text-gray-400,
+  .ops-shell .text-slate-400,
+  .ops-shell .text-slate-500,
+  .ops-shell .text-muted-foreground {
+    color: var(--ops-muted) !important;
+  }
+
+  .ops-shell .border,
+  .ops-shell .border-gray-200,
+  .ops-shell .border-gray-300,
+  .ops-shell .border-gray-700,
+  .ops-shell .border-gray-800,
+  .ops-shell .border-slate-200,
+  .ops-shell .border-slate-300,
+  .ops-shell .border-border {
+    border-color: var(--ops-border) !important;
+  }
+
+  .ops-shell .rounded-xl,
+  .ops-shell .rounded-2xl {
+    border-radius: var(--radius) !important;
+  }
+
+  .ops-shell .bg-emerald-50,
+  .ops-shell .bg-green-50,
+  .ops-shell .bg-green-100,
+  .ops-shell .bg-emerald-100 {
+    background-color: rgba(16, 185, 129, 0.12) !important;
+  }
+
+  .ops-shell .bg-sky-50,
+  .ops-shell .bg-blue-50,
+  .ops-shell .bg-blue-100,
+  .ops-shell .bg-blue-600,
+  .ops-shell .hover\:bg-blue-700:hover,
+  .ops-shell .hover\:bg-blue-500:hover {
+    background-color: rgba(0, 212, 255, 0.1) !important;
+  }
+
+  .ops-shell .bg-amber-50,
+  .ops-shell .bg-yellow-50,
+  .ops-shell .bg-yellow-100,
+  .ops-shell .bg-orange-50 {
+    background-color: rgba(245, 158, 11, 0.12) !important;
+  }
+
+  .ops-shell .bg-rose-50,
+  .ops-shell .bg-red-50,
+  .ops-shell .bg-red-100 {
+    background-color: rgba(244, 63, 94, 0.12) !important;
+  }
+
+  .ops-shell .text-emerald-700,
+  .ops-shell .text-emerald-800,
+  .ops-shell .text-green-700 {
+    color: #6ee7b7 !important;
+  }
+
+  .ops-shell .text-sky-700,
+  .ops-shell .text-sky-800,
+  .ops-shell .text-blue-700 {
+    color: #67e8f9 !important;
+  }
+
+  .ops-shell .text-amber-700,
+  .ops-shell .text-amber-800,
+  .ops-shell .text-yellow-700,
+  .ops-shell .text-orange-700 {
+    color: #fcd34d !important;
+  }
+
+  .ops-shell .text-rose-700,
+  .ops-shell .text-rose-800,
+  .ops-shell .text-red-700 {
+    color: #fda4af !important;
+  }
+
+  @keyframes opsMeshDrift {
+    from {
+      transform: translate3d(-1.4rem, -0.4rem, 0) scale(1);
+    }
+    to {
+      transform: translate3d(1rem, 0.7rem, 0) scale(1.04);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ops-header-panel::before,
+    .ops-card,
+    .ops-button {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 }

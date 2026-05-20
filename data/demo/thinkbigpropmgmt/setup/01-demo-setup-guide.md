@@ -3,8 +3,8 @@
 ## 0. Automated Demo Account Seed
 
 Use this when you want the app to create the demo login, workspace profile,
-prompts, knowledge documents, business assets, Vapi prompt shell, and test leads
-from the files in this folder.
+prompts, knowledge documents, business assets, default follow-up sequence, Vapi
+prompt shell, and test leads from the files in this folder.
 
 Prerequisites:
 
@@ -16,6 +16,7 @@ Prerequisites:
   indexed immediately.
 - Use the dashboard GitHub device-login card after seeding if GitHub Copilot is
   the chat provider.
+- Start from `database/demo-env.template` if you want a clean seed-time env file.
 
 Recommended production-style seed:
 
@@ -45,6 +46,11 @@ The script intentionally leaves WhatsApp and Vapi inactive unless real
 credentials are supplied. That keeps the demo account honest: seeded content is
 ready, but production messaging only starts after real provider credentials are
 connected.
+
+The default follow-up sequence is seeded from
+`database/default-follow-up-sequence.json` and is inactive by default. Activate
+it only after WhatsApp and Vapi or Bolna calling are configured, or rerun with
+`--activate-sequence true` after those credentials are working.
 
 ## 1. Workspace Profile
 
@@ -130,7 +136,22 @@ Recommended upload order:
    - usage guide
    - tags
 
-## 7. Functional Test Order
+The automated seed creates these asset rows directly with public ThinkBig URLs.
+Manual upload is needed only if you want the app to host copies in Supabase
+Storage instead of using the public site URLs.
+
+## 7. Default Follow-up Sequence
+
+The database fixture lives at `database/default-follow-up-sequence.json`.
+
+Production activation checklist:
+
+1. WhatsApp can receive and send a real test message.
+2. The chat AI provider is connected.
+3. Vapi or Bolna calling is connected if the AI callback node remains enabled.
+4. A seeded test lead can be enrolled without errors.
+
+## 8. Functional Test Order
 
 1. Ask a general buyer question
 2. Ask for a project shortlist by budget

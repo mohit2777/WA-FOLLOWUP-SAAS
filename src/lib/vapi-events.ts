@@ -3,6 +3,7 @@ import { createLogger } from "@/lib/logging";
 import { bookLeadUsingCalendar } from "@/lib/services/pipeline";
 import { getVapiCall } from "@/lib/vapi";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
+import { evaluateAndApplyLeadRouting } from "@/lib/services/lead-routing";
 
 const logger = createLogger({ component: "vapiEvents" });
 
@@ -434,12 +435,26 @@ async function enrichVapiAnalysis(
       leadId,
       mode: "full",
     });
+    await evaluateAndApplyLeadRouting({
+      workspaceId,
+      leadId,
+      trigger: "AI_CALL_COMPLETED",
+      reason: "vapi_end_of_call_report",
+    }).catch((routingError) => {
+      logger.warn("enrichVapiAnalysis.deterministicRoutingFailed", {
+        workspaceId,
+        leadId,
+        callLogId,
+        error: routingError,
+      });
+    });
     timer.success({
       outcome,
       refreshedMemory: true,
     });
   } catch (error) {
     timer.fail(error);
+    throw error;
   }
 }
 

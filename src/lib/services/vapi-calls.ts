@@ -15,6 +15,7 @@ import {
 } from "@/lib/ai-calling";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
+import { assignConsultantToLead } from "@/lib/consultants";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import {
@@ -49,10 +50,39 @@ export function getAppBaseUrl() {
   return getAppBaseUrlFromEnv();
 }
 
+const AI_CALL_BLOCKED_LEAD_STATUSES = new Set([
+  "QUALIFIED",
+  "BOOKED",
+  "CONVERTED",
+  "NOT_INTERESTED",
+  "LOST",
+]);
+
+function getAiCallBlockedReason(input: {
+  leadStatus: string;
+  conversationAiEnabled: boolean | null;
+  automationStatus: string | null;
+}) {
+  if (AI_CALL_BLOCKED_LEAD_STATUSES.has(input.leadStatus)) {
+    return `lead_status_${input.leadStatus.toLowerCase()}`;
+  }
+
+  if (input.conversationAiEnabled === false) {
+    return "conversation_in_human_mode";
+  }
+
+  if (input.automationStatus === "HANDOFF_REQUIRED") {
+    return "human_handoff_required";
+  }
+
+  return null;
+}
+
 export async function triggerAICall(data: {
   workspaceId: string;
   leadId: string;
   enrollmentId?: string;
+  force?: boolean;
 }): Promise<TriggerAICallResult> {
   const { workspaceId, leadId } = data;
   const timer = logger.startTimer("triggerAICall", {
@@ -67,7 +97,7 @@ export async function triggerAICall(data: {
       select: { id: true, name: true, metadata: true },
     }),
     prisma.vapiConfig.findUnique({ where: { workspaceId } }),
-    prisma.lead.findUnique({ where: { id: leadId } }),
+    prisma.lead.findFirst({ where: { id: leadId, workspaceId } }),
   ]);
 
   if (!workspace) {
@@ -76,7 +106,7 @@ export async function triggerAICall(data: {
     throw error;
   }
   if (!lead) {
-    const error = new Error("Lead not found");
+    const error = new Error("Lead not found in workspace");
     timer.fail(error);
     throw error;
   }
@@ -94,13 +124,49 @@ export async function triggerAICall(data: {
     throw error;
   }
 
+  const [latestConversation, automationState] = await Promise.all([
+    prisma.conversation.findFirst({
+      where: { workspaceId, leadId, channel: "WHATSAPP" },
+      orderBy: { updatedAt: "desc" },
+      select: { id: true, isAiEnabled: true },
+    }),
+    prisma.leadAutomationState.findFirst({
+      where: { workspaceId, leadId },
+      select: { status: true, handoffReason: true },
+    }),
+  ]);
+
+  if (!data.force) {
+    const blockedReason = getAiCallBlockedReason({
+      leadStatus: lead.status,
+      conversationAiEnabled: latestConversation?.isAiEnabled ?? null,
+      automationStatus: automationState?.status || null,
+    });
+    if (blockedReason) {
+      const error = new Error(`AI call blocked: ${blockedReason}`);
+      timer.fail(error, {
+        leadStatus: lead.status,
+        conversationAiEnabled: latestConversation?.isAiEnabled ?? null,
+        automationStatus: automationState?.status || null,
+      });
+      throw error;
+    }
+  }
+
+  await assignConsultantToLead({
+    workspaceId,
+    leadId,
+    reason: "before_ai_callback",
+  }).catch((error) => {
+    logger.warn("triggerAICall.consultantAssignmentSkipped", {
+      workspaceId,
+      leadId,
+      error,
+    });
+  });
+
   const unifiedCtx = await buildUnifiedContext(workspaceId, leadId, undefined, undefined, {
     includeInteractionMemory: true,
-  });
-  const latestConversation = await prisma.conversation.findFirst({
-    where: { workspaceId, leadId },
-    select: { id: true },
-    orderBy: { updatedAt: "desc" },
   });
   const assistantOverrides = await buildOutboundAssistantOverrides({
     workspaceId,

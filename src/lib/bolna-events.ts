@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
+import { evaluateAndApplyLeadRouting } from "@/lib/services/lead-routing";
+import { bookLeadUsingCalendar } from "@/lib/services/booking";
 
 const logger = createLogger({ component: "bolnaEvents" });
 
@@ -169,10 +171,85 @@ export async function processBolnaServerMessage(message: BolnaServerMessage) {
     },
   });
 
+  if (outcome === "BOOKED") {
+    const bookingResult = await bookLeadUsingCalendar({
+      workspaceId: callLog.lead.workspaceId,
+      leadId: callLog.lead.id,
+      attendeeName:
+        readString(extractedData, ["attendeeName", "attendee_name", "name"]) ||
+        undefined,
+      attendeeEmail:
+        readString(extractedData, ["attendeeEmail", "attendee_email", "email"]) ||
+        undefined,
+      preferredDate:
+        readString(extractedData, ["preferredDate", "preferred_date", "bookingDate", "booking_date"]) ||
+        undefined,
+      preferredTimeWindow:
+        readString(extractedData, [
+          "preferredTimeWindow",
+          "preferred_time_window",
+          "timeWindow",
+          "time_window",
+        ]) || undefined,
+      preferredTime:
+        readString(extractedData, ["preferredTime", "preferred_time", "bookingTime", "booking_time"]) ||
+        undefined,
+      notes: summary || undefined,
+      source: "BOLNA",
+    });
+
+    await prisma.callLog.update({
+      where: { id: callLog.id },
+      data: {
+        metadata: {
+          ...currentMetadata,
+          latestBolnaStatus: rawStatus || null,
+          bolnaPayload: message,
+          extractedData,
+          recordingUrl: recordingUrl || currentMetadata.recordingUrl || null,
+          bookingResult: bookingResult.success
+            ? {
+                bookingId: bookingResult.booking?.id || null,
+                meetingLink: bookingResult.booking?.meetingLink || null,
+                alreadyBooked: bookingResult.alreadyBooked || false,
+              }
+            : {
+                success: false,
+                reason: bookingResult.reason || "Booking failed",
+              },
+        } as any,
+      },
+    });
+
+    if (!bookingResult.success) {
+      await prisma.lead.update({
+        where: { id: callLog.lead.id },
+        data: { status: "INTERESTED" },
+      });
+      await prisma.leadAutomationState.update({
+        where: { leadId: callLog.lead.id },
+        data: { status: "ACTIVE" },
+      });
+    }
+  }
+
   await refreshLeadMemory({
     workspaceId: callLog.lead.workspaceId,
     leadId: callLog.lead.id,
     mode: "light",
+  });
+  await evaluateAndApplyLeadRouting({
+    workspaceId: callLog.lead.workspaceId,
+    leadId: callLog.lead.id,
+    trigger: "AI_CALL_COMPLETED",
+    reason: "bolna_final_status",
+  }).catch((routingError) => {
+    logger.warn("processBolnaServerMessage.deterministicRoutingFailed", {
+      workspaceId: callLog.lead.workspaceId,
+      leadId: callLog.lead.id,
+      providerCallId,
+      error: routingError,
+    });
   });
 
   timer.success({ status: "ok", final: true, outcome });

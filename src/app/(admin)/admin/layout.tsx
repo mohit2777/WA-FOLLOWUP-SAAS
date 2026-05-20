@@ -17,13 +17,14 @@ export default async function AdminLayout({
     return <>{children}</>;
   }
 
+  const session = await auth();
+  if (!session?.user?.id) {
+    redirect("/admin");
+  }
+
+  let isSuperAdmin = false;
+
   try {
-    const session = await auth();
-
-    if (!session?.user?.id) {
-      redirect("/admin");
-    }
-
     // Always verify against DB; stale sessions should fall back to /admin
     // instead of surfacing a hard 500 in the admin shell.
     const user = await prisma.user.findUnique({
@@ -31,12 +32,14 @@ export default async function AdminLayout({
       select: { isSuperAdmin: true },
     });
 
-    if (!user?.isSuperAdmin) {
-      redirect("/dashboard");
-    }
+    isSuperAdmin = Boolean(user?.isSuperAdmin);
   } catch (error) {
     console.error("Admin layout failed to validate session:", error);
     redirect("/admin");
+  }
+
+  if (!isSuperAdmin) {
+    redirect("/dashboard");
   }
 
   return <AdminShell>{children}</AdminShell>;

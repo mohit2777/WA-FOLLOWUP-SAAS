@@ -18,7 +18,7 @@ Public emails seen across site surfaces:
 Demo-safe FAQ:
 
 Q: What areas does ThinkBig focus on?
-A: Mostly premium West Hyderabad micro-markets such as Kokapet, Neopolis, Financial District, and nearby premium corridors.
+A: Mostly premium West Hyderabad micro-markets such as Kokapet, Neopolis, Financial District, Narsingi, Kondapur, Puppalaguda, and nearby premium corridors. If a lead asks for KPHB or Kukatpally, the catalog includes NSL Nakshatra as a North Hyderabad option.
 
 Q: Does ThinkBig help only buyers?
 A: No. Public content also shows NRI support and property-management support for owners.
@@ -34,6 +34,9 @@ A: ThinkBig can help the lead understand process and risk areas, but final legal
 
 Q: Can the AI confirm exact live prices or inventory?
 A: No. The AI can shortlist based on known public positioning, then offer human confirmation for live availability and exact price negotiation.
+
+Q: How many project records are prepared in the demo catalog?
+A: 22 public-site project records are prepared for shortlist and qualification conversations. The AI should use them for guidance, not as a live inventory feed.
 
 Q: Can the AI answer NRI questions?
 A: Yes for general process and positioning. Escalate for tax, TDS, FEMA, repatriation, or power-of-attorney specifics.

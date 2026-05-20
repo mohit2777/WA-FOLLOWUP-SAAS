@@ -9,7 +9,9 @@ import type { CalendarProvider } from "@/lib/calendar";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
+import { assignConsultantToLead } from "@/lib/consultants";
 import { createLogger } from "@/lib/logging";
+import { cancelDeterministicRoutingJobsForLead } from "@/lib/services/lead-routing";
 import { syncLeadToCrm } from "./crm-sync";
 
 const logger = createLogger({ component: "booking" });
@@ -109,6 +111,15 @@ export async function bookLeadUsingCalendar(input: {
   const [lead, calConfig, existingBooking] = await Promise.all([
     prisma.lead.findFirst({
       where: { id: input.leadId, workspaceId: input.workspaceId },
+      select: {
+        id: true,
+        name: true,
+        whatsappName: true,
+        whatsappPhone: true,
+        email: true,
+        company: true,
+        assignedConsultantId: true,
+      },
     }),
     prisma.calendarConfig.findFirst({
       where: { workspaceId: input.workspaceId, isActive: true },
@@ -146,6 +157,24 @@ export async function bookLeadUsingCalendar(input: {
       success: false,
       reason: "Lead not found",
     };
+  }
+
+  let consultantId = lead.assignedConsultantId;
+  if (!consultantId) {
+    const assignment = await assignConsultantToLead({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      reason: `booking_${input.source.toLowerCase()}`,
+    }).catch((error) => {
+      logger.warn("bookLeadUsingCalendar.consultantAssignmentFailed", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        source: input.source,
+        error,
+      });
+      return null;
+    });
+    consultantId = assignment?.consultant?.id || null;
   }
 
   const slot = calConfig
@@ -208,6 +237,7 @@ export async function bookLeadUsingCalendar(input: {
     data: {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
+      consultantId,
       calendarEventId: bookingResult?.eventId || null,
       title,
       startTime: slot.start,
@@ -271,6 +301,19 @@ export async function bookLeadUsingCalendar(input: {
       status: "COMPLETED",
       completedAt: new Date(),
     },
+  });
+
+  await cancelDeterministicRoutingJobsForLead({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    reason: "booking_created",
+  }).catch((error) => {
+    logger.warn("bookLeadUsingCalendar.cancelRoutingJobsFailed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      bookingId: booking.id,
+      error,
+    });
   });
 
   syncLeadToCrm({

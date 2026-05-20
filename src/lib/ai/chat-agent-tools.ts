@@ -21,6 +21,7 @@ import {
   recordLeadTimelineEvent,
   refreshLeadMemory,
 } from "@/lib/automation/memory";
+import { cancelDeterministicRoutingJobsForLead } from "@/lib/services/lead-routing";
 import { createLogger } from "@/lib/logging";
 import { normalizeRealEstateProfile } from "@/lib/real-estate/profile";
 import type { WorkspaceAgentArchitecture } from "@/lib/workspace-profile";
@@ -47,6 +48,7 @@ export function buildWhatsAppChatAgentToolGuidance(
     "- Use tools only when they are actually needed. Never claim a tool result unless you called that tool.",
     "- Real-estate advisory loop: identify intent → use memory/knowledge/assets/action tools → give a short curated answer → ask one next-step question or complete the booking.",
     "- A lead asking about a project, budget, BHK, location, property options, a logo, an image, a brochure, a site visit, or a call has given actionable intent. Do not answer with a generic 'tell me more' message.",
+    "- App-owned routing decides WhatsApp follow-ups, AI callback timing, and consultant assignment. Your job is to answer, collect useful facts, and persist the turn; do not promise a callback unless a booking or handoff tool confirms it.",
   ];
 
   if (availableTools.has("lookupKnowledgeBase")) {
@@ -716,6 +718,21 @@ export function createWhatsAppChatAgentTools(input: {
             },
           },
         });
+        await cancelDeterministicRoutingJobsForLead({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          reason: "whatsapp_tool_handoff",
+        }).catch((error) => {
+          logger.warn(
+            "createWhatsAppChatAgentTools.requestHumanHandoffCancelJobsFailed",
+            {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              error,
+            }
+          );
+        });
 
         await recordLeadTimelineEvent({
           workspaceId: input.workspaceId,
@@ -773,59 +790,6 @@ export function createWhatsAppChatAgentTools(input: {
             success: true,
             handoffReason,
             message: "Human handoff requested successfully.",
-          },
-        };
-      },
-    });
-  }
-
-  if (input.architecture.whatsappQualification.allowSequenceEnrollment) {
-    tools.push({
-      name: "enrollDefaultFollowUpSequence",
-      description:
-        "Enroll the lead into the default follow-up sequence when ongoing nurturing is the right next step and immediate booking is not. Use this after the lead shows interest but still needs later follow-up. Do not call it if the lead is not interested or if a human handoff is already the better path.",
-      parameters: {
-        type: "object",
-        properties: {
-          reason: {
-            type: "string",
-            description:
-              "Short explanation for why the lead should enter the follow-up sequence.",
-          },
-        },
-        additionalProperties: false,
-      },
-      execute: async (args) => {
-        const { enrollInDefaultSequence } = await import(
-          "@/lib/services/pipeline"
-        );
-        logger.info("createWhatsAppChatAgentTools.sequenceEnrollmentRequested", {
-          workspaceId: input.workspaceId,
-          leadId: input.leadId,
-          conversationId: input.conversationId,
-          reason: typeof args.reason === "string" ? args.reason : null,
-        });
-        const enrollment = await enrollInDefaultSequence(
-          input.workspaceId,
-          input.leadId
-        );
-
-        logger.info("createWhatsAppChatAgentTools.sequenceEnrolled", {
-          workspaceId: input.workspaceId,
-          leadId: input.leadId,
-          reason: typeof args.reason === "string" ? args.reason : null,
-          sequenceId: enrollment?.sequenceId || null,
-          enrollmentId: enrollment?.enrollmentId || null,
-        });
-
-        return {
-          result: {
-            success: Boolean(enrollment),
-            sequenceId: enrollment?.sequenceId || null,
-            enrollmentId: enrollment?.enrollmentId || null,
-            message: enrollment
-              ? "Lead enrolled into the default follow-up sequence."
-              : "No active default sequence is configured for this workspace.",
           },
         };
       },

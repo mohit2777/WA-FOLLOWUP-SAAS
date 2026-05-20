@@ -83,6 +83,13 @@ export type UnifiedContextShape = {
     status: string;
     tags: string[];
     email?: string;
+    assignedConsultant?: {
+      id: string;
+      name: string;
+      email: string | null;
+      phone: string | null;
+      title: string | null;
+    } | null;
   };
 };
 
@@ -262,6 +269,7 @@ export async function buildOutboundAssistantOverrides(input: {
     buildConversationExcerpt(input.unifiedContext),
     3200
   );
+  const assignedConsultant = input.unifiedContext.leadProfile.assignedConsultant;
 
   return {
     variableValues: buildCompleteOutboundVariableValues({
@@ -285,6 +293,10 @@ export async function buildOutboundAssistantOverrides(input: {
       leadScore: String(input.lead.score ?? input.unifiedContext.leadProfile.score ?? 0),
       leadTags:
         input.lead.tags.length > 0 ? input.lead.tags.join(", ") : "",
+      assignedConsultantName: assignedConsultant?.name || "",
+      assignedConsultantTitle: assignedConsultant?.title || "",
+      assignedConsultantPhone: assignedConsultant?.phone || "",
+      assignedConsultantEmail: assignedConsultant?.email || "",
       businessDescription: businessProfile.description || "",
       businessType: businessProfile.businessType || "",
       targetAudience: businessProfile.targetAudience || "",
@@ -592,6 +604,8 @@ export function buildVoiceBasePromptTemplate(
     ...toolRules,
     "- If the caller is uninterested, wrap up politely.",
     "- Confirm the next step before ending the call.",
+    "- If the lead qualifies or asks who will call them, mention the assigned consultant when one is present. Do not invent consultant details.",
+    "- If the caller says they already spoke with the assigned consultant or that the consultant is already handling them, acknowledge it, stop qualification, call updateLeadStatus with QUALIFIED, call finalizeAiCallOutcome with alreadySpokeWithConsultant=true and followUpNeeded=false, then end politely.",
     "- Before ending the call, call finalizeAiCallOutcome once with the final outcome, summary, next step, and whether follow-up is needed.",
     "",
     "Available knowledge labels:",
@@ -606,6 +620,12 @@ export function buildVoiceBasePromptTemplate(
     "- Score: {{leadScore}}/100",
     "- Tags: {{leadTags}}",
     "- Suggested next step: {{nextBestAction}}",
+    "",
+    "Assigned consultant:",
+    "- Name: {{assignedConsultantName}}",
+    "- Role: {{assignedConsultantTitle}}",
+    "- Phone: {{assignedConsultantPhone}}",
+    "- Email: {{assignedConsultantEmail}}",
     "",
     "Temporal context:",
     "- Current datetime: {{currentDateTime}}",
@@ -929,6 +949,11 @@ function buildFinalizeCallTool(appBaseUrl: string, serverSecret?: string) {
           bookingScheduled: {
             type: "boolean",
             description: "Whether a booking was scheduled during the call.",
+          },
+          alreadySpokeWithConsultant: {
+            type: "boolean",
+            description:
+              "True when the caller says they already spoke with the assigned consultant or the consultant is already handling them.",
           },
           notes: {
             type: "string",

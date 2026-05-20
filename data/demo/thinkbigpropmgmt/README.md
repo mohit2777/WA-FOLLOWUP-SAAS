@@ -12,7 +12,8 @@ It is designed for this app's current capabilities:
 ## Automated Seed
 
 From the repo root, run this to create the demo login, workspace profile,
-prompts, knowledge documents, image assets, Vapi shell config, and sample leads:
+prompts, knowledge documents, image assets, default follow-up sequence, Vapi
+shell config, and sample leads:
 
 ```bash
 npm run demo:seed:thinkbig -- \
@@ -32,9 +33,14 @@ GitHub Copilot connection notes, and the manual fallback setup.
 - `knowledge-base/files/`
   KB-ready `TXT` and `CSV` files.
 - `assets/files/`
-  Downloaded site images for business-asset upload.
+  Downloaded site images for business-asset upload. The pack includes logo,
+  Hyderabad map, representative project visuals, and one image for every
+  visible public-site project record.
 - `assets/descriptions/image-description-manifest.csv`
   Metadata for each image: title, description, usage guide, tags, and source URL.
+- `database/`
+  Database-facing fixtures: default follow-up sequence, import map, seed env
+  template, and workspace-profile reference.
 - `brochures/`
   Public brochure assets pulled from the site.
 - `setup/`
@@ -51,8 +57,9 @@ GitHub Copilot connection notes, and the manual fallback setup.
 3. Configure Vapi. For India calling, import a Twilio number into Vapi. For quick testing, use browser or a US demo number.
 4. Create one knowledge base, then upload the files in `knowledge-base/files/` using `knowledge-base/document-manifest.csv`.
 5. Upload the image set in `assets/files/` using `assets/descriptions/image-description-manifest.csv`.
-6. Paste the prompts from `setup/prompts/`.
-7. Run the scenarios in `tests/test-scenarios.md`.
+6. Seed or create the default sequence from `database/default-follow-up-sequence.json`.
+7. Paste the prompts from `setup/prompts/`.
+8. Run the scenarios in `tests/test-scenarios.md`.
 
 ## Demo Positioning
 
@@ -62,6 +69,7 @@ This pack assumes the demo story is:
 - ThinkBig also supports NRI investors
 - ThinkBig also offers property-management help for owners
 - The AI should qualify, shortlist, answer project questions, send the right image, and book a consultation
+- The catalog now covers 22 public-site project records, so demo questions can range from practical premium buyers to ultra-luxury and ready-to-move leads.
 
 ## Important Demo Caveats
 
