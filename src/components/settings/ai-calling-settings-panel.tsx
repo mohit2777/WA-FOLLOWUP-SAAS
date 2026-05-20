@@ -1,573 +1,122 @@
 "use client";
 
-import type { CSSProperties } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Copy, Loader2, PhoneCall, Save } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  ClipboardCopy,
+  Database,
+  KeyRound,
+  Link2,
+  PhoneCall,
+  ShieldCheck,
+  Webhook,
+  Wrench,
+} from "lucide-react";
 
-import { readJsonResponse } from "@/lib/http";
-
-type CallingProvider = "VAPI" | "BOLNA";
-
-type CallingFormState = {
-  callingProvider: CallingProvider;
-  managementMode: "managed_in_app" | "managed_in_vapi";
-  apiKey: string;
-  publicKey: string;
-  phoneNumberId: string;
-  assistantId: string;
-  assistantName: string;
-  bolnaApiKey: string;
-  bolnaAgentId: string;
-  bolnaFromPhoneNumber: string;
-  bolnaVoiceId: string;
-  modelProvider: string;
-  modelName: string;
-  voiceProvider: string;
-  voiceId: string;
-  transcriberProvider: string;
-  transcriberModel: string;
-  language: string;
-  firstMessage: string;
-  voicemailMessage: string;
-  endCallMessage: string;
-  systemPrompt: string;
-  isActive: boolean;
-  hasApiKey: boolean;
-  hasBolnaApiKey: boolean;
-};
-
-type VoiceToolSettings = {
-  enabled: boolean;
-  allowKnowledgeBaseTool: boolean;
-  allowBookingTool: boolean;
-  allowHumanHandoffTool: boolean;
-  allowLeadStatusTool: boolean;
-  allowEndCallTool: boolean;
-};
-
-type SettingsResponse = {
-  name?: string;
-  calling?: Partial<CallingFormState> & {
-    assistantLastSyncedAt?: string | null;
-    assistantSyncError?: string | null;
-  };
-  vapi?: Partial<CallingFormState> & {
-    assistantLastSyncedAt?: string | null;
-    assistantSyncError?: string | null;
-  };
-  architecture?: {
-    vapiVoice?: Partial<VoiceToolSettings>;
-  } | null;
-};
-
-const defaultToolSettings: VoiceToolSettings = {
-  enabled: true,
-  allowKnowledgeBaseTool: true,
-  allowBookingTool: true,
-  allowHumanHandoffTool: true,
-  allowLeadStatusTool: true,
-  allowEndCallTool: true,
-};
-
-const defaultForm: CallingFormState = {
-  callingProvider: "VAPI",
-  managementMode: "managed_in_app",
-  apiKey: "",
-  publicKey: "",
-  phoneNumberId: "",
-  assistantId: "",
-  assistantName: "",
-  bolnaApiKey: "",
-  bolnaAgentId: "",
-  bolnaFromPhoneNumber: "",
-  bolnaVoiceId: "",
-  modelProvider: "openai",
-  modelName: "gpt-4o",
-  voiceProvider: "vapi",
-  voiceId: "Elliot",
-  transcriberProvider: "deepgram",
-  transcriberModel: "nova-3",
-  language: "en",
-  firstMessage: "",
-  voicemailMessage: "",
-  endCallMessage: "",
-  systemPrompt: "",
-  isActive: true,
-  hasApiKey: false,
-  hasBolnaApiKey: false,
+type ProviderGuide = {
+  name: string;
+  label: string;
+  accent: string;
+  webhookLabel: string;
+  webhookUrl: string;
+  secretLabel: string;
+  toolHeader: string;
+  tools: Array<{ name: string; url: string; hint: string }>;
+  setupSteps: string[];
 };
 
 export function AICallingSettingsPanel() {
-  const [form, setForm] = useState<CallingFormState>(defaultForm);
-  const [toolSettings, setToolSettings] =
-    useState<VoiceToolSettings>(defaultToolSettings);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [calling, setCalling] = useState(false);
-  const [leadId, setLeadId] = useState("");
-  const [assistantLastSyncedAt, setAssistantLastSyncedAt] = useState<string | null>(null);
-  const [assistantSyncError, setAssistantSyncError] = useState<string | null>(null);
   const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://yourdomain.com";
+    typeof window !== "undefined"
+      ? window.location.origin
+      : "https://your-production-domain.com";
 
   const routes = useMemo(() => buildRoutes(origin), [origin]);
-  const promptContract = useMemo(() => buildPromptContract(routes), [routes]);
-  const selectedProviderLabel = form.callingProvider === "BOLNA" ? "Bolna.ai" : "Vapi";
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const response = await fetch("/api/settings");
-        const data = await readJsonResponse<SettingsResponse>(
-          response,
-          "Failed to load AI calling settings"
-        );
-        const callingConfig = data.calling || data.vapi || {};
-        setToolSettings({
-          ...defaultToolSettings,
-          ...data.architecture?.vapiVoice,
-        });
-        setAssistantLastSyncedAt(callingConfig.assistantLastSyncedAt || null);
-        setAssistantSyncError(callingConfig.assistantSyncError || null);
-        setForm({
-          ...defaultForm,
-          callingProvider:
-            callingConfig.callingProvider === "BOLNA" ? "BOLNA" : "VAPI",
-          managementMode: callingConfig.managementMode || "managed_in_app",
-          apiKey: "",
-          publicKey: callingConfig.publicKey || "",
-          phoneNumberId: callingConfig.phoneNumberId || "",
-          assistantId: callingConfig.assistantId || "",
-          assistantName: callingConfig.assistantName || "",
-          bolnaApiKey: "",
-          bolnaAgentId: callingConfig.bolnaAgentId || "",
-          bolnaFromPhoneNumber: callingConfig.bolnaFromPhoneNumber || "",
-          bolnaVoiceId: callingConfig.bolnaVoiceId || "",
-          modelProvider: callingConfig.modelProvider || "openai",
-          modelName: callingConfig.modelName || "gpt-4o",
-          voiceProvider: callingConfig.voiceProvider || "vapi",
-          voiceId: callingConfig.voiceId || "Elliot",
-          transcriberProvider: callingConfig.transcriberProvider || "deepgram",
-          transcriberModel: callingConfig.transcriberModel || "nova-3",
-          language: callingConfig.language || "en",
-          firstMessage: callingConfig.firstMessage || "",
-          voicemailMessage: callingConfig.voicemailMessage || "",
-          endCallMessage: callingConfig.endCallMessage || "",
-          systemPrompt: callingConfig.systemPrompt || "",
-          isActive: callingConfig.isActive ?? true,
-          hasApiKey: Boolean(callingConfig.hasApiKey),
-          hasBolnaApiKey: Boolean(callingConfig.hasBolnaApiKey),
-        });
-      } catch (error) {
-        toast.error(
-          error instanceof Error ? error.message : "Failed to load AI calling settings"
-        );
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    void load();
-  }, []);
-
-  async function save() {
-    setSaving(true);
-    try {
-      const architectureResponse = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          section: "architecture",
-          architecture: {
-            vapiVoice: toolSettings,
-          },
-        }),
-      });
-      await readJsonResponse(architectureResponse, "Failed to save voice tools");
-
-      const response = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          section: "calling",
-          ...form,
-        }),
-      });
-      const result = await readJsonResponse<{
-        synced?: boolean;
-        warning?: string | null;
-        assistantId?: string | null;
-      }>(response, "Failed to save AI calling settings");
-
-      if (result.synced) {
-        setAssistantLastSyncedAt(new Date().toISOString());
-      }
-      setAssistantSyncError(result.warning || null);
-      setForm((current) => ({
-        ...current,
-        apiKey: "",
-        bolnaApiKey: "",
-        hasApiKey: current.hasApiKey || Boolean(current.apiKey.trim()),
-        hasBolnaApiKey:
-          current.hasBolnaApiKey || Boolean(current.bolnaApiKey.trim()),
-        assistantId: result.assistantId || current.assistantId,
-      }));
-
-      if (result.warning) {
-        toast.warning(result.warning);
-      } else {
-        toast.success("AI calling settings saved");
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function launchTestCall() {
-    if (!leadId.trim()) {
-      toast.error("Lead ID is required for the outbound test call");
-      return;
-    }
-
-    setCalling(true);
-    try {
-      const response = await fetch("/api/ai-calling/calls", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ leadId }),
-      });
-      const result = await readJsonResponse<{ callId: string; provider: string }>(
-        response,
-        "Call failed"
-      );
-      toast.success(`${result.provider} call started: ${result.callId}`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to start call");
-    } finally {
-      setCalling(false);
-    }
-  }
-
-  if (loading) {
-    return <div className="h-72 animate-pulse rounded-xl bg-accent" />;
-  }
+  const providerGuides = useMemo(() => buildProviderGuides(routes), [routes]);
+  const promptContract = useMemo(() => buildPromptContract(), []);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <h3 className="font-semibold">AI Calling Service</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            One workspace-level voice calling configuration. The app owns the
-            route logic, memory, bookings, call logs, and final outcomes.
-          </p>
+      <section className="overflow-hidden rounded-lg border bg-background">
+        <div className="grid gap-0 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="border-b p-5 lg:border-b-0 lg:border-r">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border bg-accent/40 px-3 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <PhoneCall className="h-3.5 w-3.5" />
+              Native voice setup only
+            </div>
+            <h3 className="text-xl font-semibold text-foreground">
+              Build the voice agent inside Vapi or Bolna.
+            </h3>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              This app does not configure the voice, model, phone number, or API
+              keys here. Use this page only as a wiring map: copy our URLs into
+              the native voice platform, then that platform talks back to this
+              app.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 p-5">
+            <MiniSignal icon={ShieldCheck} label="No provider keys here" />
+            <MiniSignal icon={Webhook} label="Paste webhooks there" />
+            <MiniSignal icon={Wrench} label="Tools save app data" />
+            <MiniSignal icon={Database} label="App keeps the lead memory" />
+          </div>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={form.isActive}
-            onChange={(event) =>
-              setForm((current) => ({ ...current, isActive: event.target.checked }))
-            }
-            className="rounded"
+      </section>
+
+      <section className="grid gap-4 md:grid-cols-4">
+        <StepCard
+          step="1"
+          title="Make the caller"
+          text="Create the assistant, voice, model, and phone number in Vapi or Bolna."
+        />
+        <StepCard
+          step="2"
+          title="Paste our URLs"
+          text="Add the webhook and tool URLs from this page into that platform."
+        />
+        <StepCard
+          step="3"
+          title="Send two labels"
+          text="Every call must carry workspaceId and leadId so the app knows the lead."
+        />
+        <StepCard
+          step="4"
+          title="Let the app save"
+          text="When tools or call-end webhooks run, the app updates memory, status, and bookings."
+        />
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        {providerGuides.map((provider) => (
+          <ProviderSetupCard
+            key={provider.name}
+            provider={provider}
+            setupPack={buildSetupPack(provider)}
           />
-          Active
-        </label>
-      </div>
+        ))}
+      </section>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_0.9fr]">
-        <div className="space-y-5">
-          <section className="space-y-4 rounded-xl border p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <SelectField
-                label="Calling Provider"
-                value={form.callingProvider}
-                options={[
-                  { value: "VAPI", label: "Vapi" },
-                  { value: "BOLNA", label: "Bolna.ai" },
-                ]}
-                onChange={(value) =>
-                  setForm((current) => ({
-                    ...current,
-                    callingProvider: value === "BOLNA" ? "BOLNA" : "VAPI",
-                  }))
-                }
-              />
-              <SelectField
-                label="Vapi Assistant Mode"
-                value={form.managementMode}
-                options={[
-                  { value: "managed_in_app", label: "App provisions Vapi assistant" },
-                  { value: "managed_in_vapi", label: "Assistant managed in Vapi" },
-                ]}
-                onChange={(value) =>
-                  setForm((current) => ({
-                    ...current,
-                    managementMode:
-                      value === "managed_in_vapi"
-                        ? "managed_in_vapi"
-                        : "managed_in_app",
-                  }))
-                }
-              />
-            </div>
-          </section>
+      <section className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
+        <SimpleFlowCard />
+        <ContextKeysCard />
+      </section>
 
-          {form.callingProvider === "VAPI" ? (
-            <section className="space-y-4 rounded-xl border p-4">
-              <h4 className="font-medium">Vapi Connection</h4>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field
-                  label="Vapi API Key"
-                  type="password"
-                  value={form.apiKey}
-                  placeholder={
-                    form.hasApiKey
-                      ? "Stored. Enter only to replace."
-                      : "Enter Vapi API key"
-                  }
-                  onChange={(value) =>
-                    setForm((current) => ({ ...current, apiKey: value }))
-                  }
-                />
-                <Field
-                  label="Vapi Phone Number ID"
-                  value={form.phoneNumberId}
-                  onChange={(value) =>
-                    setForm((current) => ({ ...current, phoneNumberId: value }))
-                  }
-                />
-                <Field
-                  label="Vapi Assistant ID"
-                  value={form.assistantId}
-                  placeholder="Required for Vapi-managed mode"
-                  onChange={(value) =>
-                    setForm((current) => ({ ...current, assistantId: value }))
-                  }
-                />
-                <Field
-                  label="Assistant Name"
-                  value={form.assistantName}
-                  onChange={(value) =>
-                    setForm((current) => ({ ...current, assistantName: value }))
-                  }
-                />
-              </div>
-            </section>
-          ) : (
-            <section className="space-y-4 rounded-xl border p-4">
-              <h4 className="font-medium">Bolna.ai Connection</h4>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field
-                  label="Bolna API Key"
-                  type="password"
-                  value={form.bolnaApiKey}
-                  placeholder={
-                    form.hasBolnaApiKey
-                      ? "Stored. Enter only to replace."
-                      : "Enter Bolna API key"
-                  }
-                  onChange={(value) =>
-                    setForm((current) => ({ ...current, bolnaApiKey: value }))
-                  }
-                />
-                <Field
-                  label="Bolna Agent ID"
-                  value={form.bolnaAgentId}
-                  onChange={(value) =>
-                    setForm((current) => ({ ...current, bolnaAgentId: value }))
-                  }
-                />
-                <Field
-                  label="Outbound Phone Number"
-                  value={form.bolnaFromPhoneNumber}
-                  placeholder="+14155550123"
-                  onChange={(value) =>
-                    setForm((current) => ({
-                      ...current,
-                      bolnaFromPhoneNumber: value,
-                    }))
-                  }
-                />
-                <Field
-                  label="Voice ID Override"
-                  value={form.bolnaVoiceId}
-                  onChange={(value) =>
-                    setForm((current) => ({ ...current, bolnaVoiceId: value }))
-                  }
-                />
-              </div>
-            </section>
-          )}
-
-          <section className="space-y-4 rounded-xl border p-4">
-            <h4 className="font-medium">Voice Behavior</h4>
-            <TextAreaField
-              label="System Prompt"
-              rows={7}
-              value={form.systemPrompt}
-              placeholder="Provider-specific persona and business-specific calling rules."
-              onChange={(value) =>
-                setForm((current) => ({ ...current, systemPrompt: value }))
-              }
-            />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field
-                label="First Message"
-                value={form.firstMessage}
-                placeholder="Hi, I am following up on your inquiry."
-                onChange={(value) =>
-                  setForm((current) => ({ ...current, firstMessage: value }))
-                }
-              />
-              <Field
-                label="End Call Message"
-                value={form.endCallMessage}
-                placeholder="Thanks for your time. Goodbye."
-                onChange={(value) =>
-                  setForm((current) => ({ ...current, endCallMessage: value }))
-                }
-              />
-            </div>
-          </section>
-
-          <section className="space-y-3 rounded-xl border p-4">
-            <h4 className="font-medium">App-Owned Voice Tools</h4>
-            <ToggleRow
-              label="Enable voice calling"
-              checked={toolSettings.enabled}
-              onChange={(checked) =>
-                setToolSettings((current) => ({ ...current, enabled: checked }))
-              }
-            />
-            <ToggleRow
-              label="Knowledge-base lookup"
-              checked={toolSettings.allowKnowledgeBaseTool}
-              onChange={(checked) =>
-                setToolSettings((current) => ({
-                  ...current,
-                  allowKnowledgeBaseTool: checked,
-                }))
-              }
-            />
-            <ToggleRow
-              label="Booking tool"
-              checked={toolSettings.allowBookingTool}
-              onChange={(checked) =>
-                setToolSettings((current) => ({
-                  ...current,
-                  allowBookingTool: checked,
-                }))
-              }
-            />
-            <ToggleRow
-              label="Human handoff"
-              checked={toolSettings.allowHumanHandoffTool}
-              onChange={(checked) =>
-                setToolSettings((current) => ({
-                  ...current,
-                  allowHumanHandoffTool: checked,
-                }))
-              }
-            />
-            <ToggleRow
-              label="Lead-status update"
-              checked={toolSettings.allowLeadStatusTool}
-              onChange={(checked) =>
-                setToolSettings((current) => ({
-                  ...current,
-                  allowLeadStatusTool: checked,
-                }))
-              }
-            />
-            <ToggleRow
-              label="Explicit end-call permission"
-              checked={toolSettings.allowEndCallTool}
-              onChange={(checked) =>
-                setToolSettings((current) => ({
-                  ...current,
-                  allowEndCallTool: checked,
-                }))
-              }
-            />
-          </section>
-
-          <button
-            onClick={save}
-            disabled={saving}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Save AI Calling
-          </button>
-          {assistantLastSyncedAt && form.callingProvider === "VAPI" ? (
-            <p className="text-xs text-muted-foreground">
-              Vapi assistant synced: {new Date(assistantLastSyncedAt).toLocaleString()}
+      <section className="rounded-lg border bg-background p-5">
+        <div className="mb-4 flex items-center gap-2">
+          <BookOpen className="h-5 w-5 text-primary" />
+          <div>
+            <h4 className="font-semibold">Small Prompt Block To Paste</h4>
+            <p className="text-sm text-muted-foreground">
+              Add this to the native Vapi/Bolna agent prompt.
             </p>
-          ) : null}
-          {assistantSyncError ? (
-            <p className="text-xs text-amber-600">{assistantSyncError}</p>
-          ) : null}
+          </div>
         </div>
-
-        <div className="space-y-5">
-          <section className="space-y-3 rounded-xl border p-4">
-            <div className="flex items-center gap-2">
-              <PhoneCall className="h-4 w-4 text-primary" />
-              <h4 className="font-medium">Outbound Test Call</h4>
-            </div>
-            <Field label="Lead ID" value={leadId} onChange={setLeadId} />
-            <button
-              onClick={launchTestCall}
-              disabled={calling || !leadId.trim()}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-            >
-              {calling ? <Loader2 className="h-4 w-4 animate-spin" /> : <PhoneCall className="h-4 w-4" />}
-              Start {selectedProviderLabel} Call
-            </button>
-          </section>
-
-          <section className="space-y-3 rounded-xl border p-4">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-primary" />
-              <h4 className="font-medium">Provider Webhooks</h4>
-            </div>
-            <RouteBlock label="Vapi End-Call Webhook" value={routes.vapiWebhook} />
-            <RouteBlock label="Bolna End-Call Webhook" value={routes.bolnaWebhook} />
-          </section>
-
-          <section className="space-y-3 rounded-xl border p-4">
-            <h4 className="font-medium">Tool Handler URLs</h4>
-            <p className="text-xs text-muted-foreground">
-              Bolna/direct tools use the provider-neutral URLs. App-managed Vapi
-              assistants use the Vapi-compatible URLs because Vapi expects
-              tool-call result envelopes.
-            </p>
-            <RouteBlock label="Interaction Memory" value={routes.memoryTool} />
-            <RouteBlock label="Knowledge/RAG" value={routes.ragTool} />
-            <RouteBlock label="Book Appointment" value={routes.bookTool} />
-            <RouteBlock label="Human Handoff" value={routes.handoffTool} />
-            <RouteBlock label="Lead Status" value={routes.leadStatusTool} />
-            <RouteBlock label="Finalize Call Outcome" value={routes.finalizeTool} />
-            <RouteBlock label="Vapi Interaction Memory" value={routes.vapiMemoryTool} />
-            <RouteBlock label="Vapi Knowledge/RAG" value={routes.vapiRagTool} />
-            <RouteBlock label="Vapi Book Appointment" value={routes.vapiBookTool} />
-            <RouteBlock label="Vapi Human Handoff" value={routes.vapiHandoffTool} />
-            <RouteBlock label="Vapi Lead Status" value={routes.vapiLeadStatusTool} />
-            <RouteBlock label="Vapi Finalize Call" value={routes.vapiFinalizeTool} />
-          </section>
-
-          <section className="space-y-3 rounded-xl border p-4">
-            <h4 className="font-medium">Prompt Tool Contract</h4>
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-accent p-3 text-xs leading-relaxed">
-              {promptContract}
-            </pre>
-          </section>
-        </div>
-      </div>
+        <CopyBlock label="Copy prompt block" value={promptContract} />
+      </section>
     </div>
   );
 }
@@ -592,158 +141,377 @@ function buildRoutes(origin: string) {
   };
 }
 
-function buildPromptContract(routes: ReturnType<typeof buildRoutes>) {
+function buildProviderGuides(routes: ReturnType<typeof buildRoutes>) {
   return [
-    "AI CALLING TOOL CONTRACT",
-    "Before the first substantive answer, call lookupInteractionMemory with workspaceId and leadId.",
-    "Before factual business, pricing, policy, inventory, or availability answers, call lookupKnowledgeBase.",
-    "Only call bookCustomerAppointment after explicit agreement to schedule.",
-    "Call requestHumanHandoff when the caller asks for a person, compliance risk appears, or confidence is low.",
-    "Call updateLeadStatus when the caller clearly becomes interested, qualified, not interested, booked, converted, or lost.",
-    "If the caller says they already spoke with the assigned consultant, greet them, stop qualification, mark the lead qualified, and finalize with alreadySpokeWithConsultant=true.",
-    "Before ending the call, always call finalizeAiCallOutcome exactly once with outcome, summary, nextStep, followUpNeeded, bookingScheduled, and alreadySpokeWithConsultant.",
+    {
+      name: "vapi",
+      label: "Vapi",
+      accent: "border-cyan-400/35 bg-cyan-400/10 text-cyan-200",
+      webhookLabel: "Vapi webhook URL",
+      webhookUrl: routes.vapiWebhook,
+      secretLabel: "Secret header: Authorization: Bearer <VAPI_SERVER_SECRET>",
+      toolHeader: "Use these Vapi tool URLs",
+      setupSteps: [
+        "Open Vapi and create the assistant there.",
+        "Add workspaceId and leadId in call metadata.",
+        "Paste the webhook URL as the server/webhook URL.",
+        "Create tools with the URLs below and use the same server secret.",
+      ],
+      tools: [
+        {
+          name: "lookupInteractionMemory",
+          url: routes.vapiMemoryTool,
+          hint: "Reads previous WhatsApp, calls, bookings, and saved memory.",
+        },
+        {
+          name: "lookupKnowledgeBase",
+          url: routes.vapiRagTool,
+          hint: "Finds exact business/project facts before answering.",
+        },
+        {
+          name: "bookCustomerAppointment",
+          url: routes.vapiBookTool,
+          hint: "Creates a booking after the lead agrees.",
+        },
+        {
+          name: "requestHumanHandoff",
+          url: routes.vapiHandoffTool,
+          hint: "Alerts a human when the caller asks or risk is high.",
+        },
+        {
+          name: "updateLeadStatus",
+          url: routes.vapiLeadStatusTool,
+          hint: "Marks interested, qualified, not interested, booked, and more.",
+        },
+        {
+          name: "finalizeAiCallOutcome",
+          url: routes.vapiFinalizeTool,
+          hint: "Saves the final call result before the call ends.",
+        },
+      ],
+    },
+    {
+      name: "bolna",
+      label: "Bolna.ai",
+      accent: "border-amber-400/35 bg-amber-400/10 text-amber-200",
+      webhookLabel: "Bolna webhook URL",
+      webhookUrl: routes.bolnaWebhook,
+      secretLabel:
+        "Secret/token: Authorization: Bearer <AI_CALLING_TOOL_SECRET>",
+      toolHeader: "Use these Bolna custom-function URLs",
+      setupSteps: [
+        "Open Bolna and create the agent there.",
+        "Add workspaceId and leadId in user_data or context_details.",
+        "Paste the webhook URL for call status/end-call events.",
+        "Create custom functions with the URLs below and pass the same token.",
+      ],
+      tools: [
+        {
+          name: "lookupInteractionMemory",
+          url: routes.memoryTool,
+          hint: "Reads previous WhatsApp, calls, bookings, and saved memory.",
+        },
+        {
+          name: "lookupKnowledgeBase",
+          url: routes.ragTool,
+          hint: "Finds exact business/project facts before answering.",
+        },
+        {
+          name: "bookCustomerAppointment",
+          url: routes.bookTool,
+          hint: "Creates a booking after the lead agrees.",
+        },
+        {
+          name: "requestHumanHandoff",
+          url: routes.handoffTool,
+          hint: "Alerts a human when the caller asks or risk is high.",
+        },
+        {
+          name: "updateLeadStatus",
+          url: routes.leadStatusTool,
+          hint: "Marks interested, qualified, not interested, booked, and more.",
+        },
+        {
+          name: "finalizeAiCallOutcome",
+          url: routes.finalizeTool,
+          hint: "Saves the final call result before the call ends.",
+        },
+      ],
+    },
+  ] satisfies ProviderGuide[];
+}
+
+function buildPromptContract() {
+  return [
+    "You are the phone calling agent for this workspace.",
     "",
-    `lookupInteractionMemory: ${routes.memoryTool}`,
-    `lookupKnowledgeBase: ${routes.ragTool}`,
-    `bookCustomerAppointment: ${routes.bookTool}`,
-    `requestHumanHandoff: ${routes.handoffTool}`,
-    `updateLeadStatus: ${routes.leadStatusTool}`,
-    `finalizeAiCallOutcome: ${routes.finalizeTool}`,
+    "Simple rules:",
+    "1. First, use lookupInteractionMemory so you know the lead history.",
+    "2. Use lookupKnowledgeBase before giving project, pricing, policy, inventory, or availability facts.",
+    "3. Use bookCustomerAppointment only after the lead clearly agrees to schedule.",
+    "4. Use requestHumanHandoff if the caller asks for a person or you are unsure.",
+    "5. Use updateLeadStatus when the lead becomes interested, qualified, not interested, booked, converted, or lost.",
+    "6. If the lead says they already spoke with the consultant, be polite, mark QUALIFIED, finalize the call, and end.",
+    "7. Before ending every call, use finalizeAiCallOutcome exactly once.",
   ].join("\n");
 }
 
-function Field({
+function MiniSignal({
+  icon: Icon,
   label,
-  value,
-  placeholder,
-  type = "text",
-  onChange,
 }: {
+  icon: typeof ShieldCheck;
   label: string;
-  value: string;
-  placeholder?: string;
-  type?: "text" | "password";
-  onChange: (value: string) => void;
 }) {
-  const isSecret = type === "password";
-  const maskedTextStyle = isSecret
-    ? ({ WebkitTextSecurity: "disc" } as CSSProperties)
-    : undefined;
-
   return (
-    <div className="space-y-1">
-      <label className="text-sm font-medium text-muted-foreground">{label}</label>
-      <input
-        type="text"
-        value={value}
-        placeholder={placeholder}
-        autoComplete={isSecret ? "off" : undefined}
-        spellCheck={isSecret ? false : undefined}
-        style={maskedTextStyle}
-        onChange={(event) => onChange(event.target.value)}
-        className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
-      />
+    <div className="rounded-lg border bg-accent/20 p-3">
+      <Icon className="mb-2 h-4 w-4 text-primary" />
+      <p className="text-xs font-medium text-foreground">{label}</p>
     </div>
   );
 }
 
-function TextAreaField({
-  label,
-  value,
-  placeholder,
-  rows,
-  onChange,
+function StepCard({
+  step,
+  title,
+  text,
 }: {
-  label: string;
-  value: string;
-  placeholder?: string;
-  rows: number;
-  onChange: (value: string) => void;
+  step: string;
+  title: string;
+  text: string;
 }) {
   return (
-    <div className="space-y-1">
-      <label className="text-sm font-medium text-muted-foreground">{label}</label>
-      <textarea
-        rows={rows}
-        value={value}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-        className="w-full resize-none rounded-lg border bg-background px-3 py-2 text-sm"
-      />
+    <div className="rounded-lg border bg-background p-4">
+      <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+        {step}
+      </div>
+      <h4 className="font-semibold text-foreground">{title}</h4>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">{text}</p>
     </div>
   );
 }
 
-function SelectField({
-  label,
-  value,
-  options,
-  onChange,
+function ProviderSetupCard({
+  provider,
+  setupPack,
 }: {
-  label: string;
-  value: string;
-  options: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
+  provider: ProviderGuide;
+  setupPack: string;
 }) {
   return (
-    <div className="space-y-1">
-      <label className="text-sm font-medium text-muted-foreground">{label}</label>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
+    <section className="rounded-lg border bg-background p-5">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div
+            className={`mb-2 inline-flex rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-wide ${provider.accent}`}
+          >
+            {provider.label}
+          </div>
+          <h4 className="text-lg font-semibold text-foreground">
+            Configure inside {provider.label}
+          </h4>
+        </div>
+        <PhoneCall className="h-8 w-8 text-muted-foreground" />
+      </div>
+
+      <div className="mb-5 space-y-2">
+        {provider.setupSteps.map((step, index) => (
+          <div key={step} className="flex gap-3 rounded-lg border bg-accent/10 p-3">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-background text-xs font-semibold">
+              {index + 1}
+            </span>
+            <p className="text-sm leading-6 text-muted-foreground">{step}</p>
+          </div>
         ))}
-      </select>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <IntegrationChip
+          icon={Webhook}
+          title="Webhook"
+          text="Call status comes back to the app."
+        />
+        <IntegrationChip
+          icon={Wrench}
+          title="Tools"
+          text={`${provider.tools.length} app tools stay active in background.`}
+        />
+        <IntegrationChip
+          icon={KeyRound}
+          title="Secret"
+          text="Use the production secret, not provider API keys."
+        />
+      </div>
+
+      <div className="mt-4 rounded-lg border bg-accent/10 p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h5 className="font-medium">Copy the native setup pack</h5>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              This copies the hidden webhook and tool URLs for {provider.label}.
+              Paste them inside {provider.label}; keep this app screen clean.
+            </p>
+          </div>
+          <CopyButton
+            value={setupPack}
+            label={`${provider.label} setup pack`}
+            text="Copy setup"
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function buildSetupPack(provider: ProviderGuide) {
+  return [
+    `${provider.label.toUpperCase()} VOICE INTEGRATION PACK`,
+    "",
+    provider.webhookLabel,
+    provider.webhookUrl,
+    "",
+    "Secret",
+    provider.secretLabel,
+    "",
+    provider.toolHeader,
+    ...provider.tools.flatMap((tool) => [
+      "",
+      tool.name,
+      tool.url,
+      tool.hint,
+    ]),
+  ].join("\n");
+}
+
+function IntegrationChip({
+  icon: Icon,
+  title,
+  text,
+}: {
+  icon: typeof Link2;
+  title: string;
+  text: string;
+}) {
+  return (
+    <div className="rounded-lg border bg-background p-3">
+      <Icon className="mb-2 h-4 w-4 text-primary" />
+      <p className="text-sm font-medium text-foreground">{title}</p>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">{text}</p>
     </div>
   );
 }
 
-function ToggleRow({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
+function SimpleFlowCard() {
+  const flow = [
+    "Lead answers call",
+    "Voice agent uses tools",
+    "App saves lead data",
+    "Dashboard shows result",
+  ];
+
   return (
-    <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-      <span>{label}</span>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="rounded"
-      />
-    </label>
+    <section className="rounded-lg border bg-background p-5">
+      <div className="mb-4 flex items-center gap-2">
+        <CheckCircle2 className="h-5 w-5 text-primary" />
+        <h4 className="font-semibold">What Happens After Setup</h4>
+      </div>
+      <div className="space-y-3">
+        {flow.map((item, index) => (
+          <div key={item} className="flex items-center gap-3">
+            <div className="rounded-lg border bg-accent/20 px-3 py-2 text-sm font-medium">
+              {item}
+            </div>
+            {index < flow.length - 1 ? (
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
-function RouteBlock({ label, value }: { label: string; value: string }) {
+function ContextKeysCard() {
+  const keys = [
+    {
+      keyName: "workspaceId",
+      text: "Tells the app which client/workspace owns the call.",
+    },
+    {
+      keyName: "leadId",
+      text: "Tells the app which lead should be updated.",
+    },
+    {
+      keyName: "providerCallId",
+      text: "Optional provider call or execution ID.",
+    },
+    {
+      keyName: "provider",
+      text: "Use VAPI or BOLNA when the platform lets you send it.",
+    },
+  ];
+
+  return (
+    <section className="rounded-lg border bg-background p-5">
+      <div className="mb-4 flex items-center gap-2">
+        <Database className="h-5 w-5 text-primary" />
+        <h4 className="font-semibold">Labels Every Call Must Carry</h4>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {keys.map((item) => (
+          <div key={item.keyName} className="rounded-lg border bg-accent/10 p-3">
+            <p className="font-mono text-xs font-semibold text-foreground">
+              {item.keyName}
+            </p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              {item.text}
+            </p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function CopyBlock({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border bg-accent/10 p-3">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-sm font-medium text-foreground">{label}</p>
+        <CopyButton value={value} label={label} />
+      </div>
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-background p-3 text-xs leading-6 text-muted-foreground">
+        {value}
+      </pre>
+    </div>
+  );
+}
+
+function CopyButton({
+  value,
+  label,
+  text,
+}: {
+  value: string;
+  label: string;
+  text?: string;
+}) {
   async function copy() {
     await navigator.clipboard.writeText(value);
     toast.success("Copied");
   }
 
   return (
-    <div className="rounded-lg border bg-background p-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-medium uppercase text-muted-foreground">{label}</p>
-        <button
-          onClick={copy}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md border hover:bg-accent"
-          aria-label={`Copy ${label}`}
-        >
-          <Copy className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      <p className="mt-2 break-all text-xs text-muted-foreground">{value}</p>
-    </div>
+    <button
+      type="button"
+      onClick={copy}
+      className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-md border bg-background transition hover:bg-accent ${
+        text ? "h-9 px-3 text-sm font-medium" : "h-8 w-8"
+      }`}
+      aria-label={`Copy ${label}`}
+    >
+      <ClipboardCopy className="h-4 w-4" />
+      {text ? <span>{text}</span> : null}
+    </button>
   );
 }

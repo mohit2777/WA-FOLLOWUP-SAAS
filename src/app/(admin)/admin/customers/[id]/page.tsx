@@ -16,6 +16,7 @@ import {
   Wifi,
 } from "lucide-react";
 import CustomerAccessManager from "@/components/admin/customer-access-manager";
+import { AICallingSettingsPanel } from "@/components/settings/ai-calling-settings-panel";
 
 interface CustomerDetail {
   id: string;
@@ -62,26 +63,6 @@ interface ConfigData {
     isActive: boolean;
   } | null;
   vapi: {
-    apiKey: string;
-    publicKey: string | null;
-    phoneNumberId: string | null;
-    assistantName: string | null;
-    assistantId: string | null;
-    modelProvider: string;
-    modelName: string;
-    voiceProvider: string;
-    voiceId: string;
-    transcriberProvider: string;
-    transcriberModel: string;
-    language: string;
-    firstMessage: string | null;
-    voicemailMessage: string | null;
-    endCallMessage: string | null;
-    systemPrompt: string | null;
-    customKeywords: string[];
-    customKeyterms: string[];
-    assistantLastSyncedAt: string | null;
-    assistantSyncError: string | null;
     isActive: boolean;
   } | null;
   ai: {
@@ -99,7 +80,6 @@ export default function CustomerDetailPage() {
   const params = useParams();
   const router = useRouter();
   const [customer, setCustomer] = useState<CustomerDetail | null>(null);
-  const [config, setConfig] = useState<ConfigData | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
@@ -118,28 +98,6 @@ export default function CustomerDetailPage() {
     verifyToken: "",
     webhookSecret: "",
     displayPhoneNumber: "",
-    isActive: true,
-  });
-
-  const [vapiForm, setVapiForm] = useState({
-    apiKey: "",
-    publicKey: "",
-    phoneNumberId: "",
-    assistantName: "",
-    assistantId: "",
-    modelProvider: "openai",
-    modelName: "gpt-4o",
-    voiceProvider: "vapi",
-    voiceId: "Elliot",
-    transcriberProvider: "deepgram",
-    transcriberModel: "nova-3",
-    language: "en",
-    firstMessage: "",
-    voicemailMessage: "",
-    endCallMessage: "",
-    systemPrompt: "",
-    customKeywords: "",
-    customKeyterms: "",
     isActive: true,
   });
 
@@ -162,7 +120,6 @@ export default function CustomerDetailPage() {
           name: customerData.customer.name || "",
           description: customerData.customer.description || "",
         });
-        setConfig(configData);
 
         if (configData.whatsapp) {
           setWaForm({
@@ -173,34 +130,6 @@ export default function CustomerDetailPage() {
             webhookSecret: configData.whatsapp.webhookSecret || "",
             displayPhoneNumber: configData.whatsapp.displayPhoneNumber || "",
             isActive: configData.whatsapp.isActive ?? true,
-          });
-        }
-
-        if (configData.vapi) {
-          setVapiForm({
-            apiKey: configData.vapi.apiKey || "",
-            publicKey: configData.vapi.publicKey || "",
-            phoneNumberId: configData.vapi.phoneNumberId || "",
-            assistantName: configData.vapi.assistantName || "",
-            assistantId: configData.vapi.assistantId || "",
-            modelProvider: configData.vapi.modelProvider || "openai",
-            modelName: configData.vapi.modelName || "gpt-4o",
-            voiceProvider: configData.vapi.voiceProvider || "vapi",
-            voiceId: configData.vapi.voiceId || "Elliot",
-            transcriberProvider: configData.vapi.transcriberProvider || "deepgram",
-            transcriberModel: configData.vapi.transcriberModel || "nova-3",
-            language: configData.vapi.language || "en",
-            firstMessage: configData.vapi.firstMessage || "",
-            voicemailMessage: configData.vapi.voicemailMessage || "",
-            endCallMessage: configData.vapi.endCallMessage || "",
-            systemPrompt: configData.vapi.systemPrompt || "",
-            customKeywords: Array.isArray(configData.vapi.customKeywords)
-              ? configData.vapi.customKeywords.join(", ")
-              : "",
-            customKeyterms: Array.isArray(configData.vapi.customKeyterms)
-              ? configData.vapi.customKeyterms.join(", ")
-              : "",
-            isActive: configData.vapi.isActive ?? true,
           });
         }
 
@@ -376,7 +305,7 @@ export default function CustomerDetailPage() {
             { id: "overview", label: "Overview" },
             { id: "access", label: "Access" },
             { id: "whatsapp", label: "WhatsApp" },
-            { id: "vapi", label: "Vapi" },
+            { id: "vapi", label: "Voice AI" },
             { id: "ai", label: "AI" },
         ].map((tab) => (
           <button
@@ -481,52 +410,7 @@ export default function CustomerDetailPage() {
         )}
 
         {activeTab === "vapi" && (
-          <div className="space-y-4">
-            <SectionTitle icon={PhoneCall} title="Vapi Configuration" />
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Vapi API Key" value={vapiForm.apiKey} onChange={(value) => setVapiForm((current) => ({ ...current, apiKey: value }))} />
-              <Field label="Vapi Public Key" value={vapiForm.publicKey} onChange={(value) => setVapiForm((current) => ({ ...current, publicKey: value }))} />
-              <Field label="Phone Number ID" value={vapiForm.phoneNumberId} onChange={(value) => setVapiForm((current) => ({ ...current, phoneNumberId: value }))} />
-              <Field label="Assistant Name" value={vapiForm.assistantName} onChange={(value) => setVapiForm((current) => ({ ...current, assistantName: value }))} />
-              <Field label="Assistant ID" value={vapiForm.assistantId} onChange={(value) => setVapiForm((current) => ({ ...current, assistantId: value }))} />
-              <Field label="Model Provider" value={vapiForm.modelProvider} onChange={(value) => setVapiForm((current) => ({ ...current, modelProvider: value }))} />
-              <Field label="Model Name" value={vapiForm.modelName} onChange={(value) => setVapiForm((current) => ({ ...current, modelName: value }))} />
-              <Field label="Voice Provider" value={vapiForm.voiceProvider} onChange={(value) => setVapiForm((current) => ({ ...current, voiceProvider: value }))} />
-              <Field label="Voice ID" value={vapiForm.voiceId} onChange={(value) => setVapiForm((current) => ({ ...current, voiceId: value }))} />
-              <Field label="Transcriber Provider" value={vapiForm.transcriberProvider} onChange={(value) => setVapiForm((current) => ({ ...current, transcriberProvider: value }))} />
-              <Field label="Transcriber Model" value={vapiForm.transcriberModel} onChange={(value) => setVapiForm((current) => ({ ...current, transcriberModel: value }))} />
-              <Field label="Language" value={vapiForm.language} onChange={(value) => setVapiForm((current) => ({ ...current, language: value }))} />
-              <Field label="Custom Keywords" value={vapiForm.customKeywords} onChange={(value) => setVapiForm((current) => ({ ...current, customKeywords: value }))} />
-              <Field label="Custom Keyterms" value={vapiForm.customKeyterms} onChange={(value) => setVapiForm((current) => ({ ...current, customKeyterms: value }))} />
-            </div>
-            <TextArea label="First Message" value={vapiForm.firstMessage} onChange={(value) => setVapiForm((current) => ({ ...current, firstMessage: value }))} />
-            <TextArea label="Voicemail Message" value={vapiForm.voicemailMessage} onChange={(value) => setVapiForm((current) => ({ ...current, voicemailMessage: value }))} />
-            <TextArea label="End Call Message" value={vapiForm.endCallMessage} onChange={(value) => setVapiForm((current) => ({ ...current, endCallMessage: value }))} />
-            <TextArea label="Voice System Prompt" value={vapiForm.systemPrompt} rows={8} onChange={(value) => setVapiForm((current) => ({ ...current, systemPrompt: value }))} />
-            <Toggle
-              label="Vapi active"
-              checked={vapiForm.isActive}
-              onChange={(checked) => setVapiForm((current) => ({ ...current, isActive: checked }))}
-            />
-            <SaveButton
-              saving={saving}
-              onClick={() =>
-                saveConfig("vapi", {
-                  ...vapiForm,
-                  customKeywords: commaSeparatedList(vapiForm.customKeywords),
-                  customKeyterms: commaSeparatedList(vapiForm.customKeyterms),
-                })
-              }
-            />
-            {config?.vapi?.assistantLastSyncedAt ? (
-              <p className="text-xs text-gray-500">
-                Last synced: {new Date(config.vapi.assistantLastSyncedAt).toLocaleString()}
-              </p>
-            ) : null}
-            {config?.vapi?.assistantSyncError ? (
-              <p className="text-xs text-amber-400">{config.vapi.assistantSyncError}</p>
-            ) : null}
-          </div>
+          <AICallingSettingsPanel />
         )}
 
         {activeTab === "ai" && (
@@ -549,7 +433,6 @@ export default function CustomerDetailPage() {
     </div>
   );
 }
-
 function StatCard({
   label,
   value,
@@ -692,11 +575,4 @@ function SaveButton({
       Save
     </button>
   );
-}
-
-function commaSeparatedList(value: string) {
-  return value
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
 }
