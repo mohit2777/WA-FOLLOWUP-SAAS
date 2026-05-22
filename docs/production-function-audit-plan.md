@@ -32,8 +32,8 @@ Every production function should meet these rules:
 | WhatsApp sending | `createWhatsAppClient`, `sendTextMessage`, template helpers | Send text, image, and template messages through Meta. | Confirm Meta errors are surfaced with status/code/trace. Confirm free-text respects the 24-hour rule where relevant. | Provider retry logic should stay server-owned, not prompt-owned. |
 | Automation queue | `enqueueAutomationJob`, `processDueAutomationJobsBatch` | Lease and run jobs with retries, dedupe, and trace links. | Confirm every inbound AI job has a dedupe key and trace. Confirm failed jobs land in trace diagnostics. | This is the correct place for reliability logic. Do not hide retries inside LLM prompts. |
 | Chat pipeline | `handleIncomingMessage`, `runToolAgent`, `finalizeConversationTurn` | Build context, give scoped tools to the WhatsApp agent, send a final reply or safe handoff. | Confirm provider/model resolved from workspace AI config. Confirm tool execution count and final result are traced. | The hardcoded fallback should be a last-resort safety net, not normal behavior. |
-| RAG | `searchKnowledgeBaseDetailed`, embedding config | Retrieve relevant chunks for factual answers. | Confirm embeddings are configured before upload and before query. Confirm topK is bounded. | Knowledge base should answer facts; it should not replace structured lead memory. |
-| Knowledge upload | `/api/knowledge-base/upload` | Accept text, PDF, CSV, TXT, store file, chunk and embed immediately. | Confirm admin role, rate limit, max size, file magic/content validation, safe content type, request ID logs. | Browser MIME and extension checks alone are weak; content inspection is required. |
+| RAG | `searchKnowledgeBaseDetailed`, labels, usage guides, text chunks | Retrieve relevant chunks for factual answers. | Confirm TXT/CSV chunks exist before query. Confirm topK is bounded. | Knowledge base should answer facts; it should not replace structured lead memory. |
+| Knowledge upload | `/api/knowledge-base/upload` | Accept text, CSV, and TXT, store file, and chunk immediately. | Confirm admin role, rate limit, max size, file magic/content validation, safe content type, request ID logs. Confirm PDF is rejected. | Browser MIME and extension checks alone are weak; content inspection is required. |
 | Business assets | `/api/assets`, `uploadBusinessAssetFile` | Store approved image assets for AI use. | Confirm admin role, image magic-byte validation, safe MIME, tokenized public URL, nosniff. | Public media URLs should be unguessable and should never serve HTML as inline content. |
 | Public assets | `/api/assets/public/[token]` | Serve local token-protected assets when Supabase public URL is not used. | Confirm only active token matches are served. Confirm content disposition is sanitized. | This route is public by design; the token must carry the access boundary. |
 | Local storage fallback | `business-asset-storage`, `knowledge-storage` | Save/read files locally only where durable storage is unavailable and allowed. | Confirm paths cannot escape the configured root. Confirm strict production blocks local fallback. | Local fallback is helpful in dev but should not become silent production storage. |
@@ -42,7 +42,7 @@ Every production function should meet these rules:
 | Vapi assistant | `provisionWorkspaceVapiAssistant` | Create/update one voice assistant per workspace with scoped tools. | Confirm server secret is set and tools use the same auth. Confirm lead metadata is passed per call. | Vapi is a voice specialist, not the whole orchestrator. |
 | Vapi webhooks | `/api/webhooks/vapi` | Accept call status and end-of-call reports, update call logs and lead state. | Confirm request verification fails closed when secret is missing. | Missing webhook secrets must break loudly; silent acceptance is a production risk. |
 | Vapi tools | `/api/vapi/tools/*` | Let Vapi call narrow RAG, booking, handoff, and lead-status tools. | Confirm public middleware allows Vapi to reach them, but each route verifies `VAPI_SERVER_SECRET`. | Public route plus route-level secret is the right pattern for provider tool calls. |
-| AI settings | `/api/settings`, dashboard AI tab | Store provider, model, API key, embeddings provider/model, and prompt settings. | Confirm saved provider is the one runtime uses. Confirm embeddings remain separate from GitHub Copilot/GitHub Models. | Too many prompt fields confuse operators; keep one editable behavior prompt and one rendered preview. |
+| AI settings | `/api/settings`, dashboard AI tab | Store provider, model, API key, and prompt settings. | Confirm saved provider is the one runtime uses. Confirm knowledge search does not require embedding settings. | Too many prompt fields confuse operators; keep one editable behavior prompt and one rendered preview. |
 | Prompt preview | `/dashboard/prompt-preview` | Show resolved prompt layers, runtime context, tools, and architecture toggles. | Confirm preview matches the runtime context builder. | Preview is for transparency; it must not become a separate source of truth. |
 | CRM sync | CRM settings and sync services | Sync lead and booking outcomes where configured. | Confirm missing CRM config disables sync without blocking WhatsApp reply. | CRM should be downstream, not a required step for answering a lead. |
 | Notifications | Notification preferences and events | Send operator alerts for handoff and important failures. | Confirm rate limits and no sensitive payload leakage. | Alerts should summarize; logs should hold technical detail. |
@@ -55,7 +55,7 @@ Every production function should meet these rules:
 - WhatsApp signature verification now has a length guard instead of throwing on malformed signatures.
 - WhatsApp inbound webhooks now enqueue AI work by default; inline processing is an explicit operator override for short recovery/testing runs.
 - The WhatsApp tool-agent fallback now stages a reply through `replyToLead` and completes through `finalizeConversationTurn` when a model ignores tool-calling after repair.
-- Knowledge-base uploads now inspect PDF magic bytes and text-like content for CSV/TXT instead of trusting filenames.
+- Knowledge-base uploads now reject PDF and inspect text-like content for CSV/TXT instead of trusting filenames.
 - Business image uploads now inspect JPG, PNG, and WEBP bytes and force safe MIME types.
 - Public asset responses now include `X-Content-Type-Options: nosniff` and sanitized content disposition.
 - Local file storage path resolution now rejects path traversal outside the configured root.
@@ -97,12 +97,12 @@ These are the parts that add complexity without enough production value:
 
 ### Phase 3: Upload Tests
 
-- Upload a valid PDF, CSV, TXT, JPG, PNG, and WEBP.
-- Expected result: accepted with safe content type and stored metadata.
+- Upload a valid CSV, TXT, JPG, PNG, and WEBP.
+- Expected result: valid CSV/TXT knowledge files and valid images are accepted with safe content type and stored metadata.
 - Upload HTML renamed as `.jpg`.
 - Expected result: rejected before storage.
-- Upload a non-PDF renamed as `.pdf`.
-- Expected result: rejected before storage.
+- Upload any `.pdf`.
+- Expected result: rejected before knowledge storage.
 - Attempt local storage traversal using a crafted local URL/path in a test harness.
 - Expected result: storage helper throws.
 

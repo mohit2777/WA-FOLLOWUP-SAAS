@@ -39,8 +39,8 @@ Think of the system as 9 connected parts:
    - Can be AI mode or human handoff mode.
 
 4. Knowledge Base
-   - Uploaded text, PDF, CSV, or TXT files.
-   - Files are split into chunks and embedded for search.
+   - Uploaded text, CSV, or TXT files.
+   - Files are split into chunks and ranked with keyword search.
    - The AI uses this before answering factual business questions.
 
 5. Business Assets
@@ -69,7 +69,7 @@ Think of the system as 9 connected parts:
 - App framework: Next.js 14 App Router
 - Language: TypeScript
 - UI: React, Tailwind CSS, Radix UI, React Flow
-- Database: Supabase PostgreSQL with pgvector
+- Database: Supabase PostgreSQL
 - ORM: Prisma
 - Auth: NextAuth v5 with credentials login
 - AI providers: OpenAI, Anthropic, Gemini, GitHub Copilot, GitHub Models, Groq, OpenRouter
@@ -90,7 +90,7 @@ Think of the system as 9 connected parts:
 | `src/lib` | Core business logic, integrations, AI, queue, auth, CRM, calendar, WhatsApp, Vapi, and helpers. |
 | `src/lib/services/pipeline.ts` | Main orchestration file for lead messaging, booking, sequences, calls, knowledge processing, and CRM sync. |
 | `src/lib/automation` | Database queue, job processing, outbound message records, and lead memory updates. |
-| `src/lib/ai` | LLM gateway, tool agent, RAG, embeddings, prompt building, qualification, follow-up generation, traces. |
+| `src/lib/ai` | LLM gateway, tool agent, text-search RAG, prompt building, qualification, follow-up generation, traces. |
 | `prisma` | Database schema and migrations. |
 | `supabase` | Supabase reset SQL, migrations, and edge functions. |
 | `docs` | Project documentation. |
@@ -152,7 +152,7 @@ The database is workspace-first. Most records belong to a `Workspace`.
 - `WhatsAppConfig`: Meta phone number, business account, access token, verify token, webhook secret, embedded signup fields, and token renewal state.
 - `WhatsAppTokenRenewalLog`: history of Meta token checks and renewals.
 - `VapiConfig`: Vapi API key, phone number, assistant settings, voice, model, transcriber, custom keywords, and assistant sync status.
-- `AIConfig`: chat provider, model, API key, embedding provider/model/key, GitHub connection fields, WhatsApp prompt, and follow-up prompt.
+- `AIConfig`: chat provider, model, API key, GitHub connection fields, WhatsApp prompt, and follow-up prompt.
 - `CalendarConfig`: Google/Outlook calendar credentials.
 - `CrmConfig`: CRM provider credentials, sync settings, field mapping, and minimum score.
 
@@ -185,7 +185,7 @@ The database is workspace-first. Most records belong to a `Workspace`.
 
 - `CallLog`: Vapi call status, transcript, recording, summary, outcome.
 - `Booking`: calendar booking created from WhatsApp, Vapi, or manual flow.
-- `KnowledgeBase`, `KnowledgeDocument`, `DocumentChunk`: RAG document storage and vector chunks.
+- `KnowledgeBase`, `KnowledgeDocument`, `DocumentChunk`: RAG document storage and searchable text chunks.
 - `CrmSyncLog`: CRM create/update attempts and results.
 - `Subscription`, `UsageRecord`: billing-related schema still exists, but active billing is disabled in code.
 
@@ -321,17 +321,15 @@ All Vapi tool routes use `VAPI_SERVER_SECRET`.
 ### Flow H: Knowledge Base
 
 1. Admin uploads text or a file in the dashboard.
-2. `/api/knowledge-base/upload` validates auth, role, file size, file type, rate limit, storage, and embedding config.
+2. `/api/knowledge-base/upload` validates auth, role, file size, file type, rate limit, and storage.
 3. The file/content becomes a `KnowledgeDocument`.
 4. `processKnowledgeDocument` runs the correct processor:
    - Text.
-   - PDF.
    - CSV.
    - TXT.
 5. The RAG layer splits text into chunks.
-6. Embeddings are generated.
-7. Chunks are stored as pgvector rows.
-8. During AI conversations, `searchKnowledgeBaseDetailed` retrieves relevant chunks.
+6. Chunks are stored as text rows.
+7. During AI conversations, `searchKnowledgeBaseDetailed` retrieves keyword-ranked chunks.
 
 ### Flow I: Booking
 
@@ -363,8 +361,7 @@ The settings API handles:
 - WhatsApp credentials and Meta token renewal.
 - Vapi credentials and assistant provisioning.
 - AI provider/model/key validation.
-- Embedding provider/model/key validation.
-- Knowledge base reindexing when embedding settings change.
+- Knowledge base TXT/CSV validation and chunking.
 - Workspace business profile and agent architecture.
 - CRM and calendar settings.
 
@@ -437,7 +434,7 @@ This section lists the important system-level functions. Tiny internal helpers a
 | `startSequence` | Starts a sequence from the trigger node and moves to the first real node. |
 | `executeSequenceNode` | Runs one sequence node: wait, send message, scheduled message, AI call, or end. Handles template rules, AI follow-ups, assets, and failures. |
 | `triggerAICall` | Starts a Vapi outbound call for a lead, provisions assistant if needed, builds context, creates call log, updates automation state. |
-| `processKnowledgeDocument` | Converts a knowledge document into searchable chunks and embeddings. Handles text, PDF, CSV, and TXT. |
+| `processKnowledgeDocument` | Converts a knowledge document into searchable chunks. Handles text, CSV, and TXT; rejects PDF knowledge documents. |
 | `syncLeadToCrm` | Creates or updates a lead/contact in the configured CRM and stores sync logs. |
 | `cancelSequencesOnReply` | Cancels active follow-up sequences when the lead replies on WhatsApp. |
 
@@ -470,21 +467,18 @@ This section lists the important system-level functions. Tiny internal helpers a
 | `buildUnifiedContext` | Builds the shared context used by WhatsApp AI, follow-up AI, and Vapi. |
 | `formatContextForPrompt` | Converts unified context into prompt text. |
 | `chatCompletion` | Main LLM gateway for non-tool chat calls. |
-| `generateEmbedding` / `generateEmbeddings` | Create vector embeddings for RAG search. |
 | `resolveChatConfig` | Chooses provider/model/key for chat from workspace settings, mock mode, and GitHub token logic. |
 | `resolveGitHubModelsAccessToken` | Refreshes or selects GitHub Copilot/GitHub Models runtime token. |
-| `resolveEmbeddingConfig` | Chooses provider/model/key for embeddings. |
 | `runToolAgent` | Runs a provider-specific tool-calling agent. Supports OpenAI-compatible providers, Anthropic, Gemini, GitHub, and mock mode. |
 | `buildWhatsAppChatAgentToolGuidance` | Writes the WhatsApp agent's tool-use rules. |
 | `createWhatsAppChatAgentTools` | Builds the tools the WhatsApp agent can use. |
 | `qualifyLead` | Older/direct qualification path that returns lead score, status, reasoning, and reply. |
 | `generateFollowUp` | Creates AI follow-up message text for sequences. |
 | `runFollowUpTemplateAgent` | Decides how to handle WhatsApp templates outside the 24-hour window. |
-| `processTextDocument` | Splits text into chunks and stores embeddings. |
-| `processPDFDocument` | Extracts PDF text and processes it. |
+| `processTextDocument` | Splits text into chunks and stores searchable text. |
 | `processCSVDocument` | Converts CSV rows into searchable text chunks. |
 | `processTXTDocument` | Processes plain text files. |
-| `searchKnowledgeBaseDetailed` | Searches pgvector chunks and returns detailed matches. |
+| `searchKnowledgeBaseDetailed` | Searches text chunks with keyword ranking and returns detailed matches. |
 | `searchKnowledgeBase` | Simpler knowledge search wrapper. |
 | `formatKnowledgeMatches` | Turns search results into readable context for AI. |
 
@@ -647,7 +641,7 @@ Default Vapi voice toggles:
 | Why did a template not send? | `WhatsAppTemplate`, `WhatsAppTemplateLearning`, template agent trace, Meta status sync. |
 | Why did a Vapi call not update the lead? | `CallLog`, `ProviderEvent`, `AutomationJob` type `PROCESS_VAPI_RESULT`, `src/lib/vapi-events.ts`. |
 | Why did booking fail? | `Booking`, calendar config, `bookLeadUsingCalendar`, Vapi/WhatsApp tool output. |
-| Why did knowledge search fail? | `KnowledgeDocument.status`, `DocumentChunk`, embedding config, `src/lib/ai/rag.ts`. |
+| Why did knowledge search fail? | `KnowledgeDocument.status`, `DocumentChunk`, labels, usage guide, text content, `src/lib/ai/rag.ts`. |
 | Why did CRM sync fail? | `CrmConfig`, `CrmSyncLog`, `syncLeadToCrm`. |
 | What settings control agent behavior? | `/dashboard/settings`, `workspace.metadata.agentArchitecture`, `src/lib/workspace-profile.ts`. |
 

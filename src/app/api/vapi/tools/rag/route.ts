@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { formatKnowledgeMatches, searchKnowledgeBaseDetailed } from "@/lib/ai/rag";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
@@ -10,7 +9,6 @@ import { assertLeadBelongsToWorkspace } from "@/lib/voice-tool-security";
 
 type RagContext = {
   allowKnowledgeBaseTool: boolean;
-  embeddingConfig?: Awaited<ReturnType<typeof resolveEmbeddingConfig>>;
 };
 
 function normalizeVapiMaxResults(value: unknown) {
@@ -56,11 +54,9 @@ async function handlePreToolBody(input: {
       );
     }
 
-    const embeddingConfig = await resolveEmbeddingConfig(workspaceId);
     const matches = await searchKnowledgeBaseDetailed(
       workspaceId,
       String(body.query),
-      embeddingConfig,
       {
         labels: Array.isArray(body.labelHints) ? body.labelHints : [],
         topK: normalizeVapiMaxResults(body.maxResults),
@@ -84,11 +80,9 @@ async function handlePreToolBody(input: {
       return NextResponse.json({ error: "No workspace" }, { status: 404 });
     }
 
-    const embeddingConfig = await resolveEmbeddingConfig(membership.workspaceId);
     const matches = await searchKnowledgeBaseDetailed(
       membership.workspaceId,
       String(body.query),
-      embeddingConfig,
       {
         labels: Array.isArray(body.labelHints) ? body.labelHints : [],
         topK: Number(body.maxResults) || 5,
@@ -126,15 +120,7 @@ export async function POST(req: NextRequest) {
     contextErrorMessage: (error) =>
       error instanceof Error ? error.message : "Lead not found in workspace.",
     isToolEnabled: (context) => context.allowKnowledgeBaseTool,
-    prepareToolExecution: async ({ context, workspaceId }) => ({
-      ...context,
-      embeddingConfig: await resolveEmbeddingConfig(workspaceId),
-    }),
-    toolExecutionErrorMessage: (error) =>
-      error instanceof Error
-        ? `Knowledge-base embedding configuration failed: ${error.message}`
-        : "Knowledge-base embedding configuration failed.",
-    handleToolCall: async ({ args, context, workspaceId }) => {
+    handleToolCall: async ({ args, workspaceId }) => {
       const query = String(args.query || "").trim();
       const labelHints = Array.isArray(args.labelHints)
         ? args.labelHints.map((value) => String(value))
@@ -145,7 +131,6 @@ export async function POST(req: NextRequest) {
         ? await searchKnowledgeBaseDetailed(
             workspaceId,
             query,
-            context.embeddingConfig!,
             {
               labels: labelHints,
               topK: maxResults,

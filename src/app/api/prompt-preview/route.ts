@@ -110,7 +110,6 @@ export async function GET(req: NextRequest) {
         membership.workspaceId,
         lead.id,
         undefined,
-        undefined,
         { includeInteractionMemory: true }
       );
 

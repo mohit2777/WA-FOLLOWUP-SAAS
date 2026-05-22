@@ -5,7 +5,6 @@ export const MANAGED_STORAGE_BUCKET_SPECS = {
     public: true,
     fileSizeLimit: 10 * 1024 * 1024,
     allowedMimeTypes: [
-      "application/pdf",
       "text/csv",
       "application/csv",
       "application/vnd.ms-excel",

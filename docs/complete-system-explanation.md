@@ -8,7 +8,7 @@ This document explains the current app in simple operating language, based on th
 
 - This is a lead qualification and follow-up system for WhatsApp-inbound-heavy businesses.
 - It is built around workspaces, where each workspace represents one client/business with its own data, settings, prompts, WhatsApp number, Vapi assistant, knowledge base, assets, and automation rules.
-- It is connected to PostgreSQL through Prisma; in production this is expected to be Supabase Postgres with pgvector, while a VPS/local Postgres can also work if migrations and storage are configured correctly.
+- It is connected to PostgreSQL through Prisma; in production this is expected to be Supabase Postgres, while a VPS/local Postgres can also work if migrations and storage are configured correctly.
 - It uses Meta WhatsApp Cloud API for inbound messages, outbound free-text replies, templates, media replies, read receipts, and delivery status updates.
 - It uses Vapi for AI phone calls, call transcripts, summaries, call outcome tracking, and voice-agent tools such as RAG lookup, booking, handoff, lead status update, and interaction memory lookup.
 - It is hosted as a Next.js 14 app, usually on Vercel, but the architecture can run on a VPS if cron, environment variables, public URLs, database, and storage are handled correctly.
@@ -23,9 +23,9 @@ This document explains the current app in simple operating language, based on th
 - Lead means one customer or prospect, usually identified first by WhatsApp phone number.
 - Conversation means the WhatsApp thread that the business or AI uses to talk with that lead.
 - Message means each saved inbound or outbound chat message inside a conversation.
-- AIConfig means the selected chat provider, chat model, embedding provider, embedding model, API credentials, and editable prompt fields for a workspace.
+- AIConfig means the selected chat provider, chat model, API credentials, and editable prompt fields for a workspace.
 - VapiConfig means the voice assistant credentials, phone number, model, voice, transcriber, prompt, first message, voicemail message, and assistant sync state.
-- KnowledgeBase, KnowledgeDocument, and DocumentChunk are the RAG layer that lets AI answer from uploaded PDFs, CSVs, TXT files, and raw text.
+- KnowledgeBase, KnowledgeDocument, and DocumentChunk are the text-search knowledge layer that lets AI answer from uploaded CSV files, TXT files, and raw text.
 - BusinessAsset means an image asset such as a logo, project photo, map, floor plan, brochure visual, or ad creative that can be selected and sent on WhatsApp.
 - AutomationJob is the database queue that makes processing reliable by leasing work, retrying failures, and avoiding duplicate work.
 - AgentTurnTrace is the truth table for AI behavior: it stores prompts, model, context, tools, executed tools, final reply, payload, diagnostics, and errors.
@@ -37,7 +37,7 @@ This document explains the current app in simple operating language, based on th
 - API routes live under `src/app/api`, including webhooks, settings, integrations, leads, conversations, assets, knowledge base, templates, sequences, cron, and Vapi tools.
 - Core business orchestration lives mostly in `src/lib/services/pipeline.ts`.
 - Database access is centralized through Prisma in `src/lib/db.ts` and the schema in `prisma/schema.prisma`.
-- AI provider calls are abstracted through `src/lib/ai/llm.ts` for normal chat/embedding calls and `src/lib/ai/chat-agent.ts` for tool-calling agents.
+- AI provider calls are abstracted through `src/lib/ai/llm.ts` for normal chat calls and `src/lib/ai/chat-agent.ts` for tool-calling agents.
 - Context assembly lives in `src/lib/ai/context.ts`, which combines messages, lead profile, memory, calls, temporal context, business assets, and RAG matches.
 - Queue behavior lives in `src/lib/automation/jobs.ts`, `src/lib/automation/process.ts`, and `src/lib/automation/runner.ts`.
 - WhatsApp provider behavior is split between webhook handling, low-level WhatsApp client code, inbound normalization, templates, outbound records, and token renewal.
@@ -47,8 +47,8 @@ This document explains the current app in simple operating language, based on th
 
 - PostgreSQL is the source of truth for users, workspaces, leads, conversations, messages, settings, jobs, traces, calls, bookings, knowledge, assets, and CRM sync logs.
 - Prisma schema defines all app-owned tables and enums, so migrations must be applied before production code uses new fields.
-- Supabase Postgres is used because it supports hosted Postgres, pgvector, and storage integration.
-- pgvector is required for embedding-based knowledge search through `DocumentChunk.embedding`.
+- Supabase Postgres is used because it supports hosted Postgres and storage integration.
+- Knowledge search uses stored text chunks and deterministic keyword ranking, not vectors.
 - `Workspace` is the top-level tenant model and has relations to most runtime tables.
 - `Lead` is unique by `workspaceId + whatsappPhone`, so the same phone can exist separately in different workspaces.
 - `Conversation` owns messages and has `isAiEnabled`, which controls whether AI can reply or a human owns the thread.
@@ -87,11 +87,11 @@ This document explains the current app in simple operating language, based on th
 - Settings are saved through `src/app/api/settings/route.ts`.
 - The WhatsApp section stores phone number ID, business account ID, access token, verify token, webhook secret, display phone number, active state, and token-renewal metadata.
 - The Vapi section stores API key, public key, phone number ID, assistant ID/name, model provider/model, voice, transcriber, language, messages, and system prompt.
-- The AI section stores chat provider, chat model, API key, embedding provider, embedding model, embedding API key, chat prompt, follow-up prompt, and GitHub connection metadata.
+- The AI section stores chat provider, chat model, API key, chat prompt, follow-up prompt, and GitHub connection metadata.
 - The workspace section stores business profile fields inside workspace metadata.
 - The architecture section stores tool/capability toggles inside workspace metadata.
 - Saving AI settings validates that the selected model can complete the WhatsApp agent tool flow before accepting the config.
-- Saving embedding settings can trigger knowledge-base reindexing when provider/model/credentials change.
+- Knowledge files are chunked on upload; there is no embedding provider or reindex setting.
 - Saving Vapi settings can provision or update the Vapi assistant unless the workspace is set to manage Vapi manually in the Vapi dashboard.
 - Settings is the editable source of truth, while Prompt Preview and Agent pages are transparency surfaces, not separate prompt sources.
 
@@ -189,15 +189,15 @@ This document explains the current app in simple operating language, based on th
 ## 15. Knowledge Base And RAG
 
 - Knowledge bases are created per workspace.
-- Documents can be raw text, PDF, CSV, TXT, or URL-style sources when supported by the backend.
+- Documents can be raw text, CSV, or TXT sources.
 - Upload logic lives under `/api/knowledge-base` and `/api/knowledge-base/upload`.
 - Processing functions live in `src/lib/ai/rag.ts`.
 - Text is chunked so the AI does not receive huge whole documents.
-- Embeddings are generated and stored in `DocumentChunk.embedding`.
-- Retrieval happens through `searchKnowledgeBaseDetailed`, which returns matches with title, label, guide, source type, content, and similarity.
+- Text chunks are stored in `DocumentChunk.content` with metadata.
+- Retrieval happens through `searchKnowledgeBaseDetailed`, which returns keyword-ranked matches with title, label, guide, source type, content, and similarity-style score.
 - Labels and usage guides matter because they help the agent choose the right document for the right question.
 - Documents must reach `READY` status and have chunks before they are usable for retrieval.
-- If embeddings break or provider/model changes, reindexing is required so the stored vectors match the active embedding provider.
+- If knowledge answers are weak, improve file labels, usage guides, and source text clarity.
 
 ## 16. Business Assets And Image Sending
 
@@ -349,8 +349,7 @@ This document explains the current app in simple operating language, based on th
 - Supabase Storage should be used in production when configured.
 - Local storage fallback is useful for development but must be treated carefully in hosted production.
 - Knowledge upload validates allowed file types and processes documents immediately.
-- PDF processing tries to extract usable text; image-only/scanned PDFs may fail unless OCR is added later.
-- CSV and TXT documents are parsed into text chunks and embedded.
+- PDF knowledge uploads are rejected. CSV and TXT documents are parsed into searchable text chunks.
 - Business assets validate image content and store metadata for safe public serving.
 - Public asset routes use tokenized URLs so the AI can send images without exposing arbitrary filesystem paths.
 - Storage configuration problems usually show up as upload failures, missing buckets, file URL failures, or documents stuck in `FAILED` status.
@@ -365,7 +364,7 @@ This document explains the current app in simple operating language, based on th
 - Runtime validation tests the selected LLM provider/model before saving AI settings.
 - Vapi tool endpoints can be tested with correct and incorrect secrets.
 - WhatsApp webhooks should be tested with signed payloads, duplicate payloads, status updates, and inbound message payloads.
-- Knowledge base should be tested with valid PDF, CSV, TXT, invalid file content, and reindexing after embedding changes.
+- Knowledge base should be tested with valid CSV, valid TXT, invalid file content, and a rejected PDF upload.
 - The most useful end-to-end test is: send a real WhatsApp message, confirm blue tick/read mark, confirm trace, confirm tools, confirm outbound WhatsApp reply, confirm memory update.
 
 ## 29. Common Failure Modes
@@ -373,7 +372,7 @@ This document explains the current app in simple operating language, based on th
 - If WhatsApp messages are received but no reply is sent, inspect `AutomationJob` for `PENDING`, `LEASED`, `DEAD_LETTER`, and expired leases.
 - If the same fallback reply appears repeatedly, inspect `AgentTurnTrace` for provider/model/tool failures and `executedTools` count.
 - If the AI sends JSON in WhatsApp, the tool contract or provider tool-calling path failed or fell back incorrectly.
-- If the AI does not answer from knowledge base, check document status, chunk count, embedding configuration, RAG search logs, and whether knowledge tools are enabled.
+- If the AI does not answer from knowledge base, check document status, chunk count, labels, usage guide, RAG search logs, and whether knowledge tools are enabled.
 - If images are not sent, check `BusinessAsset` records, active state, asset descriptions/tags, WhatsApp media sending, and `sendBusinessImage` tool execution.
 - If bookings do not appear, check whether the booking tool actually executed and whether it created a `Booking` record rather than only mentioning booking text.
 - If settings save fails with schema errors, migrations are likely missing in the production database.
@@ -385,10 +384,10 @@ This document explains the current app in simple operating language, based on th
 
 - Workspace identity, description, business profile, tone, supported languages, booking guidance, escalation guidance, and prohibited claims can be controlled from Settings.
 - WhatsApp credentials, active state, webhook values, display number, embedded signup state, and token renewal health can be controlled from Settings.
-- AI provider, model, chat API key, embeddings provider/model/key, GitHub connection, chat prompt, and follow-up prompt can be controlled from Settings.
+- AI provider, model, chat API key, GitHub connection, chat prompt, and follow-up prompt can be controlled from Settings.
 - Vapi credentials, phone number, assistant ID/name, model, voice, transcriber, language, first message, voicemail, end message, and system prompt can be controlled from Settings.
 - Architecture toggles decide what context and tools each AI layer can access.
-- Knowledge Base controls documents, labels, usage guides, readiness, chunking, and reindexing behavior.
+- Knowledge Base controls documents, labels, usage guides, readiness, and chunking behavior.
 - Assets controls the images the AI can discover and send.
 - Inbox controls human takeover, AI re-enable, manual replies, lead status, and conversation monitoring.
 - Sequences controls outbound follow-up timing, message nodes, scheduled templates, AI calls, and default sequence behavior.

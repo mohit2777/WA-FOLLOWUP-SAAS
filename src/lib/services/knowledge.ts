@@ -1,15 +1,8 @@
-/**
- * Knowledge Document Processing Service — handles RAG document processing.
- * Extracted from pipeline.ts for module separation.
- */
-
 import { prisma } from "@/lib/db";
-import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import {
-  processTextDocument,
-  processPDFDocument,
   processCSVDocument,
   processTXTDocument,
+  processTextDocument,
 } from "@/lib/ai/rag";
 import { readKnowledgeBaseFile } from "@/lib/knowledge-storage";
 import { createLogger } from "@/lib/logging";
@@ -35,12 +28,14 @@ export async function processKnowledgeDocument(data: {
     status: "PROCESSING" | "READY" | "FAILED";
     chunkCount: number;
   } | null = null;
+
   try {
     const doc = await prisma.knowledgeDocument.findUnique({
       where: { id: data.documentId },
       include: { knowledgeBase: true },
     });
     if (!doc) throw new Error("Document not found");
+
     previousDocumentState = {
       status: doc.status,
       chunkCount: doc.chunkCount,
@@ -58,25 +53,6 @@ export async function processKnowledgeDocument(data: {
       currentStatus: doc.status,
     });
 
-    const aiConfig = await prisma.aIConfig.findUnique({
-      where: { workspaceId: data.workspaceId },
-      select: {
-        provider: true,
-        apiKey: true,
-        embeddingProvider: true,
-        embeddingApiKey: true,
-        embeddingModel: true,
-      },
-    });
-
-    const embeddingConfig = await resolveEmbeddingConfig(data.workspaceId, aiConfig);
-    logger.info("processKnowledgeDocument.embeddingConfigResolved", {
-      requestId: data.requestId,
-      workspaceId: data.workspaceId,
-      documentId: data.documentId,
-      embeddingProvider: embeddingConfig.provider,
-      embeddingModel: embeddingConfig.model,
-    });
     const processOptions = {
       title: doc.title,
       label: doc.label,
@@ -86,6 +62,12 @@ export async function processKnowledgeDocument(data: {
       mimeType: doc.mimeType,
     };
 
+    if (doc.sourceType === "PDF") {
+      throw new Error(
+        "PDF knowledge uploads are no longer supported. Upload TXT or CSV content instead."
+      );
+    }
+
     if (doc.sourceType === "TEXT" && doc.content) {
       logger.info("processKnowledgeDocument.textProcessingStart", {
         requestId: data.requestId,
@@ -93,36 +75,12 @@ export async function processKnowledgeDocument(data: {
         documentId: data.documentId,
         contentLength: doc.content.length,
       });
-      await processTextDocument(doc.id, doc.content, embeddingConfig, processOptions);
+      await processTextDocument(doc.id, doc.content, processOptions);
       timer.success({
         requestId: data.requestId,
         workspaceId: data.workspaceId,
         documentId: data.documentId,
         sourceType: doc.sourceType,
-      });
-      return;
-    }
-
-    if (doc.sourceType === "PDF" && doc.content && !data.fileBuffer && !doc.fileUrl) {
-      logger.info("processKnowledgeDocument.pdfTextFallbackStart", {
-        requestId: data.requestId,
-        workspaceId: data.workspaceId,
-        documentId: data.documentId,
-        sourceType: doc.sourceType,
-        contentLength: doc.content.length,
-        fileName: doc.fileName || null,
-        mimeType: doc.mimeType || null,
-      });
-      await processTextDocument(doc.id, doc.content, embeddingConfig, {
-        ...processOptions,
-        sourceType: "PDF",
-      });
-      timer.success({
-        requestId: data.requestId,
-        workspaceId: data.workspaceId,
-        documentId: data.documentId,
-        sourceType: doc.sourceType,
-        fallbackMode: "inline_pdf_text",
       });
       return;
     }
@@ -137,12 +95,7 @@ export async function processKnowledgeDocument(data: {
         fileName: doc.fileName || null,
         mimeType: doc.mimeType || null,
       });
-      await processCSVDocument(
-        doc.id,
-        Buffer.from(doc.content, "utf8"),
-        embeddingConfig,
-        processOptions
-      );
+      await processCSVDocument(doc.id, Buffer.from(doc.content, "utf8"), processOptions);
       timer.success({
         requestId: data.requestId,
         workspaceId: data.workspaceId,
@@ -163,44 +116,13 @@ export async function processKnowledgeDocument(data: {
         fileName: doc.fileName || null,
         mimeType: doc.mimeType || null,
       });
-      await processTXTDocument(
-        doc.id,
-        Buffer.from(doc.content, "utf8"),
-        embeddingConfig,
-        processOptions
-      );
+      await processTXTDocument(doc.id, Buffer.from(doc.content, "utf8"), processOptions);
       timer.success({
         requestId: data.requestId,
         workspaceId: data.workspaceId,
         documentId: data.documentId,
         sourceType: doc.sourceType,
         fallbackMode: "inline_txt_content",
-      });
-      return;
-    }
-
-    if (doc.sourceType === "PDF" && (data.fileBuffer || doc.fileUrl)) {
-      const buffer =
-        data.fileBuffer ||
-        (doc.fileUrl ? await readKnowledgeBaseFile(doc.fileUrl) : null);
-      if (!buffer) {
-        throw new Error("PDF file data is missing for processing.");
-      }
-      logger.info("processKnowledgeDocument.pdfProcessingStart", {
-        requestId: data.requestId,
-        workspaceId: data.workspaceId,
-        documentId: data.documentId,
-        sourceType: doc.sourceType,
-        bufferSource: data.fileBuffer ? "inline" : "storage",
-        bufferBytes: buffer.byteLength,
-        fileUrl: data.fileBuffer ? null : doc.fileUrl || null,
-      });
-      await processPDFDocument(doc.id, buffer, embeddingConfig, processOptions);
-      timer.success({
-        requestId: data.requestId,
-        workspaceId: data.workspaceId,
-        documentId: data.documentId,
-        sourceType: doc.sourceType,
       });
       return;
     }
@@ -221,7 +143,7 @@ export async function processKnowledgeDocument(data: {
         bufferBytes: buffer.byteLength,
         fileUrl: data.fileBuffer ? null : doc.fileUrl || null,
       });
-      await processCSVDocument(doc.id, buffer, embeddingConfig, processOptions);
+      await processCSVDocument(doc.id, buffer, processOptions);
       timer.success({
         requestId: data.requestId,
         workspaceId: data.workspaceId,
@@ -247,7 +169,7 @@ export async function processKnowledgeDocument(data: {
         bufferBytes: buffer.byteLength,
         fileUrl: data.fileBuffer ? null : doc.fileUrl || null,
       });
-      await processTXTDocument(doc.id, buffer, embeddingConfig, processOptions);
+      await processTXTDocument(doc.id, buffer, processOptions);
       timer.success({
         requestId: data.requestId,
         workspaceId: data.workspaceId,

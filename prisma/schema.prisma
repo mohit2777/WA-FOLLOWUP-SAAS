@@ -1,13 +1,11 @@
 generator client {
-  provider        = "prisma-client-js"
-  previewFeatures = ["postgresqlExtensions"]
+  provider = "prisma-client-js"
 }
 
 datasource db {
-  provider   = "postgresql"
-  url        = env("DATABASE_URL")
-  directUrl  = env("DIRECT_URL")
-  extensions = [vector]
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ─── AUTH & MULTI-TENANCY ─────────────────────────────────────
@@ -296,9 +294,6 @@ model AIConfig {
   provider                           LLMProvider       @default(OPENAI)
   apiKey                             String            @db.Text
   model                              String            @default("gpt-4o")
-  embeddingProvider                  EmbeddingProvider @default(OPENAI)
-  embeddingApiKey                    String?           @db.Text
-  embeddingModel                     String            @default("text-embedding-3-small")
   githubModelsAccessToken            String?           @db.Text
   githubModelsRefreshTokenCiphertext String?           @db.Text
   githubModelsUserLogin              String?           @db.Text
@@ -319,11 +314,6 @@ enum LLMProvider {
   GITHUB
   GITHUB_MODELS
   GROQ
-  OPENROUTER
-}
-
-enum EmbeddingProvider {
-  OPENAI
   OPENROUTER
 }
 
@@ -1044,7 +1034,6 @@ model DocumentChunk {
   id         String                 @id @default(cuid())
   documentId String
   content    String                 @db.Text
-  embedding  Unsupported("vector")? // provider-specific dimensions
   metadata   Json?
   chunkIndex Int
 

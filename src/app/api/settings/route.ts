@@ -1,16 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { createAuditLog } from "@/lib/audit";
-import {
-  getDefaultEmbeddingModel,
-  getEffectiveEmbeddingTarget,
-  normalizeEmbeddingProvider,
-  resolveEmbeddingConfig,
-} from "@/lib/ai/embeddings";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { validateWhatsAppAgentRuntime } from "@/lib/ai/runtime-validation";
-import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { normalizeAICallingProvider } from "@/lib/ai-calling";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -79,7 +72,6 @@ function isDatabaseSchemaError(error: unknown) {
     code === "P2022" ||
     message.includes("does not exist") ||
     message.includes("invalid input value for enum") ||
-    message.includes('type "embeddingprovider"') ||
     message.includes('type "llmprovider"') ||
     message.includes("githubmodelsaccesstoken") ||
     message.includes("githubmodelsrefreshtokenciphertext")
@@ -218,9 +210,6 @@ export async function GET() {
             provider: true,
             apiKey: true,
             model: true,
-            embeddingProvider: true,
-            embeddingApiKey: true,
-            embeddingModel: true,
             githubModelsAccessToken: true,
             githubModelsUserLogin: true,
             githubModelsTokenExpiresAt: true,
@@ -246,17 +235,11 @@ export async function GET() {
       aiConfig,
       ...workspaceBase
     } = workspace;
-    const effectiveEmbeddingTarget = getEffectiveEmbeddingTarget(aiConfig);
-    const [resolvedChatConfig, resolvedEmbeddingConfig] = await Promise.all([
-      aiConfig
-        ? resolveChatConfig(membership.workspaceId, aiConfig).catch(() => null)
-        : Promise.resolve(null),
-      aiConfig
-        ? resolveEmbeddingConfig(membership.workspaceId, aiConfig).catch(
-            () => null,
-          )
-        : Promise.resolve(null),
-    ]);
+    const resolvedChatConfig = aiConfig
+      ? await resolveChatConfig(membership.workspaceId, aiConfig).catch(
+          () => null,
+        )
+      : null;
 
     return NextResponse.json({
       ...workspaceBase,
@@ -326,12 +309,9 @@ export async function GET() {
               aiConfig.provider,
               aiConfig.model,
             ),
-            embeddingProvider: effectiveEmbeddingTarget.provider,
-            embeddingModel: effectiveEmbeddingTarget.model,
             chatSystemPrompt: aiConfig.chatSystemPrompt,
             followUpPrompt: aiConfig.followUpPrompt,
             hasApiKey: Boolean(resolvedChatConfig?.apiKey),
-            hasEmbeddingApiKey: Boolean(resolvedEmbeddingConfig?.apiKey),
           }
         : null,
       aiConnection: {
@@ -705,9 +685,6 @@ export async function PUT(req: NextRequest) {
             provider: true,
             apiKey: true,
             model: true,
-            embeddingProvider: true,
-            embeddingApiKey: true,
-            embeddingModel: true,
             githubModelsAccessToken: true,
             githubModelsRefreshTokenCiphertext: true,
             githubModelsUserLogin: true,
@@ -781,70 +758,6 @@ export async function PUT(req: NextRequest) {
           );
         }
 
-        const nextEmbeddingProvider = normalizeEmbeddingProvider(
-          body.embeddingProvider,
-        );
-        const embeddingProviderChanged = Boolean(
-          existing?.embeddingProvider &&
-          existing.embeddingProvider !== nextEmbeddingProvider,
-        );
-        const nextEmbeddingModel = getEffectiveEmbeddingTarget({
-          embeddingProvider: nextEmbeddingProvider,
-          embeddingModel:
-            trimOrNull(body.embeddingModel) ||
-            (!embeddingProviderChanged ? existing?.embeddingModel : null) ||
-            getDefaultEmbeddingModel(nextEmbeddingProvider),
-        }).model;
-        const nextEmbeddingApiKey =
-          trimOrNull(body.embeddingApiKey) ||
-          (!embeddingProviderChanged
-            ? existing?.embeddingApiKey || null
-            : null);
-
-        try {
-          await resolveEmbeddingConfig(workspaceId, {
-            provider: nextProvider,
-            apiKey,
-            embeddingProvider: nextEmbeddingProvider,
-            embeddingApiKey: nextEmbeddingApiKey,
-            embeddingModel: nextEmbeddingModel,
-            githubModelsAccessToken: existing?.githubModelsAccessToken,
-            githubModelsRefreshTokenCiphertext:
-              existing?.githubModelsRefreshTokenCiphertext,
-            githubModelsUserLogin: existing?.githubModelsUserLogin,
-            githubModelsTokenExpiresAt: existing?.githubModelsTokenExpiresAt,
-            githubModelsRefreshTokenExpiresAt:
-              existing?.githubModelsRefreshTokenExpiresAt,
-          });
-        } catch (error) {
-          return NextResponse.json(
-            {
-              error:
-                error instanceof Error
-                  ? error.message
-                  : "Embedding configuration is invalid.",
-            },
-            { status: 400 },
-          );
-        }
-
-        const previousEmbeddingTarget = getEffectiveEmbeddingTarget(existing);
-        const previousEmbeddingCredential =
-          trimOrNull(existing?.embeddingApiKey) ||
-          (existing?.embeddingProvider === existing?.provider &&
-          (existing?.provider === "OPENAI" || existing?.provider === "OPENROUTER")
-            ? trimOrNull(existing.apiKey)
-            : null);
-        const nextEmbeddingCredential =
-          nextEmbeddingApiKey ||
-          (nextEmbeddingProvider === nextProvider &&
-          (nextProvider === "OPENAI" || nextProvider === "OPENROUTER")
-            ? apiKey
-            : null);
-        const embeddingCredentialBecameAvailable = Boolean(
-          !previousEmbeddingCredential && nextEmbeddingCredential,
-        );
-
         await prisma.aIConfig.upsert({
           where: { workspaceId },
           create: {
@@ -852,9 +765,6 @@ export async function PUT(req: NextRequest) {
             provider: nextProvider,
             apiKey,
             model: nextModel,
-            embeddingProvider: nextEmbeddingProvider,
-            embeddingApiKey: nextEmbeddingApiKey,
-            embeddingModel: nextEmbeddingModel,
             chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
             followUpPrompt: trimOrNull(body.followUpPrompt),
           },
@@ -862,37 +772,10 @@ export async function PUT(req: NextRequest) {
             provider: nextProvider,
             apiKey,
             model: nextModel,
-            embeddingProvider: nextEmbeddingProvider,
-            embeddingApiKey: nextEmbeddingApiKey,
-            embeddingModel: nextEmbeddingModel,
             chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
             followUpPrompt: trimOrNull(body.followUpPrompt),
           },
         });
-
-        const embeddingTargetChanged =
-          previousEmbeddingTarget.provider !== nextEmbeddingProvider ||
-          previousEmbeddingTarget.model !== nextEmbeddingModel;
-
-        if (embeddingTargetChanged || embeddingCredentialBecameAvailable) {
-          const reindexResult =
-            await reindexWorkspaceKnowledgeBase(workspaceId);
-          const reindexReason = embeddingTargetChanged
-            ? "Embedding target changed"
-            : "Embedding credentials were added";
-
-          if (reindexResult.failed > 0) {
-            responsePayload = {
-              ...responsePayload,
-              warning: `${reindexReason} and ${reindexResult.succeeded}/${reindexResult.total} knowledge documents were reindexed. ${reindexResult.failed} document(s) need attention in Knowledge Base.`,
-            };
-          } else if (reindexResult.total > 0) {
-            responsePayload = {
-              ...responsePayload,
-              message: `${reindexReason} and ${reindexResult.total} knowledge document(s) were reindexed.`,
-            };
-          }
-        }
         break;
       } catch (error) {
         logger.error("settings.ai.saveFailed", error, {

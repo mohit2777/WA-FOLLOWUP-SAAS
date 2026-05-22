@@ -1,4 +1,3 @@
-import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { formatKnowledgeMatches, searchKnowledgeBaseDetailed } from "@/lib/ai/rag";
 import {
   normalizeAICallingProvider,
@@ -108,11 +107,9 @@ async function lookupKnowledgeBase(body: unknown) {
     throw new Error("Knowledge lookup tool is disabled for this workspace.");
   }
 
-  const embeddingConfig = await resolveEmbeddingConfig(context.workspaceId);
   const matches = await searchKnowledgeBaseDetailed(
     context.workspaceId,
     query,
-    embeddingConfig,
     {
       labels: readStringArrayField(body, "labelHints"),
       topK: normalizeMaxResults(readUnknownField(body, "maxResults")),

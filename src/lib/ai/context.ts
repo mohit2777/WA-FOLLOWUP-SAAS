@@ -7,10 +7,6 @@ import {
   type KnowledgeMatch,
 } from "@/lib/ai/rag";
 import type { ChatMessage } from "@/lib/ai/llm";
-import {
-  resolveEmbeddingConfig,
-  type ResolvedEmbeddingConfig,
-} from "@/lib/ai/embeddings";
 import { buildAssetCatalogText } from "@/lib/business-assets";
 import { createLogger } from "@/lib/logging";
 import { isMissingTableError } from "@/lib/prisma-errors";
@@ -121,7 +117,6 @@ export async function buildUnifiedContext(
   workspaceId: string,
   leadId: string,
   currentMessage?: string,
-  embeddingConfigOverride?: ResolvedEmbeddingConfig,
   options?: {
     enableKnowledgeSearch?: boolean;
     includeInteractionMemory?: boolean;
@@ -133,7 +128,6 @@ export async function buildUnifiedContext(
     lead,
     recentMessages,
     callLogs,
-    aiConfig,
     workspace,
     businessAssets,
     interactionMemory,
@@ -155,9 +149,6 @@ export async function buildUnifiedContext(
       orderBy: { createdAt: "desc" },
       take: 5,
     }),
-    embeddingConfigOverride
-      ? null
-      : prisma.aIConfig.findUnique({ where: { workspaceId } }),
     prisma.workspace.findUnique({
       where: { id: workspaceId },
       select: { metadata: true },
@@ -192,20 +183,10 @@ export async function buildUnifiedContext(
   // 1. Build chat history from the most recent messages only.
   const allMessages = [...recentMessages].reverse();
 
-  let embeddingConfig: ResolvedEmbeddingConfig | null = null;
-  if (
+  const shouldSearchKnowledge =
     options?.enableKnowledgeSearch !== false &&
     architecture.orchestration.useKnowledgeBase &&
-    queryRequiresKnowledgeLookup(allMessages, currentMessage)
-  ) {
-    try {
-      embeddingConfig =
-        embeddingConfigOverride ||
-        (await resolveEmbeddingConfig(workspaceId, aiConfig));
-    } catch {
-      embeddingConfig = null;
-    }
-  }
+    queryRequiresKnowledgeLookup(allMessages, currentMessage);
 
   logger.info("buildUnifiedContext.knowledgeDecision", {
     workspaceId,
@@ -216,7 +197,7 @@ export async function buildUnifiedContext(
       allMessages,
       currentMessage
     ),
-    hasEmbeddingConfig: Boolean(embeddingConfig),
+    knowledgeSearchMode: shouldSearchKnowledge ? "keyword" : "disabled",
     currentMessageLength: currentMessage?.length || 0,
   });
 
@@ -250,7 +231,7 @@ export async function buildUnifiedContext(
   // 3. Search knowledge base for context relevant to the latest message
   let knowledgeContext = "";
   let knowledgeMatches: KnowledgeMatch[] = [];
-  if (embeddingConfig && architecture.orchestration.useKnowledgeBase) {
+  if (shouldSearchKnowledge) {
     const query =
       currentMessage ||
       allMessages
@@ -264,7 +245,6 @@ export async function buildUnifiedContext(
         knowledgeMatches = await searchKnowledgeBaseDetailed(
           workspaceId,
           query,
-          embeddingConfig,
           { topK: 5 }
         );
         knowledgeContext = formatKnowledgeMatches(knowledgeMatches);

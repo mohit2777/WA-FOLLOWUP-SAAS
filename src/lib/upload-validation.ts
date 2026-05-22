@@ -3,7 +3,7 @@ export type SafeImageFile = {
   extension: "jpg" | "png" | "webp";
 };
 
-export type KnowledgeSourceType = "PDF" | "CSV" | "TXT";
+export type KnowledgeSourceType = "CSV" | "TXT";
 
 const TEXT_CONTROL_CHAR_LIMIT = 0.02;
 
@@ -72,8 +72,9 @@ export function inspectKnowledgeFile(input: {
   const mimeType = (input.mimeType || "").toLowerCase();
   const fileName = input.fileName.toLowerCase();
 
-  if (input.buffer.subarray(0, 5).toString("ascii") === "%PDF-") {
-    return { sourceType: "PDF", mimeType: "application/pdf" };
+  const fileSignature = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d]);
+  if (input.buffer.subarray(0, 5).equals(fileSignature)) {
+    return null;
   }
 
   if (!isLikelyTextBuffer(input.buffer)) {
@@ -91,9 +92,7 @@ export function inspectKnowledgeFile(input: {
 
   if (
     mimeType === "text/plain" ||
-    mimeType === "text/markdown" ||
-    fileName.endsWith(".txt") ||
-    fileName.endsWith(".md")
+    fileName.endsWith(".txt")
   ) {
     return { sourceType: "TXT", mimeType: "text/plain" };
   }

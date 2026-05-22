@@ -409,18 +409,11 @@ export async function resolveGitHubRuntime(
 
 export function normalizeGitHubRuntimeModelId(
   model: string | null | undefined,
-  runtime: GitHubRuntimeConfig,
-  kind: "chat" | "embedding"
+  runtime: GitHubRuntimeConfig
 ) {
   const trimmed = trimOrNull(model);
   if (!trimmed) {
-    return runtime.mode === "copilot"
-      ? kind === "embedding"
-        ? "text-embedding-3-small"
-        : "gpt-5-mini"
-      : kind === "embedding"
-        ? "openai/text-embedding-3-small"
-        : "openai/gpt-5-mini";
+    return runtime.mode === "copilot" ? "gpt-5-mini" : "openai/gpt-5-mini";
   }
 
   if (runtime.mode !== "copilot") {

@@ -12,8 +12,6 @@ Prerequisites:
 - Set `DATABASE_URL` in `.env` or in the shell running the command.
 - If you want to seed against a specific pulled env file, pass
   `--demo-env-file .env.vercel.production`.
-- Use a real OpenAI or OpenRouter embedding key if you want the knowledge base
-  indexed immediately.
 - Use the dashboard GitHub device-login card after seeding if GitHub Copilot is
   the chat provider.
 - Start from `database/demo-env.template` if you want a clean seed-time env file.
@@ -26,10 +24,7 @@ npm run demo:seed:thinkbig -- \
   --login-id thinkbig-demo \
   --password "replace-with-a-secure-password" \
   --provider GITHUB \
-  --model gpt-5-mini \
-  --embedding-provider OPENAI \
-  --embedding-model text-embedding-3-small \
-  --embedding-api-key "sk-replace-with-openai-key"
+  --model gpt-5-mini
 ```
 
 Local dry/demo seed with mock providers:
@@ -124,7 +119,6 @@ Recommended upload order:
 5. `05-property-management-insights.txt`
 6. `06-contact-and-faq.txt`
 7. `07-qualification-matrix.csv`
-8. `08-trilight-rise-the-9-brochure.pdf`
 
 ## 6. Business Asset Upload
 

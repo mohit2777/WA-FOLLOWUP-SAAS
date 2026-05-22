@@ -1,15 +1,8 @@
 import { NextResponse } from "next/server";
 
-import {
-  getDefaultEmbeddingModel,
-  getEffectiveEmbeddingTarget,
-  normalizeEmbeddingProvider,
-  resolveEmbeddingConfig,
-} from "@/lib/ai/embeddings";
 import { normalizeAICallingProvider } from "@/lib/ai-calling";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
-import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
 
 type AdminConfigBody = Record<string, any>;
@@ -294,9 +287,6 @@ export async function handleAiConfigSection({
       provider: true,
       apiKey: true,
       model: true,
-      embeddingProvider: true,
-      embeddingApiKey: true,
-      embeddingModel: true,
       githubModelsAccessToken: true,
       githubModelsRefreshTokenCiphertext: true,
       githubModelsUserLogin: true,
@@ -345,59 +335,6 @@ export async function handleAiConfigSection({
     };
   }
 
-  const nextEmbeddingProvider = normalizeEmbeddingProvider(
-    body.embeddingProvider
-  );
-  const embeddingProviderChanged = Boolean(
-    existing?.embeddingProvider &&
-      existing.embeddingProvider !== nextEmbeddingProvider
-  );
-  const nextEmbeddingModel = getEffectiveEmbeddingTarget({
-    embeddingProvider: nextEmbeddingProvider,
-    embeddingModel:
-      trimOrNull(body.embeddingModel) ||
-      (!embeddingProviderChanged ? existing?.embeddingModel : null) ||
-      getDefaultEmbeddingModel(nextEmbeddingProvider),
-  }).model;
-  const nextEmbeddingApiKey =
-    !isMaskedSecret(body.embeddingApiKey) && trimOrNull(body.embeddingApiKey)
-      ? body.embeddingApiKey.trim()
-      : !embeddingProviderChanged
-        ? existing?.embeddingApiKey || null
-        : null;
-
-  try {
-    await resolveEmbeddingConfig(workspaceId, {
-      provider: nextProvider,
-      apiKey,
-      embeddingProvider: nextEmbeddingProvider,
-      embeddingApiKey: nextEmbeddingApiKey,
-      embeddingModel: nextEmbeddingModel,
-      githubModelsAccessToken: existing?.githubModelsAccessToken,
-      githubModelsRefreshTokenCiphertext:
-        existing?.githubModelsRefreshTokenCiphertext,
-      githubModelsUserLogin: existing?.githubModelsUserLogin,
-      githubModelsTokenExpiresAt: existing?.githubModelsTokenExpiresAt,
-      githubModelsRefreshTokenExpiresAt:
-        existing?.githubModelsRefreshTokenExpiresAt,
-    });
-  } catch (error) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error:
-            error instanceof Error
-              ? error.message
-              : "Embedding configuration is invalid.",
-        },
-        { status: 400 }
-      ),
-    };
-  }
-
-  const previousEmbeddingTarget = getEffectiveEmbeddingTarget(existing);
-
   await prisma.aIConfig.upsert({
     where: { workspaceId },
     create: {
@@ -405,9 +342,6 @@ export async function handleAiConfigSection({
       provider: nextProvider,
       apiKey,
       model: nextModel,
-      embeddingProvider: nextEmbeddingProvider,
-      embeddingApiKey: nextEmbeddingApiKey,
-      embeddingModel: nextEmbeddingModel,
       chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
       followUpPrompt: trimOrNull(body.followUpPrompt),
     },
@@ -415,38 +349,10 @@ export async function handleAiConfigSection({
       provider: nextProvider,
       apiKey,
       model: nextModel,
-      embeddingProvider: nextEmbeddingProvider,
-      embeddingApiKey: nextEmbeddingApiKey,
-      embeddingModel: nextEmbeddingModel,
       chatSystemPrompt: trimOrNull(body.chatSystemPrompt),
       followUpPrompt: trimOrNull(body.followUpPrompt),
     },
   });
-
-  if (
-    previousEmbeddingTarget.provider !== nextEmbeddingProvider ||
-    previousEmbeddingTarget.model !== nextEmbeddingModel
-  ) {
-    const reindexResult = await reindexWorkspaceKnowledgeBase(workspaceId);
-
-    if (reindexResult.failed > 0) {
-      return {
-        ok: true,
-        responsePatch: {
-          warning: `Embedding target changed and ${reindexResult.succeeded}/${reindexResult.total} knowledge documents were reindexed. ${reindexResult.failed} document(s) need attention.`,
-        },
-      };
-    }
-
-    if (reindexResult.total > 0) {
-      return {
-        ok: true,
-        responsePatch: {
-          message: `Embedding target changed and ${reindexResult.total} knowledge document(s) were reindexed.`,
-        },
-      };
-    }
-  }
 
   return { ok: true };
 }

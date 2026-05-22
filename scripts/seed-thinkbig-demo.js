@@ -5,11 +5,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const bcrypt = require("bcryptjs");
-const pdf = require("pdf-parse");
 const { PrismaClient } = require("@prisma/client");
-
-const OpenAIImport = require("openai");
-const OpenAI = OpenAIImport.default || OpenAIImport;
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const DEMO_DIR = path.join(ROOT_DIR, "data", "demo", "thinkbigpropmgmt");
@@ -156,22 +152,6 @@ async function main() {
     readString(args["api-key"], process.env.THINKBIG_DEMO_LLM_API_KEY) ||
     (useMockProviders ? `mock_${provider.toLowerCase()}` : "");
 
-  const embeddingProvider = normalizeEmbeddingProvider(
-    readString(
-      args["embedding-provider"],
-      process.env.THINKBIG_DEMO_EMBEDDING_PROVIDER
-    ) || "OPENAI"
-  );
-  const embeddingModel =
-    readString(args["embedding-model"], process.env.THINKBIG_DEMO_EMBEDDING_MODEL) ||
-    defaultEmbeddingModel(embeddingProvider);
-  const embeddingApiKey =
-    readString(args["embedding-api-key"], process.env.THINKBIG_DEMO_EMBEDDING_API_KEY) ||
-    (useMockProviders ? `mock_${embeddingProvider.toLowerCase()}` : null);
-  const shouldIndexKnowledge = readBoolean(
-    args["index-knowledge"],
-    Boolean(embeddingApiKey)
-  );
   const seedWhatsApp = Boolean(
     readString(args["whatsapp-access-token"], process.env.THINKBIG_DEMO_WHATSAPP_ACCESS_TOKEN) &&
       readString(args["whatsapp-phone-number-id"], process.env.THINKBIG_DEMO_WHATSAPP_PHONE_NUMBER_ID) &&
@@ -190,12 +170,7 @@ async function main() {
   console.log(`- login id: ${loginId}`);
   console.log(`- workspace: ${workspaceName}`);
   console.log(`- chat provider/model: ${provider} / ${model}`);
-  console.log(
-    `- embeddings: ${embeddingProvider} / ${embeddingModel} ${
-      embeddingApiKey ? "(key available)" : "(key missing)"
-    }`
-  );
-  console.log(`- knowledge indexing: ${shouldIndexKnowledge ? "yes" : "no"}`);
+  console.log("- knowledge search: keyword text chunks");
 
   const user = await upsertUser({
     name: "ThinkBig Demo Admin",
@@ -215,9 +190,6 @@ async function main() {
     provider,
     apiKey,
     model,
-    embeddingProvider,
-    embeddingApiKey,
-    embeddingModel,
   });
   await upsertVapiConfig({ workspaceId: workspace.id, workspaceName });
 
@@ -227,10 +199,6 @@ async function main() {
 
   const knowledgeBase = await seedKnowledgeBase({
     workspaceId: workspace.id,
-    embeddingProvider,
-    embeddingApiKey,
-    embeddingModel,
-    shouldIndexKnowledge,
   });
   const assetCount = await seedBusinessAssets(workspace.id);
   const defaultSequence = await seedDefaultSequence(workspace.id, {
@@ -262,12 +230,6 @@ async function main() {
   } else if (!apiKey && provider === "GITHUB") {
     console.log(
       "\nGitHub Copilot chat is not connected yet. Use the GitHub device-login card in Dashboard -> Settings -> AI."
-    );
-  }
-
-  if (!embeddingApiKey) {
-    console.log(
-      "\nKnowledge documents were loaded with inline content but not vector-indexed. Add an OpenAI or OpenRouter embedding key, then save AI settings or rerun this script with --embedding-api-key."
     );
   }
 
@@ -370,9 +332,6 @@ async function upsertAIConfig({
   provider,
   apiKey,
   model,
-  embeddingProvider,
-  embeddingApiKey,
-  embeddingModel,
 }) {
   const chatSystemPrompt = readRequiredFile(
     path.join(PROMPTS_DIR, "whatsapp-chat-prompt.txt")
@@ -384,24 +343,17 @@ async function upsertAIConfig({
     where: { workspaceId },
     select: {
       provider: true,
-      embeddingProvider: true,
     },
   });
   const updateData = {
     provider,
     model,
-    embeddingProvider,
-    embeddingModel,
     chatSystemPrompt,
     followUpPrompt,
   };
 
   if (apiKey || existing?.provider !== provider) {
     updateData.apiKey = apiKey || "";
-  }
-
-  if (embeddingApiKey || existing?.embeddingProvider !== embeddingProvider) {
-    updateData.embeddingApiKey = embeddingApiKey || null;
   }
 
   await prisma.aIConfig.upsert({
@@ -411,9 +363,6 @@ async function upsertAIConfig({
       provider,
       apiKey,
       model,
-      embeddingProvider,
-      embeddingApiKey,
-      embeddingModel,
       chatSystemPrompt,
       followUpPrompt,
     },
@@ -509,10 +458,6 @@ async function upsertWhatsAppConfig({ workspaceId, args }) {
 
 async function seedKnowledgeBase({
   workspaceId,
-  embeddingProvider,
-  embeddingApiKey,
-  embeddingModel,
-  shouldIndexKnowledge,
 }) {
   const knowledgeBase = await prisma.knowledgeBase.upsert({
     where: {
@@ -549,7 +494,6 @@ async function seedKnowledgeBase({
     const buffer = fs.readFileSync(filePath);
     const sourceType = normalizeDocumentSource(row.source_type);
     const extractedText = await extractDocumentText({
-      sourceType,
       fileName: row.file_name,
       buffer,
     });
@@ -564,33 +508,24 @@ async function seedKnowledgeBase({
         fileName: row.file_name,
         fileSize: buffer.byteLength,
         mimeType: inferMimeType(row.file_name),
-        status: shouldIndexKnowledge ? "PROCESSING" : "PROCESSING",
+        status: "PROCESSING",
       },
     });
 
-    if (shouldIndexKnowledge) {
-      await indexDocument({
-        documentId: doc.id,
-        sourceType,
-        title: row.title,
-        label: row.label || null,
-        guide: row.guide || null,
-        fileName: row.file_name,
-        mimeType: inferMimeType(row.file_name),
-        text: extractedText,
-        embeddingProvider,
-        embeddingApiKey,
-        embeddingModel,
-      });
-      readyCount += 1;
-    }
+    await indexDocument({
+      documentId: doc.id,
+      sourceType,
+      title: row.title,
+      label: row.label || null,
+      guide: row.guide || null,
+      fileName: row.file_name,
+      mimeType: inferMimeType(row.file_name),
+      text: extractedText,
+    });
+    readyCount += 1;
   }
 
-  if (shouldIndexKnowledge) {
-    console.log(`- knowledge documents indexed: ${readyCount}/${manifestRows.length}`);
-  } else {
-    console.log(`- knowledge documents loaded: ${manifestRows.length}`);
-  }
+  console.log(`- knowledge documents ready: ${readyCount}/${manifestRows.length}`);
 
   return knowledgeBase;
 }
@@ -827,14 +762,7 @@ async function indexDocument({
   fileName,
   mimeType,
   text,
-  embeddingProvider,
-  embeddingApiKey,
-  embeddingModel,
 }) {
-  if (!embeddingApiKey) {
-    throw new Error("Embedding API key is required when --index-knowledge is enabled.");
-  }
-
   const normalizedText =
     sourceType === "CSV"
       ? text
@@ -845,45 +773,29 @@ async function indexDocument({
           .join("\n")
       : normalizeText(text);
   const chunks = splitIntoChunks(normalizedText, CHUNK_SIZE, CHUNK_OVERLAP);
-  const embeddings = await generateEmbeddings({
-    provider: embeddingProvider,
-    apiKey: embeddingApiKey,
-    model: embeddingModel,
-    texts: chunks,
-  });
-
-  if (embeddings.length !== chunks.length) {
-    throw new Error(
-      `Embedding count mismatch for ${title}: expected ${chunks.length}, got ${embeddings.length}.`
-    );
-  }
 
   await prisma.documentChunk.deleteMany({ where: { documentId } });
 
-  for (let index = 0; index < chunks.length; index += 1) {
-    const vectorLiteral = toVectorLiteral(embeddings[index]);
-    const metadata = JSON.stringify({
-      chunkIndex: index,
-      totalChunks: chunks.length,
-      title,
-      label,
-      guide,
-      sourceType,
-      fileName,
-      mimeType,
+  if (chunks.length > 0) {
+    await prisma.documentChunk.createMany({
+      data: chunks.map((chunk, index) => ({
+        id: `chunk_${documentId}_${index}`,
+        documentId,
+        content: chunk,
+        metadata: {
+          chunkIndex: index,
+          totalChunks: chunks.length,
+          title,
+          label,
+          guide,
+          sourceType,
+          fileName,
+          mimeType,
+          searchMode: "keyword",
+        },
+        chunkIndex: index,
+      })),
     });
-
-    await prisma.$executeRaw`
-      INSERT INTO "DocumentChunk" (id, "documentId", content, embedding, metadata, "chunkIndex")
-      VALUES (
-        ${`chunk_${documentId}_${index}`},
-        ${documentId},
-        ${chunks[index]},
-        ${vectorLiteral}::vector,
-        ${metadata}::jsonb,
-        ${index}
-      )
-    `;
   }
 
   await prisma.knowledgeDocument.update({
@@ -892,43 +804,12 @@ async function indexDocument({
   });
 }
 
-async function generateEmbeddings({ provider, apiKey, model, texts }) {
-  if (texts.length === 0) {
-    return [];
-  }
-
-  if (apiKey.toLowerCase().startsWith("mock_")) {
-    return texts.map(generateMockEmbedding);
-  }
-
-  const client = new OpenAI({
-    apiKey,
-    ...(provider === "OPENROUTER"
-      ? { baseURL: "https://openrouter.ai/api/v1" }
-      : {}),
-  });
-  const response = await client.embeddings.create({
-    model,
-    input: texts,
-  });
-
-  const data = Array.isArray(response.data) ? response.data : [];
-  return data
-    .slice()
-    .sort((a, b) => a.index - b.index)
-    .map((item) => item.embedding);
-}
-
-async function extractDocumentText({ sourceType, fileName, buffer }) {
-  if (sourceType === "PDF") {
-    const parsed = await pdf(buffer);
-    const text = normalizeText(parsed.text || "");
-    if (!text) {
-      throw new Error(
-        `${fileName} did not contain extractable PDF text. Use a text-based PDF for the demo knowledge base.`
-      );
-    }
-    return text;
+async function extractDocumentText({ fileName, buffer }) {
+  const ext = path.extname(fileName).toLowerCase();
+  if (ext !== ".txt" && ext !== ".csv") {
+    throw new Error(
+      `${fileName} is unsupported. Knowledge files now support only TXT and CSV.`
+    );
   }
 
   return buffer.toString("utf8");
@@ -1105,15 +986,9 @@ function normalizeChatProvider(value) {
   return "GITHUB";
 }
 
-function normalizeEmbeddingProvider(value) {
-  return String(value || "").trim().toUpperCase() === "OPENROUTER"
-    ? "OPENROUTER"
-    : "OPENAI";
-}
-
 function normalizeDocumentSource(value) {
   const source = String(value || "").trim().toUpperCase();
-  if (["TEXT", "PDF", "CSV", "TXT", "URL"].includes(source)) {
+  if (["TEXT", "CSV", "TXT", "URL"].includes(source)) {
     return source;
   }
   return "TEXT";
@@ -1155,15 +1030,8 @@ function defaultChatModel(provider) {
   return "gpt-4o";
 }
 
-function defaultEmbeddingModel(provider) {
-  return provider === "OPENROUTER"
-    ? "openai/text-embedding-3-small"
-    : "text-embedding-3-small";
-}
-
 function inferMimeType(fileName) {
   const ext = path.extname(fileName).toLowerCase();
-  if (ext === ".pdf") return "application/pdf";
   if (ext === ".csv") return "text/csv";
   if (ext === ".txt") return "text/plain";
   if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
@@ -1278,39 +1146,6 @@ function splitIntoChunks(text, chunkSize, overlap) {
   }
 
   return chunks.filter(Boolean);
-}
-
-function toVectorLiteral(embedding) {
-  return `[${embedding.join(",")}]`;
-}
-
-function generateMockEmbedding(text) {
-  const vector = Array(1536).fill(0);
-  const tokens = String(text || "")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 1);
-
-  if (tokens.length === 0) {
-    return vector;
-  }
-
-  tokens.forEach((token, tokenIndex) => {
-    let hash = 0;
-    for (let index = 0; index < token.length; index += 1) {
-      hash = (hash * 31 + token.charCodeAt(index) + tokenIndex) >>> 0;
-    }
-
-    for (let offset = 0; offset < 6; offset += 1) {
-      const vectorIndex = (hash + offset * 257) % vector.length;
-      const sign = ((hash >> offset) & 1) === 0 ? 1 : -1;
-      vector[vectorIndex] += sign * (((hash >> (offset + 3)) & 7) + 1);
-    }
-  });
-
-  const magnitude =
-    Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
-  return vector.map((value) => value / magnitude);
 }
 
 function generatePassword() {

@@ -249,10 +249,7 @@ export async function getVapiAssistantMetadata(
   return mapVapiAssistantMetadata(result);
 }
 
-export async function listOpenAiModels(
-  apiKey: string,
-  kind: "chat" | "embedding"
-) {
+export async function listOpenAiModels(apiKey: string) {
   const response = await fetch("https://api.openai.com/v1/models", {
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -280,9 +277,7 @@ export async function listOpenAiModels(
     .filter(
       (item): item is { id: string; created: number } =>
         typeof item.id === "string" &&
-        (kind === "embedding"
-          ? isProbablyOpenAiEmbeddingModel(item.id)
-          : isProbablyOpenAiChatModel(item.id))
+        isProbablyOpenAiChatModel(item.id)
     )
     .sort((left, right) => {
       if (right.created !== left.created) {
@@ -409,7 +404,6 @@ export async function listGeminiModels(
 
 export async function listGitHubModels(
   apiKey: string,
-  kind: "chat" | "embedding",
   providerMode: "GITHUB" | "GITHUB_MODELS" = "GITHUB"
 ) {
   const runtime = await resolveGitHubRuntime(
@@ -449,9 +443,7 @@ export async function listGitHubModels(
         readOptionalString(item?.baseModelId);
 
       return {
-        id: rawId
-          ? normalizeGitHubRuntimeModelId(rawId, runtime, kind)
-          : null,
+        id: rawId ? normalizeGitHubRuntimeModelId(rawId, runtime) : null,
         label:
           readOptionalString(item?.friendly_name) ||
           readOptionalString(item?.display_name) ||
@@ -474,25 +466,14 @@ export async function listGitHubModels(
         supportedEndpoints: string[];
       } =>
         typeof item.id === "string" &&
-        (kind === "embedding"
-          ? isProbablyGitHubEmbeddingModel(
-              item.id,
-              item.outputModalities,
-              item.tags,
-              item.supportedEndpoints
-            )
-          : isProbablyGitHubChatModel(
-              item.id,
-              item.outputModalities,
-              item.tags,
-              item.supportedEndpoints
-            ))
+        isProbablyGitHubChatModel(
+          item.id,
+          item.outputModalities,
+          item.tags,
+          item.supportedEndpoints
+        )
     )
     .filter((item) => {
-      if (kind !== "chat") {
-        return true;
-      }
-
       const normalizedId = item.id.toLowerCase();
       const normalizedLabel = item.label.toLowerCase();
       return providerMode === "GITHUB"
@@ -554,13 +535,8 @@ export async function listGroqModels(apiKey: string) {
 
 export async function listOpenRouterModels(input?: {
   apiKey?: string | null;
-  kind?: "chat" | "embedding";
 }) {
-  const url = new URL(
-    input?.kind === "embedding"
-      ? "https://openrouter.ai/api/v1/embeddings/models"
-      : "https://openrouter.ai/api/v1/models"
-  );
+  const url = new URL("https://openrouter.ai/api/v1/models");
 
   const response = await fetch(url, {
     headers: {
@@ -607,19 +583,11 @@ export async function listOpenRouterModels(input?: {
         outputModalities: string[];
       } =>
         typeof item.id === "string" &&
-        (input?.kind === "embedding"
-          ? isProbablyOpenRouterEmbeddingModel(
-              item.id,
-              item.modality,
-              item.outputModalities
-            )
-          : input?.kind === "chat"
-            ? isProbablyOpenRouterChatModel(
-                item.id,
-                item.modality,
-                item.outputModalities
-              )
-          : true)
+        isProbablyOpenRouterChatModel(
+          item.id,
+          item.modality,
+          item.outputModalities
+        )
     )
     .sort((left, right) => left.id.localeCompare(right.id))
     .map((item: {
@@ -899,7 +867,7 @@ function isProbablyOpenAiChatModel(modelId: string) {
   const value = modelId.toLowerCase();
   if (
     value.startsWith("ft:") ||
-    value.includes("embedding") ||
+    value.includes("embed") ||
     value.includes("realtime") ||
     value.includes("audio") ||
     value.includes("transcribe") ||
@@ -921,27 +889,13 @@ function isProbablyOpenAiChatModel(modelId: string) {
   );
 }
 
-function isProbablyOpenAiEmbeddingModel(modelId: string) {
-  const value = modelId.toLowerCase();
-  return (
-    value === "text-embedding-3-small" || value === "text-embedding-3-large"
-  );
-}
-
 function isProbablyGitHubChatModel(
   modelId: string,
   outputModalities: string[],
   tags: string[],
   supportedEndpoints: string[] = []
 ) {
-  if (
-    isProbablyGitHubEmbeddingModel(
-      modelId,
-      outputModalities,
-      tags,
-      supportedEndpoints
-    )
-  ) {
+  if (isProbablyGitHubNonChatModel(modelId, outputModalities, tags, supportedEndpoints)) {
     return false;
   }
 
@@ -961,7 +915,7 @@ function isProbablyGitHubChatModel(
   return outputModalities.some((entry) => entry.toLowerCase() === "text");
 }
 
-function isProbablyGitHubEmbeddingModel(
+function isProbablyGitHubNonChatModel(
   modelId: string,
   outputModalities: string[],
   tags: string[],
@@ -970,11 +924,10 @@ function isProbablyGitHubEmbeddingModel(
   const value = modelId.toLowerCase();
   return (
     value.includes("embed") ||
-    value.includes("embedding") ||
-    tags.some((entry) => entry.toLowerCase().includes("embedding")) ||
-    outputModalities.some((entry) => entry.toLowerCase().includes("embedding")) ||
+    tags.some((entry) => entry.toLowerCase().includes("embed")) ||
+    outputModalities.some((entry) => entry.toLowerCase().includes("embed")) ||
     supportedEndpoints.some((entry) =>
-      entry.toLowerCase().includes("embedding")
+      entry.toLowerCase().includes("embed")
     )
   );
 }
@@ -984,7 +937,7 @@ function isProbablyOpenRouterChatModel(
   modality: string | null,
   outputModalities: string[]
 ) {
-  if (isProbablyOpenRouterEmbeddingModel(modelId, modality, outputModalities)) {
+  if (isProbablyOpenRouterNonChatModel(modelId, modality, outputModalities)) {
     return false;
   }
 
@@ -995,18 +948,15 @@ function isProbablyOpenRouterChatModel(
   return outputModalities.some((entry) => entry.toLowerCase() === "text");
 }
 
-function isProbablyOpenRouterEmbeddingModel(
+function isProbablyOpenRouterNonChatModel(
   modelId: string,
   modality: string | null,
   outputModalities: string[]
 ) {
   const value = modelId.toLowerCase();
   return (
-    value === "openai/text-embedding-3-small" ||
-    value === "openai/text-embedding-3-large" ||
     value.includes("embed") ||
-    value.includes("embedding") ||
-    (typeof modality === "string" && modality.toLowerCase().includes("embedding")) ||
-    outputModalities.some((entry) => entry.toLowerCase().includes("embedding"))
+    (typeof modality === "string" && modality.toLowerCase().includes("embed")) ||
+    outputModalities.some((entry) => entry.toLowerCase().includes("embed"))
   );
 }

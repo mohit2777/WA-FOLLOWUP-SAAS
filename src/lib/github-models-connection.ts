@@ -18,7 +18,7 @@ export async function connectWorkspaceToGitHubModels(
   input: ConnectWorkspaceToGitHubModelsInput
 ) {
   const githubModelsUserLogin = await fetchGitHubViewerLogin(input.accessToken);
-  const chatModels = await listGitHubModels(input.accessToken, "chat", "GITHUB");
+  const chatModels = await listGitHubModels(input.accessToken, "GITHUB");
   const preferredChatModel = pickPreferredGitHubChatModel(chatModels);
 
   if (!chatModels.length) {
@@ -38,9 +38,6 @@ export async function connectWorkspaceToGitHubModels(
       provider: "GITHUB",
       apiKey: input.accessToken,
       model: preferredChatModel || "gpt-5-mini",
-      embeddingProvider: "OPENAI",
-      embeddingApiKey: null,
-      embeddingModel: "text-embedding-3-small",
       githubModelsAccessToken: input.accessToken,
       githubModelsRefreshTokenCiphertext: refreshTokenCiphertext,
       githubModelsUserLogin,
@@ -75,7 +72,6 @@ export async function disconnectWorkspaceFromGitHubModels(workspaceId: string) {
     where: { workspaceId },
     select: {
       provider: true,
-      embeddingProvider: true,
     },
   });
 
@@ -86,9 +82,6 @@ export async function disconnectWorkspaceFromGitHubModels(workspaceId: string) {
       provider: "OPENAI",
       apiKey: "",
       model: "gpt-4o",
-      embeddingProvider: "OPENAI",
-      embeddingApiKey: null,
-      embeddingModel: "text-embedding-3-small",
       githubModelsAccessToken: null,
       githubModelsRefreshTokenCiphertext: null,
       githubModelsUserLogin: null,

@@ -21,12 +21,6 @@ From the repo root:
 npm run demo:seed:thinkbig -- --env-file data/demo/thinkbigpropmgmt/database/demo-env.local
 ```
 
-For real RAG/vector search, include:
-
-```bash
---embedding-api-key "sk-..." --index-knowledge true
-```
-
 For a dry demo without real providers:
 
 ```bash

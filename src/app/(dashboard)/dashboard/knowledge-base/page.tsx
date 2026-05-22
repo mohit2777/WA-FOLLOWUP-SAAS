@@ -15,10 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { readJsonResponse } from "@/lib/http";
-import { extractPdfTextForKnowledgeUpload } from "@/lib/knowledge-base/browser-pdf";
 import {
-  MAX_BROWSER_PDF_SOURCE_BYTES,
-  MAX_BROWSER_PDF_TEXT_FALLBACK_BYTES,
   MAX_VERCEL_SAFE_UPLOAD_BYTES,
 } from "@/lib/knowledge-base/upload-limits";
 
@@ -65,10 +62,8 @@ async function readErrorMessage(
 
 function getSourceTypeForFile(file: File) {
   const loweredName = file.name.toLowerCase();
-  if (loweredName.endsWith(".pdf")) return "PDF";
   if (loweredName.endsWith(".csv")) return "CSV";
   if (loweredName.endsWith(".txt")) return "TXT";
-  if (file.type === "application/pdf") return "PDF";
   if (
     file.type === "text/csv" ||
     file.type === "application/csv" ||
@@ -222,8 +217,8 @@ export default function KnowledgeBasePage() {
       );
       toast.success(
         doc?.status === "READY"
-          ? "Document added and embedded"
-          : "Document added and queued for embedding"
+          ? "Document added and ready"
+          : "Document added and processing"
       );
       resetUploadForm();
       await fetchBases({ background: true });
@@ -241,60 +236,7 @@ export default function KnowledgeBasePage() {
     try {
       const sourceType = getSourceTypeForFile(uploadFile);
       if (!sourceType) {
-        throw new Error("Only PDF, CSV, and TXT files are supported.");
-      }
-
-      if (
-        sourceType === "PDF" &&
-        uploadFile.size > MAX_VERCEL_SAFE_UPLOAD_BYTES
-      ) {
-        setUploadStatusText("Optimizing PDF for hosted upload...");
-        const extracted = await extractPdfTextForKnowledgeUpload(uploadFile);
-        const normalizedText = extracted.text.trim();
-        if (!normalizedText) {
-          throw new Error(
-            "This PDF has no readable text for automatic optimization. Please compress it manually or use a text-based PDF."
-          );
-        }
-
-        const textBytes = new TextEncoder().encode(normalizedText).byteLength;
-        if (textBytes > MAX_BROWSER_PDF_TEXT_FALLBACK_BYTES) {
-          throw new Error(
-            "This PDF is still too large after browser optimization. Please compress it manually before uploading."
-          );
-        }
-
-        setUploadStatusText("Uploading optimized PDF text...");
-        const res = await fetch("/api/knowledge-base/upload", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            knowledgeBaseId: showUpload,
-            title: docForm.title,
-            label: docForm.label,
-            guide: docForm.guide,
-            sourceType: "PDF",
-            content: normalizedText,
-            fileName: uploadFile.name,
-            fileSize: uploadFile.size,
-            mimeType: uploadFile.type || "application/pdf",
-          }),
-        });
-
-        const doc = await readJsonResponse<{ status?: string }>(
-          res,
-          "Upload failed"
-        );
-        toast.success(
-          doc?.status === "READY"
-            ? `PDF optimized from ${extracted.pageCount} pages and embedded`
-            : "PDF optimized and queued for embedding"
-        );
-        resetUploadForm();
-        await fetchBases({ background: true });
-        return;
+        throw new Error("Only CSV and TXT files are supported.");
       }
 
       setUploadStatusText("Uploading file...");
@@ -317,8 +259,8 @@ export default function KnowledgeBasePage() {
       );
       toast.success(
         doc?.status === "READY"
-          ? "File uploaded and embedded"
-          : "File uploaded and queued for embedding"
+          ? "File uploaded and ready"
+          : "File uploaded and processing"
       );
       resetUploadForm();
       await fetchBases({ background: true });
@@ -353,21 +295,11 @@ export default function KnowledgeBasePage() {
     }
 
     if (!getSourceTypeForFile(file)) {
-      toast.error("Only PDF, CSV, and TXT files are supported.");
+      toast.error("Only CSV and TXT files are supported.");
       return;
     }
 
-    const sourceType = getSourceTypeForFile(file);
-    if (sourceType === "PDF") {
-      if (file.size > MAX_BROWSER_PDF_SOURCE_BYTES) {
-        toast.error(
-          `PDFs larger than ${formatBytes(
-            MAX_BROWSER_PDF_SOURCE_BYTES
-          )} are not supported for automatic optimization yet.`
-        );
-        return;
-      }
-    } else if (file.size > MAX_VERCEL_SAFE_UPLOAD_BYTES) {
+    if (file.size > MAX_VERCEL_SAFE_UPLOAD_BYTES) {
       toast.error(
         `CSV and TXT uploads must be under ${formatBytes(
           MAX_VERCEL_SAFE_UPLOAD_BYTES
@@ -396,8 +328,8 @@ export default function KnowledgeBasePage() {
           <div>
             <h1 className="text-2xl font-bold">Knowledge Base</h1>
             <p className="text-sm text-muted-foreground">
-              Upload PDFs, CSVs, TXT files, or raw text and guide the AI on
-              when to use each document.
+              Upload CSVs, TXT files, or raw text and guide the AI on when to
+              use each document.
             </p>
           </div>
           <button
@@ -424,8 +356,8 @@ export default function KnowledgeBasePage() {
         <div>
           <h1 className="text-2xl font-bold">Knowledge Base</h1>
           <p className="text-sm text-muted-foreground">
-            Upload PDFs, CSVs, TXT files, or raw text and give each document a
-            label plus a usage guide for the AI.
+            Upload CSVs, TXT files, or raw text and give each document a label
+            plus a usage guide for the AI.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -463,12 +395,12 @@ export default function KnowledgeBasePage() {
           detail={`${readyDocuments} ready for retrieval`}
         />
         <StatCard
-          label="Indexing Queue"
+          label="Processing Queue"
           value={String(processingDocuments)}
           detail={
             processingDocuments
               ? "Uploads still processing"
-              : "No pending document indexing"
+              : "No pending document processing"
           }
         />
       </div>
@@ -515,9 +447,8 @@ export default function KnowledgeBasePage() {
         >
           <div className="space-y-4">
             <div className="rounded-xl bg-accent/60 p-4 text-sm text-muted-foreground">
-              Documents are chunked and embedded immediately after upload. If
-              embeddings are not configured in Settings, the upload will fail
-              with a clear error.
+              Documents are split into searchable text chunks immediately after
+              upload.
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -603,30 +534,21 @@ export default function KnowledgeBasePage() {
                         {formatBytes(uploadFile.size)} |{" "}
                         {getSourceTypeForFile(uploadFile)}
                       </p>
-                      {getSourceTypeForFile(uploadFile) === "PDF" &&
-                      uploadFile.size > MAX_VERCEL_SAFE_UPLOAD_BYTES ? (
-                        <p className="text-xs text-primary">
-                          This PDF will be optimized in the browser before
-                          upload.
-                        </p>
-                      ) : null}
                     </div>
                   ) : (
                     <div className="text-center">
                       <Upload className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
                       <p className="text-sm text-muted-foreground">
-                        Select a PDF, CSV, or TXT file
+                        Select a CSV or TXT file
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         Direct upload: up to {formatBytes(MAX_VERCEL_SAFE_UPLOAD_BYTES)}.
-                        Larger text PDFs are optimized automatically up to{" "}
-                        {formatBytes(MAX_BROWSER_PDF_SOURCE_BYTES)}.
                       </p>
                     </div>
                   )}
                   <input
                     type="file"
-                    accept=".pdf,.csv,.txt,text/plain,text/csv,application/pdf"
+                    accept=".csv,.txt,text/plain,text/csv"
                     className="hidden"
                     onChange={(event) =>
                       handleFileSelection(event.target.files?.[0] || null)
@@ -642,17 +564,6 @@ export default function KnowledgeBasePage() {
                   >
                     Remove selected file
                   </button>
-                ) : null}
-
-                {uploadFile &&
-                getSourceTypeForFile(uploadFile) === "PDF" &&
-                uploadFile.size > MAX_VERCEL_SAFE_UPLOAD_BYTES ? (
-                  <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground">
-                    Large PDF detected. The app will extract readable text in
-                    your browser and upload the optimized result for embedding.
-                    Image-only scanned PDFs may still need manual compression or
-                    OCR.
-                  </div>
                 ) : null}
 
                 <button
@@ -713,7 +624,7 @@ export default function KnowledgeBasePage() {
 
               {kb.documents.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">
-                  No documents yet. Add labeled text, PDFs, CSVs, or TXT files.
+                  No documents yet. Add labeled text, CSVs, or TXT files.
                 </p>
               ) : (
                 <div className="space-y-3">

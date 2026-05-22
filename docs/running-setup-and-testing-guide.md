@@ -9,7 +9,7 @@ Companion system map: [gitnexus-system-map-2026-05-18.md](./gitnexus-system-map-
 The running system has four layers:
 
 1. Next.js app: dashboard, admin, API routes, webhooks, settings, simulators.
-2. PostgreSQL with pgvector: Prisma schema, workspace data, leads, jobs, traces, provider events, RAG chunks.
+2. PostgreSQL: Prisma schema, workspace data, leads, jobs, traces, provider events, RAG text chunks.
 3. Provider integrations: Meta WhatsApp Cloud API, Vapi, at least one LLM provider, Google Calendar, CRM.
 4. Automation execution: `/api/cron/sequences`, inline WhatsApp processing, or the standalone automation worker.
 
@@ -37,7 +37,7 @@ Install or prepare:
 - Node.js 18 or newer.
 - npm.
 - Git.
-- PostgreSQL 15/16 with pgvector, or a Supabase project.
+- PostgreSQL 15/16, or a Supabase project.
 - A public HTTPS URL for real WhatsApp/Vapi webhooks. Use Vercel for production, or a tunnel such as ngrok/cloudflared for local testing.
 - Meta developer app with WhatsApp Cloud API access.
 - Vapi account with a connected phone number.
@@ -105,7 +105,7 @@ APP_URL=https://your-domain.com
 
 ## 6. Database Setup
 
-### Option A: Local Docker Postgres With pgvector
+### Option A: Local Docker Postgres
 
 Start local Postgres:
 
@@ -115,7 +115,7 @@ docker run -d --name leadflow-postgres `
   -e POSTGRES_PASSWORD=postgres `
   -e POSTGRES_DB=leadflow `
   -p 54329:5432 `
-  pgvector/pgvector:pg16
+  postgres:16
 ```
 
 Set local database URLs:
@@ -151,8 +151,7 @@ Recommended Supabase setup:
 1. Open Supabase SQL Editor.
 2. Paste `supabase/reset-schema.sql`.
 3. Run it once on the empty database.
-4. Confirm the `vector` extension exists.
-5. Confirm Storage buckets exist or can be auto-created:
+4. Confirm Storage buckets exist or can be auto-created:
    - `knowledge-base`
    - `business-assets`
 
@@ -325,8 +324,8 @@ Use the demo seed only when the target database is safe for demo data.
 Configure in this order:
 
 1. Workspace profile: business name, description, tone, languages, booking guidance, escalation guidance.
-2. AI settings: chat provider, model, provider key or GitHub/Copilot connection, embedding provider/model/key.
-3. Knowledge Base: upload a real document, wait for indexing, confirm chunks are created.
+2. AI settings: chat provider, model, provider key or GitHub/Copilot connection.
+3. Knowledge Base: upload a real TXT or CSV document, wait for processing, confirm chunks are created.
 4. Assets: upload photos/files needed for business replies.
 5. WhatsApp: Meta business account ID, access token, verify token, webhook secret/app secret, phone number ID, templates.
 6. Vapi: API key, public key, phone number, assistant model/voice/transcriber/language, first message, voicemail, end message.
@@ -458,7 +457,7 @@ After starting the app:
 6. Open `/dashboard`.
 7. Open `/dashboard/settings`.
 8. Save one harmless workspace profile change.
-9. Open Knowledge Base and upload a small text/PDF file.
+9. Open Knowledge Base and upload a small TXT or CSV file.
 10. Open Prompt Preview and confirm it renders a resolved prompt.
 
 Expected database evidence:
@@ -620,8 +619,8 @@ Test:
 Failure interpretation:
 
 - Upload fails in production: Supabase Storage/env problem.
-- Upload succeeds but indexing fails: embedding provider/key/model problem.
-- AI does not use document: retrieval/chunking/context problem or the question does not match the indexed content.
+- Upload succeeds but processing fails: invalid content, storage read problem, or chunking failure.
+- AI does not use document: retrieval/chunking/context problem, weak labels/usage guide, or the question does not match the indexed content.
 
 ## 23. Booking Test
 
@@ -674,7 +673,7 @@ Collect this before saying the system is working:
 | Vapi webhook returns 401 | Secret mismatch | Check `VAPI_SERVER_SECRET` and Vapi auth header. |
 | Vapi call has no lead update | Result job not processed | Run cron/worker; inspect `PROCESS_VAPI_RESULT` job. |
 | Knowledge upload fails on Vercel | Durable storage missing | Set Supabase storage envs and `REQUIRE_DURABLE_STORAGE=true`. |
-| RAG upload indexes nothing | Embedding config missing | Save embedding provider/model/key in Settings -> AI. |
+| RAG upload indexes nothing | Invalid TXT/CSV content or processing failure | Check `KnowledgeDocument.status`, chunks, upload logs, labels, and usage guide. |
 | Sequence does not move | Cron not running or enrollment metadata invalid | Call `/api/cron/sequences`; inspect `SequenceEnrollment` and `LeadAutomationState`. |
 | Follow-up message fails outside 24h | WhatsApp policy window closed | Use approved template message. |
 | Simulator passes but live provider fails | Provider auth/webhook/config issue | Test real Meta/Vapi webhooks separately. |
@@ -688,7 +687,7 @@ The system is not production-ready until all of these are true:
 3. Durable storage works for knowledge base and business assets.
 4. Admin can create/manage a workspace.
 5. Client can log in and save settings.
-6. AI provider and embeddings are configured and tested.
+6. AI provider and knowledge text search are configured and tested.
 7. Meta webhook verifies and real inbound WhatsApp produces a real outbound reply.
 8. Vapi webhook authenticates and a real call result updates the lead.
 9. Cron/worker drains jobs repeatedly without stuck leases.

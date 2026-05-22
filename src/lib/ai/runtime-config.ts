@@ -16,9 +16,6 @@ type AIConfigRuntimeShape = {
   provider?: string | null;
   apiKey?: string | null;
   model?: string | null;
-  embeddingProvider?: string | null;
-  embeddingApiKey?: string | null;
-  embeddingModel?: string | null;
   githubModelsAccessToken?: string | null;
   githubModelsRefreshTokenCiphertext?: string | null;
   githubModelsUserLogin?: string | null;
@@ -30,7 +27,6 @@ const logger = createLogger({ component: "chatRuntimeConfig" });
 const GITHUB_RUNTIME_TOKEN_SELECT = {
   provider: true,
   apiKey: true,
-  embeddingApiKey: true,
   githubModelsAccessToken: true,
   githubModelsRefreshTokenCiphertext: true,
   githubModelsUserLogin: true,
@@ -83,18 +79,13 @@ function hasGitHubRuntimeFields(config: AIConfigRuntimeShape) {
 
 function readManualGitHubToken(
   config: AIConfigRuntimeShape,
-  usage: "chat" | "embedding",
   storedAccessToken?: string | null
 ) {
   if (!config) {
     return null;
   }
 
-  const manualToken =
-    usage === "embedding"
-      ? trimOrNull(config.embeddingApiKey) ||
-        (config.provider === "GITHUB" ? trimOrNull(config.apiKey) : null)
-      : trimOrNull(config.apiKey);
+  const manualToken = trimOrNull(config.apiKey);
 
   if (!manualToken || manualToken === storedAccessToken) {
     return null;
@@ -152,9 +143,6 @@ export async function loadAIConfigForRuntime(
       provider: true,
       apiKey: true,
       model: true,
-      embeddingProvider: true,
-      embeddingApiKey: true,
-      embeddingModel: true,
       githubModelsAccessToken: true,
       githubModelsRefreshTokenCiphertext: true,
       githubModelsUserLogin: true,
@@ -175,8 +163,7 @@ export async function resolveChatConfig(
   if (provider === "GITHUB") {
     const apiKey = await resolveGitHubModelsAccessToken(
       workspaceId,
-      config,
-      "chat"
+      config
     );
 
     logger.info("resolveChatConfig.resolved", {
@@ -260,12 +247,11 @@ export async function resolveChatConfig(
 
 export async function resolveGitHubModelsAccessToken(
   workspaceId: string,
-  aiConfig: AIConfigRuntimeShape,
-  usage: "chat" | "embedding"
+  aiConfig: AIConfigRuntimeShape
 ) {
   let config = aiConfig || {};
   let storedAccessToken = trimOrNull(config.githubModelsAccessToken);
-  let manualToken = readManualGitHubToken(config, usage, storedAccessToken);
+  let manualToken = readManualGitHubToken(config, storedAccessToken);
 
   if (storedAccessToken && !shouldRefreshGitHubToken(config.githubModelsTokenExpiresAt)) {
     return storedAccessToken;
@@ -286,7 +272,7 @@ export async function resolveGitHubModelsAccessToken(
   ) {
     logger.warn("resolveGitHubModelsAccessToken.usingUnrefreshableStoredAccessToken", {
       workspaceId,
-      usage,
+      usage: "chat",
       accessTokenExpiresAt: formatDate(config.githubModelsTokenExpiresAt),
     });
     return storedAccessToken;
@@ -306,7 +292,7 @@ export async function resolveGitHubModelsAccessToken(
     if (latestConfig) {
       config = latestConfig;
       storedAccessToken = latestAccessToken;
-      manualToken = readManualGitHubToken(config, usage, storedAccessToken);
+      manualToken = readManualGitHubToken(config, storedAccessToken);
     }
   }
 
@@ -320,7 +306,7 @@ export async function resolveGitHubModelsAccessToken(
       if (usableStoredToken) {
         logger.warn("resolveGitHubModelsAccessToken.refreshTokenExpiredUsingStoredAccessToken", {
           workspaceId,
-          usage,
+          usage: "chat",
           accessTokenExpiresAt: formatDate(config.githubModelsTokenExpiresAt),
           refreshTokenExpiresAt: formatDate(
             config.githubModelsRefreshTokenExpiresAt
@@ -359,7 +345,7 @@ export async function resolveGitHubModelsAccessToken(
 
       logger.info("resolveGitHubModelsAccessToken.refreshed", {
         workspaceId,
-        usage,
+        usage: "chat",
         accessTokenExpiresAt: formatDate(refreshed.accessTokenExpiresAt),
         refreshTokenExpiresAt: formatDate(refreshed.refreshTokenExpiresAt),
         rotatedRefreshToken: Boolean(
@@ -377,7 +363,7 @@ export async function resolveGitHubModelsAccessToken(
       ) {
         logger.warn("resolveGitHubModelsAccessToken.refreshFailedUsingLatestToken", {
           workspaceId,
-          usage,
+          usage: "chat",
           accessTokenExpiresAt: formatDate(latestConfig?.githubModelsTokenExpiresAt),
           error: errorMessage(error),
         });
@@ -388,7 +374,7 @@ export async function resolveGitHubModelsAccessToken(
       if (usableStoredToken) {
         logger.warn("resolveGitHubModelsAccessToken.refreshFailedUsingStoredAccessToken", {
           workspaceId,
-          usage,
+          usage: "chat",
           accessTokenExpiresAt: formatDate(config.githubModelsTokenExpiresAt),
           error: errorMessage(error),
         });
@@ -397,13 +383,12 @@ export async function resolveGitHubModelsAccessToken(
 
       const fallbackManualToken = readManualGitHubToken(
         latestConfig || config,
-        usage,
         latestAccessToken || storedAccessToken
       );
       if (fallbackManualToken) {
         logger.warn("resolveGitHubModelsAccessToken.refreshFailedUsingManualToken", {
           workspaceId,
-          usage,
+          usage: "chat",
           error: errorMessage(error),
         });
         return fallbackManualToken;

@@ -34,7 +34,7 @@ This creates:
 - all tables
 - indexes
 - foreign keys
-- the `vector` extension used by RAG embeddings
+- text-search knowledge tables; no vector extension is required
 
 ## 1.5. Supabase Storage buckets
 

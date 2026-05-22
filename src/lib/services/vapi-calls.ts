@@ -164,7 +164,7 @@ export async function triggerAICall(data: {
     });
   });
 
-  const unifiedCtx = await buildUnifiedContext(workspaceId, leadId, undefined, undefined, {
+  const unifiedCtx = await buildUnifiedContext(workspaceId, leadId, undefined, {
     includeInteractionMemory: true,
   });
   const assistantOverrides = await buildOutboundAssistantOverrides({

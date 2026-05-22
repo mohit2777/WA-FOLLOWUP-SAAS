@@ -252,7 +252,7 @@ Comprehensive OWASP-style security audit identified and fixed 9 vulnerabilities 
 
 ### SQLite Conversion (Local Development)
 - Converted `prisma/schema.prisma` provider from `postgresql` to `sqlite` for local dev testing
-- Backed up original PostgreSQL schema to `prisma/schema.prisma.pg-backup`
+- Backed up original PostgreSQL schema to `prisma/schema.prisma.pg-backup`; that obsolete backup was later removed when embeddings/vector fields were retired.
 - Removed all 17 Prisma enum blocks (SQLite limitation) — replaced with `String` type
 - Replaced all `@default(ENUM_VALUE)` with `@default("ENUM_VALUE")` (quoted strings)
 - Replaced all `Json` fields with `String` (SQLite limitation) — added JSON.parse/stringify in code

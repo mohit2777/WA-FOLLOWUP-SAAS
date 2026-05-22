@@ -10,11 +10,9 @@ WhatsApp chatbot agent:
 - `GEMINI` - Google Gemini
 - `OPENROUTER` - OpenRouter
 
-Embeddings stay separate because GitHub Copilot is not used for knowledge-base
-indexing in this app. Embeddings currently support only:
-
-- `OPENAI` with `text-embedding-3-small`
-- `OPENROUTER` with `openai/text-embedding-3-small`
+Knowledge-base lookup does not use embeddings. It stores TXT/CSV text chunks
+and ranks them with deterministic keyword search, so no embedding provider is
+configured in this app.
 
 ## Connection Methods
 

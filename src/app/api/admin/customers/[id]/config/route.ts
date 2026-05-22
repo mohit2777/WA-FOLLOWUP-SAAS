@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireSuperAdmin } from "@/lib/admin";
-import { getEffectiveEmbeddingTarget } from "@/lib/ai/embeddings";
 import {
   handleAiConfigSection,
   handleCallingConfigSection,
@@ -91,9 +90,6 @@ export async function GET(
           provider: true,
           apiKey: true,
           model: true,
-          embeddingProvider: true,
-          embeddingApiKey: true,
-          embeddingModel: true,
           githubModelsAccessToken: true,
           githubModelsUserLogin: true,
           githubModelsTokenExpiresAt: true,
@@ -156,16 +152,12 @@ export async function GET(
       }
     : null;
 
-  const effectiveEmbeddingTarget = getEffectiveEmbeddingTarget(workspace.aiConfig);
   const ai = workspace.aiConfig
     ? {
         id: workspace.aiConfig.id,
         provider: workspace.aiConfig.provider,
         model: workspace.aiConfig.model,
         apiKey: mask(workspace.aiConfig.apiKey),
-        embeddingProvider: effectiveEmbeddingTarget.provider,
-        embeddingModel: effectiveEmbeddingTarget.model,
-        embeddingApiKey: mask(workspace.aiConfig.embeddingApiKey),
         githubModelsUserLogin: workspace.aiConfig.githubModelsUserLogin,
         githubModelsTokenExpiresAt: workspace.aiConfig.githubModelsTokenExpiresAt,
         hasGitHubConnection: Boolean(

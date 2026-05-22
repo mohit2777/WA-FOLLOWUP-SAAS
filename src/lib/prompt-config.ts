@@ -34,11 +34,6 @@ export const AI_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "OPENROUTER", label: "OpenRouter" },
 ];
 
-export const EMBEDDING_PROVIDER_OPTIONS: SelectOption[] = [
-  { value: "OPENAI", label: "OpenAI" },
-  { value: "OPENROUTER", label: "OpenRouter" },
-];
-
 export const WHATSAPP_PROMPT_VARIABLE_GROUPS: PromptVariableGroup[] = [
   {
     id: "workspace",

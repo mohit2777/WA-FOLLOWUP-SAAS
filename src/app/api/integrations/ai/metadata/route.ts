@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { prisma } from "@/lib/db";
 import {
@@ -23,14 +22,10 @@ type ChatProvider =
   | "GITHUB_MODELS"
   | "GROQ"
   | "OPENROUTER";
-type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 type RuntimeAIConfig = {
   provider?: ChatProvider | null;
   apiKey?: string | null;
   model?: string | null;
-  embeddingProvider?: EmbeddingProvider | null;
-  embeddingApiKey?: string | null;
-  embeddingModel?: string | null;
   githubModelsAccessToken?: string | null;
   githubModelsRefreshTokenCiphertext?: string | null;
   githubModelsUserLogin?: string | null;
@@ -39,7 +34,7 @@ type RuntimeAIConfig = {
 } | null;
 
 type MetadataResponse = {
-  kind: "chat" | "embedding";
+  kind: "chat";
   provider: string;
   models: AIModelSummary[];
 };
@@ -57,10 +52,6 @@ function normalizeChatProvider(value: unknown): ChatProvider {
     value === "OPENROUTER"
     ? value
     : "OPENAI";
-}
-
-function normalizeEmbeddingProvider(value: unknown): EmbeddingProvider {
-  return value === "OPENROUTER" ? "OPENROUTER" : "OPENAI";
 }
 
 export async function POST(req: NextRequest) {
@@ -94,9 +85,6 @@ async function handleRequest(body: Record<string, unknown>) {
       provider: true,
       apiKey: true,
       model: true,
-      embeddingProvider: true,
-      embeddingApiKey: true,
-      embeddingModel: true,
       githubModelsAccessToken: true,
       githubModelsRefreshTokenCiphertext: true,
       githubModelsUserLogin: true,
@@ -105,39 +93,18 @@ async function handleRequest(body: Record<string, unknown>) {
     },
   });
 
-  const kind = body.kind === "embedding" ? "embedding" : "chat";
-
   try {
-    if (kind === "chat") {
-      const provider = normalizeChatProvider(body.provider ?? config?.provider);
-      const apiKey = await resolveLiveChatApiKey(
-        membership.workspaceId,
-        config,
-        provider,
-        body
-      );
-      const models = await resolveLiveChatModels(provider, apiKey);
-
-      return NextResponse.json({
-        kind,
-        provider,
-        models,
-      } satisfies MetadataResponse);
-    }
-
-    const provider = normalizeEmbeddingProvider(
-      body.embeddingProvider ?? config?.embeddingProvider
-    );
-    const apiKey = await resolveLiveEmbeddingApiKey(
+    const provider = normalizeChatProvider(body.provider ?? config?.provider);
+    const apiKey = await resolveLiveChatApiKey(
       membership.workspaceId,
       config,
       provider,
       body
     );
-    const models = await resolveLiveEmbeddingModels(provider, apiKey);
+    const models = await resolveLiveChatModels(provider, apiKey);
 
     return NextResponse.json({
-      kind,
+      kind: "chat",
       provider,
       models,
     } satisfies MetadataResponse);
@@ -204,62 +171,22 @@ async function resolveLiveChatApiKey(
   );
 }
 
-async function resolveLiveEmbeddingApiKey(
-  workspaceId: string,
-  config: RuntimeAIConfig,
-  provider: EmbeddingProvider,
-  body: Record<string, unknown>
-) {
-  const draftApiKey = trim(body.embeddingApiKey);
-  if (draftApiKey) {
-    return draftApiKey;
-  }
-
-  const resolved = await resolveEmbeddingConfig(workspaceId, {
-    ...config,
-    provider: normalizeChatProvider(body.provider ?? config?.provider),
-    apiKey: trim(body.apiKey) || config?.apiKey || null,
-    embeddingProvider: provider,
-    embeddingApiKey:
-      config?.embeddingProvider === provider ? config?.embeddingApiKey : null,
-    embeddingModel:
-      trim(body.embeddingModel) || config?.embeddingModel || null,
-  });
-  return resolved.apiKey;
-}
-
 async function resolveLiveChatModels(provider: ChatProvider, apiKey: string) {
   const models =
     provider === "OPENAI"
-      ? await listOpenAiModels(apiKey, "chat")
+      ? await listOpenAiModels(apiKey)
       : provider === "ANTHROPIC"
         ? await listAnthropicModels(apiKey)
         : provider === "GEMINI"
           ? await listGeminiModels(apiKey, "generateContent")
           : provider === "GITHUB" || provider === "GITHUB_MODELS"
-            ? await listGitHubModels(apiKey, "chat", provider)
+            ? await listGitHubModels(apiKey, provider)
             : provider === "GROQ"
               ? await listGroqModels(apiKey)
-              : await listOpenRouterModels({ apiKey, kind: "chat" });
+              : await listOpenRouterModels({ apiKey });
 
   if (!models.length) {
     throw new Error(`No live chat models were returned for ${provider}.`);
-  }
-
-  return models;
-}
-
-async function resolveLiveEmbeddingModels(
-  provider: EmbeddingProvider,
-  apiKey: string
-) {
-  const models =
-    provider === "OPENAI"
-      ? await listOpenAiModels(apiKey, "embedding")
-      : await listOpenRouterModels({ apiKey, kind: "embedding" });
-
-  if (!models.length) {
-    throw new Error(`No live embedding models were returned for ${provider}.`);
   }
 
   return models;

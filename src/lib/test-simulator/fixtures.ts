@@ -1,6 +1,5 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 
-import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { processTextDocument } from "@/lib/ai/rag";
 import { prisma } from "@/lib/db";
 import { resolveSimulatorVapiServerSecret } from "@/lib/vapi-simulator-auth";
@@ -163,7 +162,6 @@ export async function ensureSimulationFixture(workspaceId: string) {
       },
     }));
 
-  const embeddingConfig = await resolveEmbeddingConfig(workspaceId);
   const documents = [
     {
       title: "Visiting Policy",
@@ -211,10 +209,10 @@ export async function ensureSimulationFixture(workspaceId: string) {
         },
       }));
 
-    await processTextDocument(existing.id, doc.content, embeddingConfig, {
-        title: doc.title,
-        label: doc.label,
-        guide: doc.guide,
+    await processTextDocument(existing.id, doc.content, {
+      title: doc.title,
+      label: doc.label,
+      guide: doc.guide,
       sourceType: "TEXT",
     });
 

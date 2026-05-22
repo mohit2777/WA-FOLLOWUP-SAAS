@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/db";
-import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import {
   formatKnowledgeMatches,
   searchKnowledgeBaseDetailed,
@@ -319,11 +318,9 @@ export function createWhatsAppChatAgentTools(input: {
               maxResults,
             }
           );
-          const embeddingConfig = await resolveEmbeddingConfig(input.workspaceId);
           const matches = await searchKnowledgeBaseDetailed(
             input.workspaceId,
             query,
-            embeddingConfig,
             {
               labels: labelHints,
               topK: maxResults,
@@ -339,8 +336,7 @@ export function createWhatsAppChatAgentTools(input: {
               query,
               matchCount: matches.length,
               matchTitles: matches.map((match) => match.title),
-              embeddingProvider: embeddingConfig.provider,
-              embeddingModel: embeddingConfig.model,
+              searchMode: "keyword",
             }
           );
           return {

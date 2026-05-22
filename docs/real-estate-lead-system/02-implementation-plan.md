@@ -6,7 +6,7 @@
 
 **Architecture:** Keep the current Next.js + Prisma + Supabase + WhatsApp + Vapi orchestration model. Add real-estate-specific metadata contracts, prompt/config templates, scoring utilities, dashboard summaries, and default sequences around the existing lead, conversation, memory, booking, assets, and sequence models.
 
-**Tech Stack:** Next.js 14 App Router, TypeScript, Prisma, Supabase Postgres/pgvector, React/Tailwind, Vapi, Meta WhatsApp Cloud API.
+**Tech Stack:** Next.js 14 App Router, TypeScript, Prisma, Supabase Postgres, React/Tailwind, Vapi, Meta WhatsApp Cloud API.
 
 ---
 

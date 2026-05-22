@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { resolveEmbeddingConfig } from "@/lib/ai/embeddings";
 import { prisma } from "@/lib/db";
 import {
   assertKnowledgeBaseStorageReady,
@@ -147,45 +146,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const aiConfig = await prisma.aIConfig.findUnique({
-      where: { workspaceId: membership.workspaceId },
-      select: {
-        provider: true,
-        apiKey: true,
-        embeddingProvider: true,
-        embeddingApiKey: true,
-        embeddingModel: true,
-      },
-    });
-
-    try {
-      const embeddingConfig = await resolveEmbeddingConfig(
-        membership.workspaceId,
-        aiConfig
-      );
-      logger.info("knowledgeBaseUpload.embeddingConfigResolved", {
-        requestId,
-        workspaceId: membership.workspaceId,
-        embeddingProvider: embeddingConfig.provider,
-        embeddingModel: embeddingConfig.model,
-      });
-    } catch (error) {
-      logger.error("knowledgeBaseUpload.embeddingConfigFailed", error, {
-        requestId,
-        workspaceId: membership.workspaceId,
-      });
-      return NextResponse.json(
-        {
-          error:
-            error instanceof Error
-              ? error.message
-              : "Embeddings are not configured for this workspace.",
-          requestId,
-        },
-        { status: 400, headers: { "x-request-id": requestId } }
-      );
-    }
-
     let fileUrl: string | undefined;
     let fileSize: number | undefined =
       typeof payload.fileSize === "number" ? payload.fileSize : undefined;
@@ -223,7 +183,7 @@ export async function POST(req: NextRequest) {
         });
         return NextResponse.json(
           {
-            error: "Only PDF, CSV, and TXT files are supported in this prototype.",
+            error: "Only CSV and TXT files are supported.",
             requestId,
           },
           { status: 400, headers: { "x-request-id": requestId } }
@@ -234,11 +194,7 @@ export async function POST(req: NextRequest) {
       mimeType = inspectedFile.mimeType;
       fileName = normalizeFileNameExtension(
         payload.file.name,
-        inspectedFile.sourceType === "PDF"
-          ? "pdf"
-          : inspectedFile.sourceType === "CSV"
-            ? "csv"
-            : "txt",
+        inspectedFile.sourceType === "CSV" ? "csv" : "txt",
         "document"
       );
       const storagePath = `${membership.workspaceId}/${payload.knowledgeBaseId}/${Date.now()}-${fileName}`;
@@ -281,6 +237,18 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json(
         { error: "sourceType is required for raw text documents", requestId },
+        { status: 400, headers: { "x-request-id": requestId } }
+      );
+    }
+
+    if (!["TEXT", "CSV", "TXT"].includes(payload.sourceType)) {
+      logger.warn("knowledgeBaseUpload.unsupportedSourceType", {
+        requestId,
+        workspaceId: membership.workspaceId,
+        sourceType: payload.sourceType,
+      });
+      return NextResponse.json(
+        { error: "Only text, CSV, and TXT knowledge documents are supported.", requestId },
         { status: 400, headers: { "x-request-id": requestId } }
       );
     }

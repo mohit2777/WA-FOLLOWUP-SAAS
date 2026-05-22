@@ -467,7 +467,7 @@ async function runGitHubCopilotAnthropicToolAgent<TFinalPayload>(
   input: ToolAgentRunInput<TFinalPayload>
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
   const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
-  const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const model = normalizeGitHubRuntimeModelId(input.model, runtime);
   const client = new Anthropic({
     authToken: runtime.token,
     baseURL: runtime.apiBaseUrl,
@@ -1238,7 +1238,7 @@ async function createGitHubCopilotToolChatCompletion(input: {
   maxOutputTokens: number;
 }) {
   const runtime = await resolveGitHubRuntime(input.apiKey, "copilot");
-  const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const model = normalizeGitHubRuntimeModelId(input.model, runtime);
   const timeoutMs = getGitHubCopilotToolAgentTimeoutMs();
   const runRequest = async (
     includeTemperature: boolean,
@@ -1337,7 +1337,7 @@ async function createGitHubModelsToolChatCompletion(input: {
   maxOutputTokens: number;
 }) {
   const runtime = await resolveGitHubRuntime(input.apiKey, "models");
-  const model = normalizeGitHubRuntimeModelId(input.model, runtime, "chat");
+  const model = normalizeGitHubRuntimeModelId(input.model, runtime);
   const runRequest = async (
     includeTemperature: boolean,
     toolMode: ToolModeRequest

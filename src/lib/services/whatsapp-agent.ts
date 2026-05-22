@@ -245,7 +245,6 @@ export async function handleIncomingMessage(data: {
       workspaceId,
       leadId,
       messageContent,
-      undefined,
       {
         enableKnowledgeSearch: shouldPrefetchKnowledge,
         includeInteractionMemory: shouldIncludeInteractionMemory,
@@ -2307,7 +2306,6 @@ async function attemptDirectQualificationFallback(input: {
       input.workspaceId,
       input.leadId,
       input.messageContent,
-      undefined,
       {
         enableKnowledgeSearch: true,
         includeInteractionMemory: true,

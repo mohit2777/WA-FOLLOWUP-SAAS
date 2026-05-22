@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-05-22 - Remove Knowledge Embeddings and PDF Uploads
+
+- Removed runtime embedding generation, vector storage, embedding provider settings, and embedding reindexing from the knowledge pipeline.
+- Changed WhatsApp and voice knowledge lookup to deterministic text/keyword search over stored document chunks.
+- Restricted knowledge uploads to TXT and CSV files; PDF knowledge uploads now fail validation before processing.
+- Removed PDF parsing dependencies and browser PDF extraction code from the app bundle.
+- Removed obsolete tracked Prisma backup schema that still described vector/embedding columns.
+- Added Prisma migration `20260522183000_remove_embeddings_from_knowledge` to drop embedding columns, embedding provider fields, vector index, and the `vector` extension from production after code deployment.
+- Historical migrations still contain older embedding/vector setup because those migrations have already been baselined in production; editing applied migration history would create Prisma checksum risk.
+
+## 2026-05-22 - Production Database Schema Repair
+
+- Repaired the production Supabase/Postgres schema to match `prisma/schema.prisma` after `/api/dashboard` failed on missing `Booking.consultantId`.
+- Added the missing `Consultant` table, lead consultant assignment columns, booking consultant column, `AutomationJobStatus.CANCELLED`, modeled foreign keys, indexes, and workspace-consistency triggers.
+- Preflight cleanup impact was zero rows deleted or nulled; existing production data was preserved.
+- Baselined all 22 checked-in Prisma migrations in `_prisma_migrations` after `prisma migrate diff` returned an empty migration.
+- Skipped `DocumentChunk_embedding_hnsw_idx` in production because `DocumentChunk.embedding` is intentionally dimensionless (`Unsupported("vector")?`) for provider-specific embedding dimensions; Postgres rejects HNSW indexes on unconstrained vector columns.
+
 ## 2026-05-22 - Batch 1 Safe Cleanup
 
 - Removed approved unused imports, unused local variables, unused request parameters, and redundant route/banner comments.

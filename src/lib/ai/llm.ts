@@ -19,7 +19,6 @@ export type LLMProvider =
   | "GITHUB_MODELS"
   | "GROQ"
   | "OPENROUTER";
-export type EmbeddingProvider = "OPENAI" | "OPENROUTER";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -29,12 +28,6 @@ export interface ChatMessage {
 export interface LLMResponse {
   content: string;
   usage?: { promptTokens: number; completionTokens: number };
-}
-
-export interface EmbeddingRequestConfig {
-  provider: EmbeddingProvider;
-  apiKey: string;
-  model: string;
 }
 
 const logger = createLogger({ component: "llmGateway" });
@@ -276,7 +269,7 @@ async function githubChat(
   runtimePreference: "copilot" | "models"
 ): Promise<LLMResponse> {
   const runtime = await resolveGitHubRuntime(apiKey, runtimePreference);
-  const normalizedModel = normalizeGitHubRuntimeModelId(model, runtime, "chat");
+  const normalizedModel = normalizeGitHubRuntimeModelId(model, runtime);
 
   if (runtime.mode === "copilot") {
     if (isGitHubCopilotAnthropicModel(normalizedModel)) {
@@ -470,150 +463,6 @@ function readResponsesOutputText(response: {
     })
     .join("\n")
     .trim();
-}
-
-// Embedding generation is intentionally limited to OpenAI and OpenRouter.
-export async function generateEmbedding(
-  config: EmbeddingRequestConfig,
-  text: string
-): Promise<number[]> {
-  const [embedding] = await generateEmbeddings(config, [text]);
-  if (!embedding) {
-    throw new Error("Embedding provider returned no embedding data.");
-  }
-  return embedding;
-}
-
-export async function generateEmbeddings(
-  config: EmbeddingRequestConfig,
-  texts: string[]
-): Promise<number[][]> {
-  const requestId = createCorrelationId("llm_embed");
-  const timer = logger.startTimer("generateEmbeddings", {
-    requestId,
-    provider: config.provider,
-    model: config.model,
-    textCount: texts.length,
-    texts: summarizeTexts(texts),
-    mockMode: shouldUseMockService(config.apiKey),
-  });
-
-  if (texts.length === 0) {
-    timer.success({
-      requestId,
-      provider: config.provider,
-      model: config.model,
-      textCount: 0,
-      embeddingCount: 0,
-    });
-    return [];
-  }
-
-  if (shouldUseMockService(config.apiKey)) {
-    const embeddings = texts.map((text) => generateMockEmbedding(text));
-    timer.success({
-      requestId,
-      provider: config.provider,
-      model: config.model,
-      textCount: texts.length,
-      embeddingCount: embeddings.length,
-      embeddingDimensions: embeddings[0]?.length || 0,
-    });
-    return embeddings;
-  }
-
-  try {
-    let embeddings: number[][];
-
-    const client = new OpenAI({
-      apiKey: config.apiKey,
-      ...(config.provider === "OPENROUTER"
-        ? { baseURL: "https://openrouter.ai/api/v1" }
-        : {}),
-    });
-    const response = await retryEmbeddingRequest(() =>
-      client.embeddings.create({
-        model: config.model,
-        input: texts,
-      })
-    );
-
-    const responseData = Array.isArray(response.data) ? response.data : [];
-    if (responseData.length === 0) {
-      throw new Error(
-        `${config.provider} embeddings request returned no embedding vectors for model ${config.model}.`
-      );
-    }
-
-    embeddings = responseData
-      .slice()
-      .sort((a, b) => a.index - b.index)
-      .map((item) => item.embedding);
-
-    timer.success({
-      requestId,
-      provider: config.provider,
-      model: config.model,
-      textCount: texts.length,
-      embeddingCount: embeddings.length,
-      embeddingDimensions: embeddings[0]?.length || 0,
-    });
-
-    return embeddings;
-  } catch (error) {
-    timer.fail(error, {
-      requestId,
-      provider: config.provider,
-      model: config.model,
-      textCount: texts.length,
-    });
-    throw error;
-  }
-}
-
-async function retryEmbeddingRequest<T>(operation: () => Promise<T>) {
-  const maxAttempts = 3;
-  let lastError: unknown;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      return await operation();
-    } catch (error) {
-      lastError = error;
-      if (attempt >= maxAttempts || !isTransientEmbeddingError(error)) {
-        throw error;
-      }
-      await delay(400 * attempt * attempt);
-    }
-  }
-
-  throw lastError;
-}
-
-function isTransientEmbeddingError(error: unknown) {
-  const status =
-    error && typeof error === "object" && "status" in error
-      ? Number((error as { status?: unknown }).status)
-      : null;
-  const message =
-    error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
-
-  return (
-    status === 408 ||
-    status === 409 ||
-    status === 425 ||
-    status === 429 ||
-    Boolean(status && status >= 500) ||
-    message.includes("fetch failed") ||
-    message.includes("timeout") ||
-    message.includes("timed out") ||
-    message.includes("temporarily unavailable") ||
-    message.includes("rate limit")
-  );
-}
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function readChatMessageContent(content: unknown): string {
@@ -987,34 +836,6 @@ function extractNamedField(messages: ChatMessage[], pattern: RegExp) {
   return "";
 }
 
-function generateMockEmbedding(text: string) {
-  const vector = Array<number>(1536).fill(0);
-  const tokens = text
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 1);
-
-  if (tokens.length === 0) {
-    return vector;
-  }
-
-  tokens.forEach((token, tokenIndex) => {
-    let hash = 0;
-    for (let i = 0; i < token.length; i += 1) {
-      hash = (hash * 31 + token.charCodeAt(i) + tokenIndex) >>> 0;
-    }
-
-    for (let offset = 0; offset < 6; offset += 1) {
-      const index = (hash + offset * 257) % vector.length;
-      const sign = ((hash >> offset) & 1) === 0 ? 1 : -1;
-      vector[index] += sign * (((hash >> (offset + 3)) & 7) + 1);
-    }
-  });
-
-  const magnitude = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
-  return vector.map((value) => value / magnitude);
-}
-
 function previewText(value: string, maxLength = 220) {
   const trimmed = value.replace(/\s+/g, " ").trim();
   if (trimmed.length <= maxLength) {
@@ -1030,13 +851,5 @@ function summarizeMessages(messages: ChatMessage[]) {
     role: message.role,
     chars: message.content.length,
     preview: previewText(message.content, 160),
-  }));
-}
-
-function summarizeTexts(texts: string[]) {
-  return texts.slice(0, 12).map((text, index) => ({
-    index,
-    chars: text.length,
-    preview: previewText(text, 140),
   }));
 }

@@ -10,7 +10,7 @@ Next.js 14 App Router
 |- API Routes: webhooks, admin, workspace CRUD, integrations
 |- Service Layer: pipeline orchestration, sequence execution, booking sync
 |
-|- Supabase: PostgreSQL + pgvector + Storage
+|- Supabase: PostgreSQL + Storage
 |- Prisma ORM: schema and queries
 |- NextAuth v5: email/password + Google OAuth
 |
@@ -67,7 +67,7 @@ No reply to follow-ups -> Trigger Vapi AI call
 ### Prerequisites
 
 - Node.js 18+
-- PostgreSQL 15/16 with `pgvector` enabled
+- PostgreSQL 15/16
 - Docker Desktop or another way to run a local Postgres instance
 - Meta Business account for WhatsApp Cloud API
 - Vapi account
@@ -82,7 +82,7 @@ npx prisma migrate dev
 npm run dev
 ```
 
-For local development, a matching pgvector Postgres container can be started with:
+For local development, a matching Postgres container can be started with:
 
 ```bash
 docker run -d --name leadflow-postgres \
@@ -90,7 +90,7 @@ docker run -d --name leadflow-postgres \
   -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=leadflow \
   -p 54329:5432 \
-  pgvector/pgvector:pg16
+  postgres:16
 
 On Vercel Hobby, this project uses GitHub Actions instead of Vercel Cron for the
 5-minute sequence worker. Configure these GitHub repository secrets before going
@@ -125,7 +125,7 @@ live:
 | Conversations | `/dashboard/conversations` | WhatsApp chat threads |
 | Sequences | `/dashboard/sequences` | Follow-up sequence list |
 | Sequence Editor | `/dashboard/sequences/[id]` | Drag-and-drop flow builder |
-| Knowledge Base | `/dashboard/knowledge-base` | Upload PDF, CSV, TXT, or text data with labels and guides |
+| Knowledge Base | `/dashboard/knowledge-base` | Upload CSV, TXT, or text data with labels and guides |
 | Bookings | `/dashboard/bookings` | Scheduled meetings |
 | Settings | `/dashboard/settings` | Workspace, WhatsApp, Vapi, AI, CRM |
 
@@ -144,7 +144,7 @@ live:
 - Next.js 14
 - TypeScript
 - Prisma
-- Supabase PostgreSQL + pgvector
+- Supabase PostgreSQL
 - NextAuth v5
 - Tailwind CSS
 - React Flow

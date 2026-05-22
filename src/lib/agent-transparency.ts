@@ -223,7 +223,6 @@ async function loadWorkspaceSnapshot(workspaceId: string, leadId?: string | null
         workspaceId,
         lead.id,
         undefined,
-        undefined,
         { includeInteractionMemory: true }
       );
     } catch {

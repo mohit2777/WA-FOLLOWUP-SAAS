@@ -209,7 +209,7 @@ UI actions:
 - View existing KBs and documents
 
 Production behavior:
-- File upload accepts only valid PDF, CSV, and TXT content
+- File upload accepts only valid CSV and TXT content
 - The backend now validates file content before storage, so a renamed or spoofed file should show a clear upload error
 
 ### `/dashboard/assets`
@@ -311,7 +311,7 @@ Key UI actions:
 Production behavior:
 - Settings is the editable source for provider credentials, model selection, and base prompt text
 - Prompt Preview is the place to inspect the resolved prompt layers, connected tools, and runtime context
-- GitHub/Copilot model auth should remain separate from embeddings because GitHub does not provide embeddings for this app flow
+- GitHub/Copilot model auth controls chat only; knowledge lookup uses text search and has no embedding configuration
 
 Risk level:
 - Very high
@@ -436,10 +436,10 @@ Before onboarding real clients, verify these frontend-to-backend contracts:
 
 | UI Surface | What To Test | Expected Production Result |
 | --- | --- | --- |
-| Settings AI tab | Save provider, API key, model, embeddings provider/model | Saved config is used by the runtime pipeline and visible in Prompt Preview |
+| Settings AI tab | Save provider, API key, model | Saved config is used by the runtime pipeline and visible in Prompt Preview |
 | Prompt Preview | Select a real lead and refresh | Prompt, tools, architecture, and context match the current workspace settings |
 | Inbox thread | Send manual message and re-enable AI | Manual replies stay human-owned; re-enable AI flips the thread back to automation |
-| Knowledge Base | Upload valid and invalid files | Valid PDF/CSV/TXT works; spoofed files fail before storage |
+| Knowledge Base | Upload valid and invalid files | Valid CSV/TXT works; PDF and spoofed files fail before storage |
 | Assets | Upload valid and invalid images | Valid JPG/PNG/WEBP works; HTML or wrong content renamed as image is rejected |
 | Admin customer detail | Create and rotate client login | New password is shown once, but existing passwords are not retrievable after refresh |
 | Test Simulator | Try production test endpoint | Production-only disabled endpoints stay blocked unless deliberately enabled |

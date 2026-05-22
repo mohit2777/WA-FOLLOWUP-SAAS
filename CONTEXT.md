@@ -1,5 +1,34 @@
 # Current Context
 
+## 2026-05-22 - Embeddings Removed From Knowledge Runtime
+
+- User explicitly chose to remove embeddings because target real estate workspaces will use small TXT/CSV knowledge sets where deterministic text search is lower latency and easier to operate.
+- Code changes are complete locally:
+  - Knowledge uploads accept TXT, CSV, and raw text only.
+  - PDF knowledge upload and browser PDF extraction are disabled.
+  - WhatsApp and voice tools use keyword/text search through `searchKnowledgeBaseDetailed`.
+  - AI settings no longer expose or persist embedding provider/model/API key fields.
+  - Prisma schema no longer contains `DocumentChunk.embedding` or AIConfig embedding fields.
+- Validation passed before deployment: `npx prisma generate`, `npx tsc --noEmit`, `npx eslint .`, `npm run build`, `npm test`, `git diff --check`, and `npx gitnexus analyze`.
+- GitNexus `detect_changes` reports critical aggregate risk because the change touches 42 files, 107 symbols, and 68 execution processes across WhatsApp, voice tools, settings, and schema.
+- Next required order: commit and deploy code first, verify Vercel deployment, then run production Prisma migration deploy against the production Supabase database.
+- Keep `DocumentSource.PDF` enum value for legacy row compatibility. New uploads and processing reject PDF; removing the enum value safely would require a separate data cleanup.
+
+## 2026-05-22 - Production Database Schema Repair
+
+- Production dashboard failure was traced to Prisma error `P2022`: `Booking.consultantId` did not exist in the live Supabase/Postgres database.
+- Live database already had application tables but no `_prisma_migrations` history; running `prisma migrate deploy` directly would have tried to recreate existing tables.
+- Applied an idempotent repair SQL built from the consultant assignment, cancelled automation job status, and workspace ingestion hardening migrations.
+- Verification passed:
+  - `Consultant` table exists.
+  - `Lead.assignedConsultantId`, `Lead.assignedConsultantAt`, and `Booking.consultantId` exist.
+  - 19 target foreign keys and 13 workspace-consistency triggers exist.
+  - Dashboard booking Prisma query and lead assigned-consultant relation query execute successfully.
+  - `prisma migrate diff --from-url $DIRECT_URL --to-schema-datamodel prisma/schema.prisma --script` returns an empty migration.
+  - `prisma migrate status` reports `Database schema is up to date!`.
+- `DocumentChunk_embedding_hnsw_idx` was not created because `DocumentChunk.embedding` is a dimensionless vector column; this needs a separate embedding-dimension decision before adding an ANN index.
+- `.env.production.local` was pulled from Vercel for the repair and must remain untracked/removed after verification.
+
 ## 2026-05-22 - Batch 1 Safe Cleanup
 
 - Restore point before cleanup: `eb307bf Checkpoint production hardening before cleanup`.

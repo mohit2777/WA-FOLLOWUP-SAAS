@@ -4,7 +4,7 @@ This folder is a ready-to-load demo package for `https://thinkbigpropmgmt.in/`.
 
 It is designed for this app's current capabilities:
 
-- Knowledge base uploads accept `TXT`, `CSV`, and `PDF`
+- Knowledge base uploads accept `TXT` and `CSV`
 - Business assets currently support image uploads
 - WhatsApp works best with inbound text for demo testing
 - Vapi can handle live voice, booking, handoff, and knowledge lookup
@@ -19,8 +19,7 @@ shell config, and sample leads:
 npm run demo:seed:thinkbig -- \
   --email demo@thinkbigpropmgmt.in \
   --login-id thinkbig-demo \
-  --password "replace-with-a-secure-password" \
-  --embedding-api-key "sk-replace-with-openai-key"
+  --password "replace-with-a-secure-password"
 ```
 
 See `setup/01-demo-setup-guide.md` for production-safe provider options,
@@ -74,5 +73,5 @@ This pack assumes the demo story is:
 ## Important Demo Caveats
 
 - Inbound WhatsApp media is not the best primary demo path right now. Use inbound text messages.
-- Business assets are image-focused. The brochure PDF is included for operator use, but the current asset uploader is for images.
+- Business assets are image-focused. Brochure files are kept only for operator reference, not knowledge upload.
 - Some public-site contact details differ between the main site and the NRI microsite. See `sources/research-notes.md` and choose one preferred live contact path before the demo.
