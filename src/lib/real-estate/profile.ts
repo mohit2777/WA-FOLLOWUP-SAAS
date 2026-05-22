@@ -17,6 +17,7 @@ const MINIMUM_QUALIFICATION_FIELDS = [
   "preferredLocations",
   "propertyTypeOrConfiguration",
   "timeline",
+  "financing",
 ] as const;
 
 type MinimumQualificationField = (typeof MINIMUM_QUALIFICATION_FIELDS)[number];
@@ -197,6 +198,10 @@ export function getRealEstateMissingFields(
 
   if (!profile.timeline) {
     missing.push("timeline");
+  }
+
+  if (!profile.financing) {
+    missing.push("financing");
   }
 
   return missing;

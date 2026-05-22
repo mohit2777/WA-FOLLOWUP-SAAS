@@ -1,5 +1,19 @@
 # Decisions
 
+## 2026-05-22 - WhatsApp Webhook Reply Path Must Finish Before Post-Reply Maintenance
+
+- Vercel logs proved that running all WhatsApp AI work and post-reply maintenance synchronously inside the webhook can exceed the 60 second function limit and leave jobs leased.
+- The lead-facing reply, lead update, automation-state update, and bounded deterministic routing are treated as the critical path.
+- Memory refresh and trace success writes are useful observability/memory maintenance, but they must not block automation job completion after the lead has already been replied to.
+- Accepted tradeoff: if Vercel freezes the function after the job completes, some non-critical memory/trace refresh work can be delayed or skipped. This is better than leaving provider events pending and blocking the lead from receiving future replies.
+
+## 2026-05-22 - Structured Chat Memory Without New Dependency
+
+- Priya's WhatsApp turn now stores deterministic structured JSON in lead metadata instead of adding LangChain or a new memory dependency.
+- Reason: the app already has durable `LeadMemory`, lead metadata, WhatsApp transcripts, outbound records, call logs, bookings, and consultant assignment. Adding another memory framework would increase failure modes without improving this small, structured real-estate workflow.
+- Accepted tradeoff: memory is symbolic and schema-driven, not vector/embedding driven. This matches the earlier decision to remove embeddings and keeps the runtime deterministic.
+- Routing remains app-owned. Priya can recommend `shouldTriggerCall`, but the deterministic router decides when calls actually happen.
+
 ## 2026-05-22 - Remove Embeddings From Knowledge
 
 - Knowledge retrieval now uses deterministic text/keyword ranking instead of embeddings/vector similarity.

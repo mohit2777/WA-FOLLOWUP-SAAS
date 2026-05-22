@@ -55,6 +55,11 @@ export function formatLeadMemoryPromptBlock(input: {
     lines.push(`- Suggested next step: ${durable.nextBestAction}`);
     hasContent = true;
   }
+  const structuredFacts = formatStructuredFacts(durable?.extractedFacts);
+  if (structuredFacts) {
+    lines.push(`- Stored structured facts: ${structuredFacts}`);
+    hasContent = true;
+  }
 
   const totals = interactionMemory.totals;
   if (totals) {
@@ -77,4 +82,38 @@ export function formatLeadMemoryPromptBlock(input: {
   );
 
   return lines.join("\n");
+}
+
+function formatStructuredFacts(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return "";
+  }
+
+  const record = value as Record<string, unknown>;
+  const selected: Record<string, unknown> = {};
+  for (const key of [
+    "realEstateProfile",
+    "realEstateQualification",
+    "budget",
+    "timeline",
+    "needs",
+    "objections",
+    "latestBookingStart",
+    "latestBookingStatus",
+  ]) {
+    if (record[key] !== undefined && record[key] !== null) {
+      selected[key] = record[key];
+    }
+  }
+
+  if (Object.keys(selected).length === 0) {
+    return "";
+  }
+
+  try {
+    const compact = JSON.stringify(selected);
+    return compact.length > 900 ? `${compact.slice(0, 897)}...` : compact;
+  } catch {
+    return "";
+  }
 }

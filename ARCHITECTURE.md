@@ -13,6 +13,8 @@
 ## Key Runtime Flows
 
 - WhatsApp webhook or simulation -> `handleIncomingMessage` -> context/memory/assets -> AI or deterministic reply -> persist outbound message -> automation state update.
+- WhatsApp structured state -> `replyToLead.message` becomes the outbound text -> `finalizeConversationTurn` produces intent, summary, data points, missing fields, consultant action, and call recommendation -> `buildRealEstateLeadUpdate` stores `realEstateQualification` and syncs `realEstateProfile`.
+- WhatsApp reply delivery is the critical serverless path. After the reply and automation-state update, deterministic routing gets only a bounded budget; memory refresh and trace success are best-effort so webhook-triggered jobs do not stay leased after Vercel timeouts.
 - Sequence enrollment/start/cron/job -> `executeSequenceNode` -> node-specific action -> next-edge recursion or completion/failure.
 - Voice calling route -> provider adapter -> AI-calling tool endpoints -> workspace/lead state updates.
 

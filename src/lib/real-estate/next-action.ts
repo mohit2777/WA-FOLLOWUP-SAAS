@@ -100,6 +100,14 @@ export function recommendRealEstateNextAction(input: {
     );
   }
 
+  if (missing.includes("financing")) {
+    return action(
+      "Ask loan approval/financing status",
+      "MEDIUM",
+      "Loan approval or financing status is missing."
+    );
+  }
+
   if (input.score >= 60) {
     return action(
       "Ask for call or site visit",

@@ -191,10 +191,12 @@ export default function TestSimulatorPage() {
   };
 
   const runCallSimulation = async () => {
+    const trimmedWorkspaceId = workspaceId.trim();
+    const trimmedLeadId = callLeadId.trim();
     await simulate({
       type: "vapi_call",
-      workspaceId,
-      leadId: callLeadId || undefined,
+      ...(trimmedWorkspaceId ? { workspaceId: trimmedWorkspaceId } : {}),
+      ...(trimmedLeadId ? { leadId: trimmedLeadId } : {}),
       event: callEvent,
     });
   };
@@ -414,6 +416,10 @@ export default function TestSimulatorPage() {
                   onChange={(event) => setCallLeadId(event.target.value)}
                 />
               </Field>
+              <p className="text-xs text-muted-foreground">
+                Paste a lead ID to run this directly. Workspace ID is only
+                needed when you want the simulator to auto-pick the latest lead.
+              </p>
 
               <div className="space-y-2">
                 <div className="text-sm font-medium">Call Event</div>
@@ -445,7 +451,7 @@ export default function TestSimulatorPage() {
 
               <PrimaryButton
                 onClick={runCallSimulation}
-                disabled={loading || !workspaceId}
+                disabled={loading || (!workspaceId.trim() && !callLeadId.trim())}
                 loading={loading}
                 icon={PhoneCall}
               >

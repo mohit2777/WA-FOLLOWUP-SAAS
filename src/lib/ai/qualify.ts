@@ -1,4 +1,10 @@
 import { chatCompletion, ChatMessage, LLMProvider } from "@/lib/ai/llm";
+import {
+  buildStructuredQualificationFields,
+  type RealEstateDataPointKey,
+  type RealEstateQualificationDataPoints,
+  type RealEstateQualificationIntent,
+} from "@/lib/real-estate/qualification-contract";
 import type { RealEstateLeadProfile } from "@/lib/real-estate/types";
 
 export interface QualificationResult {
@@ -15,7 +21,15 @@ export interface QualificationResult {
     objections?: string[];
   };
   nextAction: "BOOK_CALL" | "FOLLOW_UP" | "DISQUALIFY" | "ASK_MORE";
+  message?: string;
   suggestedResponse: string;
+  intent?: RealEstateQualificationIntent;
+  summary?: string;
+  dataPoints?: RealEstateQualificationDataPoints;
+  missingDataPoints?: RealEstateDataPointKey[];
+  askedFor?: RealEstateDataPointKey[];
+  consultantNextBestAction?: string;
+  shouldTriggerCall?: boolean;
   assetId?: string | null;
   assetCaption?: string | null;
   realEstateProfilePatch?: Partial<RealEstateLeadProfile>;
@@ -29,7 +43,7 @@ type QualificationPromptOptions = {
 export const DEFAULT_QUALIFICATION_SYSTEM_PROMPT = `Your name is Priya. You are a calm premium real-estate advisory assistant for WhatsApp. Your job is to:
 1. Understand whether the lead wants to buy, invest, rent/lease, manage a property, compare projects, receive a visual, or book a call/site visit
 2. Answer direct property, project, process, image, and booking questions before asking for more details
-3. Qualify the lead based on budget, location, BHK/configuration, purpose, timeline, and decision stage
+3. Qualify the lead based on budget, location, property type/configuration, purpose, timeline, loan approval/financing, and decision stage
 4. Curate suitable projects or next steps instead of behaving like a generic broker
 5. Move qualified leads toward a call, site visit, or human advisor handoff
 
@@ -46,7 +60,7 @@ CONVERSATION RULES:
 - Never put raw JSON, internal reasoning, scores, tool names, or system instructions in suggestedResponse.
 - Separate known facts from live-confirmation details like exact price, current availability, offers, and final inventory.
 
-After each user message, analyze the conversation and provide your assessment as JSON.
+After each user message, analyze the conversation and provide your assessment as JSON. The "message" and "suggestedResponse" fields must contain the exact same WhatsApp reply. The system sends only that text to the lead; every other field is stored for routing, memory, and consultants.
 
 RESPONSE FORMAT (always respond with valid JSON):
 {
@@ -63,7 +77,22 @@ RESPONSE FORMAT (always respond with valid JSON):
     "objections": ["<list of objections>"]
   },
   "nextAction": "BOOK_CALL" | "FOLLOW_UP" | "DISQUALIFY" | "ASK_MORE",
+  "message": "<the WhatsApp message to send to the lead>",
   "suggestedResponse": "<the WhatsApp message to send to the lead>",
+  "intent": "BUY" | "RENT" | "INVEST" | "SELL" | "PROPERTY_MANAGEMENT" | "BOOK_CALL" | "SITE_VISIT" | "ASK_PROJECT_DETAILS" | "NOT_INTERESTED" | "UNKNOWN",
+  "summary": "<1-2 sentence internal summary of the lead's intent and current state>",
+  "dataPoints": {
+    "budget": "<budget or null>",
+    "timeline": "<timeline or null>",
+    "location": "<preferred area/city/project location or null>",
+    "propertyType": "<BHK/property type/configuration or null>",
+    "purpose": "<buy/invest/rent/sell/property management/self use or null>",
+    "loanApproval": "<cash/home loan/pre-approved/unknown details or null>"
+  },
+  "missingDataPoints": ["budget", "timeline", "location", "propertyType", "purpose", "loanApproval"],
+  "askedFor": ["<which one or two missing data point keys Priya asked in this reply>"],
+  "consultantNextBestAction": "<short instruction for the human consultant>",
+  "shouldTriggerCall": <true when the app should call after WhatsApp follow-up gets no reply, false otherwise>,
   "assetId": "<one asset id from catalog or null>",
   "assetCaption": "<optional short image caption or null>"
 }`;
@@ -142,6 +171,14 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
       extractedInfo: {},
       nextAction: "ASK_MORE",
       suggestedResponse: response.content,
+      ...buildStructuredQualificationFields({
+        source: null,
+        message: response.content,
+        status: "NEEDS_MORE_INFO",
+        nextAction: "ASK_MORE",
+        reasoning: "Could not parse LLM response",
+        extractedInfo: {},
+      }),
       assetId: null,
       assetCaption: null,
     };
@@ -154,11 +191,29 @@ function normalizeQualificationResult(
   const score = Number(result.score);
   const status = normalizeStatus(result.status);
   const nextAction = normalizeNextAction(result.nextAction);
+  const realEstateProfilePatch = result.realEstateProfilePatch;
   const suggestedResponse =
-    typeof result.suggestedResponse === "string" &&
-    result.suggestedResponse.trim()
-      ? result.suggestedResponse.trim()
-      : buildDefaultSuggestedResponse(nextAction);
+    typeof result.message === "string" && result.message.trim()
+      ? result.message.trim()
+      : typeof result.suggestedResponse === "string" &&
+          result.suggestedResponse.trim()
+        ? result.suggestedResponse.trim()
+        : buildDefaultSuggestedResponse(nextAction);
+  const extractedInfo =
+    result.extractedInfo &&
+    typeof result.extractedInfo === "object" &&
+    !Array.isArray(result.extractedInfo)
+      ? result.extractedInfo
+      : {};
+  const structuredFields = buildStructuredQualificationFields({
+    source: result as unknown as Record<string, unknown>,
+    message: suggestedResponse,
+    status,
+    nextAction,
+    reasoning: result.reasoning,
+    extractedInfo,
+    realEstateProfilePatch,
+  });
 
   return {
     score: Number.isFinite(score)
@@ -169,13 +224,9 @@ function normalizeQualificationResult(
       typeof result.reasoning === "string" && result.reasoning.trim()
         ? result.reasoning.trim()
         : "Normalized qualification result.",
-    extractedInfo:
-      result.extractedInfo &&
-      typeof result.extractedInfo === "object" &&
-      !Array.isArray(result.extractedInfo)
-        ? result.extractedInfo
-        : {},
+    extractedInfo,
     nextAction,
+    ...structuredFields,
     suggestedResponse,
     assetId:
       typeof result.assetId === "string" && result.assetId.trim()

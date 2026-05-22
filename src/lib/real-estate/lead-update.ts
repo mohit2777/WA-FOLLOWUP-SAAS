@@ -4,6 +4,11 @@ import {
   mergeRealEstateProfile,
   normalizeRealEstateProfile,
 } from "./profile";
+import {
+  buildStructuredQualificationFields,
+  profilePatchFromStructuredDataPoints,
+  REAL_ESTATE_QUALIFICATION_METADATA_KEY,
+} from "./qualification-contract";
 import { calculateRealEstateLeadScore } from "./scoring";
 import { askedRealEstatePriceOrAssetQuestion, hasRealEstateIntent } from "./signals";
 import { recommendRealEstateNextAction } from "./next-action";
@@ -51,6 +56,38 @@ function mergeGenericExtractedInfo(
   return base;
 }
 
+function mergeStructuredQualificationInfo(
+  metadata: unknown,
+  input: {
+    qualification: QualificationResult;
+    dataPointsProfile: RealEstateLeadProfile;
+    nowIso: string;
+  }
+) {
+  const base = isRecord(metadata) ? { ...metadata } : {};
+  const message =
+    input.qualification.message ||
+    input.qualification.suggestedResponse ||
+    "";
+  const structured = buildStructuredQualificationFields({
+    source: input.qualification as unknown as Record<string, unknown>,
+    message,
+    status: input.qualification.status,
+    nextAction: input.qualification.nextAction,
+    reasoning: input.qualification.reasoning,
+    extractedInfo: input.qualification.extractedInfo,
+    realEstateProfilePatch: input.dataPointsProfile,
+  });
+
+  return {
+    ...base,
+    [REAL_ESTATE_QUALIFICATION_METADATA_KEY]: {
+      ...structured,
+      updatedAt: input.nowIso,
+    },
+  };
+}
+
 export function buildRealEstateLeadUpdate(input: {
   existingMetadata: unknown;
   qualification: QualificationResult;
@@ -65,8 +102,25 @@ export function buildRealEstateLeadUpdate(input: {
     input.qualification.extractedInfo
   );
   const existingProfile = getRealEstateProfile(input.existingMetadata);
+  const dataPointProfilePatch = input.qualification.dataPoints
+    ? profilePatchFromStructuredDataPoints(input.qualification.dataPoints)
+    : {};
   const patch = normalizeRealEstateProfile(
-    input.qualification.realEstateProfilePatch || {}
+    {
+      ...dataPointProfilePatch,
+      ...(input.qualification.realEstateProfilePatch || {}),
+    }
+  );
+  const metadataWithStructuredInfo = mergeStructuredQualificationInfo(
+    metadataWithGenericInfo,
+    {
+      qualification: input.qualification,
+      dataPointsProfile: normalizeRealEstateProfile({
+        ...existingProfile,
+        ...patch,
+      }),
+      nowIso: input.nowIso,
+    }
   );
   const shouldApplyRealEstate =
     hasProfileFields(existingProfile) ||
@@ -75,7 +129,7 @@ export function buildRealEstateLeadUpdate(input: {
 
   if (!shouldApplyRealEstate) {
     return {
-      metadata: metadataWithGenericInfo,
+      metadata: metadataWithStructuredInfo,
       score: input.qualification.score,
       realEstateApplied: false,
       realEstateProfile: existingProfile,
@@ -105,12 +159,13 @@ export function buildRealEstateLeadUpdate(input: {
   });
   const profileWithAction = normalizeRealEstateProfile({
     ...mergedProfile,
-    nextBestAction: nextAction.action,
+    nextBestAction:
+      input.qualification.consultantNextBestAction || nextAction.action,
     lastQualificationUpdatedAt: input.nowIso,
   });
 
   return {
-    metadata: mergeRealEstateProfile(metadataWithGenericInfo, profileWithAction),
+    metadata: mergeRealEstateProfile(metadataWithStructuredInfo, profileWithAction),
     score: scoreResult.score,
     realEstateApplied: true,
     realEstateProfile: profileWithAction,

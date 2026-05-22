@@ -23,6 +23,11 @@ import {
 import { cancelDeterministicRoutingJobsForLead } from "@/lib/services/lead-routing";
 import { createLogger } from "@/lib/logging";
 import { normalizeRealEstateProfile } from "@/lib/real-estate/profile";
+import {
+  buildStructuredQualificationFields,
+  REAL_ESTATE_DATA_POINT_KEYS,
+  REAL_ESTATE_INTENTS,
+} from "@/lib/real-estate/qualification-contract";
 import type { WorkspaceAgentArchitecture } from "@/lib/workspace-profile";
 
 const logger = createLogger({ component: "whatsAppChatAgentTools" });
@@ -134,9 +139,11 @@ export function buildWhatsAppChatAgentToolGuidance(
     blocks.push(
       "",
       "TOOL: finalizeConversationTurn (REQUIRED)",
-      "USE WHEN: After replyToLead, once per inbound message. Saves score, status, reasoning, extractedInfo, realEstateProfilePatch, and nextAction.",
+      "USE WHEN: After replyToLead, once per inbound message. Saves score, status, reasoning, extractedInfo, realEstateProfilePatch, nextAction, intent, summary, dataPoints, missingDataPoints, askedFor, consultantNextBestAction, and shouldTriggerCall.",
       "DO NOT USE WHEN: Before replyToLead has been called. Never call this first.",
-      "RESPONSE ACTION: Do not repeat the reply text here. Put structured evaluation fields only. For real-estate leads, include only newly captured or corrected fields in realEstateProfilePatch."
+      "RESPONSE ACTION: Do not repeat the reply text here. Put structured evaluation fields only; the server mirrors replyToLead.message into the final JSON message field. For real-estate leads, include only newly captured or corrected fields in realEstateProfilePatch.",
+      "DATA POINTS: budget, timeline, location, propertyType, purpose, loanApproval. Use an empty string for unknown values in the tool call; the server stores those as null in final JSON. missingDataPoints must list every unknown key. askedFor must list only the one or two keys Priya asked about in the WhatsApp reply.",
+      "CALL DECISION: shouldTriggerCall means the app should call this lead only if WhatsApp follow-up gets no reply. Set false for not-interested, resolved, booked, or already-human-handled leads."
     );
   }
 
@@ -915,6 +922,60 @@ export function createWhatsAppChatAgentTools(input: {
           },
           additionalProperties: false,
         },
+        intent: {
+          type: "string",
+          enum: [...REAL_ESTATE_INTENTS],
+          description:
+            "The lead's current real-estate intent inferred from this turn.",
+        },
+        summary: {
+          type: "string",
+          description:
+            "One or two internal sentences summarizing the lead intent, known facts, and current state for memory and consultants.",
+        },
+        dataPoints: {
+          type: "object",
+          description:
+            "The six deterministic real-estate data points. Use empty string for fields not known yet; the server stores empty values as null.",
+          properties: {
+            budget: { type: "string" },
+            timeline: { type: "string" },
+            location: { type: "string" },
+            propertyType: { type: "string" },
+            purpose: { type: "string" },
+            loanApproval: { type: "string" },
+          },
+          required: [...REAL_ESTATE_DATA_POINT_KEYS],
+          additionalProperties: false,
+        },
+        missingDataPoints: {
+          type: "array",
+          description:
+            "Every data point key that is still unknown after this turn.",
+          items: {
+            type: "string",
+            enum: [...REAL_ESTATE_DATA_POINT_KEYS],
+          },
+        },
+        askedFor: {
+          type: "array",
+          description:
+            "The data point keys Priya explicitly asked the lead for in this WhatsApp reply. Keep this to one or two keys.",
+          items: {
+            type: "string",
+            enum: [...REAL_ESTATE_DATA_POINT_KEYS],
+          },
+        },
+        consultantNextBestAction: {
+          type: "string",
+          description:
+            "Short, operator-facing next best action for the assigned consultant.",
+        },
+        shouldTriggerCall: {
+          type: "boolean",
+          description:
+            "True when the app should trigger an AI call if the lead does not reply after the WhatsApp follow-up.",
+        },
         realEstateProfilePatch: {
           type: "object",
           description:
@@ -996,6 +1057,13 @@ export function createWhatsAppChatAgentTools(input: {
         "status",
         "reasoning",
         "extractedInfo",
+        "intent",
+        "summary",
+        "dataPoints",
+        "missingDataPoints",
+        "askedFor",
+        "consultantNextBestAction",
+        "shouldTriggerCall",
         "nextAction",
       ],
       additionalProperties: false,
@@ -1061,6 +1129,16 @@ function normalizeFinalPayload(
   const realEstateProfilePatch = normalizeRealEstateProfile(
     args.realEstateProfilePatch
   );
+  const structuredFields = buildStructuredQualificationFields({
+    source: args,
+    message: stagedReply.message,
+    status,
+    nextAction,
+    reasoning:
+      typeof args.reasoning === "string" ? args.reasoning.trim() : null,
+    extractedInfo,
+    realEstateProfilePatch,
+  });
   const assetId = stagedImage?.assetId || stagedReply.assetId;
   const assetCaption = stagedImage?.caption || stagedReply.assetCaption;
 
@@ -1070,6 +1148,7 @@ function normalizeFinalPayload(
     reasoning: String(args.reasoning || "Tool agent finalization").trim(),
     extractedInfo,
     nextAction,
+    ...structuredFields,
     suggestedResponse: stagedReply.message,
     assetId,
     assetCaption,

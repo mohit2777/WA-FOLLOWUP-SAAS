@@ -1,5 +1,33 @@
 # Current Context
 
+## 2026-05-22 - WhatsApp Production Timeout Investigation
+
+- Production Vercel logs showed `POST /api/webhooks/whatsapp` timing out at 60 seconds for the real lead conversation.
+- First inbound "Hello" sent the WhatsApp reply but timed out during post-reply work, leaving the automation job leased.
+- Second inbound "Yes" entered the full GitHub Copilot tool-agent path, called `lookupInteractionMemory`, and timed out before any reply was sent.
+- Local fix is complete:
+  - Short affirmative replies to the initial property-intent prompt now use a deterministic fast path.
+  - Post-reply deterministic routing is bounded by the remaining request budget.
+  - Memory refresh and trace success updates no longer block the automation job from completing after the WhatsApp reply.
+- Validation passed: `npx tsc --noEmit`, `npm test`, `npx eslint .`, `npm run build`, `git diff --check`, and GitNexus detect changes reported medium aggregate risk.
+- Next production step: deploy this change, then drain or retry the stuck lead's expired `PROCESS_INBOUND_MESSAGE` jobs.
+
+## 2026-05-22 - Dashboard Test AI Call Button Guard
+
+- `/dashboard/test` AI Call simulation now enables the button when either Workspace ID or Lead ID is present.
+- A pasted Lead ID can be used directly because simulator authorization resolves the workspace from `leadId` before dispatching to the Vapi simulation handler.
+- This is still a lifecycle simulation path and does not create live phone traffic.
+
+## 2026-05-22 - Priya Structured Qualification JSON
+
+- Priya's WhatsApp runtime now produces a final structured qualification state in addition to the lead-facing WhatsApp reply.
+- The app still sends WhatsApp text through the existing `suggestedResponse` path, but mirrors the same text into `message` for the final stored JSON contract.
+- Structured state is stored in lead metadata under `realEstateQualification` and includes intent, summary, six data points, missing fields, asked fields, consultant next best action, and call-after-no-reply recommendation.
+- Required real-estate qualification data points are now: budget, timeline, location, property type/configuration, purpose, and loan approval/financing.
+- `realEstateProfile` remains the scoring profile. It is updated from explicit Priya `dataPoints` and `realEstateProfilePatch`, then used for deterministic scoring and next best action.
+- The critical deterministic routing engine was not changed in this pass. Existing behavior still schedules WhatsApp follow-up and AI call after no reply; the new structured fields make the reason deterministic and inspectable.
+- Validation passed: `npx tsc --noEmit`, `npm test`, `npx eslint .`, and `npm run build`.
+
 ## 2026-05-22 - Priya Agent Identity
 
 - The chatbot and voice agent should present as Priya, the workspace lead-conversion advisor.

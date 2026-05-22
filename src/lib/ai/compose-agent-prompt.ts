@@ -181,8 +181,17 @@ function buildOutputFormatLayer(channel: AgentChannel): SystemPromptLayer {
       content = [
         "After completing any retrieval or action tools, you MUST:",
         "1. Call replyToLead with the exact human-readable WhatsApp message to send.",
-        "2. Call finalizeConversationTurn with score, status, reasoning, extractedInfo, and nextAction.",
+        "2. Call finalizeConversationTurn with the structured JSON fields: score, status, reasoning, extractedInfo, nextAction, intent, summary, dataPoints, missingDataPoints, askedFor, consultantNextBestAction, and shouldTriggerCall.",
         "Both calls are REQUIRED for every inbound message. Never finish silently.",
+        "",
+        "Structured field guide:",
+        "- message: the same lead-facing WhatsApp text staged through replyToLead. The server mirrors this into final JSON and sends only this text to WhatsApp.",
+        "- dataPoints: six real-estate fields only: budget, timeline, location, propertyType, purpose, loanApproval. Use empty string for unknown values in the tool call; final JSON stores those as null.",
+        "- missingDataPoints: every data point still unknown after this turn.",
+        "- askedFor: the one or two missing data points Priya asked about in this reply.",
+        "- summary: short internal lead summary for memory and consultant context.",
+        "- consultantNextBestAction: what the human consultant should do next.",
+        "- shouldTriggerCall: true only when the app should call after a WhatsApp follow-up gets no reply.",
         "",
         "Response style: Concise, warm, WhatsApp-friendly. 1-3 short paragraphs maximum. No markdown, no bullet lists, no bold. End with one focused follow-up question when appropriate.",
       ].join("\n");

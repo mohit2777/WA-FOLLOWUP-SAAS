@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-05-22 - WhatsApp Webhook Timeout Guard
+
+- Fixed the production failure where a lead replying "Yes" after the first WhatsApp greeting could leave `PROCESS_INBOUND_MESSAGE` jobs stuck in `LEASED` with no chatbot reply.
+- Added a deterministic fast path for short affirmative replies to the initial "buy, rent/lease, or property-management" prompt so Priya asks for the missing choice without invoking the slow tool-agent.
+- Changed WhatsApp post-reply processing so deterministic routing gets a small bounded budget after the reply, while memory refresh and trace completion run best-effort instead of holding the automation job open until Vercel times out.
+- Validation passed: `npx tsc --noEmit`, `npm test`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+
+## 2026-05-22 - Dashboard Test AI Call Button Guard
+
+- Fixed `/dashboard/test` AI Call simulation so pasting a lead ID is enough to enable the call lifecycle button.
+- The button now requires either a workspace ID or a lead ID, matching the simulator authorization path that can resolve workspace access from a lead ID.
+- The request payload now omits blank workspace/lead values instead of sending empty strings.
+
+## 2026-05-22 - Priya Structured Qualification JSON
+
+- Added a provider-neutral real-estate qualification contract for Priya's final WhatsApp turn state.
+- The final stored payload now includes `message`, `intent`, `summary`, six `dataPoints`, `missingDataPoints`, `askedFor`, `consultantNextBestAction`, and `shouldTriggerCall` while preserving the existing `suggestedResponse` WhatsApp send path.
+- Stored structured qualification state in lead metadata under `realEstateQualification` and kept `realEstateProfile` synced from explicit data points/profile patches.
+- Added loan approval/financing as a required real-estate qualification field.
+- Added structured facts to the lead memory prompt so Priya can ingest prior data points, summaries, calls, bookings, and outbound/inbound context before replying.
+- Documented the JSON output contract in `docs/real-estate-lead-system/04-priya-json-output-contract.md`.
+- Validation passed: `npx tsc --noEmit`, `npm test`, `npx eslint .`, and `npm run build`.
+
 ## 2026-05-22 - Priya Agent Identity Prompt
 
 - Added "Priya" as the shared WhatsApp, follow-up, and voice agent identity in the channel prompt overlay.

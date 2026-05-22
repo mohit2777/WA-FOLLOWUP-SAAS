@@ -61,6 +61,7 @@ const profile = loadRealEstateModule("profile");
 const scoring = loadRealEstateModule("scoring");
 const nextAction = loadRealEstateModule("next-action");
 const leadUpdate = loadRealEstateModule("lead-update");
+const qualificationContract = loadRealEstateModule("qualification-contract");
 const workspaceTemplate = loadRealEstateModule("workspace-template");
 
 function plain(value) {
@@ -114,6 +115,7 @@ test("minimum qualification reports only missing real-estate fields", () => {
     "preferredLocations",
     "propertyTypeOrConfiguration",
     "timeline",
+    "financing",
   ]);
 
   const completeProfile = {
@@ -122,6 +124,7 @@ test("minimum qualification reports only missing real-estate fields", () => {
     preferredLocations: ["West Hyderabad"],
     configuration: "3BHK",
     timeline: "THIS_MONTH",
+    financing: "LOAN_PRE_APPROVED",
   };
 
   assert.equal(profile.hasMinimumRealEstateQualification(completeProfile), true);
@@ -212,6 +215,44 @@ test("next-best-action helper prioritizes bookings, hot leads, gaps, and voicema
   );
 });
 
+test("structured qualification contract normalizes data points and call decision", () => {
+  const structured = qualificationContract.buildStructuredQualificationFields({
+    source: {
+      intent: "BUY",
+      dataPoints: {
+        budget: "1.2 Cr",
+        timeline: "this month",
+        location: "Kokapet",
+        propertyType: "3BHK",
+        purpose: "self use",
+        loanApproval: null,
+      },
+      askedFor: ["loanApproval"],
+      consultantNextBestAction: "Confirm loan approval status before calling.",
+    },
+    message: "Do you already have loan approval, or are you planning a home loan?",
+    status: "NEEDS_MORE_INFO",
+    nextAction: "ASK_MORE",
+    reasoning: "Loan approval is the only missing data point.",
+    extractedInfo: {},
+  });
+
+  assert.equal(structured.message, "Do you already have loan approval, or are you planning a home loan?");
+  assert.equal(structured.intent, "BUY");
+  assert.deepEqual(plain(structured.missingDataPoints), ["loanApproval"]);
+  assert.deepEqual(plain(structured.askedFor), ["loanApproval"]);
+  assert.equal(structured.shouldTriggerCall, true);
+
+  const patch = qualificationContract.profilePatchFromStructuredDataPoints(
+    structured.dataPoints
+  );
+  assert.equal(patch.budgetMax, 12000000);
+  assert.equal(patch.timeline, "THIS_MONTH");
+  assert.deepEqual(plain(patch.preferredLocations), ["Kokapet"]);
+  assert.equal(patch.configuration, "3BHK");
+  assert.equal(patch.financing, undefined);
+});
+
 test("workspace template exposes real-estate labels without secrets", () => {
   assert.equal(
     workspaceTemplate.realEstateWorkspaceBusinessProfile.businessType,
@@ -295,8 +336,11 @@ test("lead update keeps generic leads on the generic score path", () => {
 
   assert.equal(result.realEstateApplied, false);
   assert.equal(result.score, 42);
-  assert.deepEqual(plain(result.metadata), {
-    source: "manual",
-    company: "Acme",
-  });
+  assert.equal(result.metadata.source, "manual");
+  assert.equal(result.metadata.company, "Acme");
+  assert.equal(result.metadata.realEstateQualification.message, "How can I help?");
+  assert.deepEqual(
+    plain(result.metadata.realEstateQualification.missingDataPoints),
+    ["budget", "timeline", "location", "propertyType", "purpose", "loanApproval"]
+  );
 });
