@@ -11,7 +11,13 @@
   - Prisma schema no longer contains `DocumentChunk.embedding` or AIConfig embedding fields.
 - Validation passed before deployment: `npx prisma generate`, `npx tsc --noEmit`, `npx eslint .`, `npm run build`, `npm test`, `git diff --check`, and `npx gitnexus analyze`.
 - GitNexus `detect_changes` reports critical aggregate risk because the change touches 42 files, 107 symbols, and 68 execution processes across WhatsApp, voice tools, settings, and schema.
-- Next required order: commit and deploy code first, verify Vercel deployment, then run production Prisma migration deploy against the production Supabase database.
+- Code was committed as `e7777ae`, pushed to GitHub `main`, and deployed to Vercel production deployment `dpl_9fAzbDLJxpsu24EExn6FL7JNMcqe`.
+- Production migration `20260522183000_remove_embeddings_from_knowledge` was applied after deployment.
+- Production verification passed:
+  - `AIConfig.embeddingProvider`, `AIConfig.embeddingApiKey`, `AIConfig.embeddingModel`, and `DocumentChunk.embedding` are absent.
+  - Postgres `vector` extension is absent.
+  - Prisma migration status reports database schema is up to date.
+  - Public production root returns 200 and `/api/dashboard` redirects to login instead of raising a schema error.
 - Keep `DocumentSource.PDF` enum value for legacy row compatibility. New uploads and processing reject PDF; removing the enum value safely would require a separate data cleanup.
 
 ## 2026-05-22 - Production Database Schema Repair

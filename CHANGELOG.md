@@ -9,6 +9,7 @@
 - Removed obsolete tracked Prisma backup schema that still described vector/embedding columns.
 - Added Prisma migration `20260522183000_remove_embeddings_from_knowledge` to drop embedding columns, embedding provider fields, vector index, and the `vector` extension from production after code deployment.
 - Historical migrations still contain older embedding/vector setup because those migrations have already been baselined in production; editing applied migration history would create Prisma checksum risk.
+- Deployed commit `e7777ae` to Vercel production and then applied the production database migration. Verification confirmed no embedding columns, no `vector` extension, migration recorded, and Prisma status up to date.
 
 ## 2026-05-22 - Production Database Schema Repair
 
