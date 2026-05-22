@@ -3,19 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import { prisma } from "@/lib/db";
-import { RATE_LIMITS } from "@/lib/rate-limit";
-import { enforceRateLimit } from "@/lib/request-security";
-import { verifyVapiRequest } from "@/lib/vapi";
-import {
-  getVapiToolArgs,
-  getVapiContextValue,
-  getVapiToolCalls,
-  getVapiToolName,
-  vapiToolError,
-  vapiToolErrorResponse,
-  vapiToolResult,
-  vapiToolResultsResponse,
-} from "@/lib/vapi-tooling";
+import { handleVapiToolRequest } from "@/lib/services/vapi-tool-handler";
 import { getWorkspaceAgentArchitectureForLead } from "@/lib/voice-tool-security";
 
 const ALLOWED_LEAD_STATUSES = new Set([
@@ -29,262 +17,128 @@ const ALLOWED_LEAD_STATUSES = new Set([
   "LOST",
 ]);
 
-function getAuthHeader(req: NextRequest) {
-  return req.headers.get("authorization") || req.headers.get("x-vapi-secret");
+async function updateLeadStatus(input: {
+  workspaceId: string;
+  leadId: string;
+  status: string;
+  note: string;
+  confidence?: number;
+}) {
+  if (!ALLOWED_LEAD_STATUSES.has(input.status)) {
+    throw new Error(`Unsupported lead status: ${input.status || "missing"}.`);
+  }
+
+  await prisma.lead.update({
+    where: { id: input.leadId },
+    data: {
+      status: input.status as
+        | "NEW"
+        | "QUALIFYING"
+        | "QUALIFIED"
+        | "INTERESTED"
+        | "NOT_INTERESTED"
+        | "BOOKED"
+        | "CONVERTED"
+        | "LOST",
+    },
+  });
+
+  await touchLeadAutomationState({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    status: mapLeadStatusToAutomationStatus(input.status),
+    patch: {
+      lastAiConfidence: input.confidence,
+      lastAiDecision: {
+        source: "vapi_tool",
+        tool: "updateLeadStatus",
+        status: input.status,
+        note: input.note || null,
+        confidence: input.confidence ?? null,
+      },
+    },
+  });
+
+  await recordLeadTimelineEvent({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    type: "LEAD_STATUS_UPDATED",
+    source: "VAPI_TOOL",
+    summary: input.note
+      ? `Lead status updated to ${input.status.toLowerCase()}: ${input.note}`
+      : `Lead status updated to ${input.status.toLowerCase()} from Vapi tool.`,
+    details: {
+      status: input.status,
+      note: input.note || null,
+      confidence: input.confidence ?? null,
+    },
+  });
+
+  await refreshLeadMemory({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    mode: "light",
+  });
+
+  return {
+    success: true,
+    status: input.status,
+    message: "Lead status updated successfully.",
+  };
+}
+
+function readLeadStatusPayload(input: Record<string, any>) {
+  return {
+    status: typeof input.status === "string" ? input.status.toUpperCase() : "",
+    note: typeof input.note === "string" ? input.note.trim() : "",
+    confidence:
+      typeof input.confidence === "number" ? input.confidence : undefined,
+  };
 }
 
 export async function POST(req: NextRequest) {
-  const rateLimitResponse = await enforceRateLimit(
-    req,
-    "vapi-tool:lead-status",
-    RATE_LIMITS.webhook
-  );
-  if (rateLimitResponse) return rateLimitResponse;
-
-  const expectedSecret = process.env.VAPI_SERVER_SECRET;
-  const body = await req.json();
-
-  if (!verifyVapiRequest(getAuthHeader(req), expectedSecret)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (body && body.message?.type !== "tool-calls") {
-    const workspaceId = getVapiContextValue(null, [], ["workspaceId"], body);
-    const leadId = getVapiContextValue(null, [], ["leadId"], body);
-    if (!workspaceId || !leadId) {
-      return NextResponse.json(
-        { error: "workspaceId or leadId missing from request body" },
-        { status: 400 }
-      );
-    }
-
-    let architecture;
-    try {
-      architecture = await getWorkspaceAgentArchitectureForLead(
-        workspaceId,
-        leadId
-      );
-    } catch {
-      return NextResponse.json(
-        { error: "Lead not found in workspace." },
-        { status: 404 }
-      );
-    }
-    if (!architecture.vapiVoice.allowLeadStatusTool) {
-      return NextResponse.json(
-        { error: "Lead status tool is disabled for this workspace." },
-        { status: 403 }
-      );
-    }
-
-    const requestedStatus =
-      typeof body.status === "string" ? body.status.toUpperCase() : "";
-    const note = typeof body.note === "string" ? body.note.trim() : "";
-    const confidence =
-      typeof body.confidence === "number" ? body.confidence : undefined;
-
-    if (!ALLOWED_LEAD_STATUSES.has(requestedStatus)) {
-      return NextResponse.json(
-        { error: `Unsupported lead status: ${requestedStatus || "missing"}.` },
-        { status: 400 }
-      );
-    }
-
-    await prisma.lead.update({
-      where: { id: leadId },
-      data: {
-        status: requestedStatus as
-          | "NEW"
-          | "QUALIFYING"
-          | "QUALIFIED"
-          | "INTERESTED"
-          | "NOT_INTERESTED"
-          | "BOOKED"
-          | "CONVERTED"
-          | "LOST",
-      },
-    });
-
-    await touchLeadAutomationState({
-      workspaceId,
-      leadId,
-      status: mapLeadStatusToAutomationStatus(requestedStatus),
-      patch: {
-        lastAiConfidence: confidence,
-        lastAiDecision: {
-          source: "vapi_tool",
-          tool: "updateLeadStatus",
-          status: requestedStatus,
-          note: note || null,
-          confidence: confidence ?? null,
-        },
-      },
-    });
-
-    await recordLeadTimelineEvent({
-      workspaceId,
-      leadId,
-      type: "LEAD_STATUS_UPDATED",
-      source: "VAPI_TOOL",
-      summary: note
-        ? `Lead status updated to ${requestedStatus.toLowerCase()}: ${note}`
-        : `Lead status updated to ${requestedStatus.toLowerCase()} from Vapi tool.`,
-      details: {
-        status: requestedStatus,
-        note: note || null,
-        confidence: confidence ?? null,
-      },
-    });
-
-    await refreshLeadMemory({
-      workspaceId,
-      leadId,
-      mode: "light",
-    });
-
-    return NextResponse.json({
-      success: true,
-      status: requestedStatus,
-      message: "Lead status updated successfully.",
-    });
-  }
-
-  const message = body?.message;
-  if (message?.type !== "tool-calls") {
-    return NextResponse.json({ error: "Unsupported message type" }, { status: 400 });
-  }
-
-  const toolCalls = getVapiToolCalls(message);
-  const workspaceId = getVapiContextValue(message, toolCalls, ["workspaceId"], body);
-  const leadId = getVapiContextValue(message, toolCalls, ["leadId"], body);
-  if (!workspaceId || !leadId) {
-    return vapiToolErrorResponse(
-      toolCalls,
-      "updateLeadStatus",
-      "workspaceId or leadId missing from call metadata"
-    );
-  }
-
-  let architecture;
-  try {
-    architecture = await getWorkspaceAgentArchitectureForLead(workspaceId, leadId);
-  } catch (error) {
-    return vapiToolErrorResponse(
-      toolCalls,
-      "updateLeadStatus",
-      error instanceof Error ? error.message : "Lead not found in workspace."
-    );
-  }
-  const results = [];
-
-  for (const toolCall of toolCalls) {
-    if (getVapiToolName(toolCall) !== "updateLeadStatus") {
-      continue;
-    }
-
-    if (!architecture.vapiVoice.allowLeadStatusTool) {
-      results.push(
-        vapiToolError(
-          toolCall,
-          "Lead status tool is disabled for this workspace."
-        )
-      );
-      continue;
-    }
-
-    try {
-      const args = getVapiToolArgs(toolCall);
-      const requestedStatus =
-        typeof args.status === "string" ? args.status.toUpperCase() : "";
-      const note = typeof args.note === "string" ? args.note.trim() : "";
-      const confidence =
-        typeof args.confidence === "number" ? args.confidence : undefined;
-
-      if (!ALLOWED_LEAD_STATUSES.has(requestedStatus)) {
-        results.push(
-          vapiToolError(
-            toolCall,
-            `Unsupported lead status: ${requestedStatus || "missing"}.`
-          )
+  return handleVapiToolRequest(req, {
+    rateLimitKey: "vapi-tool:lead-status",
+    toolName: "updateLeadStatus",
+    disabledMessage: "Lead status tool is disabled for this workspace.",
+    prepareContext: ({ workspaceId, leadId }) =>
+      getWorkspaceAgentArchitectureForLead(workspaceId, leadId),
+    contextErrorMessage: (error, mode) =>
+      mode === "direct"
+        ? "Lead not found in workspace."
+        : error instanceof Error
+          ? error.message
+          : "Lead not found in workspace.",
+    isToolEnabled: (architecture) => architecture.vapiVoice.allowLeadStatusTool,
+    handleDirectBody: async ({ body, workspaceId, leadId }) => {
+      const payload = readLeadStatusPayload(body);
+      if (!ALLOWED_LEAD_STATUSES.has(payload.status)) {
+        return NextResponse.json(
+          { error: `Unsupported lead status: ${payload.status || "missing"}.` },
+          { status: 400 }
         );
-        continue;
       }
-
-      await prisma.lead.update({
-        where: { id: leadId },
-        data: {
-          status: requestedStatus as
-            | "NEW"
-            | "QUALIFYING"
-            | "QUALIFIED"
-            | "INTERESTED"
-            | "NOT_INTERESTED"
-            | "BOOKED"
-            | "CONVERTED"
-            | "LOST",
-        },
-      });
-
-      await touchLeadAutomationState({
+      return updateLeadStatus({
         workspaceId,
         leadId,
-        status: mapLeadStatusToAutomationStatus(requestedStatus),
-        patch: {
-          lastAiConfidence: confidence,
-          lastAiDecision: {
-            source: "vapi_tool",
-            tool: "updateLeadStatus",
-            status: requestedStatus,
-            note: note || null,
-            confidence: confidence ?? null,
-          },
-        },
+        ...payload,
       });
-
-      await recordLeadTimelineEvent({
+    },
+    handleToolCall: ({ args, workspaceId, leadId }) =>
+      updateLeadStatus({
         workspaceId,
         leadId,
-        type: "LEAD_STATUS_UPDATED",
-        source: "VAPI_TOOL",
-        summary: note
-          ? `Lead status updated to ${requestedStatus.toLowerCase()}: ${note}`
-          : `Lead status updated to ${requestedStatus.toLowerCase()} from Vapi tool.`,
-        details: {
-          status: requestedStatus,
-          note: note || null,
-          confidence: confidence ?? null,
-        },
-      });
-
-      await refreshLeadMemory({
-        workspaceId,
-        leadId,
-        mode: "light",
-      });
-
-      results.push(
-        vapiToolResult(
-          toolCall,
-          {
-            success: true,
-            status: requestedStatus,
-            message: "Lead status updated successfully.",
-          }
-        )
-      );
-    } catch (error) {
-      results.push(
-        vapiToolError(
-          toolCall,
-          error instanceof Error
-            ? `Lead status update failed: ${error.message}`
-            : "Lead status update failed."
-        )
-      );
-    }
-  }
-
-  return vapiToolResultsResponse(results);
+        ...readLeadStatusPayload(args),
+      }),
+    toolErrorPrefix: "Lead status update failed",
+    toolErrorMessage: (error) =>
+      error instanceof Error &&
+      error.message.startsWith("Unsupported lead status:")
+        ? error.message
+        : error instanceof Error
+          ? `Lead status update failed: ${error.message}`
+          : "Lead status update failed.",
+  });
 }
 
 function mapLeadStatusToAutomationStatus(status: string) {

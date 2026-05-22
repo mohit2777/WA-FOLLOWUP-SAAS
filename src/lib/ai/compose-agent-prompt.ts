@@ -23,6 +23,7 @@ import {
   buildChannelSystemPromptLayers,
   type SystemPromptLayer,
 } from "@/lib/ai/prompting";
+import { formatLeadMemoryPromptBlock } from "@/lib/ai/memory-prompt";
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -100,78 +101,20 @@ function buildMemoryContextLayer(
   leadStatus?: string,
   leadName?: string
 ): SystemPromptLayer | null {
-  if (!interactionMemory) {
+  const content = formatLeadMemoryPromptBlock({
+    interactionMemory,
+    leadStatus,
+    leadName,
+  });
+  if (!content) {
     return null;
   }
-
-  const lines: string[] = [];
-
-  // Last action the assistant took
-  const lastAction = interactionMemory.lastAssistantAction;
-  if (lastAction) {
-    const actionParts = [
-      `- Your last action: ${lastAction.kind || "reply"}`,
-    ];
-    if (lastAction.description) {
-      actionParts.push(`  Preview: "${lastAction.description}"`);
-    } else if (lastAction.content) {
-      actionParts.push(`  Preview: "${lastAction.content.slice(0, 120)}"`);
-    }
-    if (lastAction.at) {
-      actionParts.push(`  When: ${lastAction.at}`);
-    }
-    lines.push(...actionParts);
-  }
-
-  // Lead current state
-  if (leadStatus) {
-    lines.push(`- Lead status: ${leadStatus}`);
-  }
-  if (leadName && leadName !== "Unknown") {
-    lines.push(`- Lead name: ${leadName}`);
-  }
-
-  // Durable memory summary
-  const durable = interactionMemory.durableMemory;
-  if (durable?.summary) {
-    lines.push(`- Conversation summary: ${durable.summary}`);
-  }
-  if (durable?.latestUserIntent) {
-    lines.push(`- Latest user intent: ${durable.latestUserIntent}`);
-  }
-  if (durable?.relationshipStage) {
-    lines.push(`- Relationship stage: ${durable.relationshipStage}`);
-  }
-  if (durable?.nextBestAction) {
-    lines.push(`- Suggested next step: ${durable.nextBestAction}`);
-  }
-
-  // Interaction totals
-  const totals = interactionMemory.totals;
-  if (totals) {
-    const countParts: string[] = [];
-    if (totals.messageCount > 0) countParts.push(`${totals.messageCount} messages`);
-    if (totals.callCount > 0) countParts.push(`${totals.callCount} calls`);
-    if (totals.bookingCount > 0) countParts.push(`${totals.bookingCount} bookings`);
-    if (countParts.length > 0) {
-      lines.push(`- Interaction history: ${countParts.join(", ")}`);
-    }
-  }
-
-  if (lines.length === 0) {
-    return null;
-  }
-
-  // Behavioral constraint: do not restart greetings
-  lines.push(
-    "- RULE: Continue the conversation naturally from this context. Do NOT re-introduce yourself or repeat your greeting if you have already been talking with this lead."
-  );
 
   return {
     id: "memory-context",
     title: "Lead Memory & Conversation Continuity",
     kind: "memory_context" as SystemPromptLayer["kind"],
-    content: lines.join("\n"),
+    content,
   };
 }
 

@@ -1,7 +1,3 @@
-import { NextRequest } from "next/server";
+import { createAICallingToolRoute } from "@/lib/ai-calling-tool-route";
 
-import { handleAICallingToolRequest } from "@/lib/ai-calling-tools";
-
-export async function POST(req: NextRequest) {
-  return handleAICallingToolRequest(req, "handoff");
-}
+export const POST = createAICallingToolRoute("handoff");

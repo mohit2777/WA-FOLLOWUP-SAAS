@@ -1490,93 +1490,7 @@ export default function SettingsPage() {
     crmForm.provider.trim() && (crmForm.apiKey.trim() || crmForm.hasApiKey),
   );
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Settings</h1>
-          <p className="text-sm text-muted-foreground">
-            Configure the internal orchestration tool for WhatsApp, Vapi, AI
-            prompts, and CRM sync.
-          </p>
-        </div>
-        <button
-          onClick={() => void loadPageData()}
-          className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
-        >
-          <RefreshCw className="h-4 w-4" />
-          Refresh
-        </button>
-      </div>
-
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <StatusCard
-          label="Workspace Profile"
-          state={workspaceReady ? "ready" : "needs_attention"}
-          detail={
-            workspaceReady
-              ? "Profile basics are set."
-              : "Name, business type, or timezone is still missing."
-          }
-        />
-        <StatusCard
-          label="WhatsApp Channel"
-          state={whatsappReady ? "ready" : "needs_attention"}
-          detail={
-            whatsappForm.isActive
-              ? whatsappReady
-                ? "Core WhatsApp fields are configured."
-                : "Complete the number, WABA, token, secret, and verification setup."
-              : "Channel is currently inactive."
-          }
-        />
-        <StatusCard
-          label="AI Prompt Layer"
-          state={aiReady ? "ready" : "needs_attention"}
-          detail={
-            aiReady
-              ? "Provider, model, and key are available."
-              : "Primary LLM configuration is incomplete."
-          }
-        />
-        <StatusCard
-          label="CRM Sync"
-          state={crmReady ? "ready" : "needs_attention"}
-          detail={
-            crmForm.isActive
-              ? crmReady
-                ? "CRM sync can be tested and saved."
-                : "Add credentials before enabling CRM sync."
-              : "CRM sync is currently inactive."
-          }
-        />
-      </div>
-
-      <div className="flex gap-2 border-b">
-        {[
-          { id: "workspace", label: "Workspace" },
-          { id: "whatsapp", label: "WhatsApp" },
-          { id: "architecture", label: "Architecture" },
-          { id: "calling", label: "AI Calling" },
-          { id: "ai", label: "AI Prompts" },
-          { id: "crm", label: "CRM Sync" },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => selectTab(tab.id as Tab)}
-            className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-              activeTab === tab.id
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="rounded-2xl border bg-card p-6">
-        {activeTab === "workspace" && (
+  const renderWorkspaceTab = () => (
           <div className="space-y-5">
             {!workspaceReady ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -1792,9 +1706,9 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
-        )}
+  );
 
-        {activeTab === "whatsapp" && (
+  const renderWhatsAppTab = () => (
           <div className="space-y-5">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -2206,13 +2120,9 @@ export default function SettingsPage() {
               Save WhatsApp Config
             </button>
           </div>
-        )}
+  );
 
-        {activeTab === "architecture" && <AgentArchitecturePanel />}
-
-        {activeTab === "calling" && <AICallingSettingsPanel />}
-
-        {activeTab === "ai" && (
+  const renderAiTab = () => (
           <div className="space-y-5">
             <div className="flex items-center gap-2">
               <Cpu className="h-5 w-5 text-primary" />
@@ -2590,9 +2500,9 @@ export default function SettingsPage() {
               Save AI Config
             </button>
           </div>
-        )}
+  );
 
-        {activeTab === "crm" && (
+  const renderCrmTab = () => (
           <div className="space-y-5">
             <h3 className="font-semibold">CRM Sync</h3>
 
@@ -2749,7 +2659,105 @@ export default function SettingsPage() {
               Save CRM Config
             </button>
           </div>
-        )}
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Settings</h1>
+          <p className="text-sm text-muted-foreground">
+            Configure the internal orchestration tool for WhatsApp, Vapi, AI
+            prompts, and CRM sync.
+          </p>
+        </div>
+        <button
+          onClick={() => void loadPageData()}
+          className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Refresh
+        </button>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <StatusCard
+          label="Workspace Profile"
+          state={workspaceReady ? "ready" : "needs_attention"}
+          detail={
+            workspaceReady
+              ? "Profile basics are set."
+              : "Name, business type, or timezone is still missing."
+          }
+        />
+        <StatusCard
+          label="WhatsApp Channel"
+          state={whatsappReady ? "ready" : "needs_attention"}
+          detail={
+            whatsappForm.isActive
+              ? whatsappReady
+                ? "Core WhatsApp fields are configured."
+                : "Complete the number, WABA, token, secret, and verification setup."
+              : "Channel is currently inactive."
+          }
+        />
+        <StatusCard
+          label="AI Prompt Layer"
+          state={aiReady ? "ready" : "needs_attention"}
+          detail={
+            aiReady
+              ? "Provider, model, and key are available."
+              : "Primary LLM configuration is incomplete."
+          }
+        />
+        <StatusCard
+          label="CRM Sync"
+          state={crmReady ? "ready" : "needs_attention"}
+          detail={
+            crmForm.isActive
+              ? crmReady
+                ? "CRM sync can be tested and saved."
+                : "Add credentials before enabling CRM sync."
+              : "CRM sync is currently inactive."
+          }
+        />
+      </div>
+
+      <div className="flex gap-2 border-b">
+        {[
+          { id: "workspace", label: "Workspace" },
+          { id: "whatsapp", label: "WhatsApp" },
+          { id: "architecture", label: "Architecture" },
+          { id: "calling", label: "AI Calling" },
+          { id: "ai", label: "AI Prompts" },
+          { id: "crm", label: "CRM Sync" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => selectTab(tab.id as Tab)}
+            className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+              activeTab === tab.id
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="rounded-2xl border bg-card p-6">
+        {activeTab === "workspace" && renderWorkspaceTab()}
+
+        {activeTab === "whatsapp" && renderWhatsAppTab()}
+
+        {activeTab === "architecture" && <AgentArchitecturePanel />}
+
+        {activeTab === "calling" && <AICallingSettingsPanel />}
+
+        {activeTab === "ai" && renderAiTab()}
+
+        {activeTab === "crm" && renderCrmTab()}
       </div>
     </div>
   );

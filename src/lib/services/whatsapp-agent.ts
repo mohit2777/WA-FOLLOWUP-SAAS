@@ -60,6 +60,7 @@ import { redactSensitiveText } from "@/lib/redaction";
 import { buildAgentDecision, type AgentDecision } from "@/lib/ai/agent-decision";
 import { attributeFailure } from "@/lib/ai/trace-attribution";
 import { composeAgentPrompt } from "@/lib/ai/compose-agent-prompt";
+import { formatLeadMemoryPromptBlock } from "@/lib/ai/memory-prompt";
 import { buildRealEstateLeadUpdate } from "@/lib/real-estate/lead-update";
 import { bookLeadUsingCalendar, formatBookingReply, inferPreferredTimeWindow, extractPreferredDate, extractPreferredTime } from "./booking";
 import { syncLeadToCrm } from "./crm-sync";
@@ -1204,73 +1205,12 @@ function buildConversationContinuityBlock(
   leadStatus?: string,
   leadName?: string
 ): string | null {
-  if (!interactionMemory) {
-    return null;
-  }
-
-  const lines: string[] = ["CONVERSATION CONTINUITY (read this before replying):"];
-
-  // Last action the assistant took
-  const lastAction = interactionMemory.lastAssistantAction;
-  if (lastAction) {
-    const actionParts = [
-      `- Your last action: ${lastAction.kind || "reply"}`,
-    ];
-    if (lastAction.description) {
-      actionParts.push(`  Preview: "${lastAction.description}"`);
-    } else if (lastAction.content) {
-      actionParts.push(`  Preview: "${lastAction.content.slice(0, 120)}"`);
-    }
-    if (lastAction.at) {
-      actionParts.push(`  When: ${lastAction.at}`);
-    }
-    lines.push(...actionParts);
-  }
-
-  // Lead current state
-  if (leadStatus) {
-    lines.push(`- Lead status: ${leadStatus}`);
-  }
-  if (leadName && leadName !== "Unknown") {
-    lines.push(`- Lead name: ${leadName}`);
-  }
-
-  // Durable memory summary
-  const durable = interactionMemory.durableMemory;
-  if (durable?.summary) {
-    lines.push(`- Conversation summary: ${durable.summary}`);
-  }
-  if (durable?.latestUserIntent) {
-    lines.push(`- Latest user intent: ${durable.latestUserIntent}`);
-  }
-  if (durable?.relationshipStage) {
-    lines.push(`- Relationship stage: ${durable.relationshipStage}`);
-  }
-  if (durable?.nextBestAction) {
-    lines.push(`- Suggested next step: ${durable.nextBestAction}`);
-  }
-
-  // Totals for awareness
-  const totals = interactionMemory.totals;
-  if (totals) {
-    const countParts: string[] = [];
-    if (totals.messageCount > 0) countParts.push(`${totals.messageCount} messages`);
-    if (totals.callCount > 0) countParts.push(`${totals.callCount} calls`);
-    if (totals.bookingCount > 0) countParts.push(`${totals.bookingCount} bookings`);
-    if (countParts.length > 0) {
-      lines.push(`- Interaction history: ${countParts.join(", ")}`);
-    }
-  }
-
-  if (lines.length <= 1) {
-    return null;
-  }
-
-  lines.push(
-    "- RULE: Continue the conversation naturally from this context. Do NOT re-introduce yourself or repeat your greeting if you have already been talking with this lead."
-  );
-
-  return lines.join("\n");
+  return formatLeadMemoryPromptBlock({
+    interactionMemory,
+    leadStatus,
+    leadName,
+    heading: "CONVERSATION CONTINUITY (read this before replying):",
+  });
 }
 
 function buildWhatsAppToolAgentReferenceContext(
