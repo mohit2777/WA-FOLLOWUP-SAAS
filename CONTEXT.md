@@ -1,5 +1,12 @@
 # Current Context
 
+## 2026-05-22 - WhatsApp Immediate Read Receipt and Typing Indicator
+
+- Inbound WhatsApp webhooks now request the Meta read receipt immediately after workspace lookup and signature verification.
+- AI-eligible inbound messages also request WhatsApp's typing indicator while Priya's reply pipeline is processing.
+- The fix is route-local to avoid changing the shared WhatsApp client, which GitNexus marks as CRITICAL impact.
+- The original lead/conversation/message/automation/provider-event processing order is otherwise preserved.
+
 ## 2026-05-22 - WhatsApp Hobby Runtime Queue Safety
 
 - The stuck real WhatsApp conversation for lead `cmpgvig1u00046fijai65nk86` was recovered after deployment.

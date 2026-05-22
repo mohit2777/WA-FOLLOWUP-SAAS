@@ -10,15 +10,9 @@ import {
   upsertQueuedAgentTurnTrace,
 } from "@/lib/ai/turn-trace";
 import { createCorrelationId, createLogger } from "@/lib/logging";
-import {
-  createWhatsAppClient,
-  WhatsAppClient,
-  WhatsAppWebhookPayload,
-} from "@/lib/whatsapp";
+import { WhatsAppClient, WhatsAppWebhookPayload } from "@/lib/whatsapp";
 import { normalizeInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
-import {
-  cancelSequencesOnReply,
-} from "@/lib/services/pipeline";
+import { cancelSequencesOnReply } from "@/lib/services/pipeline";
 import {
   enqueueAutomationJob,
   markProviderEventFailed,
@@ -50,6 +44,8 @@ export const maxDuration = 60;
 
 const WHATSAPP_QUEUE_KICK_SOURCE = "whatsapp_webhook_inbound_immediate";
 const WHATSAPP_QUEUE_KICK_TIMEOUT_MS = 5000;
+const WHATSAPP_READ_RECEIPT_TIMEOUT_MS = 5000;
+const WHATSAPP_GRAPH_API_URL = "https://graph.facebook.com/v21.0";
 
 async function recordQueueKickSkippedDiagnostics(input: {
   logger: ReturnType<typeof createLogger>;
@@ -91,17 +87,49 @@ async function recordQueueKickSkippedDiagnostics(input: {
 }
 
 async function markInboundMessageAsReadSafely(input: {
-  client: Pick<WhatsAppClient, "markAsRead">;
+  accessToken: string;
+  phoneNumberId: string;
   messageId: string;
   logger: ReturnType<typeof createLogger>;
+  typingIndicator?: boolean;
 }) {
   const maxAttempts = 3;
+  const payload: Record<string, unknown> = {
+    messaging_product: "whatsapp",
+    status: "read",
+    message_id: input.messageId,
+  };
+  if (input.typingIndicator) {
+    payload.typing_indicator = { type: "text" };
+  }
+
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      await input.client.markAsRead(input.messageId);
+      const response = await fetch(
+        `${WHATSAPP_GRAPH_API_URL}/${input.phoneNumberId}/messages`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${input.accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(WHATSAPP_READ_RECEIPT_TIMEOUT_MS),
+        }
+      );
+      if (!response.ok) {
+        const body = await response.text().catch(() => "");
+        throw new Error(
+          `WhatsApp read receipt failed with ${response.status}: ${body.slice(
+            0,
+            500
+          )}`
+        );
+      }
       input.logger.info("webhooks.whatsapp.markAsReadSucceeded", {
         messageId: input.messageId,
         attempt,
+        typingIndicatorRequested: Boolean(input.typingIndicator),
       });
       return true;
     } catch (error) {
@@ -109,6 +137,7 @@ async function markInboundMessageAsReadSafely(input: {
         messageId: input.messageId,
         attempt,
         maxAttempts,
+        typingIndicatorRequested: Boolean(input.typingIndicator),
         error,
       });
 
@@ -458,6 +487,18 @@ export async function POST(req: NextRequest) {
       const contactPhone = parsed.contactPhone!;
       const normalizedMessage = normalizeInboundWhatsAppMessage(parsed.message);
       const isTextMessage = normalizedMessage.messageType === "text";
+      const readReceiptMarked = await markInboundMessageAsReadSafely({
+        accessToken: waConfig.accessToken,
+        phoneNumberId: waConfig.phoneNumberId,
+        messageId: parsed.message.id,
+        logger: messageLogger,
+        typingIndicator: normalizedMessage.shouldDispatchToAi,
+      });
+      messageLogger.info("webhooks.whatsapp.inboundReadReceiptRequested", {
+        messageType: normalizedMessage.messageType,
+        readReceiptMarked,
+        typingIndicatorRequested: normalizedMessage.shouldDispatchToAi,
+      });
       const providerEvent = await recordProviderEvent({
         workspaceId,
         provider: "WHATSAPP",
@@ -471,10 +512,6 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const waClient = createWhatsAppClient(
-        waConfig.accessToken,
-        waConfig.phoneNumberId
-      );
       let providerEventProcessDeferred = false;
 
       let lead = await prisma.lead.findUnique({
@@ -586,16 +623,12 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      const readReceiptMarked = await markInboundMessageAsReadSafely({
-        client: waClient,
-        messageId: parsed.message.id,
-        logger: messageLogger,
-      });
       messageLogger.info("webhooks.whatsapp.inboundMarkedRead", {
         leadId: lead.id,
         conversationId: conversation.id,
         messageType: normalizedMessage.messageType,
         readReceiptMarked,
+        typingIndicatorRequested: normalizedMessage.shouldDispatchToAi,
         aiReplyQueued:
           conversation.isAiEnabled && normalizedMessage.shouldDispatchToAi,
       });

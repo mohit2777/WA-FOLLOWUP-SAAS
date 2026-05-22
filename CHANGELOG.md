@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-05-22 - WhatsApp Immediate Read Receipt and Typing Indicator
+
+- Moved inbound WhatsApp read receipt handling to the earliest safe webhook point: after workspace lookup and signature verification, before provider-event recording, lead lookup/create, conversation work, message persistence, sequence cancellation, automation-state updates, and AI queueing.
+- Added a route-local Meta Graph API read receipt payload that includes `typing_indicator: { type: "text" }` when the inbound message is eligible for AI processing.
+- Avoided changing the shared `WhatsAppClient` surface because GitNexus marked it CRITICAL impact across outbound sends, sequences, manual conversations, automation, webhooks, and simulations.
+- Preserved duplicate handling, lead creation, conversation storage, AI queueing, and outbound reply behavior.
+
 ## 2026-05-22 - WhatsApp Hobby Runtime Queue Safety
 
 - Vercel rejected minute-level cron registration because the current account is on Hobby, so the cron file was not kept.
