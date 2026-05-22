@@ -6,7 +6,7 @@ import { checkPlanLimit, getWorkspacePlan } from "@/lib/stripe";
 import { validateSequenceDefinition } from "@/lib/sequences/validation";
 import { validateSequenceActivationForWorkspace } from "@/lib/sequences/server-validation";
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

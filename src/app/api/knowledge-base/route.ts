@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { checkPlanLimit, getWorkspacePlan } from "@/lib/stripe";
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

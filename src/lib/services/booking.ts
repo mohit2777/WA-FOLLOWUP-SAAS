@@ -6,8 +6,6 @@
 import { prisma } from "@/lib/db";
 import { createCalendarClient } from "@/lib/calendar";
 import type { CalendarProvider } from "@/lib/calendar";
-import { createOutboundMessageRecord } from "@/lib/automation/outbound";
-import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import { assignConsultantToLead } from "@/lib/consultants";
 import { createLogger } from "@/lib/logging";
@@ -491,9 +489,5 @@ function matchesTimeWindow(date: Date, preferredTimeWindow?: string) {
     default:
       return true;
   }
-}
-
-function formatBookingConfirmation(startTime: Date, meetingLink?: string | null) {
-  return `Great! I've booked a call for you on ${startTime.toLocaleDateString()} at ${startTime.toLocaleTimeString()}.${meetingLink ? ` Meeting link: ${meetingLink}` : ""}`;
 }
 

@@ -6,7 +6,7 @@ import { createAuditLog } from "@/lib/audit";
 
 // POST /api/admin/customers/[id]/impersonate — switch admin into customer workspace
 export async function POST(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import {
-  DollarSign,
   MessageSquare,
   Phone,
   Cpu,

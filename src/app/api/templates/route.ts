@@ -6,11 +6,9 @@ import {
   seedPrebuiltTemplates,
   submitTemplateToMeta,
   syncTemplateStatus,
-  PREBUILT_TEMPLATES,
 } from "@/lib/whatsapp-templates";
 
-// GET /api/templates — list all templates + seed prebuilt ones
-export async function GET(req: NextRequest) {
+export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -22,7 +20,6 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  // Seed pre-built templates on first access
   await seedPrebuiltTemplates(membership.workspaceId);
 
   const templates = await prisma.whatsAppTemplate.findMany({
@@ -33,7 +30,6 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(templates);
 }
 
-// POST /api/templates — create custom template OR submit/sync existing one
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -48,7 +44,6 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json();
 
-  // Action: submit template to Meta for approval
   if (body.action === "submit") {
     const template = await prisma.whatsAppTemplate.findFirst({
       where: { id: body.templateId, workspaceId: membership.workspaceId },
@@ -60,7 +55,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result);
   }
 
-  // Action: sync template status from Meta
   if (body.action === "sync") {
     const template = await prisma.whatsAppTemplate.findFirst({
       where: { id: body.templateId, workspaceId: membership.workspaceId },
@@ -72,14 +66,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result || { status: "unknown" });
   }
 
-  // Create new custom template
   const { name, displayName, category, bodyText, headerText, footerText, variables } = body;
 
   if (!name || !displayName || !bodyText) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
   }
 
-  // Validate name format (lowercase, underscores only)
   if (!/^[a-z0-9_]+$/.test(name)) {
     return NextResponse.json(
       { error: "Template name must be lowercase letters, numbers, and underscores only" },
@@ -112,7 +104,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(template, { status: 201 });
 }
 
-// PUT /api/templates — update a custom template
 export async function PUT(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -156,7 +147,6 @@ export async function PUT(req: NextRequest) {
   return NextResponse.json(updated);
 }
 
-// DELETE /api/templates — delete a template
 export async function DELETE(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

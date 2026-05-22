@@ -15,7 +15,7 @@ function getWorkspaceDescription(metadata: unknown) {
 
 // GET /api/admin/customers/[id] — full customer workspace details
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
@@ -145,7 +145,7 @@ export async function PATCH(
 
 // DELETE /api/admin/customers/[id] — delete workspace completely
 export async function DELETE(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;

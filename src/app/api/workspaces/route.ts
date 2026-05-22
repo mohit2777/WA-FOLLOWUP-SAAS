@@ -6,7 +6,6 @@ import { createAuditLog } from "@/lib/audit";
 import { setActiveWorkspaceId } from "@/lib/workspace";
 import { deleteWorkspaceCascade } from "@/lib/workspace-admin";
 
-// GET /api/workspaces — list all workspaces the user belongs to
 export async function GET() {
   const bootstrap = await getDashboardBootstrap();
   if (!bootstrap) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

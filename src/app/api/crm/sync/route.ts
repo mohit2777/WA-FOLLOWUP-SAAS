@@ -4,15 +4,6 @@ import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { createCrmClient } from "@/lib/crm";
 import type { CrmLeadData, CrmProvider } from "@/lib/crm";
 
-function safeJsonParse<T>(value: string | null | undefined, fallback: T): T {
-  if (!value) return fallback;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return fallback;
-  }
-}
-
 // POST /api/crm/sync — manually sync a specific lead to CRM
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();

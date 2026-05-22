@@ -440,7 +440,7 @@ export async function PUT(
 
 // GET /api/admin/customers/[id]/config — get config for admin (secrets redacted)
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;

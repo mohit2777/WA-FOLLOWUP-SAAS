@@ -16,17 +16,11 @@ import {
   sendTemplateMessage,
   syncTemplateStatus,
 } from "@/lib/whatsapp-templates";
-import {
-  listWorkspaceAssetCatalog,
-  sendBusinessAssetMessage,
-} from "@/lib/business-assets";
+import { sendBusinessAssetMessage } from "@/lib/business-assets";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
-import {
-  buildChannelSystemPromptLayers,
-  composeChannelSystemPrompt,
-} from "@/lib/ai/prompting";
+import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
 import {
   getWorkspaceAgentArchitecture,
   getWorkspaceBusinessProfile,

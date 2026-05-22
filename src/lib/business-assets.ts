@@ -309,7 +309,7 @@ export async function sendBusinessAssetMessage(input: {
     input.caption || undefined
   );
 
-  const outbound = await createOutboundMessageRecord({
+  await createOutboundMessageRecord({
     workspaceId: input.workspaceId,
     leadId: input.leadId,
     conversationId: input.conversationId || null,

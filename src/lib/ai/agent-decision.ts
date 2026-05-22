@@ -8,8 +8,6 @@
 import type { AgentToolExecutionRecord } from "@/lib/ai/chat-agent-types";
 import type { LeadInteractionMemory } from "@/lib/lead-interaction-memory";
 
-// ─── Types ────────────────────────────────────────────────────
-
 export type IntentCategory =
   | "booking"
   | "inquiry"
@@ -64,8 +62,6 @@ export type AgentDecision = {
   finalScore: number;
 };
 
-// ─── Builder ──────────────────────────────────────────────────
-
 export function buildAgentDecision(input: {
   qualification: {
     status: string;
@@ -85,8 +81,6 @@ export function buildAgentDecision(input: {
   const hasBooking = toolNames.includes("bookCustomerAppointment");
   const hasHandoff = toolNames.includes("requestHumanHandoff");
   const hasSequence = toolNames.includes("enrollDefaultFollowUpSequence");
-  const hasKnowledge = toolNames.includes("lookupKnowledgeBase");
-  const hasMemoryLookup = toolNames.includes("lookupInteractionMemory");
 
   // Detect the selected action from what actually happened
   let selectedAction: SelectedAction = "whatsapp_reply";
@@ -138,8 +132,6 @@ export function buildAgentDecision(input: {
     finalScore: qualification.score,
   };
 }
-
-// ─── Intent Detection ─────────────────────────────────────────
 
 const INTENT_PATTERNS: Array<{
   pattern: RegExp;

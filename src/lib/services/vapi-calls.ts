@@ -9,7 +9,6 @@ import {
   buildAICallingPromptToolContract,
   createBolnaCall,
   getAppBaseUrlFromEnv,
-  getAICallingProviderLabel,
   normalizeAICallingProvider,
   type AICallingProvider,
 } from "@/lib/ai-calling";

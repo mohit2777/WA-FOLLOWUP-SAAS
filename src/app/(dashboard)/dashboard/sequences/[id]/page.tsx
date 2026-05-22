@@ -926,10 +926,8 @@ function SendMessageConfig({
 
       {currentTemplate ? (
         <TemplateDetails
-          selectedNode={selectedNode}
           template={currentTemplate}
           submittingTemplate={submittingTemplate}
-          updateNodeData={updateNodeData}
           syncTemplatesForNode={syncTemplatesForNode}
           setSubmittingTemplate={setSubmittingTemplate}
         />
@@ -962,17 +960,13 @@ function SendMessageConfig({
 }
 
 function TemplateDetails({
-  selectedNode,
   template,
   submittingTemplate,
-  updateNodeData,
   syncTemplatesForNode,
   setSubmittingTemplate,
 }: {
-  selectedNode: Node;
   template: TemplateRecord;
   submittingTemplate: string | null;
-  updateNodeData: (nodeId: string, data: Record<string, any>) => void;
   syncTemplatesForNode: (templateId?: string | null) => Promise<void>;
   setSubmittingTemplate: (value: string | null) => void;
 }) {

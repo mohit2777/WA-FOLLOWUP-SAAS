@@ -23,10 +23,6 @@ import {
   buildChannelSystemPromptLayers,
   type SystemPromptLayer,
 } from "@/lib/ai/prompting";
-import {
-  buildWorkspacePromptTemplateValues,
-  renderPromptTemplate,
-} from "@/lib/prompt-template";
 
 // ─── Types ────────────────────────────────────────────────────
 

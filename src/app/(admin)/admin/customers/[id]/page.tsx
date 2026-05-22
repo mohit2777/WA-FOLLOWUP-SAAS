@@ -4,7 +4,6 @@ import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  Check,
   Cpu,
   ExternalLink,
   Loader2,
@@ -50,28 +49,6 @@ interface CustomerDetail {
   };
   messageCount: number;
   callCount: number;
-}
-
-interface ConfigData {
-  whatsapp: {
-    phoneNumberId: string;
-    businessAccountId: string;
-    accessToken: string;
-    verifyToken: string;
-    webhookSecret: string;
-    displayPhoneNumber: string;
-    isActive: boolean;
-  } | null;
-  vapi: {
-    isActive: boolean;
-  } | null;
-  ai: {
-    provider: string;
-    apiKey: string;
-    model: string;
-    chatSystemPrompt: string | null;
-    followUpPrompt: string | null;
-  } | null;
 }
 
 type Tab = "overview" | "access" | "whatsapp" | "vapi" | "ai";
