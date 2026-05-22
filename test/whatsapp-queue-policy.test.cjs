@@ -35,15 +35,15 @@ function loadPolicyModule() {
 
 const policy = loadPolicyModule();
 
-test("WhatsApp webhook processes inline by default when no worker is active", () => {
-  assert.equal(policy.shouldProcessInlineWhatsAppJobs({}), true);
+test("WhatsApp webhook is queue-first by default", () => {
+  assert.equal(policy.shouldProcessInlineWhatsAppJobs({}), false);
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({ NODE_ENV: "development" }),
-    true
+    false
   );
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({ NODE_ENV: "production" }),
-    true
+    false
   );
 });
 
@@ -79,12 +79,12 @@ test("WhatsApp inline processing honors valid overrides and falls back safely", 
     policy.shouldProcessInlineWhatsAppJobs({
       WHATSAPP_WEBHOOK_INLINE_PROCESSING: "sometimes",
     }),
-    true
+    false
   );
 });
 
-test("queue-kick inline fallback is enabled by default for fresh inbound replies", () => {
-  assert.equal(policy.shouldFallbackInlineWhenQueueKickFails({}), true);
+test("queue-kick inline fallback is opt-in", () => {
+  assert.equal(policy.shouldFallbackInlineWhenQueueKickFails({}), false);
   assert.equal(
     policy.shouldFallbackInlineWhenQueueKickFails({
       WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE: "false",
@@ -106,7 +106,7 @@ test("queue-kick inline fallback is enabled by default for fresh inbound replies
 });
 
 test("inline queue limits stay bounded when explicitly enabled", () => {
-  assert.equal(policy.getInlineWhatsAppJobLimit({}), 3);
+  assert.equal(policy.getInlineWhatsAppJobLimit({}), 1);
   assert.equal(
     policy.getInlineWhatsAppJobLimit({
       WHATSAPP_WEBHOOK_INLINE_JOB_LIMIT: "0",
@@ -123,12 +123,12 @@ test("inline queue limits stay bounded when explicitly enabled", () => {
     policy.getInlineWhatsAppJobLimit({
       WHATSAPP_WEBHOOK_INLINE_JOB_LIMIT: "bad",
     }),
-    3
+    1
   );
 });
 
 test("inline worker concurrency stays bounded when explicitly enabled", () => {
-  assert.equal(policy.getInlineWhatsAppJobConcurrency({}), 2);
+  assert.equal(policy.getInlineWhatsAppJobConcurrency({}), 1);
   assert.equal(
     policy.getInlineWhatsAppJobConcurrency({
       WHATSAPP_WEBHOOK_INLINE_JOB_CONCURRENCY: "0",
@@ -145,6 +145,6 @@ test("inline worker concurrency stays bounded when explicitly enabled", () => {
     policy.getInlineWhatsAppJobConcurrency({
       WHATSAPP_WEBHOOK_INLINE_JOB_CONCURRENCY: "bad",
     }),
-    2
+    1
   );
 });

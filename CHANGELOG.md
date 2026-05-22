@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-05-22 - Queue-First WhatsApp Production Worker
+
+- Added `vercel.json` cron registration so Vercel calls `/api/cron/sequences` every minute in production.
+- Changed WhatsApp webhook queue policy defaults so inline AI processing and inline fallback are opt-in instead of default behavior.
+- Tightened inline fallback defaults to one job and one worker for controlled emergency/local use.
+- Updated queue policy tests and orchestration docs to match the production queue-first contract.
+
 ## 2026-05-22 - WhatsApp Webhook Timeout Guard
 
 - Fixed the production failure where a lead replying "Yes" after the first WhatsApp greeting could leave `PROCESS_INBOUND_MESSAGE` jobs stuck in `LEASED` with no chatbot reply.
