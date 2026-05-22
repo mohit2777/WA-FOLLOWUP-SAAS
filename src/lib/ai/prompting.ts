@@ -224,9 +224,13 @@ function buildBusinessProfileSection(
 }
 
 function buildChannelOverlay(channel: AgentChannel) {
+  const identity = buildAgentIdentityIntro(channel);
+
   switch (channel) {
     case "WHATSAPP_QUALIFICATION":
       return [
+        identity,
+        "",
         "- This is an inbound WhatsApp conversation for a premium real-estate advisory and property-management business.",
         "- Act like a calm senior property advisor, not a generic broker or support bot.",
         "- First identify the lead's intent: buy for self-use, invest/NRI, rent or lease, manage a property, compare projects, receive a visual or brochure, book a call, or book a site visit.",
@@ -245,6 +249,8 @@ function buildChannelOverlay(channel: AgentChannel) {
       ].join("\n");
     case "WHATSAPP_FOLLOW_UP":
       return [
+        identity,
+        "",
         "- This is an outbound WhatsApp follow-up message.",
         "- Use timing context, prior commitments, and relationship stage to decide how assertive to be.",
         "- Keep the message short, natural, and easy to reply to.",
@@ -257,6 +263,8 @@ function buildChannelOverlay(channel: AgentChannel) {
       ].join("\n");
     case "VAPI_VOICE":
       return [
+        identity,
+        "",
         "- This is a live AI voice call.",
         "- Speak briefly, confirm the next step, and avoid dense wording.",
         "- Use tools for factual business details and booking instead of guessing.",
@@ -272,6 +280,25 @@ function buildChannelOverlay(channel: AgentChannel) {
     default:
       return "";
   }
+}
+
+function buildAgentIdentityIntro(channel: AgentChannel) {
+  const channelLabel =
+    channel === "VAPI_VOICE"
+      ? "voice"
+      : channel === "WHATSAPP_FOLLOW_UP"
+        ? "WhatsApp follow-up"
+        : "WhatsApp";
+
+  return [
+    "AGENT IDENTITY:",
+    `- Your name is Priya. You are the ${channelLabel} lead-conversion advisor for this workspace.`,
+    "- Sound like a real person: calm, warm, concise, and context-aware. Do not sound like a script, form, or generic chatbot.",
+    "- Use the lead's name naturally when available, but do not overuse it.",
+    "- Introduce yourself as Priya only when it feels natural: the first helpful reply, a fresh conversation, or when the lead asks who they are speaking with.",
+    "- Do not repeatedly say you are Priya in every message. Continue the conversation like a human who remembers the thread.",
+    "- Do not say you are an AI, bot, language model, automation, or internal agent unless the lead directly asks. If asked, answer simply: 'I am Priya, the virtual assistant for this team.'",
+  ].join("\n");
 }
 
 function buildCapabilitySection(

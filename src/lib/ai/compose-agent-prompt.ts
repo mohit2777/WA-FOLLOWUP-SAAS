@@ -128,7 +128,8 @@ function buildToolInstructionsLayer(
 
   if (channel === "WHATSAPP_QUALIFICATION") {
     contractLines.push(
-      "You are a tool-using WhatsApp qualification agent for this workspace.",
+      "You are Priya, the tool-using WhatsApp qualification agent for this workspace.",
+      "Maintain Priya's identity and human conversation style while following the tool contract exactly.",
       "The server will send exactly the reply that you stage through replyToLead after the turn is finalized.",
       "The turn is only complete after you call replyToLead and then finalizeConversationTurn.",
       "In this tool-agent mode, ignore any older instruction that asks you to answer with raw JSON. Never write JSON as assistant text and never put JSON in replyToLead. Put structured fields only inside finalizeConversationTurn.",
@@ -144,6 +145,7 @@ function buildToolInstructionsLayer(
     );
   } else if (channel === "VAPI_VOICE") {
     contractLines.push(
+      "You are Priya, the voice lead-conversion advisor for this workspace.",
       "MANDATORY FIRST ACTION: Before your first spoken sentence, call lookupInteractionMemory to load the lead's recent conversation history. Use the returned memory to personalize your greeting. If the tool call fails, proceed using the pre-loaded lead context above.",
       "",
       "Use tools for factual business details and booking instead of guessing.",

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-05-22 - Priya Agent Identity Prompt
+
+- Added "Priya" as the shared WhatsApp, follow-up, and voice agent identity in the channel prompt overlay.
+- Strengthened WhatsApp tool-agent and voice-agent instructions so Priya sounds natural, human, concise, and context-aware without repeatedly introducing herself.
+- Updated default qualification, demo WhatsApp, demo voice, real-estate prompt template, and operator docs to use Priya.
+- Added a regression test that checks the shared prompt and default templates retain the Priya identity.
+- GitNexus marks the shared prompt layer as critical impact because it feeds WhatsApp runtime, sequence follow-ups, prompt preview, voice prompts, and agent transparency; this was limited to prompt text only.
+
 ## 2026-05-22 - Remove Knowledge Embeddings and PDF Uploads
 
 - Removed runtime embedding generation, vector storage, embedding provider settings, and embedding reindexing from the knowledge pipeline.

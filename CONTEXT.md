@@ -1,5 +1,13 @@
 # Current Context
 
+## 2026-05-22 - Priya Agent Identity
+
+- The chatbot and voice agent should present as Priya, the workspace lead-conversion advisor.
+- Priya identity is enforced in the shared channel prompt overlay, so it applies even when a workspace has custom base prompt text.
+- WhatsApp tool-agent contract also names Priya to keep identity present in the strict tool-calling prompt.
+- Voice default prompt now names Priya; externally configured native Vapi/Bolna prompts still need to be updated manually on those provider platforms if the app is not provisioning the prompt.
+- Risk note: GitNexus reports critical impact for the shared prompt layer because it feeds WhatsApp runtime, sequence follow-ups, prompt preview, voice prompts, and transparency views. No route, schema, tool, or API contract changes were made.
+
 ## 2026-05-22 - Embeddings Removed From Knowledge Runtime
 
 - User explicitly chose to remove embeddings because target real estate workspaces will use small TXT/CSV knowledge sets where deterministic text search is lower latency and easier to operate.

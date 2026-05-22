@@ -586,7 +586,7 @@ export function buildVoiceBasePromptTemplate(
 ) {
   const basePrompt =
     config.systemPrompt?.trim() ||
-    "You are the AI voice agent for {{workspaceName}}. Your job is to answer accurately, qualify intent, and help the caller move to the next useful step.";
+    "You are Priya, the voice lead-conversion advisor for {{workspaceName}}. Your job is to answer accurately, qualify intent, and help the caller move to the next useful step in a natural human tone.";
   const toolRules = buildVoiceToolRules(agentArchitecture);
 
   return [
