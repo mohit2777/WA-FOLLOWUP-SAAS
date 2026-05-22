@@ -1,12 +1,11 @@
 # Decisions
 
-## 2026-05-22 - WhatsApp Webhook Must Be Queue-First In Production
+## 2026-05-22 - WhatsApp Webhook Worker Strategy On Vercel Hobby
 
 - Production logs showed the manual automation drain sent the lead reply and completed the job, but the cron invocation still reached Vercel's 60 second function timeout.
-- The previous default allowed WhatsApp webhook inline AI processing unless explicitly disabled. That is unsafe for this app because context loading, provider calls, WhatsApp sends, and post-reply routing can take most of the serverless budget.
-- Decision: WhatsApp webhook inline processing is now opt-in through `WHATSAPP_WEBHOOK_INLINE_PROCESSING=true`; failed queue-kick inline fallback is also opt-in.
-- Vercel cron is registered for `/api/cron/sequences` every minute, relying on Vercel's automatic `Authorization: Bearer $CRON_SECRET` header for secured cron invocations.
-- Accepted tradeoff: queued replies may be delayed by the cron interval, but Meta webhooks return quickly and stale leases are recovered deterministically.
+- Attempted to register `/api/cron/sequences` every minute through `vercel.json`, but Vercel rejected it because the account is on Hobby and Hobby cron is limited to daily schedules.
+- Decision: do not deploy queue-first defaults until a Pro cron or external worker is available. Keep inline processing enabled but bounded for this Hobby deployment.
+- Accepted tradeoff: this is not the final scale architecture. It keeps the current production app responsive, while larger concurrency still requires a real worker path.
 
 ## 2026-05-22 - WhatsApp Webhook Reply Path Must Finish Before Post-Reply Maintenance
 

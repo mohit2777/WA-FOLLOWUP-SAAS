@@ -244,9 +244,11 @@ export async function handleIncomingMessage(data: {
     const shouldPrefetchKnowledge = shouldPrefetchKnowledgeForInboundMessage(
       messageContent
     );
+    const shouldUseLightFastPathContext =
+      shouldUseLightContextForFastPath(messageContent);
     const shouldIncludeInteractionMemory =
-      architecture.orchestration.useLeadMemory;
-    const unifiedCtx = await buildUnifiedContext(
+      architecture.orchestration.useLeadMemory && !shouldUseLightFastPathContext;
+    let unifiedCtx = await buildUnifiedContext(
       workspaceId,
       leadId,
       messageContent,
@@ -266,7 +268,60 @@ export async function handleIncomingMessage(data: {
       interactionMemoryIncluded: shouldIncludeInteractionMemory,
       knowledgePrefetchEnabled: shouldPrefetchKnowledge,
       knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+      lightFastPathContext: shouldUseLightFastPathContext,
     });
+
+    let toolAgentConversationHistory = selectToolAgentConversationHistory(
+      unifiedCtx.chatHistory
+    );
+    let deterministicTurn = await selectDeterministicWhatsAppTurn({
+      workspaceId,
+      leadId,
+      conversationId,
+      messageContent,
+      contactName: data.contactName,
+      architecture,
+      conversationHistory: toolAgentConversationHistory,
+    });
+
+    if (
+      shouldUseLightFastPathContext &&
+      architecture.orchestration.useLeadMemory &&
+      !deterministicTurn.deterministicMemoryTurn &&
+      !deterministicTurn.deterministicAssetTurn &&
+      !deterministicTurn.fastPathQualification
+    ) {
+      unifiedCtx = await buildUnifiedContext(
+        workspaceId,
+        leadId,
+        messageContent,
+        {
+          enableKnowledgeSearch: shouldPrefetchKnowledge,
+          includeInteractionMemory: true,
+          includeBusinessAssets: false,
+        }
+      );
+      toolAgentConversationHistory = selectToolAgentConversationHistory(
+        unifiedCtx.chatHistory
+      );
+      deterministicTurn = await selectDeterministicWhatsAppTurn({
+        workspaceId,
+        leadId,
+        conversationId,
+        messageContent,
+        contactName: data.contactName,
+        architecture,
+        conversationHistory: toolAgentConversationHistory,
+      });
+      logger.info("handleIncomingMessage.richContextRebuilt", {
+        workspaceId,
+        leadId,
+        conversationId,
+        chatHistoryCount: unifiedCtx.chatHistory.length,
+        hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
+        knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+      });
+    }
 
     const businessProfile = getWorkspaceBusinessProfile(workspace.metadata);
     const tools = createWhatsAppChatAgentTools({
@@ -285,9 +340,6 @@ export async function handleIncomingMessage(data: {
     });
     traceStage = "resolve_runtime";
     const runtimeAiConfig = await resolveChatConfig(workspaceId, aiConfig);
-    const toolAgentConversationHistory = selectToolAgentConversationHistory(
-      unifiedCtx.chatHistory
-    );
     logger.info("handleIncomingMessage.conversationPrepared", {
       workspaceId,
       leadId,
@@ -375,15 +427,7 @@ export async function handleIncomingMessage(data: {
       deterministicMemoryTurn,
       deterministicAssetTurn,
       fastPathQualification,
-    } = await selectDeterministicWhatsAppTurn({
-      workspaceId,
-      leadId,
-      conversationId,
-      messageContent,
-      contactName: data.contactName,
-      architecture,
-      conversationHistory: toolAgentConversationHistory,
-    });
+    } = deterministicTurn;
     if (deterministicMemoryTurn) {
       usedDeterministicMemoryPath = true;
       qualification = deterministicMemoryTurn.qualification;
@@ -1546,6 +1590,19 @@ async function selectDeterministicWhatsAppTurn(input: {
   deterministicAssetTurn: Awaited<ReturnType<typeof buildDeterministicAssetTurn>>;
   fastPathQualification: QualificationResult | null;
 }> {
+  const fastPathQualification = buildFastPathQualificationResult(
+    input.messageContent,
+    input.contactName,
+    input.conversationHistory
+  );
+  if (fastPathQualification) {
+    return {
+      deterministicMemoryTurn: null,
+      deterministicAssetTurn: null,
+      fastPathQualification,
+    };
+  }
+
   const deterministicMemoryTurn = await buildDeterministicMemoryRecallTurn({
     workspaceId: input.workspaceId,
     leadId: input.leadId,
@@ -1569,19 +1626,10 @@ async function selectDeterministicWhatsAppTurn(input: {
         })
       : null;
 
-  const fastPathQualification =
-    deterministicMemoryTurn || deterministicAssetTurn
-      ? null
-      : buildFastPathQualificationResult(
-          input.messageContent,
-          input.contactName,
-          input.conversationHistory
-        );
-
   return {
     deterministicMemoryTurn,
     deterministicAssetTurn,
-    fastPathQualification,
+    fastPathQualification: null,
   };
 }
 
@@ -2109,6 +2157,20 @@ function buildFastPathQualificationResult(
   }
 
   return null;
+}
+
+function shouldUseLightContextForFastPath(messageContent: string) {
+  const message = normalizeInboundText(messageContent);
+  if (!message || message.length > 80 || hasActionableWhatsAppIntent(message)) {
+    return false;
+  }
+
+  return (
+    isSimpleGreeting(message) ||
+    isSimpleAcknowledgement(message) ||
+    isAffirmativeContinuation(message) ||
+    message.length <= 20
+  );
 }
 
 function isContextualShortReply(

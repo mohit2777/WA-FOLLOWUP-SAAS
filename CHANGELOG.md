@@ -1,11 +1,11 @@
 # Changelog
 
-## 2026-05-22 - Queue-First WhatsApp Production Worker
+## 2026-05-22 - WhatsApp Hobby Runtime Queue Safety
 
-- Added `vercel.json` cron registration so Vercel calls `/api/cron/sequences` every minute in production.
-- Changed WhatsApp webhook queue policy defaults so inline AI processing and inline fallback are opt-in instead of default behavior.
+- Vercel rejected minute-level cron registration because the current account is on Hobby, so the cron file was not kept.
+- Kept WhatsApp webhook inline processing enabled for this Hobby deployment until a Pro cron or external worker exists.
 - Tightened inline fallback defaults to one job and one worker for controlled emergency/local use.
-- Updated queue policy tests and orchestration docs to match the production queue-first contract.
+- Updated queue policy tests and orchestration docs to match the current production constraint.
 
 ## 2026-05-22 - WhatsApp Webhook Timeout Guard
 

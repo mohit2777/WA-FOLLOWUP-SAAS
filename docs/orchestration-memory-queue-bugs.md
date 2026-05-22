@@ -35,8 +35,9 @@ Long model/tool work inside the webhook can exceed serverless request budgets an
 - Inline webhook processing is opt-in through `WHATSAPP_WEBHOOK_INLINE_PROCESSING=true`.
 - Inline limits default to one job with one worker and stay bounded even when inline mode is enabled.
 - The queue-first worker kick uses a short bounded wait so the webhook does not spend most of its 60-second budget waiting for cron.
-- Queue-kick failure inline fallback is opt-in. Production uses the scheduled Vercel cron worker rather than re-entering long AI work inside the webhook.
-- Set `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE=true` only for a controlled local/emergency environment where no worker or Vercel cron is available.
+- Queue-kick failure inline fallback is enabled by default for the fresh inbound job only, so a missing or unreachable worker trigger does not make WhatsApp go silent.
+- Set `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE=false` only when an external worker is guaranteed to pick up jobs immediately.
+- On Vercel Hobby, minute-level cron is not available. Until the deployment is on Pro or an external worker is running, inline processing stays enabled but bounded.
 - The worker now drains a small number of follow-up jobs for the same lead after each completed job, keeping fast back-to-back WhatsApp replies in order.
 - `test/whatsapp-queue-policy.test.cjs` covers queue-first defaults and inline override limits.
 
@@ -57,8 +58,8 @@ Disabling normal inline processing should mean the webhook stays queue-first. Bu
 
 ### Fix Applied
 
-- Queue-kick inline fallback has its own explicit boolean gate and is off by default.
-- A failed queue kick leaves the job queued for the scheduled worker unless `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE=true`.
+- Queue-kick inline fallback has its own explicit boolean gate and is on by default for the newly queued inbound job.
+- A failed queue kick now uses a bounded inline rescue unless `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE=false`.
 - If the rescue is disabled, the related `AgentTurnTrace` diagnostics record that the job remains queued and the worker is expected to pick it up.
 - The normal path remains queue-first; `WHATSAPP_WEBHOOK_INLINE_PROCESSING=true` is still required to intentionally run webhook inline processing before trying the queue.
 

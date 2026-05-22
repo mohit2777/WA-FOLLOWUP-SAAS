@@ -1,11 +1,12 @@
 # Current Context
 
-## 2026-05-22 - Queue-First WhatsApp Production Worker
+## 2026-05-22 - WhatsApp Hobby Runtime Queue Safety
 
 - The stuck real WhatsApp conversation for lead `cmpgvig1u00046fijai65nk86` was recovered after deployment.
 - The older `Hello` inbound job was superseded, the newer `Yes` inbound job succeeded, and the app sent/read the reply: "Got it. Which one should I help with first: buying, rent/lease, or property-management?"
 - The manual cron invocation still hit Vercel's 60 second timeout after completing the useful work, proving webhook inline AI work is still too risky for production.
-- Local fix in progress: webhook inline AI processing and fallback are opt-in, and `vercel.json` registers `/api/cron/sequences` every minute so queued jobs are processed by the scheduled worker path.
+- Attempted minute-level Vercel cron, but deployment failed because the account is on Hobby and Hobby cron supports daily schedules only.
+- Current local fix direction: keep inline processing enabled for this Hobby deployment, keep inline job/concurrency defaults at one, and reduce expensive context work for short deterministic WhatsApp replies.
 
 ## 2026-05-22 - WhatsApp Production Timeout Investigation
 

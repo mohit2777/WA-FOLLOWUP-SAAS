@@ -35,15 +35,15 @@ function loadPolicyModule() {
 
 const policy = loadPolicyModule();
 
-test("WhatsApp webhook is queue-first by default", () => {
-  assert.equal(policy.shouldProcessInlineWhatsAppJobs({}), false);
+test("WhatsApp webhook processes inline by default when no worker is active", () => {
+  assert.equal(policy.shouldProcessInlineWhatsAppJobs({}), true);
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({ NODE_ENV: "development" }),
-    false
+    true
   );
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({ NODE_ENV: "production" }),
-    false
+    true
   );
 });
 
@@ -79,12 +79,12 @@ test("WhatsApp inline processing honors valid overrides and falls back safely", 
     policy.shouldProcessInlineWhatsAppJobs({
       WHATSAPP_WEBHOOK_INLINE_PROCESSING: "sometimes",
     }),
-    false
+    true
   );
 });
 
-test("queue-kick inline fallback is opt-in", () => {
-  assert.equal(policy.shouldFallbackInlineWhenQueueKickFails({}), false);
+test("queue-kick inline fallback is enabled by default for fresh inbound replies", () => {
+  assert.equal(policy.shouldFallbackInlineWhenQueueKickFails({}), true);
   assert.equal(
     policy.shouldFallbackInlineWhenQueueKickFails({
       WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE: "false",

@@ -51,8 +51,9 @@ export function shouldProcessInlineWhatsAppJobs(
     return false;
   }
 
-  // Production webhook intake must stay queue-first. Inline processing is opt-in.
-  return false;
+  // On Vercel Hobby there is no minute-level cron. Keep inline enabled unless
+  // a real worker/cron path has explicitly been configured.
+  return true;
 }
 
 export function shouldFallbackInlineWhenQueueKickFails(
@@ -62,7 +63,7 @@ export function shouldFallbackInlineWhenQueueKickFails(
     "WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE",
     env
   );
-  return configured ?? false;
+  return configured ?? true;
 }
 
 export function getInlineWhatsAppJobLimit(
