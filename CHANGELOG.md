@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-05-22 - Real-Estate Sequence Starter Templates
+
+- Added source-controlled real-estate sequence templates for new-lead no-reply, qualified-not-booked, booked reminder, hot-lead callback, long-term nurture, and blank custom flows.
+- Updated `/dashboard/sequences` creation so operators can start from a safe template instead of a trigger-only draft.
+- Added sequence builder notes documenting the current runtime limits and the exact backend work required before a real drag-and-drop if/else builder can be safely exposed.
+- Did not add decorative if/else nodes yet because current validation/runtime cannot execute branching graphs.
+
+## 2026-05-22 - Local End-to-End Pipeline Test Harness
+
+- Added `npm run test:pipelines:local` to run a disposable local database-backed simulation suite through `/api/test/simulate`.
+- Added Docker Compose config for a local `pgvector/pgvector:pg16` Postgres test database on port `55432`.
+- Added a local-only simulator auth bypass guarded by `NODE_ENV !== "production"` and `ENABLE_LOCAL_PIPELINE_TEST_AUTH_BYPASS=true`, so automated local pipeline tests can hit protected simulator routes without weakening production.
+- Seeded mock WhatsApp, AI, and Vapi config before local pipeline checks so the WhatsApp pipeline runs without real provider credentials.
+- Made the full customer journey simulator explicitly start the simulation AI-call sequence if chat routing has not already created a call log.
+- Replaced the stale `scripts/run-tests.js` Retell-era simulator script with a wrapper around the new pipeline runner.
+- Documented the workflow in `docs/local-pipeline-test-guide.md`.
+
 ## 2026-05-22 - WhatsApp Immediate Read Receipt and Typing Indicator
 
 - Moved inbound WhatsApp read receipt handling to the earliest safe webhook point: after workspace lookup and signature verification, before provider-event recording, lead lookup/create, conversation work, message persistence, sequence cancellation, automation-state updates, and AI queueing.

@@ -6,6 +6,7 @@ import { POST as vapiMemoryToolPost } from "@/app/api/vapi/tools/interaction-mem
 import { POST as vapiRagToolPost } from "@/app/api/vapi/tools/rag/route";
 import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
 import { prisma } from "@/lib/db";
+import { startSequence } from "@/lib/services/pipeline";
 import {
   callVapiToolRoute,
   ensureSimulationFixture,
@@ -65,26 +66,50 @@ export async function handleFullCustomerJourney(body: { workspaceId?: string }) 
   });
   const stepTwoData = await stepTwo.json();
 
-  const enrollment = await prisma.sequenceEnrollment.findFirst({
+  let enrollment = await prisma.sequenceEnrollment.findFirst({
     where: { leadId },
     include: { sequence: true },
     orderBy: { startedAt: "desc" },
   });
 
-  const callLog = await prisma.callLog.findFirst({
+  let callLog = await prisma.callLog.findFirst({
     where: { leadId },
     orderBy: { createdAt: "desc" },
   });
 
   if (!callLog) {
-    return NextResponse.json(
-      {
-        error: "Simulation failed before the voice step. No Vapi call log was created.",
-        fixture,
+    enrollment = await prisma.sequenceEnrollment.create({
+      data: {
+        sequenceId: fixture.sequenceIds.aiCall,
         leadId,
+        status: "ACTIVE",
+        startedAt: new Date(),
       },
-      { status: 500 }
-    );
+      include: { sequence: true },
+    });
+
+    await startSequence({
+      workspaceId: workspace.id,
+      sequenceId: fixture.sequenceIds.aiCall,
+      enrollmentId: enrollment.id,
+    });
+
+    callLog = await prisma.callLog.findFirst({
+      where: { leadId },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!callLog) {
+      return NextResponse.json(
+        {
+          error:
+            "Simulation failed before the voice step. No Vapi call log was created.",
+          fixture,
+          leadId,
+        },
+        { status: 500 }
+      );
+    }
   }
 
   const memoryResponse = await callVapiToolRoute(

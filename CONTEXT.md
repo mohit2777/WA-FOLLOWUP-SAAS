@@ -1,5 +1,21 @@
 # Current Context
 
+## 2026-05-22 - Real-Estate Sequence Templates Added
+
+- `/dashboard/sequences` now creates flows from safe starter templates instead of only a trigger-only blank draft.
+- Templates are defined in `src/lib/real-estate/sequence-templates.ts`.
+- Available starters: blank, new lead no reply, qualified not booked, booked reminder, hot lead callback, and long-term nurture.
+- The full if/else builder is intentionally not implemented yet because current backend validation blocks branching and current `AI_CALL` nodes are terminal.
+- Product notes for the future branchable builder are in `docs/real-estate-lead-system/06-sequence-builder-and-templates.md`.
+
+## 2026-05-22 - Local End-to-End Pipeline Test Harness
+
+- `npm run test:pipelines:local` is the new local credibility check for end-to-end runtime paths.
+- It starts a disposable local Postgres database, force-pushes the current Prisma schema, seeds a fake workspace, starts a local Next.js server, then exercises WhatsApp, sequence, voice/tool, webhook, inspection, and error paths through `/api/test/simulate`.
+- The fake workspace includes mock WhatsApp, AI, and Vapi config, so no real WhatsApp, LLM, Vapi, or Bolna credentials are needed.
+- The simulator auth bypass is local-only and requires `ENABLE_LOCAL_PIPELINE_TEST_AUTH_BYPASS=true`; production is not affected.
+- The runner refuses known remote production database hosts and expects a localhost DB name containing `test` or `pipeline`.
+
 ## 2026-05-22 - WhatsApp Immediate Read Receipt and Typing Indicator
 
 - Inbound WhatsApp webhooks now request the Meta read receipt immediately after workspace lookup and signature verification.

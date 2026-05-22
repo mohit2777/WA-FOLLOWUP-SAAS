@@ -1,5 +1,13 @@
 # Decisions
 
+## 2026-05-22 - Sequence Builder Branching Must Be Backend-Real
+
+- The user wants a simple drag-and-drop if/else sequence builder for real-estate follow-up.
+- Decision: do not add decorative branch UI until the backend can execute the branches deterministically.
+- Reason: current sequence validation rejects multiple outgoing edges, and `AI_CALL` nodes are terminal. A UI-only branch builder would let operators create flows that look valid but cannot run.
+- Accepted near-term move: add production-safe starter templates using the existing linear runtime and document the required backend work for real branching.
+- Future work requires Prisma enum migration, branch-keyed edges, runtime branch selection, job locking/idempotency, and full pipeline tests.
+
 ## 2026-05-22 - WhatsApp Webhook Worker Strategy On Vercel Hobby
 
 - Production logs showed the manual automation drain sent the lead reply and completed the job, but the cron invocation still reached Vercel's 60 second function timeout.

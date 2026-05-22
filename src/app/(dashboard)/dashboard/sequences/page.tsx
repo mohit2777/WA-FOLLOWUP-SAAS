@@ -15,6 +15,16 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import {
+  buildSequenceNodesFromFlowNodes,
+  type SequenceFlowNode,
+} from "@/lib/sequences/validation";
+import {
+  getSequenceCreateTemplate,
+  SEQUENCE_CREATE_TEMPLATES,
+  type RealEstateSequenceTemplateKey,
+} from "@/lib/real-estate/sequence-templates";
+
 interface Sequence {
   id: string;
   name: string;
@@ -47,6 +57,8 @@ export default function SequencesPage() {
   const [creatingPending, setCreatingPending] = useState(false);
   const [togglePendingId, setTogglePendingId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const [selectedTemplateKey, setSelectedTemplateKey] =
+    useState<RealEstateSequenceTemplateKey>("new_lead_no_reply");
 
   useEffect(() => {
     void loadSequences();
@@ -100,35 +112,26 @@ export default function SequencesPage() {
   }
 
   async function createSequence() {
-    if (!newName.trim() || creatingPending) return;
+    if (creatingPending) return;
+
+    const selectedTemplate = getSequenceCreateTemplate(selectedTemplateKey);
+    const sequenceName = newName.trim() || selectedTemplate.name;
+    if (!sequenceName) return;
 
     setCreatingPending(true);
     try {
+      const flowData = selectedTemplate.flowData;
+      const sequenceNodes = buildSequenceNodesFromFlowNodes(
+        flowData.nodes as SequenceFlowNode[]
+      );
       const res = await fetch("/api/sequences", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: newName.trim(),
-          flowData: {
-            nodes: [
-              {
-                id: "trigger-1",
-                type: "trigger",
-                position: { x: 250, y: 50 },
-                data: { label: "Lead enters sequence" },
-              },
-            ],
-            edges: [],
-          },
-          nodes: [
-            {
-              id: "trigger-1",
-              type: "TRIGGER",
-              data: { label: "Lead enters sequence" },
-              position: { x: 250, y: 50 },
-              order: 0,
-            },
-          ],
+          name: sequenceName,
+          description: selectedTemplate.description,
+          flowData,
+          nodes: sequenceNodes,
         }),
       });
 
@@ -139,6 +142,7 @@ export default function SequencesPage() {
 
       toast.success("Sequence created.");
       setNewName("");
+      setSelectedTemplateKey("new_lead_no_reply");
       setCreating(false);
       await loadSequences(true);
     } catch (error) {
@@ -219,16 +223,16 @@ export default function SequencesPage() {
 
       {creating && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border bg-card p-6 shadow-xl">
             <h2 className="text-lg font-semibold">Create Sequence</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Start with a trigger-only draft, then wire the rest of the flow in the builder.
+              Start from a safe real-estate template, then adjust the nodes in the builder.
             </p>
             <input
               type="text"
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
-              placeholder="Sequence name"
+              placeholder={getSequenceCreateTemplate(selectedTemplateKey).name}
               className="mt-4 w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none ring-0 transition focus:border-primary"
               autoFocus
               onKeyDown={(event) => {
@@ -237,12 +241,53 @@ export default function SequencesPage() {
                 }
               }}
             />
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              {SEQUENCE_CREATE_TEMPLATES.map((template) => {
+                const selected = selectedTemplateKey === template.key;
+                return (
+                  <button
+                    key={template.key}
+                    type="button"
+                    onClick={() => setSelectedTemplateKey(template.key)}
+                    className={`rounded-xl border p-4 text-left transition hover:border-primary/60 hover:bg-accent ${
+                      selected ? "border-primary bg-primary/5" : "bg-background"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold">{template.name}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                          {template.description}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          selected
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-accent text-muted-foreground"
+                        }`}
+                      >
+                        {template.badge}
+                      </span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-1.5 text-[10px] text-muted-foreground">
+                      <span>{template.flowData.nodes.length} nodes</span>
+                      <span>{template.flowData.edges.length} links</span>
+                      {template.recommendedDefault ? (
+                        <span>recommended default</span>
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={() => {
                   if (creatingPending) return;
                   setCreating(false);
                   setNewName("");
+                  setSelectedTemplateKey("new_lead_no_reply");
                 }}
                 className="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-accent"
               >
@@ -250,7 +295,7 @@ export default function SequencesPage() {
               </button>
               <button
                 onClick={() => void createSequence()}
-                disabled={!newName.trim() || creatingPending}
+                disabled={creatingPending}
                 className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {creatingPending ? (

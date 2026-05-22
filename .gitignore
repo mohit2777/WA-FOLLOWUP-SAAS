@@ -10,6 +10,7 @@ dist/
 .env.production.local
 
 coverage/
+tmp/pipeline-results-*.json
 *.log
 .next-dev.err
 npm-debug.log*

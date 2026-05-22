@@ -35,6 +35,16 @@ function isAdvancedProductionSimulationEnabled() {
 }
 
 export async function requireSimulatorActor() {
+  if (
+    !isProduction() &&
+    process.env.ENABLE_LOCAL_PIPELINE_TEST_AUTH_BYPASS === "true"
+  ) {
+    return {
+      userId: "local-pipeline-test",
+      isSuperAdmin: true,
+    } satisfies SimulatorActor;
+  }
+
   const user = await getCurrentUser();
   if (!user?.id) {
     return null;

@@ -17,6 +17,7 @@
 - WhatsApp reply delivery is the critical serverless path. After the reply and automation-state update, deterministic routing gets only a bounded budget; memory refresh and trace success are best-effort so webhook-triggered jobs do not stay leased after Vercel timeouts.
 - On Vercel Hobby, minute-level cron is unavailable. Inline WhatsApp AI processing remains available but bounded until a Pro cron or external worker is configured.
 - Sequence enrollment/start/cron/job -> `executeSequenceNode` -> node-specific action -> next-edge recursion or completion/failure.
+- Real-estate starter sequence templates live in `src/lib/real-estate/sequence-templates.ts` and are used by `/dashboard/sequences` when creating a new flow. They intentionally use only currently executable linear node types.
 - Voice calling route -> provider adapter -> AI-calling tool endpoints -> workspace/lead state updates.
 
 ## Current Refactor Area

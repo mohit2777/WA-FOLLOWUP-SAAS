@@ -46,6 +46,8 @@ Do **not** rewrite the product. Improve it in-place around a real-estate vertica
    - Lead metadata schema, dashboard UI requirements, API/data contract guidance.
 5. [`05-demo-and-sales-flow.md`](./05-demo-and-sales-flow.md)
    - Demo flow and positioning for selling to agencies.
+6. [`06-sequence-builder-and-templates.md`](./06-sequence-builder-and-templates.md)
+   - Starter sequence templates and the backend requirements for a real if/else builder.
 
 ## Rules for coding agents
 
