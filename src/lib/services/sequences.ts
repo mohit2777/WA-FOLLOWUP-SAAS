@@ -158,6 +158,38 @@ export async function startSequence(data: {
   return result;
 }
 
+type SequenceNodeFailureHandler = (
+  reason: string,
+  handoffReason?: "LOW_CONFIDENCE" | "TEMPLATE_NOT_APPROVED" | null
+) => Promise<void>;
+
+type SequenceNodeHandlerContext = {
+  workspaceId: string;
+  enrollmentId: string;
+  nodeId: string;
+  enrollment: any;
+  lead: any;
+  node: any;
+  config: Record<string, any>;
+  flowData: any;
+  timer: ReturnType<typeof logger.startTimer>;
+  markSequenceFailure: SequenceNodeFailureHandler;
+};
+
+type SequenceNodeHandlerOutcome =
+  | { shouldReturn: true; result?: SequenceNodeExecutionResult }
+  | { shouldReturn: false; shouldAdvance: boolean };
+
+function sequenceNodeReturn(
+  result?: SequenceNodeExecutionResult
+): SequenceNodeHandlerOutcome {
+  return { shouldReturn: true, result };
+}
+
+function sequenceNodeContinue(shouldAdvance: boolean): SequenceNodeHandlerOutcome {
+  return { shouldReturn: false, shouldAdvance };
+}
+
 // â”€â”€â”€ SEQUENCE NODE EXECUTOR â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 export async function executeSequenceNode(data: {
   workspaceId: string;
@@ -286,13 +318,120 @@ export async function executeSequenceNode(data: {
     });
   };
 
-  switch (node.type) {
-    case "WAIT": {
+  const handlerContext: SequenceNodeHandlerContext = {
+    workspaceId,
+    enrollmentId,
+    nodeId,
+    enrollment,
+    lead,
+    node,
+    config,
+    flowData,
+    timer,
+    markSequenceFailure,
+  };
+  const handlerResult = await executeSequenceNodeType(handlerContext);
+  if (handlerResult?.shouldReturn) {
+    return handlerResult.result;
+  }
+  shouldAdvance = Boolean(handlerResult?.shouldAdvance);
+
+  // Find next node (END, WAIT, and SCHEDULED_MESSAGE are terminal â€” other nodes follow the first edge)
+  if (!shouldAdvance) {
+    timer.success({
+      nodeType: node.type,
+      shouldAdvance: false,
+    });
+    return;
+  }
+
+  const terminalTypes = ["END", "WAIT", "SCHEDULED_MESSAGE"];
+  if (!terminalTypes.includes(node.type)) {
+    const edges = flowData.edges || [];
+    const nextEdge = edges.find((e: any) => e.source === nodeId);
+
+    if (nextEdge) {
+      logger.info("executeSequenceNode.advancingToNextNode", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+        nextNodeId: nextEdge.target,
+      });
+      const nextResult = await executeSequenceNode({
+        workspaceId,
+        enrollmentId,
+        nodeId: nextEdge.target,
+      });
+      timer.success({
+        nodeType: node.type,
+        nextNodeId: nextEdge.target,
+      });
+      return nextResult;
+    } else {
+      logger.warn("executeSequenceNode.noNextNodeFound", {
+        workspaceId,
+        enrollmentId,
+        leadId: lead.id,
+        nodeId,
+      });
+      await prisma.sequenceEnrollment.update({
+        where: { id: enrollmentId },
+        data: { status: "COMPLETED", completedAt: new Date() },
+      });
+      timer.success({
+        nodeType: node.type,
+        action: "sequence_completed_no_next_edge",
+      });
+      return {
+        nodeType: node.type,
+        action: "sequence_completed_no_next_edge",
+        enrollmentId,
+        leadId: lead.id,
+      };
+    }
+  }
+}
+
+async function executeSequenceNodeType(
+  context: SequenceNodeHandlerContext
+): Promise<SequenceNodeHandlerOutcome | null> {
+  switch (context.node.type) {
+    case "WAIT":
+      return handleWaitSequenceNode(context);
+    case "SEND_MESSAGE":
+      return handleSendMessageSequenceNode(context);
+    case "AI_CALL":
+      return handleAiCallSequenceNode(context);
+    case "SCHEDULED_MESSAGE":
+      return handleScheduledMessageSequenceNode(context);
+    case "END":
+      return handleEndSequenceNode(context);
+    default:
+      return null;
+  }
+}
+
+async function handleWaitSequenceNode(
+  context: SequenceNodeHandlerContext
+): Promise<SequenceNodeHandlerOutcome> {
+  const {
+    workspaceId,
+    enrollmentId,
+    nodeId,
+    lead,
+    node,
+    config,
+    flowData,
+    timer,
+    markSequenceFailure,
+  } = context;
       // Schedule the next node execution after the wait period
       const waitDays = config.days || 0;
       const waitHours = config.hours || 0;
       const waitMinutes = config.minutes || 0;
-      const totalMs = (waitDays * 86400000) + (waitHours * 3600000) + (waitMinutes * 60000);
+      const totalMs =
+        waitDays * 86400000 + waitHours * 3600000 + waitMinutes * 60000;
       const executeAt = new Date(Date.now() + (totalMs || 3600000)); // default 1h if all zero
       logger.info("executeSequenceNode.waitScheduling", {
         workspaceId,
@@ -326,7 +465,7 @@ export async function executeSequenceNode(data: {
           "This wait step is missing its next connected node.",
           "LOW_CONFIDENCE"
         );
-        return;
+        return sequenceNodeReturn();
       }
 
       await prisma.sequenceEnrollment.update({
@@ -345,10 +484,24 @@ export async function executeSequenceNode(data: {
         scheduledFor: executeAt,
         nextNodeId: nextEdge.target,
       });
-      return;
-    }
+      return sequenceNodeReturn();
+}
 
-    case "SEND_MESSAGE": {
+async function handleSendMessageSequenceNode(
+  context: SequenceNodeHandlerContext
+): Promise<SequenceNodeHandlerOutcome> {
+  const {
+    workspaceId,
+    enrollmentId,
+    nodeId,
+    enrollment,
+    lead,
+    node,
+    config,
+    timer,
+    markSequenceFailure,
+  } = context;
+  let shouldAdvance = false;
       const waConfig = await prisma.whatsAppConfig.findUnique({
         where: { workspaceId },
       });
@@ -357,7 +510,7 @@ export async function executeSequenceNode(data: {
           "WhatsApp is not configured for this workspace, so this sequence cannot send messages.",
           "LOW_CONFIDENCE"
         );
-        return;
+        return sequenceNodeReturn();
       }
 
       const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
@@ -390,7 +543,7 @@ export async function executeSequenceNode(data: {
             ? "LOW_CONFIDENCE"
             : null
         );
-        return;
+        return sequenceNodeReturn();
       }
 
       // Check 24-hour window
@@ -414,7 +567,7 @@ export async function executeSequenceNode(data: {
             ? "TEMPLATE_NOT_APPROVED"
             : null
         );
-        return;
+        return sequenceNodeReturn();
       }
 
       let effectiveTemplateId =
@@ -470,7 +623,7 @@ export async function executeSequenceNode(data: {
             syncStatus: syncResult?.status || pendingTemplate.status,
             retryAt: executeAt,
           });
-          return;
+          return sequenceNodeReturn();
         } else if (
           pendingTemplate?.status === "REJECTED" &&
           Number(enrollmentMeta.pendingFollowUpTemplateAttemptCount || 0) >= 2
@@ -482,7 +635,7 @@ export async function executeSequenceNode(data: {
               ? "TEMPLATE_NOT_APPROVED"
               : null
           );
-          return;
+          return sequenceNodeReturn();
         }
       }
 
@@ -597,7 +750,7 @@ export async function executeSequenceNode(data: {
             templateId: plan.templateId,
             retryAt: executeAt,
           });
-          return;
+          return sequenceNodeReturn();
         } else {
           await markSequenceFailure(
             plan.humanHandoffReason ||
@@ -607,7 +760,7 @@ export async function executeSequenceNode(data: {
               ? "TEMPLATE_NOT_APPROVED"
               : null
           );
-          return;
+          return sequenceNodeReturn();
         }
       }
 
@@ -622,7 +775,7 @@ export async function executeSequenceNode(data: {
             "The selected WhatsApp template no longer exists.",
             "TEMPLATE_NOT_APPROVED"
           );
-          return;
+          return sequenceNodeReturn();
         }
 
         // Generate AI-powered variable values
@@ -785,7 +938,7 @@ export async function executeSequenceNode(data: {
             "TEMPLATE_NOT_APPROVED"
           );
         }
-        break;
+        return sequenceNodeContinue(shouldAdvance);
       }
 
       // Fallback: No template configured â€” use AI-generated free text or static message
@@ -804,7 +957,7 @@ export async function executeSequenceNode(data: {
           "Cannot send a free-text follow-up outside the 24-hour WhatsApp window without an approved template.",
           "TEMPLATE_NOT_APPROVED"
         );
-        return;
+        return sequenceNodeReturn();
       }
 
       let message: string;
@@ -909,7 +1062,7 @@ export async function executeSequenceNode(data: {
             ? "LOW_CONFIDENCE"
             : null
         );
-        return;
+        return sequenceNodeReturn();
       }
 
       const conversation = await prisma.conversation.findFirst({
@@ -983,10 +1136,22 @@ export async function executeSequenceNode(data: {
         usedAsset:
           Boolean(assetId) && architecture.whatsappFollowUp.allowAssetSelection,
       });
-      break;
-    }
+      return sequenceNodeContinue(shouldAdvance);
+}
 
-    case "AI_CALL": {
+async function handleAiCallSequenceNode(
+  context: SequenceNodeHandlerContext
+): Promise<SequenceNodeHandlerOutcome> {
+  const {
+    workspaceId,
+    enrollmentId,
+    nodeId,
+    enrollment,
+    lead,
+    node,
+    timer,
+    markSequenceFailure,
+  } = context;
       let call: TriggerAICallResult;
       try {
         call = await triggerAICall({
@@ -1039,7 +1204,7 @@ export async function executeSequenceNode(data: {
         callLogId: callInfo.callLogId,
         assistantId: callInfo.assistantId,
       });
-      return {
+      return sequenceNodeReturn({
         nodeType: node.type,
         action: "ai_call_triggered",
         provider: callInfo.provider,
@@ -1049,10 +1214,24 @@ export async function executeSequenceNode(data: {
         phoneNumberId: callInfo.phoneNumberId,
         enrollmentId,
         leadId: lead.id,
-      };
-    }
+      });
+}
 
-    case "SCHEDULED_MESSAGE": {
+async function handleScheduledMessageSequenceNode(
+  context: SequenceNodeHandlerContext
+): Promise<SequenceNodeHandlerOutcome> {
+  const {
+    workspaceId,
+    enrollmentId,
+    nodeId,
+    enrollment,
+    lead,
+    node,
+    config,
+    flowData,
+    timer,
+    markSequenceFailure,
+  } = context;
       // Calculate exact target time: enrollment start + days offset, at specific time
       const delayDays = config.days || 0;
       const targetTime = config.time || "11:00";
@@ -1087,7 +1266,7 @@ export async function executeSequenceNode(data: {
           "This scheduled message step is missing its next connected node.",
           "LOW_CONFIDENCE"
         );
-        return;
+        return sequenceNodeReturn();
       }
 
       await prisma.sequenceEnrollment.update({
@@ -1112,10 +1291,13 @@ export async function executeSequenceNode(data: {
         nextNodeId: schedNextEdge.target,
         hasTemplate: Boolean(config.templateId),
       });
-      return;
-    }
+      return sequenceNodeReturn();
+}
 
-    case "END": {
+async function handleEndSequenceNode(
+  context: SequenceNodeHandlerContext
+): Promise<SequenceNodeHandlerOutcome> {
+  const { enrollmentId, node, timer } = context;
       await prisma.sequenceEnrollment.update({
         where: { id: enrollmentId },
         data: { status: "COMPLETED", completedAt: new Date() },
@@ -1124,65 +1306,7 @@ export async function executeSequenceNode(data: {
         nodeType: node.type,
         action: "sequence_completed",
       });
-      return;
-    }
-  }
-
-  // Find next node (END, WAIT, and SCHEDULED_MESSAGE are terminal â€” other nodes follow the first edge)
-  if (!shouldAdvance) {
-    timer.success({
-      nodeType: node.type,
-      shouldAdvance: false,
-    });
-    return;
-  }
-
-  const terminalTypes = ["END", "WAIT", "SCHEDULED_MESSAGE"];
-  if (!terminalTypes.includes(node.type)) {
-    const edges = flowData.edges || [];
-    const nextEdge = edges.find((e: any) => e.source === nodeId);
-
-    if (nextEdge) {
-      logger.info("executeSequenceNode.advancingToNextNode", {
-        workspaceId,
-        enrollmentId,
-        leadId: lead.id,
-        nodeId,
-        nextNodeId: nextEdge.target,
-      });
-      const nextResult = await executeSequenceNode({
-        workspaceId,
-        enrollmentId,
-        nodeId: nextEdge.target,
-      });
-      timer.success({
-        nodeType: node.type,
-        nextNodeId: nextEdge.target,
-      });
-      return nextResult;
-    } else {
-      logger.warn("executeSequenceNode.noNextNodeFound", {
-        workspaceId,
-        enrollmentId,
-        leadId: lead.id,
-        nodeId,
-      });
-      await prisma.sequenceEnrollment.update({
-        where: { id: enrollmentId },
-        data: { status: "COMPLETED", completedAt: new Date() },
-      });
-      timer.success({
-        nodeType: node.type,
-        action: "sequence_completed_no_next_edge",
-      });
-      return {
-        nodeType: node.type,
-        action: "sequence_completed_no_next_edge",
-        enrollmentId,
-        leadId: lead.id,
-      };
-    }
-  }
+      return sequenceNodeReturn();
 }
 
 export async function cancelSequencesOnReply(workspaceId: string, leadId: string) {

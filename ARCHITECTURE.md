@@ -1,0 +1,26 @@
+# Architecture
+
+## System Shape
+
+- Next.js app with App Router routes under `src/app`.
+- Prisma-backed persistence via `src/lib/prisma`.
+- Workspace-scoped runtime configuration controls WhatsApp, AI chat, AI calling, assets, sequences, bookings, and consultant assignment.
+- WhatsApp inbound handling is orchestrated in `src/lib/services/whatsapp-agent.ts`.
+- Sequence automation is orchestrated in `src/lib/services/sequences.ts` and invoked by cron, automation jobs, and enrollment/start flows.
+- AI calling is provider-neutral at the app boundary, with Vapi and Bolna adapters sharing common tool and call concepts.
+- GitNexus is the code graph reference for impact analysis before structural changes.
+
+## Key Runtime Flows
+
+- WhatsApp webhook or simulation -> `handleIncomingMessage` -> context/memory/assets -> AI or deterministic reply -> persist outbound message -> automation state update.
+- Sequence enrollment/start/cron/job -> `executeSequenceNode` -> node-specific action -> next-edge recursion or completion/failure.
+- Voice calling route -> provider adapter -> AI-calling tool endpoints -> workspace/lead state updates.
+
+## Current Refactor Area
+
+Batch 3 is restricted to high-risk extraction inside:
+
+- `src/lib/services/sequences.ts`
+- `src/lib/services/whatsapp-agent.ts`
+
+No API contracts, route paths, response shapes, or user-facing behavior should change.
