@@ -58,3 +58,17 @@ test("affirmative reply without the property-intent prompt is not intercepted", 
 
   assert.equal(result, null);
 });
+
+test("repeated greeting to property-intent prompt asks for the missing choice", () => {
+  const result = fastPath.buildContextualShortReplyQualificationResult("Helllo", [
+    {
+      role: "assistant",
+      content:
+        "Got it. Which one should I help with first: buying, rent/lease, or property-management?",
+    },
+  ]);
+
+  assert.equal(result.status, "NEEDS_MORE_INFO");
+  assert.equal(result.nextAction, "ASK_MORE");
+  assert.match(result.suggestedResponse, /buying, rent\/lease, or property-management/i);
+});

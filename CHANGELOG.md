@@ -5,6 +5,7 @@
 - Vercel rejected minute-level cron registration because the current account is on Hobby, so the cron file was not kept.
 - Kept WhatsApp webhook inline processing enabled for this Hobby deployment until a Pro cron or external worker exists.
 - Tightened inline fallback defaults to one job and one worker for controlled emergency/local use.
+- Added a deterministic repeated-greeting fast path so messages like `Helllo` after the buy/rent/property-management prompt do not invoke the slow tool-agent path.
 - Updated queue policy tests and orchestration docs to match the current production constraint.
 
 ## 2026-05-22 - WhatsApp Webhook Timeout Guard

@@ -7,6 +7,7 @@
 - The manual cron invocation still hit Vercel's 60 second timeout after completing the useful work, proving webhook inline AI work is still too risky for production.
 - Attempted minute-level Vercel cron, but deployment failed because the account is on Hobby and Hobby cron supports daily schedules only.
 - Current local fix direction: keep inline processing enabled for this Hobby deployment, keep inline job/concurrency defaults at one, and reduce expensive context work for short deterministic WhatsApp replies.
+- Latest production miss: inbound `Helllo` was stored/read and queued, then the full tool-agent called `lookupKnowledgeBase` and timed out. The fix is to treat repeated greetings after the property-choice prompt as deterministic clarification nudges.
 
 ## 2026-05-22 - WhatsApp Production Timeout Investigation
 
