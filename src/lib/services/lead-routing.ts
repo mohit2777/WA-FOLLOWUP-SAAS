@@ -9,6 +9,7 @@ import {
   refreshLeadMemory,
 } from "@/lib/automation/memory";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
+import { getOrCreateActiveConversation } from "@/lib/conversations";
 import { assignConsultantToLead } from "@/lib/consultants";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -539,32 +540,11 @@ export async function sendDeterministicWhatsAppMessage(payload: unknown) {
     throw new Error("Active WhatsApp configuration is required.");
   }
 
-  const conversation = await prisma.conversation.upsert({
-    where: {
-      id:
-        snapshot.latestConversationId ||
-        `missing_${workspaceId}_${leadId}`,
-    },
-    create: {
-      workspaceId,
-      leadId,
-      channel: "WHATSAPP",
-      isActive: true,
-      isAiEnabled: true,
-    },
-    update: {
-      updatedAt: new Date(),
-    },
-  }).catch(async () => {
-    return prisma.conversation.create({
-      data: {
-        workspaceId,
-        leadId,
-        channel: "WHATSAPP",
-        isActive: true,
-        isAiEnabled: true,
-      },
-    });
+  const conversation = await getOrCreateActiveConversation({
+    workspaceId,
+    leadId,
+    channel: "WHATSAPP",
+    isAiEnabled: true,
   });
 
   const client = createWhatsAppClient(config.accessToken, config.phoneNumberId);

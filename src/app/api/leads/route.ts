@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
 
 import { authenticateWorkspaceApiKey, readBearerToken } from "@/lib/api-key-auth";
-import { touchLeadAutomationState } from "@/lib/automation/jobs";
-import { createOutboundMessageRecord } from "@/lib/automation/outbound";
-import { assignConsultantToLead } from "@/lib/consultants";
 import { prisma } from "@/lib/db";
-import { createWhatsAppClient } from "@/lib/whatsapp";
-import { recordLeadTimelineEvent } from "@/lib/automation/memory";
-import { evaluateAndApplyLeadRouting } from "@/lib/services/lead-routing";
+import {
+  ingestWorkspaceLead,
+  LeadInitialWhatsAppError,
+  LeadIntakeValidationError,
+  readString,
+} from "@/lib/leads/intake";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 
 export async function GET(req: NextRequest) {
@@ -80,14 +79,6 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const phone = normalizePhone(readString(body.whatsappPhone || body.phone));
-  if (!phone) {
-    return NextResponse.json(
-      { error: "A WhatsApp phone number is required." },
-      { status: 400 }
-    );
-  }
-
   const sendInitialWhatsApp = body.sendInitialWhatsApp !== false;
   const templateName = readString(body.templateName || body.initialTemplateName);
   const templateLanguage =
@@ -124,172 +115,63 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const metadata = normalizeMetadata(body.metadata);
-  const source = readString(body.source) || "FORM";
-  const existingLead = await prisma.lead.findUnique({
-    where: {
-      workspaceId_whatsappPhone: {
-        workspaceId: access.workspaceId,
-        whatsappPhone: phone,
-      },
-    },
-    select: {
-      id: true,
-      metadata: true,
-    },
-  });
-  const submittedAt = new Date().toISOString();
-  const mergedMetadata = {
-    ...normalizeMetadata(existingLead?.metadata),
-    ...metadata,
-    source,
-    formSubmission: {
-      ...normalizeMetadata(
-        normalizeMetadata(existingLead?.metadata).formSubmission
-      ),
-      submittedAt,
-      apiKeyId: access.apiKeyId || null,
-    },
-  };
-  const updateData: Prisma.LeadUpdateInput = {
-    metadata: mergedMetadata,
-  };
-  const maybeWhatsappName = readString(body.whatsappName);
-  const maybeName = readString(body.name);
-  const maybeEmail = readString(body.email);
-  const maybeCompany = readString(body.company);
-  if (maybeWhatsappName) updateData.whatsappName = maybeWhatsappName;
-  if (maybeName) updateData.name = maybeName;
-  if (maybeEmail) updateData.email = maybeEmail;
-  if (maybeCompany) updateData.company = maybeCompany;
-  if (body.tags !== undefined) updateData.tags = normalizeTags(body.tags);
-
-  const lead = await prisma.lead.upsert({
-    where: {
-      workspaceId_whatsappPhone: {
-        workspaceId: access.workspaceId,
-        whatsappPhone: phone,
-      },
-    },
-    create: {
-      workspaceId: access.workspaceId,
-      whatsappPhone: phone,
-      whatsappName: readString(body.whatsappName) || null,
-      name: readString(body.name) || null,
-      email: readString(body.email) || null,
-      company: readString(body.company) || null,
-      tags: normalizeTags(body.tags),
-      metadata: mergedMetadata,
-      status: "NEW",
-    },
-    update: updateData,
-  });
-
-  await recordLeadTimelineEvent({
-    workspaceId: access.workspaceId,
-    leadId: lead.id,
-    type: "NOTE_ADDED",
-    source: "FORM_SUBMISSION",
-    summary: "Lead created or updated from a form submission.",
-    details: {
-      apiKeyId: access.apiKeyId || null,
-      source,
-    },
-  });
-
-  const assignedConsultantId = readString(body.assignedConsultantId);
-  if (assignedConsultantId) {
-    await assignConsultantToLead({
-      workspaceId: access.workspaceId,
-      leadId: lead.id,
-      consultantId: assignedConsultantId,
-      force: true,
-      assignedByUserId: access.userId || null,
-      reason: "form_submission",
+  try {
+    const result = await ingestWorkspaceLead({
+      ...access,
+      phone: body.whatsappPhone || body.phone,
+      whatsappName: body.whatsappName,
+      name: body.name,
+      email: body.email,
+      company: body.company,
+      tags: body.tags,
+      score: body.score,
+      status: body.status,
+      metadata: body.metadata,
+      realEstateProfile: body.realEstateProfile,
+      source: readString(body.source) || "FORM",
+      assignedConsultantId: body.assignedConsultantId,
+      sendInitialWhatsApp,
+      templateName,
+      templateLanguage,
+      templateComponents,
+      messagePreview: body.messagePreview,
+      sendFollowUpWhatsApp,
+      followUpTemplateName,
+      followUpTemplateLanguage,
+      followUpTemplateComponents,
+      followUpMessagePreview,
+      runRouting: true,
+      routingReason: "form_lead_created",
+      timelineSource: "FORM_SUBMISSION",
     });
-  }
 
-  let initialWhatsApp: Record<string, unknown> | null = null;
-  if (sendInitialWhatsApp) {
-    try {
-      initialWhatsApp = await sendInitialTemplate({
-        workspaceId: access.workspaceId,
-        leadId: lead.id,
-        to: phone,
-        templateName,
-        templateLanguage,
-        templateComponents,
-        contentPreview:
-          readString(body.messagePreview) ||
-          `Initial WhatsApp template sent for form lead: ${templateName}`,
-      });
-    } catch (error) {
-      await Promise.all([
-        recordLeadTimelineEvent({
-          workspaceId: access.workspaceId,
-          leadId: lead.id,
-          type: "NOTE_ADDED",
-          source: "FORM_SUBMISSION",
-          summary: "Initial WhatsApp template failed during form lead intake.",
-          details: {
-            templateName,
-            error: error instanceof Error ? error.message : String(error),
-          },
-        }),
-        touchLeadAutomationState({
-          workspaceId: access.workspaceId,
-          leadId: lead.id,
-          status: "HANDOFF_REQUIRED",
-          patch: {
-            replyRequired: true,
-            handoffReason: "DELIVERY_FAILURE",
-            nextActionAt: null,
-            lastAiDecision: {
-              source: "FORM_SUBMISSION",
-              action: "initial_whatsapp_template_failed",
-              templateName,
-            },
-          },
-        }),
-      ]);
+    return NextResponse.json({
+      lead: result.lead,
+      initialWhatsApp: result.initialWhatsApp,
+      routing: result.routing,
+    });
+  } catch (error) {
+    if (error instanceof LeadIntakeValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
 
+    if (error instanceof LeadInitialWhatsAppError) {
       return NextResponse.json(
         {
-          lead,
+          lead: error.lead,
           initialWhatsApp: {
             sent: false,
-            templateName,
-            error: error instanceof Error ? error.message : "Template send failed",
+            templateName: error.templateName,
+            error: error.message,
           },
           routing: { action: "blocked_initial_whatsapp_failed" },
         },
         { status: 502 }
       );
     }
+
+    throw error;
   }
-
-  const routing = await evaluateAndApplyLeadRouting({
-    workspaceId: access.workspaceId,
-    leadId: lead.id,
-    trigger: "FORM_SUBMISSION",
-    reason: "form_lead_created",
-    assignedByUserId: access.userId || null,
-    whatsAppFollowUp:
-      sendFollowUpWhatsApp && followUpTemplateName
-        ? {
-            templateName: followUpTemplateName,
-            templateLanguage: followUpTemplateLanguage,
-            templateComponents: followUpTemplateComponents || null,
-            content: followUpMessagePreview,
-          }
-        : undefined,
-  });
-
-  return NextResponse.json({
-    lead,
-    initialWhatsApp,
-    routing,
-  });
 }
 
 async function resolveLeadWriteAccess(req: NextRequest) {
@@ -319,120 +201,4 @@ async function resolveLeadWriteAccess(req: NextRequest) {
     apiKeyId: null,
     userId: user.id!,
   };
-}
-
-async function sendInitialTemplate(input: {
-  workspaceId: string;
-  leadId: string;
-  to: string;
-  templateName: string;
-  templateLanguage: string;
-  templateComponents?: unknown[];
-  contentPreview: string;
-}) {
-  const config = await prisma.whatsAppConfig.findFirst({
-    where: {
-      workspaceId: input.workspaceId,
-      isActive: true,
-    },
-  });
-
-  if (!config) {
-    throw new Error("Active WhatsApp configuration is required.");
-  }
-
-  const conversation =
-    (await prisma.conversation.findFirst({
-      where: {
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        channel: "WHATSAPP",
-        isActive: true,
-      },
-      orderBy: { updatedAt: "desc" },
-    })) ||
-    (await prisma.conversation.create({
-      data: {
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        channel: "WHATSAPP",
-        isActive: true,
-        isAiEnabled: true,
-      },
-    }));
-
-  const client = createWhatsAppClient(config.accessToken, config.phoneNumberId);
-  const externalMessageId = await client.sendTemplateMessage(
-    input.to,
-    input.templateName,
-    input.templateLanguage,
-    input.templateComponents
-  );
-
-  await prisma.message.create({
-    data: {
-      conversationId: conversation.id,
-      role: "ASSISTANT",
-      content: input.contentPreview,
-      whatsappMsgId: externalMessageId,
-      metadata: {
-        source: "FORM_SUBMISSION",
-        sendMode: "FORM_SUBMISSION_TEMPLATE",
-        templateName: input.templateName,
-      },
-    },
-  });
-  await prisma.conversation.update({
-    where: { id: conversation.id },
-    data: { updatedAt: new Date() },
-  });
-
-  await createOutboundMessageRecord({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    conversationId: conversation.id,
-    externalMessageId,
-    templateName: input.templateName,
-    sendMode: "FORM_SUBMISSION_TEMPLATE",
-    status: "SENT",
-    content: input.contentPreview,
-    variableData: {
-      templateLanguage: input.templateLanguage,
-      templateComponents: input.templateComponents
-        ? (input.templateComponents as Prisma.InputJsonArray)
-        : null,
-    } satisfies Prisma.InputJsonObject,
-  });
-
-  return {
-    sent: true,
-    externalMessageId,
-    conversationId: conversation.id,
-    templateName: input.templateName,
-  };
-}
-
-function readString(value: unknown) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function normalizePhone(value: string) {
-  return value.replace(/[^\d+]/g, "").replace(/^\+/, "");
-}
-
-function normalizeTags(value: unknown) {
-  if (Array.isArray(value)) {
-    return value.map((item) => String(item).trim()).filter(Boolean);
-  }
-  if (typeof value === "string" && value.trim()) {
-    return value.split(",").map((item) => item.trim()).filter(Boolean);
-  }
-  return [];
-}
-
-function normalizeMetadata(value: unknown) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-  return value as Record<string, unknown>;
 }

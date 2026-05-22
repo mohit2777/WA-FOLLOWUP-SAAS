@@ -34,6 +34,41 @@ export async function PATCH(
   const body = await req.json();
   const payload = normalizeConsultantPayload(body);
   const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+
+  if (has("email") && payload.email) {
+    const duplicateEmail = await prisma.consultant.findFirst({
+      where: {
+        workspaceId: membership.workspaceId,
+        email: { equals: payload.email, mode: "insensitive" },
+        NOT: { id },
+      },
+      select: { id: true },
+    });
+    if (duplicateEmail) {
+      return NextResponse.json(
+        { error: "A consultant with this email already exists in this workspace." },
+        { status: 409 }
+      );
+    }
+  }
+
+  if (has("userId") && payload.userId) {
+    const duplicateUser = await prisma.consultant.findFirst({
+      where: {
+        workspaceId: membership.workspaceId,
+        userId: payload.userId,
+        NOT: { id },
+      },
+      select: { id: true },
+    });
+    if (duplicateUser) {
+      return NextResponse.json(
+        { error: "This user is already linked to a consultant in this workspace." },
+        { status: 409 }
+      );
+    }
+  }
+
   const consultant = await prisma.consultant.update({
     where: { id },
     data: {

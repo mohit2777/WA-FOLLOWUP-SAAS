@@ -60,6 +60,38 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  if (payload.email) {
+    const duplicateEmail = await prisma.consultant.findFirst({
+      where: {
+        workspaceId: membership.workspaceId,
+        email: { equals: payload.email, mode: "insensitive" },
+      },
+      select: { id: true },
+    });
+    if (duplicateEmail) {
+      return NextResponse.json(
+        { error: "A consultant with this email already exists in this workspace." },
+        { status: 409 }
+      );
+    }
+  }
+
+  if (payload.userId) {
+    const duplicateUser = await prisma.consultant.findFirst({
+      where: {
+        workspaceId: membership.workspaceId,
+        userId: payload.userId,
+      },
+      select: { id: true },
+    });
+    if (duplicateUser) {
+      return NextResponse.json(
+        { error: "This user is already linked to a consultant in this workspace." },
+        { status: 409 }
+      );
+    }
+  }
+
   const consultant = await prisma.consultant.create({
     data: {
       workspaceId: membership.workspaceId,

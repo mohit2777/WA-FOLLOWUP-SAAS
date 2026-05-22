@@ -29,9 +29,12 @@ model User {
   sessions Session[]
 
   // A user can own one or more workspaces
-  ownedWorkspaces    Workspace[]
-  memberships        WorkspaceMember[]
-  consultantProfiles Consultant[]
+  ownedWorkspaces         Workspace[]
+  memberships             WorkspaceMember[]
+  consultantProfiles      Consultant[]
+  createdApiKeys          ApiKey[]
+  auditLogs               AuditLog[]
+  notificationPreferences NotificationPreference[]
 }
 
 model Account {
@@ -127,6 +130,14 @@ model Workspace {
   bookings                  Booking[]
   crmSyncLogs               CrmSyncLog[]
   consultants               Consultant[]
+  outboundMessages          OutboundMessage[]
+  leadAutomationStates      LeadAutomationState[]
+  automationJobs            AutomationJob[]
+  providerEvents            ProviderEvent[]
+  usageRecords              UsageRecord[]
+  auditLogs                 AuditLog[]
+  apiKeys                   ApiKey[]
+  notificationPreferences   NotificationPreference[]
 
   @@index([ownerId])
 }
@@ -343,6 +354,9 @@ model Lead {
   sequenceEnrollments SequenceEnrollment[]
   callLogs            CallLog[]
   crmSyncLogs         CrmSyncLog[]
+  outboundMessages    OutboundMessage[]
+  automationJobs      AutomationJob[]
+  automationState     LeadAutomationState?
   memory              LeadMemory?
   timelineEvents      LeadTimelineEvent[]
   agentTurnTraces     AgentTurnTrace[]
@@ -406,6 +420,7 @@ model Conversation {
   lead            Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
   messages        Message[]
   agentTurnTraces AgentTurnTrace[]
+  outboundMessages OutboundMessage[]
 
   @@index([workspaceId, leadId])
   @@index([workspaceId, leadId, isActive, updatedAt])
@@ -456,6 +471,10 @@ model OutboundMessage {
   readAt            DateTime?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead         Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, leadId, status, createdAt])
   @@index([conversationId, createdAt])
@@ -721,6 +740,9 @@ model LeadAutomationState {
   createdAt               DateTime         @default(now())
   updatedAt               DateTime         @updatedAt
 
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
   @@index([workspaceId, status, nextActionAt])
 }
 
@@ -762,6 +784,9 @@ model AutomationJob {
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead      Lead?     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
   @@index([status, runAt, priority])
   @@index([status, leaseExpiresAt])
   @@index([workspaceId, leadId, status])
@@ -802,6 +827,8 @@ model ProviderEvent {
   processedAt     DateTime?
   processStatus   ProviderProcessStatus @default(PENDING)
   error           String?               @db.Text
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
 
   @@unique([provider, externalEventId])
   @@index([provider, processStatus, receivedAt])
@@ -1118,6 +1145,8 @@ model UsageRecord {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
   @@unique([workspaceId, metric, period])
   @@index([workspaceId, period])
 }
@@ -1136,6 +1165,9 @@ model AuditLog {
   userAgent   String?
   createdAt   DateTime @default(now())
 
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
   @@index([workspaceId, createdAt])
   @@index([userId])
 }
@@ -1152,6 +1184,9 @@ model ApiKey {
   expiresAt   DateTime?
   createdAt   DateTime  @default(now())
   createdBy   String // userId
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator   User      @relation(fields: [createdBy], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
   @@index([keyHash])
@@ -1184,6 +1219,9 @@ model NotificationPreference {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([userId, workspaceId])
   @@index([workspaceId])

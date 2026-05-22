@@ -102,6 +102,33 @@ function loadLeadRoutingHarness(seed = {}) {
         },
       };
     }
+    if (id === "@/lib/conversations") {
+      return {
+        getOrCreateActiveConversation: async ({ workspaceId, leadId, channel }) => {
+          const existing = state.conversations
+            .filter((conversation) =>
+              conversation.workspaceId === workspaceId &&
+              conversation.leadId === leadId &&
+              conversation.channel === (channel || "WHATSAPP") &&
+              conversation.isActive
+            )
+            .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())[0];
+          if (existing) return existing;
+          const saved = {
+            id: `conversation_${state.conversations.length + 1}`,
+            workspaceId,
+            leadId,
+            channel: channel || "WHATSAPP",
+            isActive: true,
+            isAiEnabled: true,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+          state.conversations.push(saved);
+          return saved;
+        },
+      };
+    }
     if (id === "@/lib/logging") {
       return {
         createLogger: () => ({
@@ -483,7 +510,7 @@ test("scheduled forced call is blocked when a future booking already exists", as
         workspaceId: WORKSPACE_ID,
         leadId: LEAD_ID,
         status: "CONFIRMED",
-        startTime: new Date("2026-05-21T10:00:00.000Z"),
+        startTime: new Date("2026-05-25T10:00:00.000Z"),
       },
     ],
   });

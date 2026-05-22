@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { getOrCreateActiveConversation } from "@/lib/conversations";
 import { prisma } from "@/lib/db";
 import {
   AGENT_TRACE_IDS,
@@ -496,22 +497,12 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      let conversation = await prisma.conversation.findFirst({
-        where: { workspaceId, leadId: lead.id, isActive: true },
+      const conversation = await getOrCreateActiveConversation({
+        workspaceId,
+        leadId: lead.id,
+        channel: "WHATSAPP",
+        isAiEnabled: true,
       });
-
-      if (!conversation) {
-        conversation = await prisma.conversation.create({
-          data: {
-            workspaceId,
-            leadId: lead.id,
-            channel: "WHATSAPP",
-          },
-        });
-        messageLogger.info("webhooks.whatsapp.conversationCreated", {
-          conversationId: conversation.id,
-        });
-      }
 
       const existingMessage = await prisma.message.findUnique({
         where: { whatsappMsgId: parsed.message.id },

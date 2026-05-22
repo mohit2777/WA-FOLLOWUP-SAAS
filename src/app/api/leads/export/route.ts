@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
+import {
+  ingestWorkspaceLead,
+  LeadInitialWhatsAppError,
+  LeadIntakeValidationError,
+  normalizeLeadPhone,
+  readString,
+} from "@/lib/leads/intake";
 
 // GET /api/leads/export — export leads as CSV
 export async function GET(req: NextRequest) {
@@ -80,79 +87,128 @@ export async function POST(req: NextRequest) {
   }
 
   const text = await file.text();
-  const lines = text.split("\n").filter((l) => l.trim());
+  const rows = parseCsv(text).filter((row) =>
+    row.some((value) => value.trim())
+  );
 
-  if (lines.length < 2) {
+  if (rows.length < 2) {
     return NextResponse.json({ error: "CSV must have a header row and at least one data row" }, { status: 400 });
   }
 
-  const header = parseCsvLine(lines[0]);
+  const header = rows[0];
   const nameIdx = findIndex(header, ["name", "full name", "contact name"]);
   const emailIdx = findIndex(header, ["email", "email address"]);
   const phoneIdx = findIndex(header, ["phone", "whatsapp", "mobile", "whatsapp phone"]);
   const companyIdx = findIndex(header, ["company", "organization", "org"]);
+  const statusIdx = findIndex(header, ["status", "lead status"]);
+  const scoreIdx = findIndex(header, ["score", "lead score", "qualification score"]);
+  const tagsIdx = findIndex(header, ["tags", "tag"]);
+  const sourceIdx = findIndex(header, ["source", "lead source", "campaign"]);
+  const metadataIdx = findIndex(header, ["metadata", "json metadata"]);
+  const assignedConsultantIdx = findIndex(header, [
+    "assigned consultant id",
+    "consultant id",
+    "assignedConsultantId",
+  ]);
 
-  if (phoneIdx === -1 && emailIdx === -1) {
+  if (phoneIdx === -1) {
     return NextResponse.json(
-      { error: "CSV must contain at least a 'phone' or 'email' column" },
+      {
+        error:
+          "CSV must contain a phone/whatsapp/mobile column. Email-only rows cannot enter the WhatsApp and AI-calling pipeline.",
+      },
       { status: 400 }
     );
   }
 
   let imported = 0;
+  let updated = 0;
   let skipped = 0;
   const errors: string[] = [];
+  const triggerPipeline = readBoolean(formData.get("triggerPipeline")) ||
+    readBoolean(formData.get("runRouting"));
+  const sendInitialWhatsApp = readBoolean(formData.get("sendInitialWhatsApp"));
+  const templateName = readString(formData.get("templateName"));
+  const templateLanguage = readString(formData.get("templateLanguage")) || "en";
+  const sendFollowUpWhatsApp = readBoolean(formData.get("sendFollowUpWhatsApp"));
+  const followUpTemplateName = readString(formData.get("followUpTemplateName"));
 
-  for (let i = 1; i < lines.length; i++) {
+  if (sendInitialWhatsApp && !templateName) {
+    return NextResponse.json(
+      { error: "templateName is required when CSV import sends initial WhatsApp outreach." },
+      { status: 400 }
+    );
+  }
+
+  for (let i = 1; i < rows.length; i++) {
     try {
-      const values = parseCsvLine(lines[i]);
-      const phone = phoneIdx !== -1 ? values[phoneIdx]?.trim() : undefined;
+      const values = rows[i];
+      const phone = normalizeLeadPhone(values[phoneIdx]);
       const email = emailIdx !== -1 ? values[emailIdx]?.trim() : undefined;
       const name = nameIdx !== -1 ? values[nameIdx]?.trim() : undefined;
       const company = companyIdx !== -1 ? values[companyIdx]?.trim() : undefined;
 
-      if (!phone && !email) {
+      if (!phone) {
         skipped++;
+        errors.push(`Row ${i + 1}: missing or invalid WhatsApp phone number`);
         continue;
       }
 
-      // Check for duplicate by phone
-      if (phone) {
-        const existing = await prisma.lead.findUnique({
-          where: {
-            workspaceId_whatsappPhone: {
-              workspaceId: membership.workspaceId,
-              whatsappPhone: phone,
-            },
-          },
-        });
-        if (existing) {
-          skipped++;
-          continue;
-        }
-      }
-
-      await prisma.lead.create({
-        data: {
-          workspaceId: membership.workspaceId,
-          name: name || undefined,
-          email: email || undefined,
-          whatsappPhone: phone || `imported-${Date.now()}-${i}`,
-          company: company || undefined,
-          status: "NEW",
-        },
+      const metadata = buildImportMetadata({
+        header,
+        values,
+        metadataIdx,
+        sourceIdx,
       });
-      imported++;
+
+      const result = await ingestWorkspaceLead({
+        workspaceId: membership.workspaceId,
+        userId: user.id!,
+        phone,
+        name,
+        email,
+        company,
+        tags: tagsIdx !== -1 ? values[tagsIdx] : undefined,
+        score: scoreIdx !== -1 ? values[scoreIdx] : undefined,
+        status: statusIdx !== -1 ? values[statusIdx] : undefined,
+        metadata,
+        realEstateProfile: buildRealEstateProfileFromRow(header, values),
+        source:
+          (sourceIdx !== -1 ? values[sourceIdx] : undefined) || "CSV_IMPORT",
+        assignedConsultantId:
+          assignedConsultantIdx !== -1 ? values[assignedConsultantIdx] : undefined,
+        sendInitialWhatsApp,
+        templateName,
+        templateLanguage,
+        sendFollowUpWhatsApp,
+        followUpTemplateName,
+        runRouting: triggerPipeline,
+        routingReason: "csv_lead_import",
+        timelineSource: "CSV_IMPORT",
+      });
+
+      if (result.created) imported++;
+      else updated++;
     } catch (err) {
-      errors.push(`Row ${i + 1}: ${String(err)}`);
+      if (err instanceof LeadIntakeValidationError) {
+        skipped++;
+        errors.push(`Row ${i + 1}: ${err.message}`);
+      } else if (err instanceof LeadInitialWhatsAppError) {
+        errors.push(`Row ${i + 1}: initial WhatsApp failed: ${err.message}`);
+      } else {
+        errors.push(`Row ${i + 1}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 
   return NextResponse.json({
     imported,
+    updated,
     skipped,
     errors: errors.slice(0, 10),
-    total: lines.length - 1,
+    total: rows.length - 1,
+    pipelineTriggered: triggerPipeline,
+    initialWhatsAppRequested: sendInitialWhatsApp,
   });
 }
 
@@ -163,29 +219,38 @@ function escapeCsv(value: string): string {
   return value;
 }
 
-function parseCsvLine(line: string): string[] {
-  const result: string[] = [];
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
   let current = "";
   let inQuotes = false;
 
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
     if (char === '"') {
-      if (inQuotes && line[i + 1] === '"') {
+      if (inQuotes && text[i + 1] === '"') {
         current += '"';
         i++;
       } else {
         inQuotes = !inQuotes;
       }
+    } else if ((char === "\n" || char === "\r") && !inQuotes) {
+      if (char === "\r" && text[i + 1] === "\n") i++;
+      row.push(current.trim());
+      rows.push(row);
+      row = [];
+      current = "";
     } else if (char === "," && !inQuotes) {
-      result.push(current.trim());
+      row.push(current.trim());
       current = "";
     } else {
       current += char;
     }
   }
-  result.push(current.trim());
-  return result;
+
+  row.push(current.trim());
+  rows.push(row);
+  return rows;
 }
 
 function findIndex(headers: string[], candidates: string[]): number {
@@ -201,4 +266,86 @@ function safeJsonParse<T>(value: string | null | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function readBoolean(value: FormDataEntryValue | null) {
+  if (typeof value !== "string") return false;
+  return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+}
+
+function buildImportMetadata(input: {
+  header: string[];
+  values: string[];
+  metadataIdx: number;
+  sourceIdx: number;
+}) {
+  const metadata =
+    input.metadataIdx !== -1
+      ? safeJsonParse<Record<string, unknown>>(
+          input.values[input.metadataIdx],
+          {}
+        )
+      : {};
+  const importedColumns: Record<string, string> = {};
+
+  input.header.forEach((heading, index) => {
+    const key = heading.trim();
+    const value = input.values[index]?.trim();
+    if (key && value) {
+      importedColumns[key] = value;
+    }
+  });
+
+  return {
+    ...metadata,
+    importedColumns,
+    source:
+      input.sourceIdx !== -1 && input.values[input.sourceIdx]
+        ? input.values[input.sourceIdx]
+        : "CSV_IMPORT",
+  };
+}
+
+function buildRealEstateProfileFromRow(header: string[], values: string[]) {
+  const profile: Record<string, unknown> = {};
+  const map: Record<string, string> = {
+    leadtype: "leadType",
+    purpose: "purpose",
+    propertytype: "propertyType",
+    configuration: "configuration",
+    budgetmin: "budgetMin",
+    budgetmax: "budgetMax",
+    budgetcurrency: "budgetCurrency",
+    preferredlocations: "preferredLocations",
+    projectinterest: "projectInterest",
+    timeline: "timeline",
+    financing: "financing",
+    decisionmaker: "decisionMaker",
+    sitevisitinterest: "siteVisitInterest",
+    preferredcallbacktime: "preferredCallbackTime",
+    preferredlanguage: "preferredLanguage",
+    objections: "objections",
+    urgencyscore: "urgencyScore",
+    fitscore: "fitScore",
+    nextbestaction: "nextBestAction",
+    assignedagentid: "assignedAgentId",
+    sourcecampaign: "sourceCampaign",
+  };
+
+  header.forEach((heading, index) => {
+    const normalized = heading.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const field = map[normalized];
+    const value = values[index]?.trim();
+    if (!field || !value) return;
+
+    if (field === "preferredLocations" || field === "projectInterest" || field === "objections") {
+      profile[field] = value.split(/[;|]/).map((item) => item.trim()).filter(Boolean);
+    } else if (field === "budgetMin" || field === "budgetMax" || field === "urgencyScore" || field === "fitScore") {
+      profile[field] = Number(value);
+    } else {
+      profile[field] = value;
+    }
+  });
+
+  return profile;
 }

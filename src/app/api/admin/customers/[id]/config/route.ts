@@ -7,11 +7,11 @@ import {
   normalizeEmbeddingProvider,
   resolveEmbeddingConfig,
 } from "@/lib/ai/embeddings";
+import { normalizeAICallingProvider } from "@/lib/ai-calling";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { reindexWorkspaceKnowledgeBase } from "@/lib/ai/reindex";
 import { prisma } from "@/lib/db";
-import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
 
 function isMaskedSecret(value: string | null | undefined) {
   return Boolean(value && value.startsWith("****"));
@@ -42,14 +42,6 @@ function normalizeChatProvider(value: unknown) {
   }
 
   return "OPENAI";
-}
-
-function getAppBaseUrl() {
-  return (
-    process.env.APP_URL ||
-    process.env.NEXTAUTH_URL ||
-    "http://localhost:3000"
-  ).replace(/\/$/, "");
 }
 
 // PUT /api/admin/customers/[id]/config — save WhatsApp/Vapi/AI config for a workspace
@@ -117,6 +109,7 @@ export async function PUT(
       break;
     }
 
+    case "calling":
     case "vapi": {
       const existing = await prisma.vapiConfig.findUnique({
         where: { workspaceId },
@@ -126,10 +119,70 @@ export async function PUT(
         !isMaskedSecret(body.apiKey) && trimOrNull(body.apiKey)
           ? body.apiKey.trim()
           : existing?.apiKey || null;
+      const bolnaApiKey =
+        !isMaskedSecret(body.bolnaApiKey) && trimOrNull(body.bolnaApiKey)
+          ? body.bolnaApiKey.trim()
+          : existing?.bolnaApiKey || null;
+      const callingProvider =
+        body.callingProvider === undefined
+          ? normalizeAICallingProvider(existing?.callingProvider)
+          : normalizeAICallingProvider(body.callingProvider);
+      const isActive = body.isActive ?? existing?.isActive ?? true;
+      const phoneNumberId =
+        trimOrNull(body.phoneNumberId) || existing?.phoneNumberId || null;
+      const assistantId =
+        trimOrNull(body.assistantId) || existing?.assistantId || null;
+      const bolnaAgentId =
+        trimOrNull(body.bolnaAgentId) || existing?.bolnaAgentId || null;
+      const bolnaFromPhoneNumber =
+        trimOrNull(body.bolnaFromPhoneNumber) ||
+        existing?.bolnaFromPhoneNumber ||
+        null;
 
-      if (!apiKey) {
+      if (callingProvider === "VAPI" && isActive && !apiKey) {
         return NextResponse.json(
-          { error: "Vapi API key is required for the initial save." },
+          { error: "Vapi API key is required before enabling Vapi calls." },
+          { status: 400 }
+        );
+      }
+
+      if (callingProvider === "VAPI" && isActive && !phoneNumberId) {
+        return NextResponse.json(
+          { error: "Vapi Phone Number ID is required before enabling Vapi calls." },
+          { status: 400 }
+        );
+      }
+
+      if (callingProvider === "VAPI" && isActive && !assistantId) {
+        return NextResponse.json(
+          {
+            error:
+              "Vapi Assistant ID is required because assistants are managed in Vapi.",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (callingProvider === "BOLNA" && isActive && !bolnaApiKey) {
+        return NextResponse.json(
+          { error: "Bolna API key is required before enabling Bolna calls." },
+          { status: 400 }
+        );
+      }
+
+      if (callingProvider === "BOLNA" && isActive && !bolnaAgentId) {
+        return NextResponse.json(
+          { error: "Bolna Agent ID is required before enabling Bolna calls." },
+          { status: 400 }
+        );
+      }
+
+      if (callingProvider === "BOLNA" && isActive && !bolnaFromPhoneNumber) {
+        return NextResponse.json(
+          {
+            error:
+              "Bolna outbound phone number is required before enabling Bolna calls.",
+          },
           { status: 400 }
         );
       }
@@ -138,11 +191,16 @@ export async function PUT(
         where: { workspaceId },
         create: {
           workspaceId,
+          callingProvider,
           apiKey,
           publicKey: trimOrNull(body.publicKey),
-          phoneNumberId: trimOrNull(body.phoneNumberId),
+          phoneNumberId,
           assistantName: trimOrNull(body.assistantName),
-          assistantId: trimOrNull(body.assistantId),
+          assistantId,
+          bolnaApiKey,
+          bolnaAgentId,
+          bolnaFromPhoneNumber,
+          bolnaVoiceId: trimOrNull(body.bolnaVoiceId),
           modelProvider: trimOrNull(body.modelProvider) || "openai",
           modelName: trimOrNull(body.modelName) || "gpt-4o",
           voiceProvider: trimOrNull(body.voiceProvider) || "vapi",
@@ -156,73 +214,70 @@ export async function PUT(
           systemPrompt: trimOrNull(body.systemPrompt),
           customKeywords: Array.isArray(body.customKeywords) ? body.customKeywords : [],
           customKeyterms: Array.isArray(body.customKeyterms) ? body.customKeyterms : [],
-          isActive: body.isActive ?? true,
+          assistantSyncError: null,
+          assistantLastSyncedAt: null,
+          isActive,
         },
         update: {
+          callingProvider,
           apiKey,
-          publicKey: trimOrNull(body.publicKey),
-          phoneNumberId: trimOrNull(body.phoneNumberId),
-          assistantName: trimOrNull(body.assistantName),
-          assistantId: trimOrNull(body.assistantId) || existing?.assistantId || null,
-          modelProvider: trimOrNull(body.modelProvider) || "openai",
-          modelName: trimOrNull(body.modelName) || "gpt-4o",
-          voiceProvider: trimOrNull(body.voiceProvider) || "vapi",
-          voiceId: trimOrNull(body.voiceId) || "Elliot",
-          transcriberProvider: trimOrNull(body.transcriberProvider) || "deepgram",
-          transcriberModel: trimOrNull(body.transcriberModel) || "nova-3",
-          language: trimOrNull(body.language) || "en",
-          firstMessage: trimOrNull(body.firstMessage),
-          voicemailMessage: trimOrNull(body.voicemailMessage),
-          endCallMessage: trimOrNull(body.endCallMessage),
-          systemPrompt: trimOrNull(body.systemPrompt),
-          customKeywords: Array.isArray(body.customKeywords) ? body.customKeywords : [],
-          customKeyterms: Array.isArray(body.customKeyterms) ? body.customKeyterms : [],
-          isActive: body.isActive ?? true,
+          publicKey: trimOrNull(body.publicKey) || existing?.publicKey || null,
+          phoneNumberId,
+          assistantName:
+            trimOrNull(body.assistantName) || existing?.assistantName || null,
+          assistantId,
+          bolnaApiKey,
+          bolnaAgentId,
+          bolnaFromPhoneNumber,
+          bolnaVoiceId:
+            trimOrNull(body.bolnaVoiceId) || existing?.bolnaVoiceId || null,
+          modelProvider:
+            trimOrNull(body.modelProvider) || existing?.modelProvider || "openai",
+          modelName: trimOrNull(body.modelName) || existing?.modelName || "gpt-4o",
+          voiceProvider:
+            trimOrNull(body.voiceProvider) || existing?.voiceProvider || "vapi",
+          voiceId: trimOrNull(body.voiceId) || existing?.voiceId || "Elliot",
+          transcriberProvider:
+            trimOrNull(body.transcriberProvider) ||
+            existing?.transcriberProvider ||
+            "deepgram",
+          transcriberModel:
+            trimOrNull(body.transcriberModel) ||
+            existing?.transcriberModel ||
+            "nova-3",
+          language: trimOrNull(body.language) || existing?.language || "en",
+          firstMessage:
+            trimOrNull(body.firstMessage) || existing?.firstMessage || null,
+          voicemailMessage:
+            trimOrNull(body.voicemailMessage) ||
+            existing?.voicemailMessage ||
+            null,
+          endCallMessage:
+            trimOrNull(body.endCallMessage) || existing?.endCallMessage || null,
+          systemPrompt:
+            trimOrNull(body.systemPrompt) || existing?.systemPrompt || null,
+          customKeywords: Array.isArray(body.customKeywords)
+            ? body.customKeywords
+            : existing?.customKeywords || [],
+          customKeyterms: Array.isArray(body.customKeyterms)
+            ? body.customKeyterms
+            : existing?.customKeyterms || [],
+          assistantSyncError: null,
+          assistantLastSyncedAt: null,
+          isActive,
         },
       });
 
-      try {
-        const provisioned = await provisionWorkspaceVapiAssistant({
-          workspaceId,
-          workspaceName: workspace.name,
-          config: savedConfig,
-          appBaseUrl: getAppBaseUrl(),
-          serverSecret: process.env.VAPI_SERVER_SECRET,
-        });
-
-        await prisma.vapiConfig.update({
-          where: { workspaceId },
-          data: {
-            assistantId: provisioned.assistantId,
-            assistantLastSyncedAt: new Date(),
-            assistantSyncError: null,
-          },
-        });
-
-        responsePayload = {
-          ...responsePayload,
-          synced: true,
-          assistantId: provisioned.assistantId,
-        };
-      } catch (provisionError) {
-        const warning =
-          provisionError instanceof Error
-            ? provisionError.message
-            : "Vapi assistant provisioning failed";
-
-        await prisma.vapiConfig.update({
-          where: { workspaceId },
-          data: {
-            assistantSyncError: warning,
-          },
-        });
-
-        responsePayload = {
-          ...responsePayload,
-          synced: false,
-          warning,
-        };
-      }
+      responsePayload = {
+        ...responsePayload,
+        provider: callingProvider,
+        synced: false,
+        manualMode: true,
+        assistantId:
+          callingProvider === "BOLNA"
+            ? savedConfig.bolnaAgentId
+            : savedConfig.assistantId,
+      };
       break;
     }
 
@@ -437,11 +492,18 @@ export async function GET(
   const vapi = workspace.vapiConfig
     ? {
         id: workspace.vapiConfig.id,
+        callingProvider: workspace.vapiConfig.callingProvider,
         apiKey: mask(workspace.vapiConfig.apiKey),
+        hasApiKey: Boolean(workspace.vapiConfig.apiKey),
         publicKey: workspace.vapiConfig.publicKey,
         phoneNumberId: workspace.vapiConfig.phoneNumberId,
         assistantName: workspace.vapiConfig.assistantName,
         assistantId: workspace.vapiConfig.assistantId,
+        bolnaApiKey: mask(workspace.vapiConfig.bolnaApiKey),
+        hasBolnaApiKey: Boolean(workspace.vapiConfig.bolnaApiKey),
+        bolnaAgentId: workspace.vapiConfig.bolnaAgentId,
+        bolnaFromPhoneNumber: workspace.vapiConfig.bolnaFromPhoneNumber,
+        bolnaVoiceId: workspace.vapiConfig.bolnaVoiceId,
         modelProvider: workspace.vapiConfig.modelProvider,
         modelName: workspace.vapiConfig.modelName,
         voiceProvider: workspace.vapiConfig.voiceProvider,
@@ -482,5 +544,5 @@ export async function GET(
       }
     : null;
 
-  return NextResponse.json({ whatsapp, vapi, ai });
+  return NextResponse.json({ whatsapp, vapi, calling: vapi, ai });
 }

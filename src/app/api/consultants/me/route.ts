@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
@@ -12,15 +13,7 @@ export async function GET() {
     return NextResponse.json({ error: "No workspace" }, { status: 404 });
   }
 
-  const consultant = await prisma.consultant.findFirst({
-    where: {
-      workspaceId: membership.workspaceId,
-      OR: [
-        { userId: user.id! },
-        ...(user.email ? [{ email: user.email }] : []),
-      ],
-    },
-    include: {
+  const include = {
       assignedLeads: {
         orderBy: [{ updatedAt: "desc" }],
         take: 100,
@@ -65,8 +58,28 @@ export async function GET() {
         orderBy: { startTime: "asc" },
         take: 100,
       },
-    },
-  });
+    } satisfies Prisma.ConsultantInclude;
+
+  const consultant =
+    (await prisma.consultant.findFirst({
+      where: {
+        workspaceId: membership.workspaceId,
+        userId: user.id!,
+        isActive: true,
+      },
+      include,
+    })) ||
+    (user.email
+      ? await prisma.consultant.findFirst({
+          where: {
+            workspaceId: membership.workspaceId,
+            email: { equals: user.email, mode: "insensitive" },
+            isActive: true,
+          },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          include,
+        })
+      : null);
 
   return NextResponse.json({
     consultant,

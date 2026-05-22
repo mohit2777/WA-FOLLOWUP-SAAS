@@ -193,12 +193,22 @@ export async function processCSVDocument(
     bufferBytes: csvBuffer.byteLength,
   });
   const csvText = csvBuffer.toString("utf8");
-  const rows = csvText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  const rows = parseCsvRows(csvText).filter((row) =>
+    row.some((cell) => cell.trim())
+  );
+  const header = rows[0] || [];
 
-  const normalizedRows = rows.map((row, index) => `Row ${index + 1}: ${row}`);
+  const normalizedRows = rows.slice(1).map((row, index) => {
+    const fields = row.map((value, fieldIndex) => {
+      const label = header[fieldIndex]?.trim() || `Column ${fieldIndex + 1}`;
+      return `${label}: ${value}`;
+    });
+
+    return `Row ${index + 1}: ${fields.join(" | ")}`;
+  });
+  if (normalizedRows.length === 0) {
+    throw new Error("CSV document must contain a header row and at least one data row.");
+  }
   logger.info("processCSVDocument.rowsPrepared", {
     documentId,
     rowCount: rows.length,
@@ -217,7 +227,7 @@ export async function processCSVDocument(
     );
     timer.success({
       documentId,
-      rowCount: rows.length,
+      rowCount: Math.max(rows.length - 1, 0),
     });
   } catch (error) {
     timer.fail(error, {
@@ -226,6 +236,50 @@ export async function processCSVDocument(
     });
     throw error;
   }
+}
+
+function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+
+    if (char === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+
+    if (char === "," && !inQuotes) {
+      row.push(current.trim());
+      current = "";
+      continue;
+    }
+
+    if ((char === "\n" || char === "\r") && !inQuotes) {
+      if (char === "\r" && text[i + 1] === "\n") {
+        i += 1;
+      }
+      row.push(current.trim());
+      rows.push(row);
+      row = [];
+      current = "";
+      continue;
+    }
+
+    current += char;
+  }
+
+  row.push(current.trim());
+  rows.push(row);
+  return rows;
 }
 
 export async function processTXTDocument(

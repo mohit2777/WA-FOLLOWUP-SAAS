@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, Filter, Phone, Mail, Building2 } from "lucide-react";
+import { Search, Phone, Mail, Building2, Loader2, Upload } from "lucide-react";
 import { readJsonResponse } from "@/lib/http";
 import LeadProfileSummary from "@/components/real-estate/lead-profile-summary";
 
@@ -29,6 +29,15 @@ interface LeadsResponse {
     total: number;
     pages: number;
   };
+}
+
+interface ImportResponse {
+  imported: number;
+  updated: number;
+  skipped: number;
+  total: number;
+  errors: string[];
+  pipelineTriggered: boolean;
 }
 
 function getInitials(name: string | null, whatsappName: string | null, phone: string): string {
@@ -69,12 +78,18 @@ export default function LeadsPage() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [error, setError] = useState("");
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [triggerPipeline, setTriggerPipeline] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<ImportResponse | null>(null);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
     setLoading(true);
     setError("");
     const params = new URLSearchParams({ page: String(page), limit: "20" });
     if (filter !== "ALL") params.set("status", filter);
+    if (search.trim()) params.set("search", search.trim());
 
     fetch(`/api/leads?${params}`)
       .then((response) =>
@@ -91,17 +106,41 @@ export default function LeadsPage() {
         );
       })
       .finally(() => setLoading(false));
-  }, [filter, page]);
+    }, 250);
 
-  const filteredLeads = search
-    ? leads.filter(
-        (l) =>
-          l.name?.toLowerCase().includes(search.toLowerCase()) ||
-          l.whatsappName?.toLowerCase().includes(search.toLowerCase()) ||
-          l.whatsappPhone.includes(search) ||
-          l.email?.toLowerCase().includes(search.toLowerCase())
-      )
-    : leads;
+    return () => window.clearTimeout(timer);
+  }, [filter, page, search]);
+
+  async function importLeads() {
+    if (!importFile) return;
+    setImporting(true);
+    setImportResult(null);
+    setError("");
+
+    try {
+      const formData = new FormData();
+      formData.set("file", importFile);
+      if (triggerPipeline) formData.set("triggerPipeline", "true");
+
+      const response = await fetch("/api/leads/export", {
+        method: "POST",
+        body: formData,
+      });
+      const result = await readJsonResponse<ImportResponse>(
+        response,
+        "Failed to import leads"
+      );
+      setImportResult(result);
+      setImportFile(null);
+      setPage(1);
+    } catch (importError) {
+      setError(
+        importError instanceof Error ? importError.message : "Failed to import leads"
+      );
+    } finally {
+      setImporting(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -112,6 +151,57 @@ export default function LeadsPage() {
         </p>
       </div>
 
+      <div className="rounded-xl border bg-card p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-1">
+            <p className="text-sm font-medium">CSV Import</p>
+            <p className="text-xs text-muted-foreground">
+              Required column: phone, whatsapp, or mobile. Existing phone numbers are updated.
+            </p>
+          </div>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(event) => setImportFile(event.target.files?.[0] || null)}
+              className="max-w-full rounded-lg border bg-background px-3 py-2 text-sm"
+            />
+            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={triggerPipeline}
+                onChange={(event) => setTriggerPipeline(event.target.checked)}
+              />
+              Run routing
+            </label>
+            <button
+              type="button"
+              disabled={!importFile || importing}
+              onClick={importLeads}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            >
+              {importing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Upload className="h-4 w-4" />
+              )}
+              Import
+            </button>
+          </div>
+        </div>
+        {importResult ? (
+          <div className="mt-3 rounded-lg border bg-background px-3 py-2 text-xs text-muted-foreground">
+            Imported {importResult.imported}, updated {importResult.updated}, skipped{" "}
+            {importResult.skipped} of {importResult.total}.
+            {importResult.errors.length > 0 ? (
+              <span className="ml-2 text-destructive">
+                {importResult.errors.slice(0, 2).join(" ")}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -120,7 +210,10 @@ export default function LeadsPage() {
             type="text"
             placeholder="Search leads..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 border rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary text-sm"
           />
         </div>
@@ -152,7 +245,7 @@ export default function LeadsPage() {
           <div className="p-8 text-center text-muted-foreground">
             {error}
           </div>
-        ) : filteredLeads.length === 0 ? (
+        ) : leads.length === 0 ? (
           <div className="p-8 text-center text-muted-foreground">
             No leads found. Leads will appear here when they message your WhatsApp number.
           </div>
@@ -165,10 +258,10 @@ export default function LeadsPage() {
                     Lead
                   </th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase">
-                    Contact
+                    Requirement
                   </th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase">
-                    Requirement
+                    Contact
                   </th>
                   <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase">
                     Score
@@ -185,7 +278,7 @@ export default function LeadsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {filteredLeads.map((lead) => (
+                {leads.map((lead) => (
                   <tr key={lead.id} className="hover:bg-muted/30 transition-colors">
                     <td className="px-4 py-3">
                       <Link
