@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { AutomationJobType, Prisma } from "@prisma/client";
 
 import {
   enqueueAutomationJob,
@@ -57,6 +57,71 @@ export type LeadRoutingTrigger =
   | "CONSULTANT_MARKED_QUALIFIED"
   | "MANUAL_STATUS_CHANGE"
   | "HUMAN_HANDOFF";
+
+const LEAD_ROUTING_TRIGGERS = new Set<LeadRoutingTrigger>([
+  "WHATSAPP_INBOUND",
+  "FORM_SUBMISSION",
+  "AI_CALL_COMPLETED",
+  "AI_CALL_FINALIZED",
+  "CONSULTANT_MARKED_QUALIFIED",
+  "MANUAL_STATUS_CHANGE",
+  "HUMAN_HANDOFF",
+]);
+
+export async function enqueueLeadRoutingEvaluationJob(input: {
+  workspaceId: string;
+  leadId: string;
+  trigger: LeadRoutingTrigger;
+  referenceTime: Date;
+  reason: string;
+  runAt?: Date;
+  priority?: number;
+}) {
+  const dedupeKey = [
+    ROUTING_SOURCE,
+    "routing-evaluation",
+    input.trigger.toLowerCase(),
+    input.leadId,
+    input.referenceTime.getTime(),
+  ].join(":");
+
+  return enqueueDeterministicRoutingJob({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    type: "APPLY_LEAD_ROUTING",
+    priority: input.priority ?? 95,
+    runAt: input.runAt || new Date(),
+    maxAttempts: 4,
+    dedupeKey,
+    payload: {
+      source: ROUTING_SOURCE,
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      trigger: input.trigger,
+      reason: input.reason,
+      referenceTime: input.referenceTime.toISOString(),
+    },
+  });
+}
+
+export async function processLeadRoutingEvaluationJob(payload: unknown) {
+  const body = asRecord(payload);
+  const workspaceId = readString(body.workspaceId);
+  const leadId = readString(body.leadId);
+  const trigger = readLeadRoutingTrigger(body.trigger);
+
+  if (!workspaceId || !leadId || !trigger) {
+    throw new Error("Lead routing job requires workspaceId, leadId, and trigger.");
+  }
+
+  return evaluateAndApplyLeadRouting({
+    workspaceId,
+    leadId,
+    trigger,
+    referenceTime: readDate(body.referenceTime) || undefined,
+    reason: readString(body.reason) || "queued_routing_evaluation",
+  });
+}
 
 export async function evaluateAndApplyLeadRouting(input: {
   workspaceId: string;
@@ -740,7 +805,7 @@ async function scheduleWhatsAppFollowUp(input: {
     input.requiresNoInboundAfter.getTime(),
   ].join(":");
 
-  return enqueueAutomationJob({
+  return enqueueDeterministicRoutingJob({
     workspaceId: input.workspaceId,
     leadId: input.leadId,
     type: "SEND_WHATSAPP_MESSAGE",
@@ -782,7 +847,7 @@ async function scheduleAiCallback(input: {
     input.requiresNoInboundAfter.getTime(),
   ].join(":");
 
-  return enqueueAutomationJob({
+  return enqueueDeterministicRoutingJob({
     workspaceId: input.workspaceId,
     leadId: input.leadId,
     type: "START_AI_CALL",
@@ -807,6 +872,43 @@ async function scheduleAiCallback(input: {
       ...(input.askedFor?.length ? { askedFor: input.askedFor } : {}),
     },
   });
+}
+
+async function enqueueDeterministicRoutingJob(input: {
+  workspaceId: string;
+  leadId: string;
+  type: AutomationJobType;
+  payload: Prisma.InputJsonValue;
+  runAt: Date;
+  priority: number;
+  maxAttempts: number;
+  dedupeKey: string;
+}) {
+  const existing = await prisma.automationJob.findUnique({
+    where: { dedupeKey: input.dedupeKey },
+  });
+
+  if (!existing) {
+    return enqueueAutomationJob(input);
+  }
+
+  if (existing.status === "CANCELLED" || existing.status === "FAILED") {
+    return prisma.automationJob.update({
+      where: { id: existing.id },
+      data: {
+        status: "PENDING",
+        runAt: input.runAt,
+        priority: input.priority,
+        maxAttempts: input.maxAttempts,
+        attempts: 0,
+        leaseExpiresAt: null,
+        lastError: null,
+        payload: input.payload,
+      },
+    });
+  }
+
+  return existing;
 }
 
 async function cancelPendingRoutingJobs(input: {
@@ -1203,6 +1305,16 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function readString(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function readLeadRoutingTrigger(value: unknown): LeadRoutingTrigger | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  return LEAD_ROUTING_TRIGGERS.has(value as LeadRoutingTrigger)
+    ? (value as LeadRoutingTrigger)
+    : null;
 }
 
 function readNumber(value: unknown) {

@@ -1,5 +1,16 @@
 # Current Context
 
+## 2026-05-23 - Batch D Post-Reply Routing Timeout Recovery
+
+- Batch D is complete and awaiting user review before Batch E.
+- WhatsApp post-reply routing now captures a stable routing reference time and passes it into `evaluateAndApplyLeadRouting`.
+- If post-reply routing returns `routing_deferred`, `handleIncomingMessage` enqueues a durable `APPLY_LEAD_ROUTING` automation job.
+- `processAutomationJob` now handles `APPLY_LEAD_ROUTING` by delegating to `processLeadRoutingEvaluationJob` in lead routing.
+- `lead-routing.ts` owns routing recovery enqueue/process helpers and reactivates cancelled/failed duplicate deterministic routing jobs so replay does not lose follow-up or AI-call jobs.
+- Prisma migration `20260523124500_add_apply_lead_routing_job` adds the new automation enum value.
+- Validation passed: focused routing recovery tests, `npm test`, `npx tsc --noEmit`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+- GitNexus detect changes reports medium risk from eight files and three affected execution flows.
+
 ## 2026-05-23 - Batch C WhatsApp Fallback Failure Protection
 
 - Batch C is complete and awaiting user review before Batch D.

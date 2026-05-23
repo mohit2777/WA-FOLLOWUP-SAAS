@@ -179,6 +179,18 @@ test("inbound automation marks provider events failed before retrying unrecovere
   );
 });
 
+test("post-reply routing timeout recovery is durable through automation jobs", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+  const processSource = read("src/lib/automation/process.ts");
+  const schemaSource = read("prisma/schema.prisma");
+
+  assert.match(whatsappSource, /enqueueRoutingRecoveryIfDeferred/);
+  assert.match(whatsappSource, /routingRecoveryQueued/);
+  assert.match(processSource, /case "APPLY_LEAD_ROUTING"/);
+  assert.match(processSource, /processLeadRoutingEvaluationJob\(payload\)/);
+  assert.match(schemaSource, /APPLY_LEAD_ROUTING/);
+});
+
 test("direct Priya prompt carries the structured qualification contract", () => {
   const source = read("src/lib/ai/whatsapp-direct-advisor.ts");
 

@@ -350,6 +350,16 @@ function createPrismaStub(state) {
         ) || null,
     },
     automationJob: {
+      findUnique: async ({ where }) =>
+        state.jobs.find((job) => job.dedupeKey === where.dedupeKey) || null,
+      update: async ({ where, data }) => {
+        const job = state.jobs.find((item) => item.id === where.id);
+        if (!job) {
+          throw new Error(`Job not found: ${where.id}`);
+        }
+        Object.assign(job, data);
+        return job;
+      },
       updateMany: async ({ where, data }) => {
         let count = 0;
         for (const job of state.jobs) {
@@ -562,6 +572,66 @@ test("WhatsApp inbound with missing data schedules follow-up before AI call", as
     "budget",
     "loanApproval",
   ]);
+});
+
+test("post-reply routing recovery replays routing without duplicate follow-up or call jobs", async () => {
+  const now = new Date("2026-05-20T10:00:00.000Z");
+  const { api, state } = loadLeadRoutingHarness({
+    lead: {
+      status: "NEW",
+      score: 35,
+      metadata: {
+        realEstateQualification: {
+          shouldTriggerCall: true,
+          missingDataPoints: ["budget", "loanApproval"],
+          askedFor: ["budget", "loanApproval"],
+        },
+      },
+    },
+    messages: [
+      {
+        id: "msg_1",
+        conversationId: "conversation_test",
+        role: "USER",
+        content: "Looking for a flat",
+        createdAt: now,
+      },
+    ],
+  });
+
+  const recoveryJob = await api.enqueueLeadRoutingEvaluationJob({
+    workspaceId: WORKSPACE_ID,
+    leadId: LEAD_ID,
+    trigger: "WHATSAPP_INBOUND",
+    referenceTime: now,
+    reason: "post_reply_routing_timeout_recovery",
+  });
+  const duplicateRecoveryJob = await api.enqueueLeadRoutingEvaluationJob({
+    workspaceId: WORKSPACE_ID,
+    leadId: LEAD_ID,
+    trigger: "WHATSAPP_INBOUND",
+    referenceTime: now,
+    reason: "post_reply_routing_timeout_recovery",
+  });
+
+  assert.equal(recoveryJob.id, duplicateRecoveryJob.id);
+  assert.equal(
+    state.jobs.filter((job) => job.type === "APPLY_LEAD_ROUTING").length,
+    1
+  );
+
+  await api.processLeadRoutingEvaluationJob(recoveryJob.payload);
+  await api.processLeadRoutingEvaluationJob(recoveryJob.payload);
+
+  const followUpJobs = state.jobs.filter(
+    (job) => job.type === "SEND_WHATSAPP_MESSAGE"
+  );
+  const callJobs = state.jobs.filter((job) => job.type === "START_AI_CALL");
+
+  assert.equal(followUpJobs.length, 1);
+  assert.equal(callJobs.length, 1);
+  assert.equal(followUpJobs[0].status, "PENDING");
+  assert.equal(callJobs[0].status, "PENDING");
 });
 
 test("hot WhatsApp inbound goes directly to priority forced AI callback", async () => {

@@ -20,6 +20,7 @@ import { processBolnaServerMessage } from "@/lib/bolna-events";
 import { processVapiServerMessage } from "@/lib/vapi-events";
 import { syncTemplateStatus } from "@/lib/whatsapp-templates";
 import {
+  processLeadRoutingEvaluationJob,
   sendDeterministicWhatsAppMessage,
   shouldStartScheduledAICall,
 } from "@/lib/services/lead-routing";
@@ -117,6 +118,10 @@ export async function processAutomationJob(job: AutomationJob) {
         });
         break;
       }
+
+      case "APPLY_LEAD_ROUTING":
+        result = await processLeadRoutingEvaluationJob(payload);
+        break;
 
       case "PROCESS_VAPI_RESULT": {
         const providerEventId =

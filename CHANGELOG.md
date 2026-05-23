@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-05-23 - Batch D Post-Reply Routing Timeout Recovery
+
+- Added durable `APPLY_LEAD_ROUTING` automation jobs for WhatsApp post-reply routing recovery.
+- When post-reply deterministic routing returns `routing_deferred`, WhatsApp processing now enqueues a routing recovery job with the same routing reference time.
+- Added lead-routing-owned job processing so recovery jobs run through `evaluateAndApplyLeadRouting` instead of duplicating routing logic in the WhatsApp agent.
+- Added deterministic routing job reactivation for cancelled/failed duplicate routing jobs, preventing replay from cancelling existing follow-up/call jobs and then failing to recreate them because of dedupe keys.
+- Added Prisma migration `20260523124500_add_apply_lead_routing_job` for the new automation job enum value.
+- Added tests proving routing recovery replays without duplicate WhatsApp follow-up or AI call jobs.
+- Validation passed: `npm test`, `npx tsc --noEmit`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+
 ## 2026-05-23 - Batch C WhatsApp Fallback Failure Protection
 
 - Changed transient WhatsApp AI runtime failures so they prepare the existing technical fallback reply instead of throwing before the lead receives a response.

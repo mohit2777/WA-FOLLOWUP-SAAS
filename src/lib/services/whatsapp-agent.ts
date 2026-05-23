@@ -69,7 +69,10 @@ import { buildRealEstateLeadUpdate } from "@/lib/real-estate/lead-update";
 import { buildStructuredQualificationFields } from "@/lib/real-estate/qualification-contract";
 import { bookLeadUsingCalendar, formatBookingReply, inferPreferredTimeWindow, extractPreferredDate, extractPreferredTime } from "./booking";
 import { syncLeadToCrm } from "./crm-sync";
-import { evaluateAndApplyLeadRouting } from "./lead-routing";
+import {
+  enqueueLeadRoutingEvaluationJob,
+  evaluateAndApplyLeadRouting,
+} from "./lead-routing";
 
 const logger = createLogger({ component: "whatsappAgent" });
 const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 2;
@@ -1040,6 +1043,7 @@ export async function handleIncomingMessage(data: {
     }
 
     traceStage = "deterministic_routing";
+    const routingReferenceTime = new Date();
     const routingBudgetMs = getRemainingPostReplyBudget(
       startedAt,
       POST_REPLY_ROUTING_TIMEOUT_MS
@@ -1055,6 +1059,7 @@ export async function handleIncomingMessage(data: {
                   workspaceId,
                   leadId,
                   trigger: "WHATSAPP_INBOUND",
+                  referenceTime: routingReferenceTime,
                   reason: "post_whatsapp_agent_turn",
                 }),
               onFailure: (error) => ({
@@ -1074,6 +1079,14 @@ export async function handleIncomingMessage(data: {
             reason: "post_reply_budget_exhausted",
             timeoutMs: 0,
           };
+
+    deterministicRoutingResult = await enqueueRoutingRecoveryIfDeferred({
+      workspaceId,
+      leadId,
+      conversationId,
+      referenceTime: routingReferenceTime,
+      routingResult: deterministicRoutingResult,
+    });
 
     schedulePostReplyMaintenance({
       workspaceId,
@@ -1180,6 +1193,65 @@ async function runPostReplyTaskWithTimeout<T>(input: {
       clearTimeout(timeout);
     }
   }
+}
+
+async function enqueueRoutingRecoveryIfDeferred(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  referenceTime: Date;
+  routingResult: unknown;
+}) {
+  if (!isPostReplyRoutingDeferred(input.routingResult)) {
+    return input.routingResult;
+  }
+
+  let job: Awaited<ReturnType<typeof enqueueLeadRoutingEvaluationJob>> | null = null;
+  try {
+    job = await enqueueLeadRoutingEvaluationJob({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      trigger: "WHATSAPP_INBOUND",
+      referenceTime: input.referenceTime,
+      reason: "post_reply_routing_timeout_recovery",
+    });
+  } catch (error) {
+    logger.error("handleIncomingMessage.routingRecoveryQueueFailed", error, {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      referenceTime: input.referenceTime.toISOString(),
+    });
+
+    return {
+      ...input.routingResult,
+      recoveryQueued: false,
+      recoveryQueueError: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  logger.warn("handleIncomingMessage.routingRecoveryQueued", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId,
+    jobId: job?.id || null,
+    referenceTime: input.referenceTime.toISOString(),
+  });
+
+  return {
+    ...input.routingResult,
+    recoveryQueued: true,
+    recoveryJobId: job?.id || null,
+  };
+}
+
+function isPostReplyRoutingDeferred(value: unknown): value is Record<string, unknown> {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).action === "routing_deferred"
+  );
 }
 
 function schedulePostReplyMaintenance(input: {
