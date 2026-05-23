@@ -706,14 +706,9 @@ export async function handleIncomingMessage(data: {
               });
             } else {
               directFallbackErrorMessage = directAiFallback.errorMessage;
-              if (
+              const transientAiFailure =
                 isTransientAiRuntimeFailure(agentExecutionErrorMessage) ||
-                isTransientAiRuntimeFailure(directFallbackErrorMessage)
-              ) {
-                throw new Error(
-                  `Transient AI runtime failure while processing WhatsApp turn. directAdvisor=${directAdvisorErrorMessage || "none"} agent=${agentExecutionErrorMessage || "unknown"} fallback=${directFallbackErrorMessage || "unknown"}`
-                );
-              }
+                isTransientAiRuntimeFailure(directFallbackErrorMessage);
               usedTechnicalFallback = true;
               qualification = buildFailureFallbackQualificationResult(
                 data.contactName,
@@ -725,6 +720,8 @@ export async function handleIncomingMessage(data: {
                 conversationId,
                 provider: runtimeAiConfig.provider,
                 model: runtimeAiConfig.model,
+                transientAiFailure,
+                directAdvisorErrorMessage,
                 agentExecutionErrorMessage,
                 directFallbackErrorMessage,
               });
@@ -2613,7 +2610,7 @@ function buildFailureFallbackQualificationResult(
       "A technical fallback reply was used because the WhatsApp agent could not complete the turn normally.",
     extractedInfo: {},
     nextAction: "ASK_MORE",
-    suggestedResponse: `Thanks for your message${firstName}.${topicHint} I hit a temporary issue while processing it, but Iâ€™ve received it and will follow up with the right details shortly.`,
+    suggestedResponse: `Thanks for your message${firstName}.${topicHint} I have received it and will follow up with the right details shortly.`,
     assetId: null,
   };
 }

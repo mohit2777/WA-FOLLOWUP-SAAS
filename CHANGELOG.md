@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-05-23 - Batch C WhatsApp Fallback Failure Protection
+
+- Changed transient WhatsApp AI runtime failures so they prepare the existing technical fallback reply instead of throwing before the lead receives a response.
+- Neutralized the technical fallback WhatsApp copy so it confirms receipt without exposing internal processing failures to the lead.
+- Added inbound automation failure recording so unrecovered `PROCESS_INBOUND_MESSAGE` jobs mark the provider event failed before rethrowing into the retry/dead-letter path.
+- Preserved no-double-reply behavior: if fallback reply sending succeeds, the inbound provider event is processed; if sending fails, the job still fails and retries.
+- Added production contract tests for transient fallback behavior and inbound provider-event failure visibility.
+- Validation passed: `npm test`, `npx tsc --noEmit`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+
 ## 2026-05-23 - Batch B Qualification-Aware Lead Routing
 
 - Updated deterministic lead routing to read Priya's stored `realEstateQualification` metadata from `Lead.metadata`.

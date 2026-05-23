@@ -66,20 +66,27 @@ export async function processAutomationJob(job: AutomationJob) {
           result = { skipped: true, reason: "superseded_by_newer_inbound" };
           break;
         }
-        result = await handleIncomingMessage(payload as {
-          workspaceId: string;
-          leadId: string;
-          conversationId: string;
-          messageContent: string;
-          contactPhone: string;
-          contactName?: string;
-          traceId?: string;
-          inboundExternalMessageId?: string;
-          inboundMessageType?: string;
-          aiProcessingMode?: string;
-        });
-        if (providerEventId) {
-          await markProviderEventProcessed(providerEventId);
+        try {
+          result = await handleIncomingMessage(payload as {
+            workspaceId: string;
+            leadId: string;
+            conversationId: string;
+            messageContent: string;
+            contactPhone: string;
+            contactName?: string;
+            traceId?: string;
+            inboundExternalMessageId?: string;
+            inboundMessageType?: string;
+            aiProcessingMode?: string;
+          });
+          if (providerEventId) {
+            await markProviderEventProcessed(providerEventId);
+          }
+        } catch (error) {
+          if (providerEventId) {
+            await markProviderEventFailed(providerEventId, error);
+          }
+          throw error;
         }
         break;
       }

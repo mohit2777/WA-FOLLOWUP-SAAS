@@ -146,6 +146,39 @@ test("WhatsApp runtime records latency spans around the critical reply path", ()
   assert.match(source, /latency: latencyTrace\.snapshot\(\)/);
 });
 
+test("transient WhatsApp AI failures prepare a fallback reply instead of throwing before reply send", () => {
+  const source = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.doesNotMatch(
+    source,
+    /Transient AI runtime failure while processing WhatsApp turn/
+  );
+  assert.match(
+    source,
+    /const transientAiFailure =\s*isTransientAiRuntimeFailure\(agentExecutionErrorMessage\)\s*\|\|/
+  );
+  assert.match(
+    source,
+    /usedTechnicalFallback = true;\s*qualification = buildFailureFallbackQualificationResult/s
+  );
+  assert.match(source, /handleIncomingMessage\.agentFallbackReplyPrepared/);
+  assert.match(source, /transientAiFailure/);
+  assert.match(source, /I have received it and will follow up with the right details shortly/);
+});
+
+test("inbound automation marks provider events failed before retrying unrecovered WhatsApp jobs", () => {
+  const source = read("src/lib/automation/process.ts");
+
+  assert.match(
+    source,
+    /case "PROCESS_INBOUND_MESSAGE"[\s\S]*try \{[\s\S]*handleIncomingMessage/
+  );
+  assert.match(
+    source,
+    /catch \(error\) \{[\s\S]*markProviderEventFailed\(providerEventId, error\);[\s\S]*throw error;/
+  );
+});
+
 test("direct Priya prompt carries the structured qualification contract", () => {
   const source = read("src/lib/ai/whatsapp-direct-advisor.ts");
 

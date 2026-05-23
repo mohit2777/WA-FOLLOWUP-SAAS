@@ -1,5 +1,15 @@
 # Current Context
 
+## 2026-05-23 - Batch C WhatsApp Fallback Failure Protection
+
+- Batch C is complete and awaiting user review before Batch D.
+- Transient AI provider/runtime failures in `handleIncomingMessage` now continue through the technical fallback reply path instead of throwing before a WhatsApp reply is sent.
+- The technical fallback lead-facing message no longer mentions internal processing issues.
+- `PROCESS_INBOUND_MESSAGE` now records provider-event failure immediately when WhatsApp processing still throws, then rethrows so retry/dead-letter behavior remains intact.
+- Design decision: fallback-sent jobs are not intentionally failed because that would cause retry-driven duplicate WhatsApp replies. Failures are made visible through timeline/trace/provider-event recording.
+- Validation passed: `npm test`, `npx tsc --noEmit`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+- GitNexus detect changes reports medium risk from five symbols and three affected execution flows.
+
 ## 2026-05-23 - Batch B Qualification-Aware Routing
 
 - Batch B is complete and awaiting user review before Batch C.
