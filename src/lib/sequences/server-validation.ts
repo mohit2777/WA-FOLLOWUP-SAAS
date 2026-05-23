@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { normalizeAICallingProvider } from "@/lib/ai-calling";
 import {
   SequenceDefinitionInput,
   SequenceValidationResult,
@@ -75,8 +76,12 @@ export async function validateSequenceActivationForWorkspace(
           select: {
             apiKey: true,
             assistantId: true,
+            callingProvider: true,
             isActive: true,
             phoneNumberId: true,
+            bolnaApiKey: true,
+            bolnaAgentId: true,
+            bolnaFromPhoneNumber: true,
           },
         })
       : Promise.resolve(null),
@@ -121,15 +126,36 @@ export async function validateSequenceActivationForWorkspace(
   }
 
   if (aiCallNodes.length > 0) {
+    const callingProvider = normalizeAICallingProvider(
+      vapiConfig?.callingProvider
+    );
+
     if (!architecture.vapiVoice.enabled) {
       extraErrors.push({
         code: "vapi-voice-disabled",
         message:
-          "This sequence contains AI Call nodes, but the Vapi voice agent is disabled in Settings.",
+          "This sequence contains AI Call nodes, but AI voice calling is disabled in Settings.",
       });
     }
 
-    if (!vapiConfig?.isActive || !vapiConfig.apiKey || !vapiConfig.phoneNumberId) {
+    if (
+      callingProvider === "BOLNA" &&
+      (!vapiConfig?.isActive ||
+        !vapiConfig.bolnaApiKey ||
+        !vapiConfig.bolnaAgentId ||
+        !vapiConfig.bolnaFromPhoneNumber)
+    ) {
+      extraErrors.push({
+        code: "bolna-not-configured",
+        message:
+          "Configure an active Bolna.ai API key, Agent ID, and outbound phone number before activating a sequence with AI Call nodes.",
+      });
+    }
+
+    if (
+      callingProvider === "VAPI" &&
+      (!vapiConfig?.isActive || !vapiConfig.apiKey || !vapiConfig.phoneNumberId)
+    ) {
       extraErrors.push({
         code: "vapi-not-configured",
         message:
@@ -138,6 +164,7 @@ export async function validateSequenceActivationForWorkspace(
     }
 
     if (
+      callingProvider === "VAPI" &&
       vapiConfig?.isActive &&
       getWorkspaceVapiManagementMode(workspace?.metadata) === "managed_in_vapi" &&
       !vapiConfig.assistantId

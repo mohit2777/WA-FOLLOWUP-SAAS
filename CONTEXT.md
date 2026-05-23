@@ -1,5 +1,15 @@
 # Current Context
 
+## 2026-05-23 - Batch E Bolna Sequence Validation and Knowledge Isolation
+
+- Batch E is complete and awaiting user review before Batch F.
+- `validateSequenceActivationForWorkspace` now validates AI Call nodes by selected workspace calling provider.
+- Bolna.ai sequence validation requires an active config with `bolnaApiKey`, `bolnaAgentId`, and `bolnaFromPhoneNumber`, matching `triggerBolnaCall`.
+- Vapi sequence validation still requires active Vapi API key and phone number, plus assistant ID only when Vapi manual mode is enabled.
+- `processKnowledgeDocument` now loads documents through `knowledgeBase.workspaceId` and scopes failure-state updates by the same workspace.
+- Validation passed: focused Batch E tests, `npm test`, `npx tsc --noEmit`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+- GitNexus detect changes reports high risk from sequence activation validation paths, expected because the validator feeds sequence GET/PUT activation checks.
+
 ## 2026-05-23 - Batch D Post-Reply Routing Timeout Recovery
 
 - Batch D is complete and awaiting user review before Batch E.

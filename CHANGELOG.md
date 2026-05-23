@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-05-23 - Batch E Bolna Sequence Validation and Knowledge Isolation
+
+- Updated sequence activation validation so AI Call nodes accept active Bolna.ai workspace configuration using the same required fields as the runtime: Bolna API key, Agent ID, and outbound phone number.
+- Kept Vapi validation intact, including Vapi manual assistant ID validation only for Vapi provider mode.
+- Added workspace enforcement inside `processKnowledgeDocument` so a document is loaded and failed only through its owning knowledge base workspace.
+- Added tests proving Bolna-only AI Call sequence validation passes and mismatched workspace knowledge processing is rejected without processing the document.
+- Validation passed: focused Batch E tests, `npm test`, `npx tsc --noEmit`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+
 ## 2026-05-23 - Batch D Post-Reply Routing Timeout Recovery
 
 - Added durable `APPLY_LEAD_ROUTING` automation jobs for WhatsApp post-reply routing recovery.

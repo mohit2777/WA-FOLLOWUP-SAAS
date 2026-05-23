@@ -30,11 +30,15 @@ export async function processKnowledgeDocument(data: {
   } | null = null;
 
   try {
-    const doc = await prisma.knowledgeDocument.findUnique({
-      where: { id: data.documentId },
+    const documentWorkspaceWhere = {
+      id: data.documentId,
+      knowledgeBase: { workspaceId: data.workspaceId },
+    };
+    const doc = await prisma.knowledgeDocument.findFirst({
+      where: documentWorkspaceWhere,
       include: { knowledgeBase: true },
     });
-    if (!doc) throw new Error("Document not found");
+    if (!doc) throw new Error("Document not found in workspace");
 
     previousDocumentState = {
       status: doc.status,
@@ -189,7 +193,10 @@ export async function processKnowledgeDocument(data: {
       ? previousDocumentState
       : null;
     await prisma.knowledgeDocument.updateMany({
-      where: { id: data.documentId },
+      where: {
+        id: data.documentId,
+        knowledgeBase: { workspaceId: data.workspaceId },
+      },
       data: restoredDocumentState
         ? {
             status: restoredDocumentState.status,
