@@ -1,5 +1,13 @@
 # Current Context
 
+## 2026-05-23 - Production Lead Routing Job Migration Applied
+
+- Production database is now up to date with migration `20260523124500_add_apply_lead_routing_job`.
+- Verification passed: `AutomationJobType.APPLY_LEAD_ROUTING` exists and `_prisma_migrations` records the migration as applied.
+- The temporary `.env.production.local` file created by Vercel env pull was removed after verification.
+- Supabase connector SQL tools were not exposed to this session even after installation; Prisma migrate was used against the production database URL from Vercel env.
+- Batch F analysis is next: align `supabase/reset-schema.sql`, Prisma `DocumentSource`, and production migration plan with TXT/CSV-only knowledge.
+
 ## 2026-05-23 - Batch E Bolna Sequence Validation and Knowledge Isolation
 
 - Batch E is complete and awaiting user review before Batch F.

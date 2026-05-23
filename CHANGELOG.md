@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-05-23 - Production Migration Applied for Lead Routing Jobs
+
+- Pulled production environment variables locally through the linked Vercel project without printing secret values.
+- Applied Prisma migration `20260523124500_add_apply_lead_routing_job` to production.
+- Verified `AutomationJobType.APPLY_LEAD_ROUTING` exists in production and the migration is recorded in `_prisma_migrations`.
+- Removed the temporary `.env.production.local` file after verification.
+- Supabase connector SQL tools were not exposed in this session, so the migration was applied through Prisma using the production database URL from Vercel env.
+
 ## 2026-05-23 - Batch E Bolna Sequence Validation and Knowledge Isolation
 
 - Updated sequence activation validation so AI Call nodes accept active Bolna.ai workspace configuration using the same required fields as the runtime: Bolna API key, Agent ID, and outbound phone number.
