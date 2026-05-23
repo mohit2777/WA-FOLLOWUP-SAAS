@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-05-23 - Batch B Qualification-Aware Lead Routing
+
+- Updated deterministic lead routing to read Priya's stored `realEstateQualification` metadata from `Lead.metadata`.
+- WhatsApp no-reply routing now respects `shouldTriggerCall`; if Priya marks it false, the app does not schedule an AI call.
+- WhatsApp follow-up routing now uses `missingDataPoints` and `askedFor` to generate a specific deterministic follow-up instead of always sending the generic budget/location prompt.
+- Scheduled AI-call jobs now carry Priya's call decision fields, and the scheduled-call guard blocks jobs with `shouldTriggerCall: false`.
+- Hot-lead priority callbacks still exist, but they are blocked when Priya explicitly says no call should happen.
+- Added routing simulation coverage for call-blocked leads, missing-data follow-up timing, and scheduled-call guard behavior.
+- Preserved backward compatibility for leads without structured qualification metadata: existing form and WhatsApp routing still schedules the same follow-up/call path.
+
+## 2026-05-23 - Batch A Production Queue Enforcement
+
+- Removed WhatsApp webhook inline AI execution from the runtime dispatch path.
+- WhatsApp inbound webhooks now store the inbound message, enqueue `PROCESS_INBOUND_MESSAGE`, and hand off to the cron/worker path without calling `processAutomationJobsByIds`.
+- Changed WhatsApp inline policy defaults so inline processing and queue-kick inline fallback are disabled by default and blocked in production.
+- Added a queue dispatch secret check; if `CRON_SECRET` is missing after an inbound AI job is queued, the webhook records trace diagnostics and returns `503` instead of silently falling back to inline work.
+- Updated queue policy tests for worker/cron-only defaults and `CRON_SECRET` detection.
+- Risk: production must have a working `CRON_SECRET` plus GitHub Actions cron, Vercel cron, or standalone automation worker. Without that, inbound AI jobs will be queued but the webhook intentionally fails loudly.
+
 ## 2026-05-23 - Repo Worktree Hygiene
 
 - Added a root `AGENTS.md` with concise operating rules for future coding agents.

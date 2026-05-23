@@ -35,15 +35,15 @@ function loadPolicyModule() {
 
 const policy = loadPolicyModule();
 
-test("WhatsApp webhook processes inline by default when no worker is active", () => {
-  assert.equal(policy.shouldProcessInlineWhatsAppJobs({}), true);
+test("WhatsApp webhook does not process inline by default", () => {
+  assert.equal(policy.shouldProcessInlineWhatsAppJobs({}), false);
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({ NODE_ENV: "development" }),
-    true
+    false
   );
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({ NODE_ENV: "production" }),
-    true
+    false
   );
 });
 
@@ -56,18 +56,27 @@ test("WhatsApp webhook is queue-first when standalone worker mode is active", ()
   );
 });
 
-test("WhatsApp inline processing honors valid overrides and falls back safely", () => {
+test("WhatsApp inline processing is explicit and blocked in production", () => {
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({
+      NODE_ENV: "development",
       WHATSAPP_WEBHOOK_INLINE_PROCESSING: "true",
     }),
     true
   );
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({
+      NODE_ENV: "development",
       WHATSAPP_WEBHOOK_INLINE_PROCESSING: "on",
     }),
     true
+  );
+  assert.equal(
+    policy.shouldProcessInlineWhatsAppJobs({
+      NODE_ENV: "production",
+      WHATSAPP_WEBHOOK_INLINE_PROCESSING: "true",
+    }),
+    false
   );
   assert.equal(
     policy.shouldProcessInlineWhatsAppJobs({
@@ -79,12 +88,12 @@ test("WhatsApp inline processing honors valid overrides and falls back safely", 
     policy.shouldProcessInlineWhatsAppJobs({
       WHATSAPP_WEBHOOK_INLINE_PROCESSING: "sometimes",
     }),
-    true
+    false
   );
 });
 
-test("queue-kick inline fallback is enabled by default for fresh inbound replies", () => {
-  assert.equal(policy.shouldFallbackInlineWhenQueueKickFails({}), true);
+test("queue-kick inline fallback is explicit and blocked in production", () => {
+  assert.equal(policy.shouldFallbackInlineWhenQueueKickFails({}), false);
   assert.equal(
     policy.shouldFallbackInlineWhenQueueKickFails({
       WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE: "false",
@@ -93,9 +102,17 @@ test("queue-kick inline fallback is enabled by default for fresh inbound replies
   );
   assert.equal(
     policy.shouldFallbackInlineWhenQueueKickFails({
+      NODE_ENV: "development",
       WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE: "yes",
     }),
     true
+  );
+  assert.equal(
+    policy.shouldFallbackInlineWhenQueueKickFails({
+      NODE_ENV: "production",
+      WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE: "yes",
+    }),
+    false
   );
   assert.equal(
     policy.shouldFallbackInlineWhenQueueKickFails({
@@ -124,6 +141,15 @@ test("inline queue limits stay bounded when explicitly enabled", () => {
       WHATSAPP_WEBHOOK_INLINE_JOB_LIMIT: "bad",
     }),
     1
+  );
+});
+
+test("automation queue dispatch requires CRON_SECRET", () => {
+  assert.equal(policy.hasAutomationQueueDispatchSecret({}), false);
+  assert.equal(policy.hasAutomationQueueDispatchSecret({ CRON_SECRET: " " }), false);
+  assert.equal(
+    policy.hasAutomationQueueDispatchSecret({ CRON_SECRET: "secret" }),
+    true
   );
 });
 

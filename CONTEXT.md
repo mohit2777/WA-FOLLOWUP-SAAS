@@ -1,5 +1,28 @@
 # Current Context
 
+## 2026-05-23 - Batch B Qualification-Aware Routing
+
+- Batch B is complete and awaiting user review before Batch C.
+- `evaluateAndApplyLeadRouting` now loads `Lead.metadata.realEstateQualification` and uses Priya's structured fields for no-reply routing decisions.
+- `shouldTriggerCall: false` now prevents WhatsApp/form no-reply AI call scheduling and also blocks scheduled deterministic AI-call jobs if that payload reaches the worker.
+- `missingDataPoints` and `askedFor` now control whether WhatsApp follow-up is scheduled and what deterministic follow-up text asks for.
+- Leads without structured Priya metadata keep the previous routing behavior for backward compatibility.
+- Validation passed: focused lead-routing simulation, `npx tsc --noEmit`, `npx eslint .`, `npm test`, and `npm run build`.
+- GitNexus pre-change impact marked `evaluateAndApplyLeadRouting`, `loadRoutingSnapshot`, `scheduleAiCallback`, `scheduleWhatsAppFollowUp`, and `shouldSchedulePriorityAiCall` as critical because they feed WhatsApp, form intake, dashboard status changes, Vapi, Bolna, and automation jobs.
+
+## 2026-05-23 - Batch A Production Queue Enforcement
+
+- Batch A is complete and awaiting user review before Batch B.
+- WhatsApp webhook inline AI execution has been removed from the webhook dispatch path.
+- Inbound WhatsApp now stores the message, queues `PROCESS_INBOUND_MESSAGE`, and requires the cron/worker path to drain the job.
+- `CRON_SECRET` is now mandatory for queue kick configuration. If it is missing after an AI job is queued, the webhook records trace diagnostics and returns `503` so the production misconfiguration is visible.
+- The reliable production path is one of:
+  - GitHub Actions cron calling `/api/cron/sequences` with `CRON_SECRET`.
+  - Vercel cron calling `/api/cron/sequences` with `CRON_SECRET`.
+  - Standalone `npm run worker:automation` with `APP_URL` or `NEXTAUTH_URL` plus `CRON_SECRET`.
+- Validation passed: queue policy test, `npx tsc --noEmit`, `npx eslint .`, `npm test`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+- GitNexus detect changes reports medium risk from the WhatsApp webhook route and queue policy changes.
+
 ## 2026-05-23 - Repo Worktree Hygiene
 
 - Root agent context is now explicit in `AGENTS.md`.

@@ -42,18 +42,7 @@ export function shouldProcessInlineWhatsAppJobs(
   env: WhatsAppQueuePolicyEnv = process.env
 ) {
   const explicit = readBooleanEnv("WHATSAPP_WEBHOOK_INLINE_PROCESSING", env);
-  if (explicit !== null) {
-    return explicit;
-  }
-
-  // If a standalone worker is running, let it handle jobs.
-  if (readBooleanEnv("AUTOMATION_WORKER_MODE", env) === true) {
-    return false;
-  }
-
-  // On Vercel Hobby there is no minute-level cron. Keep inline enabled unless
-  // a real worker/cron path has explicitly been configured.
-  return true;
+  return explicit === true && env.NODE_ENV !== "production";
 }
 
 export function shouldFallbackInlineWhenQueueKickFails(
@@ -63,7 +52,13 @@ export function shouldFallbackInlineWhenQueueKickFails(
     "WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE",
     env
   );
-  return configured ?? true;
+  return configured === true && env.NODE_ENV !== "production";
+}
+
+export function hasAutomationQueueDispatchSecret(
+  env: WhatsAppQueuePolicyEnv = process.env
+) {
+  return Boolean(env.CRON_SECRET?.trim());
 }
 
 export function getInlineWhatsAppJobLimit(

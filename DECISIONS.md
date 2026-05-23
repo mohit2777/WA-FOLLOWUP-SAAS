@@ -1,5 +1,22 @@
 # Decisions
 
+## 2026-05-23 - Priya JSON Controls No-Reply Call Routing
+
+- Decision: deterministic routing must consume Priya's stored `realEstateQualification` fields before scheduling WhatsApp no-reply follow-ups or AI calls.
+- Reason: the previous router scheduled every non-terminal WhatsApp inbound for both WhatsApp retouch and AI call, even when Priya's structured output said the lead should not be called.
+- Accepted move: `missingDataPoints` and `askedFor` drive the deterministic WhatsApp follow-up ask; `shouldTriggerCall` controls whether the app schedules the AI call after no reply.
+- Accepted move: leads without structured metadata keep the previous behavior for backward compatibility.
+- Accepted tradeoff: this changes routing behavior for structured Priya turns by design; the app remains the final scheduler, but it now uses Priya's explicit structured call recommendation.
+
+## 2026-05-23 - Production WhatsApp Queue Must Be Worker/Cron Only
+
+- Decision: WhatsApp webhooks must not execute AI jobs inline in production.
+- Reason: the production-readiness audit found inline webhook execution pushes LLM, database, retry, and post-reply work into the Meta webhook path, which can cause slow acknowledgements, retries, and silent reply gaps at scale.
+- Accepted move: inbound WhatsApp stores the message and queues `PROCESS_INBOUND_MESSAGE`; cron or the standalone automation worker drains the job.
+- Accepted move: missing `CRON_SECRET` is treated as production misconfiguration and fails loudly instead of falling back to inline processing.
+- Replaces the 2026-05-22 Hobby compromise where bounded inline processing was kept to compensate for missing minute-level Vercel cron.
+- Accepted tradeoff: on Hobby deployments, GitHub Actions cron or a standalone worker is now required for timely replies.
+
 ## 2026-05-23 - Measure WhatsApp Latency Before Deeper Runtime Changes
 
 - Decision: add stage-level latency tracing and contract tests before changing tool-agent round limits, provider timeouts, queues, or database lookup internals.

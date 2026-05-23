@@ -21,16 +21,8 @@ import {
   supersedePendingInboundMessageJobsForLead,
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
-import {
-  kickAutomationQueueProcessing,
-  processAutomationJobsByIds,
-} from "@/lib/automation/runner";
-import {
-  getInlineWhatsAppJobConcurrency,
-  getInlineWhatsAppJobLimit,
-  shouldFallbackInlineWhenQueueKickFails,
-  shouldProcessInlineWhatsAppJobs,
-} from "@/lib/automation/whatsapp-queue-policy";
+import { kickAutomationQueueProcessing } from "@/lib/automation/runner";
+import { hasAutomationQueueDispatchSecret } from "@/lib/automation/whatsapp-queue-policy";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
 import {
   recordLeadTimelineEvent,
@@ -47,15 +39,18 @@ const WHATSAPP_QUEUE_KICK_TIMEOUT_MS = 5000;
 const WHATSAPP_READ_RECEIPT_TIMEOUT_MS = 5000;
 const WHATSAPP_GRAPH_API_URL = "https://graph.facebook.com/v21.0";
 
-async function recordQueueKickSkippedDiagnostics(input: {
+async function recordQueueDispatchFailureDiagnostics(input: {
   logger: ReturnType<typeof createLogger>;
   queuedAiJobCount: number;
   queuedAiJobIds: string[];
   queuedAiTraceIds: string[];
+  reason: string;
+  errorMessage?: string;
 }) {
-  input.logger.warn("webhooks.whatsapp.queueKickFailedInlineFallbackSkipped", {
+  input.logger.warn("webhooks.whatsapp.queueDispatchFailureRecorded", {
     queuedAiJobCount: input.queuedAiJobCount,
-    reason: "inline_fallback_disabled",
+    reason: input.reason,
+    errorMessage: input.errorMessage || null,
     queuedAiJobIds: input.queuedAiJobIds,
     queuedAiTraceIds: input.queuedAiTraceIds,
   });
@@ -69,7 +64,9 @@ async function recordQueueKickSkippedDiagnostics(input: {
             queueKick: {
               status: "failed",
               source: WHATSAPP_QUEUE_KICK_SOURCE,
-              inlineFallback: "disabled",
+              reason: input.reason,
+              errorMessage: input.errorMessage || null,
+              inlineFallback: "removed",
               workerExpected: true,
               jobIds: input.queuedAiJobIds,
               recordedAt: new Date().toISOString(),
@@ -804,117 +801,61 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (queuedAiJobIds.length > 0 && shouldProcessInlineWhatsAppJobs()) {
-      const inlineLimit = Math.min(
-        queuedAiJobIds.length,
-        getInlineWhatsAppJobLimit()
-      );
-      if (inlineLimit > 0) {
-        const inlineJobIds = queuedAiJobIds.slice(0, inlineLimit);
-        logger.info("webhooks.whatsapp.inlineAutomationProcessingStarting", {
-          queuedAiJobCount,
-          inlineLimit,
-          inlineJobIds,
-        });
-        try {
-          const inlineResult = await processAutomationJobsByIds({
-            jobIds: inlineJobIds,
-            source: "whatsapp_webhook_inline",
-            leaseMs: 2 * 60 * 1000,
-            concurrency: getInlineWhatsAppJobConcurrency(),
-            drainLeadQueue: false,
-          });
-          logger.info("webhooks.whatsapp.inlineAutomationProcessingCompleted", {
-            queuedAiJobCount,
-            leasedCount: inlineResult.leasedCount,
-            processed: inlineResult.processed,
-            inlineJobIds,
-          });
-          if (inlineResult.leasedCount < inlineJobIds.length) {
-            void kickAutomationQueueProcessing({
-              limit: inlineJobIds.length - inlineResult.leasedCount,
-              concurrency: getInlineWhatsAppJobConcurrency(),
-              source: "whatsapp_webhook_inline_missed",
-              timeoutMs: 45000,
-            });
-          }
-          if (queuedAiJobIds.length > inlineLimit) {
-            void kickAutomationQueueProcessing({
-              limit: queuedAiJobIds.length - inlineLimit,
-              concurrency: getInlineWhatsAppJobConcurrency(),
-              source: "whatsapp_webhook_inline_overflow",
-              timeoutMs: 45000,
-            });
-          }
-        } catch (error) {
-          logger.error("webhooks.whatsapp.inlineAutomationProcessingFailed", error, {
-            queuedAiJobCount,
-            inlineLimit,
-            inlineJobIds,
-          });
-          void kickAutomationQueueProcessing({
-            limit: Math.max(1, queuedAiJobCount),
-            concurrency: getInlineWhatsAppJobConcurrency(),
-            source: "whatsapp_webhook_inline_failed",
-            timeoutMs: 45000,
-          });
-        }
-      } else {
-        void kickAutomationQueueProcessing({
-          limit: queuedAiJobIds.length,
-          concurrency: getInlineWhatsAppJobConcurrency(),
-          source: "whatsapp_webhook_inline_disabled_by_limit",
-          timeoutMs: 45000,
-        });
-      }
-    } else if (queuedAiJobIds.length > 0) {
-      const kicked = await kickAutomationQueueProcessing({
-        limit: queuedAiJobIds.length,
-        concurrency: getInlineWhatsAppJobConcurrency(),
-        source: WHATSAPP_QUEUE_KICK_SOURCE,
-        timeoutMs: WHATSAPP_QUEUE_KICK_TIMEOUT_MS,
-      });
-
-      if (!kicked && shouldFallbackInlineWhenQueueKickFails()) {
-        const inlineJobIds = queuedAiJobIds.slice(0, getInlineWhatsAppJobLimit());
-        logger.warn("webhooks.whatsapp.queueKickFailedInlineFallbackStarting", {
-          queuedAiJobCount,
-          inlineJobIds,
-        });
-        if (inlineJobIds.length > 0) {
-          try {
-            const inlineResult = await processAutomationJobsByIds({
-              jobIds: inlineJobIds,
-              source: "whatsapp_webhook_kick_failed_inline_fallback",
-              leaseMs: 2 * 60 * 1000,
-              concurrency: getInlineWhatsAppJobConcurrency(),
-              drainLeadQueue: false,
-            });
-            logger.info("webhooks.whatsapp.queueKickFailedInlineFallbackCompleted", {
-              queuedAiJobCount,
-              leasedCount: inlineResult.leasedCount,
-              processed: inlineResult.processed,
-              inlineJobIds,
-            });
-          } catch (error) {
-            logger.error(
-              "webhooks.whatsapp.queueKickFailedInlineFallbackFailed",
-              error,
-              {
-                queuedAiJobCount,
-                inlineJobIds,
-              }
-            );
-          }
-        }
-      } else if (!kicked) {
-        await recordQueueKickSkippedDiagnostics({
-          logger,
+    if (queuedAiJobIds.length > 0) {
+      if (!hasAutomationQueueDispatchSecret()) {
+        const error = new Error(
+          "CRON_SECRET is required to dispatch queued WhatsApp AI jobs."
+        );
+        logger.error("webhooks.whatsapp.queueDispatchMisconfigured", error, {
           queuedAiJobCount,
           queuedAiJobIds,
           queuedAiTraceIds,
         });
+        await recordQueueDispatchFailureDiagnostics({
+          logger,
+          queuedAiJobCount,
+          queuedAiJobIds,
+          queuedAiTraceIds,
+          reason: "missing_cron_secret",
+          errorMessage: error.message,
+        });
+        timer.fail(error, {
+          queuedAiJobCount,
+          queuedAiJobIds,
+        });
+        return NextResponse.json({ status: "error" }, { status: 503 });
       }
+
+      void kickAutomationQueueProcessing({
+        limit: queuedAiJobIds.length,
+        source: WHATSAPP_QUEUE_KICK_SOURCE,
+        timeoutMs: WHATSAPP_QUEUE_KICK_TIMEOUT_MS,
+      })
+        .then(async (kicked) => {
+          if (kicked) return;
+          await recordQueueDispatchFailureDiagnostics({
+            logger,
+            queuedAiJobCount,
+            queuedAiJobIds,
+            queuedAiTraceIds,
+            reason: "queue_kick_failed",
+          });
+        })
+        .catch(async (error) => {
+          logger.error("webhooks.whatsapp.queueKickUnexpectedFailure", error, {
+            queuedAiJobCount,
+            queuedAiJobIds,
+            queuedAiTraceIds,
+          });
+          await recordQueueDispatchFailureDiagnostics({
+            logger,
+            queuedAiJobCount,
+            queuedAiJobIds,
+            queuedAiTraceIds,
+            reason: "queue_kick_error",
+            errorMessage: error instanceof Error ? error.message : String(error),
+          });
+        });
     }
 
     timer.success({

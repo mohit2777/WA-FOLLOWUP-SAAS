@@ -17,6 +17,7 @@ import {
   getAutomationLeadDrainLimit,
   getAutomationWorkerConcurrency,
 } from "@/lib/automation/worker-policy";
+import { hasAutomationQueueDispatchSecret } from "@/lib/automation/whatsapp-queue-policy";
 
 const logger = createLogger({ component: "automationRunner" });
 
@@ -309,14 +310,17 @@ export async function kickAutomationQueueProcessing(input?: {
   source?: string;
   timeoutMs?: number;
 }) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (!cronSecret) {
-    logger.warn("kickAutomationQueueProcessing.skipped", {
+  if (!hasAutomationQueueDispatchSecret()) {
+    const error = new Error(
+      "CRON_SECRET is required to kick automation queue processing."
+    );
+    logger.error("kickAutomationQueueProcessing.misconfigured", error, {
       reason: "missing_cron_secret",
       source: input?.source || "unspecified",
     });
-    return false;
+    throw error;
   }
+  const cronSecret = process.env.CRON_SECRET!.trim();
 
   const url = `${getAppBaseUrl()}/api/cron/sequences`;
   const source = input?.source || "unspecified";

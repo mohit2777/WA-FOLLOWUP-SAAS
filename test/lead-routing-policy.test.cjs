@@ -15,9 +15,13 @@ test("hot or qualified WhatsApp/form leads schedule a forced AI callback", () =>
 
   assert.match(source, /const HOT_LEAD_AI_CALL_DELAY_MINUTES = 15;/);
   assert.match(source, /const HOT_LEAD_SCORE_THRESHOLD = 80;/);
-  assert.match(source, /shouldSchedulePriorityAiCall\(snapshot, input\.trigger\)/);
+  assert.match(
+    source,
+    /shouldSchedulePriorityAiCall\(snapshot, input\.trigger, qualification\)/
+  );
   assert.match(source, /reason: "hot_or_qualified_lead_callback"/);
   assert.match(source, /force: true/);
+  assert.match(source, /qualification\?\.shouldTriggerCall === false/);
   assert.match(source, /status: "WAITING_FOR_CALL_RESULT"/);
 });
 

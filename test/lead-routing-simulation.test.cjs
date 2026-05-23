@@ -142,6 +142,19 @@ function loadLeadRoutingHarness(seed = {}) {
         }),
       };
     }
+    if (id === "@/lib/real-estate/qualification-contract") {
+      return {
+        REAL_ESTATE_DATA_POINT_KEYS: [
+          "budget",
+          "timeline",
+          "location",
+          "propertyType",
+          "purpose",
+          "loanApproval",
+        ],
+        REAL_ESTATE_QUALIFICATION_METADATA_KEY: "realEstateQualification",
+      };
+    }
     if (id === "@/lib/whatsapp") {
       return {
         createWhatsAppClient: () => ({
@@ -450,6 +463,107 @@ test("cold WhatsApp inbound schedules one WhatsApp retouch and one AI call", asy
   assert.equal(state.jobs[1].payload.force, false);
 });
 
+test("WhatsApp inbound respects Priya call block", async () => {
+  const now = new Date("2026-05-20T10:00:00.000Z");
+  const { api, state } = loadLeadRoutingHarness({
+    lead: {
+      status: "NEW",
+      score: 25,
+      metadata: {
+        realEstateQualification: {
+          shouldTriggerCall: false,
+          missingDataPoints: ["budget", "timeline"],
+          askedFor: ["budget"],
+          summary: "Lead needs budget and timeline before calling.",
+          consultantNextBestAction: "Collect budget first.",
+        },
+      },
+    },
+    messages: [
+      {
+        id: "msg_1",
+        conversationId: "conversation_test",
+        role: "USER",
+        content: "I am looking for a 2 BHK",
+        createdAt: now,
+      },
+    ],
+  });
+
+  const result = await api.evaluateAndApplyLeadRouting({
+    workspaceId: WORKSPACE_ID,
+    leadId: LEAD_ID,
+    trigger: "WHATSAPP_INBOUND",
+    referenceTime: now,
+  });
+
+  assert.equal(result.action, "scheduled_whatsapp_follow_up");
+  assert.equal(result.callRunAt, null);
+  assert.deepEqual(
+    state.jobs.map((job) => job.type),
+    ["SEND_WHATSAPP_MESSAGE"]
+  );
+  assert.match(state.jobs[0].payload.content, /budget/);
+  assert.equal(
+    state.automationStates.get(LEAD_ID).lastAiDecision.qualification
+      .shouldTriggerCall,
+    false
+  );
+});
+
+test("WhatsApp inbound with missing data schedules follow-up before AI call", async () => {
+  const now = new Date("2026-05-20T10:00:00.000Z");
+  const { api, state } = loadLeadRoutingHarness({
+    lead: {
+      status: "NEW",
+      score: 35,
+      metadata: {
+        realEstateQualification: {
+          shouldTriggerCall: true,
+          missingDataPoints: ["budget", "loanApproval"],
+          askedFor: ["budget", "loanApproval"],
+        },
+      },
+    },
+    messages: [
+      {
+        id: "msg_1",
+        conversationId: "conversation_test",
+        role: "USER",
+        content: "Looking for a flat",
+        createdAt: now,
+      },
+    ],
+  });
+
+  const result = await api.evaluateAndApplyLeadRouting({
+    workspaceId: WORKSPACE_ID,
+    leadId: LEAD_ID,
+    trigger: "WHATSAPP_INBOUND",
+    referenceTime: now,
+  });
+
+  assert.equal(result.action, "scheduled_whatsapp_then_ai_call");
+  assert.equal(result.followUpRunAt.toISOString(), "2026-05-20T10:30:00.000Z");
+  assert.equal(result.callRunAt.toISOString(), "2026-05-20T12:00:00.000Z");
+  assert.deepEqual(
+    state.jobs.map((job) => job.type),
+    ["SEND_WHATSAPP_MESSAGE", "START_AI_CALL"]
+  );
+  assert.equal(
+    state.jobs[1].payload.requiresNoInboundAfter,
+    "2026-05-20T10:30:00.000Z"
+  );
+  assert.deepEqual(Array.from(state.jobs[1].payload.missingDataPoints), [
+    "budget",
+    "loanApproval",
+  ]);
+  assert.deepEqual(Array.from(state.jobs[1].payload.askedFor), [
+    "budget",
+    "loanApproval",
+  ]);
+});
+
 test("hot WhatsApp inbound goes directly to priority forced AI callback", async () => {
   const now = new Date("2026-05-20T10:00:00.000Z");
   const { api, state } = loadLeadRoutingHarness({
@@ -526,4 +640,23 @@ test("scheduled forced call is blocked when a future booking already exists", as
 
   assert.equal(result.shouldStart, false);
   assert.equal(result.reason, "lead_already_resolved");
+});
+
+test("scheduled AI call guard blocks Priya call block payload", async () => {
+  const now = new Date("2026-05-20T10:00:00.000Z");
+  const { api } = loadLeadRoutingHarness({
+    lead: { status: "NEW", score: 25 },
+  });
+
+  const result = await api.shouldStartScheduledAICall({
+    source: "deterministic-lead-routing",
+    workspaceId: WORKSPACE_ID,
+    leadId: LEAD_ID,
+    callAttempt: 1,
+    shouldTriggerCall: false,
+    requiresNoInboundAfter: now.toISOString(),
+  });
+
+  assert.equal(result.shouldStart, false);
+  assert.equal(result.reason, "routing_decision_disallowed_call");
 });

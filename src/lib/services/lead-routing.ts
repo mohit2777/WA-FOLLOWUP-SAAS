@@ -13,6 +13,11 @@ import { getOrCreateActiveConversation } from "@/lib/conversations";
 import { assignConsultantToLead } from "@/lib/consultants";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
+import {
+  REAL_ESTATE_DATA_POINT_KEYS,
+  REAL_ESTATE_QUALIFICATION_METADATA_KEY,
+  type RealEstateDataPointKey,
+} from "@/lib/real-estate/qualification-contract";
 import { createWhatsAppClient } from "@/lib/whatsapp";
 
 const logger = createLogger({ component: "leadRouting" });
@@ -25,6 +30,7 @@ const AI_NO_ANSWER_RETRY_DELAY_MINUTES = 240;
 const MAX_AI_CALL_ATTEMPTS = 3;
 const HOT_LEAD_SCORE_THRESHOLD = 80;
 const WHATSAPP_FREE_TEXT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const REAL_ESTATE_DATA_POINT_SET = new Set<string>(REAL_ESTATE_DATA_POINT_KEYS);
 
 const TERMINAL_LEAD_STATUSES = new Set([
   "BOOKED",
@@ -34,6 +40,14 @@ const TERMINAL_LEAD_STATUSES = new Set([
 ]);
 
 const QUALIFIED_LEAD_STATUSES = new Set(["QUALIFIED", "BOOKED", "CONVERTED"]);
+
+type RoutingQualificationState = {
+  shouldTriggerCall?: boolean;
+  missingDataPoints: RealEstateDataPointKey[];
+  askedFor: RealEstateDataPointKey[];
+  summary: string | null;
+  consultantNextBestAction: string | null;
+};
 
 export type LeadRoutingTrigger =
   | "WHATSAPP_INBOUND"
@@ -64,6 +78,8 @@ export async function evaluateAndApplyLeadRouting(input: {
   if (!snapshot) {
     throw new Error("Lead not found in workspace.");
   }
+
+  const qualification = readRoutingQualification(snapshot.metadata);
 
   if (
     input.trigger === "WHATSAPP_INBOUND" ||
@@ -237,7 +253,7 @@ export async function evaluateAndApplyLeadRouting(input: {
     return { action: "call_result_recorded" };
   }
 
-  if (shouldSchedulePriorityAiCall(snapshot, input.trigger)) {
+  if (shouldSchedulePriorityAiCall(snapshot, input.trigger, qualification)) {
     const assignment = await ensureConsultantAssigned({
       ...input,
       reason: input.reason || "priority_ai_callback",
@@ -252,6 +268,9 @@ export async function evaluateAndApplyLeadRouting(input: {
       callAttempt: snapshot.callLogs.length + 1,
       reason: "hot_or_qualified_lead_callback",
       force: true,
+      shouldTriggerCall: qualification?.shouldTriggerCall,
+      missingDataPoints: qualification?.missingDataPoints,
+      askedFor: qualification?.askedFor,
     });
 
     await touchLeadAutomationState({
@@ -269,6 +288,7 @@ export async function evaluateAndApplyLeadRouting(input: {
           score: snapshot.score,
           runAt: runAt.toISOString(),
           consultantId: assignment.consultant?.id || null,
+          qualification,
         },
       },
     });
@@ -331,6 +351,7 @@ export async function evaluateAndApplyLeadRouting(input: {
     const followUpRunAt = addMinutes(now, WHATSAPP_FOLLOW_UP_DELAY_MINUTES);
     const callRunAt = addMinutes(now, AI_CALL_DELAY_MINUTES);
     const hasTemplateFollowUp = Boolean(followUpTemplateName);
+    const shouldScheduleCall = shouldTriggerCallAfterNoReply(qualification);
 
     if (hasTemplateFollowUp) {
       await scheduleWhatsAppFollowUp({
@@ -351,84 +372,130 @@ export async function evaluateAndApplyLeadRouting(input: {
     await touchLeadAutomationState({
       workspaceId: input.workspaceId,
       leadId: input.leadId,
-      status: "WAITING_FOR_REPLY",
+      status:
+        hasTemplateFollowUp || shouldScheduleCall ? "WAITING_FOR_REPLY" : "ACTIVE",
       patch: {
         replyRequired: false,
-        nextActionAt: hasTemplateFollowUp ? followUpRunAt : callRunAt,
+        nextActionAt: hasTemplateFollowUp
+          ? followUpRunAt
+          : shouldScheduleCall
+            ? callRunAt
+            : null,
         lastAiDecision: {
           source: ROUTING_SOURCE,
           trigger: input.trigger,
-          action: hasTemplateFollowUp
-            ? "scheduled_form_whatsapp_then_ai_call"
-            : "wait_for_whatsapp_engagement_before_call",
+          action: getFormSubmissionDecisionAction(
+            hasTemplateFollowUp,
+            shouldScheduleCall
+          ),
           followUpRunAt: hasTemplateFollowUp
             ? followUpRunAt.toISOString()
             : null,
-          callRunAt: callRunAt.toISOString(),
+          callRunAt: shouldScheduleCall ? callRunAt.toISOString() : null,
+          qualification,
         },
       },
     });
 
-    await scheduleAiCallback({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      runAt: callRunAt,
-      requiresNoInboundAfter: now,
-      callAttempt: 1,
-      reason: "form_submission_no_whatsapp_engagement",
-    });
+    if (shouldScheduleCall) {
+      await scheduleAiCallback({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        runAt: callRunAt,
+        requiresNoInboundAfter: now,
+        callAttempt: 1,
+        reason: "form_submission_no_whatsapp_engagement",
+        shouldTriggerCall: qualification?.shouldTriggerCall,
+        missingDataPoints: qualification?.missingDataPoints,
+        askedFor: qualification?.askedFor,
+      });
+    }
 
     return {
-      action: hasTemplateFollowUp
-        ? "scheduled_form_whatsapp_then_ai_call"
-        : "scheduled_ai_call_after_form",
+      action: getFormSubmissionRoutingAction(
+        hasTemplateFollowUp,
+        shouldScheduleCall
+      ),
       followUpRunAt: hasTemplateFollowUp ? followUpRunAt : null,
-      callRunAt,
+      callRunAt: shouldScheduleCall ? callRunAt : null,
     };
   }
 
   if (input.trigger === "WHATSAPP_INBOUND") {
     const followUpRunAt = addMinutes(now, WHATSAPP_FOLLOW_UP_DELAY_MINUTES);
     const callRunAt = addMinutes(now, AI_CALL_DELAY_MINUTES);
+    const shouldScheduleFollowUp = shouldScheduleQualificationFollowUp(qualification);
+    const shouldScheduleCall = shouldTriggerCallAfterNoReply(qualification);
 
-    await scheduleWhatsAppFollowUp({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      runAt: followUpRunAt,
-      requiresNoInboundAfter: now,
-      leadName: snapshot.name || snapshot.whatsappName || null,
-    });
+    if (shouldScheduleFollowUp) {
+      await scheduleWhatsAppFollowUp({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        runAt: followUpRunAt,
+        requiresNoInboundAfter: now,
+        leadName: snapshot.name || snapshot.whatsappName || null,
+        reason: qualification
+          ? "qualification_missing_data_follow_up"
+          : undefined,
+        content: qualification
+          ? buildQualificationFollowUpText(
+              snapshot.name || snapshot.whatsappName || null,
+              qualification
+            )
+          : undefined,
+      });
+    }
 
-    await scheduleAiCallback({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      runAt: callRunAt,
-      requiresNoInboundAfter: followUpRunAt,
-      callAttempt: 1,
-      reason: "whatsapp_follow_up_not_engaged",
-    });
+    if (shouldScheduleCall) {
+      await scheduleAiCallback({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        runAt: callRunAt,
+        requiresNoInboundAfter: shouldScheduleFollowUp ? followUpRunAt : now,
+        callAttempt: 1,
+        reason: shouldScheduleFollowUp
+          ? "whatsapp_follow_up_not_engaged"
+          : "whatsapp_qualification_call_recommended",
+        shouldTriggerCall: qualification?.shouldTriggerCall,
+        missingDataPoints: qualification?.missingDataPoints,
+        askedFor: qualification?.askedFor,
+      });
+    }
 
     await touchLeadAutomationState({
       workspaceId: input.workspaceId,
       leadId: input.leadId,
-      status: "WAITING_FOR_REPLY",
+      status: shouldScheduleFollowUp ? "WAITING_FOR_REPLY" : "ACTIVE",
       patch: {
         replyRequired: false,
-        nextActionAt: followUpRunAt,
+        nextActionAt: shouldScheduleFollowUp
+          ? followUpRunAt
+          : shouldScheduleCall
+            ? callRunAt
+            : null,
         lastAiDecision: {
           source: ROUTING_SOURCE,
           trigger: input.trigger,
-          action: "scheduled_whatsapp_then_ai_call",
-          followUpRunAt: followUpRunAt.toISOString(),
-          callRunAt: callRunAt.toISOString(),
+          action: getWhatsAppInboundRoutingAction(
+            shouldScheduleFollowUp,
+            shouldScheduleCall
+          ),
+          followUpRunAt: shouldScheduleFollowUp
+            ? followUpRunAt.toISOString()
+            : null,
+          callRunAt: shouldScheduleCall ? callRunAt.toISOString() : null,
+          qualification,
         },
       },
     });
 
     return {
-      action: "scheduled_whatsapp_then_ai_call",
-      followUpRunAt,
-      callRunAt,
+      action: getWhatsAppInboundRoutingAction(
+        shouldScheduleFollowUp,
+        shouldScheduleCall
+      ),
+      followUpRunAt: shouldScheduleFollowUp ? followUpRunAt : null,
+      callRunAt: shouldScheduleCall ? callRunAt : null,
     };
   }
 
@@ -453,6 +520,10 @@ export async function shouldStartScheduledAICall(payload: unknown) {
   }
 
   const force = readBoolean(body.force);
+
+  if (readOptionalBoolean(body.shouldTriggerCall) === false) {
+    return { shouldStart: false, reason: "routing_decision_disallowed_call" };
+  }
 
   if (TERMINAL_LEAD_STATUSES.has(snapshot.status) || hasActiveBooking(snapshot)) {
     return { shouldStart: false, reason: "lead_already_resolved" };
@@ -699,6 +770,9 @@ async function scheduleAiCallback(input: {
   callAttempt: number;
   reason: string;
   force?: boolean;
+  shouldTriggerCall?: boolean;
+  missingDataPoints?: RealEstateDataPointKey[];
+  askedFor?: RealEstateDataPointKey[];
 }) {
   const dedupeKey = [
     ROUTING_SOURCE,
@@ -724,6 +798,13 @@ async function scheduleAiCallback(input: {
       reason: input.reason,
       force: Boolean(input.force),
       requiresNoInboundAfter: input.requiresNoInboundAfter.toISOString(),
+      ...(typeof input.shouldTriggerCall === "boolean"
+        ? { shouldTriggerCall: input.shouldTriggerCall }
+        : {}),
+      ...(input.missingDataPoints?.length
+        ? { missingDataPoints: input.missingDataPoints }
+        : {}),
+      ...(input.askedFor?.length ? { askedFor: input.askedFor } : {}),
     },
   });
 }
@@ -801,6 +882,7 @@ async function loadRoutingSnapshot(workspaceId: string, leadId: string) {
         name: true,
         status: true,
         score: true,
+        metadata: true,
         assignedConsultantId: true,
         assignedConsultant: {
           select: {
@@ -890,9 +972,14 @@ function shouldSchedulePriorityAiCall(
     automationState?: { status: string; handoffReason: string | null } | null;
     activeBooking?: { id: string } | null;
   },
-  trigger: LeadRoutingTrigger
+  trigger: LeadRoutingTrigger,
+  qualification?: RoutingQualificationState | null
 ) {
   if (trigger !== "WHATSAPP_INBOUND" && trigger !== "FORM_SUBMISSION") {
+    return false;
+  }
+
+  if (qualification?.shouldTriggerCall === false) {
     return false;
   }
 
@@ -949,6 +1036,122 @@ function isQualifiedEnough(status: string, score: number) {
   return QUALIFIED_LEAD_STATUSES.has(status) || status === "QUALIFIED" || score >= 75;
 }
 
+function readRoutingQualification(
+  metadata: unknown
+): RoutingQualificationState | null {
+  const metadataRecord = asRecord(metadata);
+  const raw = asRecord(metadataRecord[REAL_ESTATE_QUALIFICATION_METADATA_KEY]);
+  if (Object.keys(raw).length === 0) {
+    return null;
+  }
+
+  return {
+    shouldTriggerCall: readOptionalBoolean(raw.shouldTriggerCall),
+    missingDataPoints: readDataPointKeys(raw.missingDataPoints),
+    askedFor: readDataPointKeys(raw.askedFor),
+    summary: readString(raw.summary) || null,
+    consultantNextBestAction: readString(raw.consultantNextBestAction) || null,
+  };
+}
+
+function shouldScheduleQualificationFollowUp(
+  qualification: RoutingQualificationState | null
+) {
+  if (!qualification) {
+    return true;
+  }
+
+  return (
+    qualification.missingDataPoints.length > 0 || qualification.askedFor.length > 0
+  );
+}
+
+function shouldTriggerCallAfterNoReply(
+  qualification: RoutingQualificationState | null
+) {
+  if (!qualification) {
+    return true;
+  }
+
+  if (typeof qualification.shouldTriggerCall === "boolean") {
+    return qualification.shouldTriggerCall;
+  }
+
+  return shouldScheduleQualificationFollowUp(qualification);
+}
+
+function getFormSubmissionRoutingAction(
+  hasTemplateFollowUp: boolean,
+  shouldScheduleCall: boolean
+) {
+  if (hasTemplateFollowUp && shouldScheduleCall) {
+    return "scheduled_form_whatsapp_then_ai_call";
+  }
+
+  if (hasTemplateFollowUp) {
+    return "scheduled_form_whatsapp_follow_up";
+  }
+
+  return shouldScheduleCall
+    ? "scheduled_ai_call_after_form"
+    : "routing_paused_by_qualification";
+}
+
+function getFormSubmissionDecisionAction(
+  hasTemplateFollowUp: boolean,
+  shouldScheduleCall: boolean
+) {
+  if (hasTemplateFollowUp && shouldScheduleCall) {
+    return "scheduled_form_whatsapp_then_ai_call";
+  }
+
+  if (hasTemplateFollowUp) {
+    return "scheduled_form_whatsapp_follow_up";
+  }
+
+  return shouldScheduleCall
+    ? "wait_for_whatsapp_engagement_before_call"
+    : "routing_paused_by_qualification";
+}
+
+function getWhatsAppInboundRoutingAction(
+  shouldScheduleFollowUp: boolean,
+  shouldScheduleCall: boolean
+) {
+  if (shouldScheduleFollowUp && shouldScheduleCall) {
+    return "scheduled_whatsapp_then_ai_call";
+  }
+
+  if (shouldScheduleFollowUp) {
+    return "scheduled_whatsapp_follow_up";
+  }
+
+  return shouldScheduleCall
+    ? "scheduled_ai_call_after_whatsapp"
+    : "routing_paused_by_qualification";
+}
+
+function buildQualificationFollowUpText(
+  leadName: string | null | undefined,
+  qualification: RoutingQualificationState
+) {
+  const name = firstName(leadName);
+  const fields = (
+    qualification.askedFor.length > 0
+      ? qualification.askedFor
+      : qualification.missingDataPoints
+  ).slice(0, 2);
+
+  if (fields.length === 0) {
+    return buildDefaultFollowUpText(leadName);
+  }
+
+  return [
+    name ? `Hi ${name},` : "Hi,",
+    `please share your ${formatDataPointList(fields)} so I can suggest the right options.`,
+  ].join(" ");
+}
+
 function buildDefaultFollowUpText(leadName?: string | null) {
   const name = firstName(leadName);
   return [
@@ -956,6 +1159,32 @@ function buildDefaultFollowUpText(leadName?: string | null) {
     "just checking if you still want help with your requirement.",
     "Reply here with your budget, location, preferred property type, or callback time and I will continue from there.",
   ].join(" ");
+}
+
+function formatDataPointList(keys: RealEstateDataPointKey[]) {
+  const labels = keys.map(formatDataPointLabel);
+  if (labels.length <= 1) {
+    return labels[0] || "requirement details";
+  }
+
+  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+}
+
+function formatDataPointLabel(key: RealEstateDataPointKey) {
+  switch (key) {
+    case "budget":
+      return "budget";
+    case "timeline":
+      return "timeline";
+    case "location":
+      return "preferred location";
+    case "propertyType":
+      return "property type";
+    case "purpose":
+      return "purpose";
+    case "loanApproval":
+      return "loan or financing status";
+  }
 }
 
 function addMinutes(date: Date, minutes: number) {
@@ -983,6 +1212,36 @@ function readNumber(value: unknown) {
 
 function readBoolean(value: unknown) {
   return value === true || value === "true";
+}
+
+function readOptionalBoolean(value: unknown) {
+  if (value === true || value === "true") {
+    return true;
+  }
+
+  if (value === false || value === "false") {
+    return false;
+  }
+
+  return undefined;
+}
+
+function readDataPointKeys(value: unknown): RealEstateDataPointKey[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  return value.reduce<RealEstateDataPointKey[]>((acc, entry) => {
+    const key = readString(entry);
+    if (!key || seen.has(key) || !REAL_ESTATE_DATA_POINT_SET.has(key)) {
+      return acc;
+    }
+
+    seen.add(key);
+    acc.push(key as RealEstateDataPointKey);
+    return acc;
+  }, []);
 }
 
 function readDate(value: unknown) {
