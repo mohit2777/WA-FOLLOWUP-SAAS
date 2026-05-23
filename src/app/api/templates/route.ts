@@ -24,6 +24,12 @@ export async function GET() {
 
   const templates = await prisma.whatsAppTemplate.findMany({
     where: { workspaceId: membership.workspaceId },
+    include: {
+      learningEntries: {
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      },
+    },
     orderBy: [{ isPrebuilt: "desc" }, { createdAt: "desc" }],
   });
 

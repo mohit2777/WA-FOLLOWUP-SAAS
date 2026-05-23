@@ -118,7 +118,22 @@ type TemplateRecord = {
   isPrebuilt?: boolean;
   rejectionReason?: string | null;
   bodyText?: string;
+  metaTemplateId?: string | null;
+  approvalAttemptCount?: number;
+  lastSubmittedAt?: string | null;
+  lastSyncedAt?: string | null;
+  metadata?: Record<string, unknown> | null;
   variables?: Array<{ name: string; description: string; example: string }>;
+  learningEntries?: Array<{
+    id: string;
+    source: string;
+    title: string;
+    lesson: string;
+    correction?: string | null;
+    rejectionReason?: string | null;
+    metadata?: Record<string, unknown> | null;
+    createdAt: string;
+  }>;
 };
 
 type SequenceRecord = {
@@ -757,7 +772,10 @@ function NodeConfigPanel({
           <ScheduledMessageConfig
             selectedNode={selectedNode}
             templates={templates}
+            submittingTemplate={submittingTemplate}
             updateNodeData={updateNodeData}
+            syncTemplatesForNode={syncTemplatesForNode}
+            setSubmittingTemplate={setSubmittingTemplate}
           />
         ) : null}
 
@@ -978,6 +996,7 @@ function TemplateDetails({
     PAUSED: "bg-orange-100 text-orange-700 border-orange-300",
     DISABLED: "bg-red-100 text-red-700 border-red-300",
   };
+  const canCheckMeta = Boolean(template.metaTemplateId);
 
   return (
     <div className="space-y-3">
@@ -1038,7 +1057,7 @@ function TemplateDetails({
             </button>
           ) : null}
 
-          {template.status === "PENDING" ? (
+          {canCheckMeta ? (
             <button
               onClick={async () => {
                 try {
@@ -1067,7 +1086,7 @@ function TemplateDetails({
               className="inline-flex items-center gap-1 rounded border bg-white px-2 py-0.5 text-[10px] font-medium hover:bg-gray-50"
             >
               <RefreshCw className="h-2.5 w-2.5" />
-              Check
+              Check Meta
             </button>
           ) : null}
         </div>
@@ -1117,6 +1136,8 @@ function TemplateDetails({
         </div>
       ) : null}
 
+      <TemplateMetaReturnLog template={template} />
+
       <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
         <span>Category:</span>
         <span
@@ -1140,15 +1161,170 @@ function TemplateDetails({
   );
 }
 
+function TemplateMetaReturnLog({ template }: { template: TemplateRecord }) {
+  const metadata = asTemplateRecord(template.metadata);
+  const returnBlocks = [
+    { label: "Submission response", value: metadata.metaSubmissionResponse },
+    { label: "Submission error", value: metadata.lastSubmissionError },
+    { label: "Latest status sync", value: metadata.lastStatusSync },
+  ].filter((item) => item.value !== undefined && item.value !== null);
+  const learningEntries = template.learningEntries || [];
+  const hasLog =
+    Boolean(template.metaTemplateId) ||
+    Boolean(template.lastSubmittedAt) ||
+    Boolean(template.lastSyncedAt) ||
+    Boolean(template.approvalAttemptCount) ||
+    returnBlocks.length > 0 ||
+    learningEntries.length > 0;
+
+  if (!hasLog) {
+    return (
+      <div className="rounded-lg border border-dashed bg-background p-2.5">
+        <p className="text-[10px] font-medium text-muted-foreground">
+          Meta return log
+        </p>
+        <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+          Submit this template to Meta to see approval responses, sync results, and rejection learnings here.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border bg-background p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[10px] font-medium text-muted-foreground">
+          Meta return log
+        </p>
+        {template.metaTemplateId ? (
+          <code className="max-w-[150px] truncate rounded bg-muted px-1.5 py-0.5 text-[9px] text-muted-foreground">
+            {template.metaTemplateId}
+          </code>
+        ) : null}
+      </div>
+
+      <div className="mt-2 grid gap-1.5 text-[10px] text-muted-foreground">
+        {template.approvalAttemptCount ? (
+          <TemplateLogLine
+            label="Attempts"
+            value={String(template.approvalAttemptCount)}
+          />
+        ) : null}
+        {template.lastSubmittedAt ? (
+          <TemplateLogLine
+            label="Submitted"
+            value={formatTemplateDate(template.lastSubmittedAt)}
+          />
+        ) : null}
+        {template.lastSyncedAt ? (
+          <TemplateLogLine
+            label="Synced"
+            value={formatTemplateDate(template.lastSyncedAt)}
+          />
+        ) : null}
+      </div>
+
+      {returnBlocks.length > 0 ? (
+        <div className="mt-2 space-y-2">
+          {returnBlocks.map((item) => (
+            <details
+              key={item.label}
+              className="rounded-md border bg-muted/40 px-2 py-1.5"
+            >
+              <summary className="cursor-pointer text-[10px] font-medium text-muted-foreground">
+                {item.label}
+              </summary>
+              <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[10px] text-muted-foreground">
+                {formatTemplateLogValue(item.value)}
+              </pre>
+            </details>
+          ))}
+        </div>
+      ) : null}
+
+      {learningEntries.length > 0 ? (
+        <div className="mt-2 space-y-1.5">
+          <p className="text-[10px] font-medium text-muted-foreground">
+            Latest learnings
+          </p>
+          {learningEntries.map((entry) => (
+            <div key={entry.id} className="rounded-md border bg-muted/40 p-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded bg-accent px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground">
+                  {entry.source}
+                </span>
+                <span className="text-[9px] text-muted-foreground">
+                  {formatTemplateDate(entry.createdAt)}
+                </span>
+              </div>
+              <p className="mt-1 text-[10px] font-medium text-foreground">
+                {entry.title}
+              </p>
+              <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
+                {entry.lesson}
+              </p>
+              {entry.correction ? (
+                <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                  Fix: {entry.correction}
+                </p>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function TemplateLogLine({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span>{label}</span>
+      <span className="truncate text-right font-medium text-foreground">
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function asTemplateRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function formatTemplateDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function formatTemplateLogValue(value: unknown) {
+  if (typeof value === "string") {
+    return value;
+  }
+
+  return JSON.stringify(value, null, 2);
+}
+
 function ScheduledMessageConfig({
   selectedNode,
   templates,
+  submittingTemplate,
   updateNodeData,
+  syncTemplatesForNode,
+  setSubmittingTemplate,
 }: {
   selectedNode: Node;
   templates: TemplateRecord[];
+  submittingTemplate: string | null;
   updateNodeData: (nodeId: string, data: Record<string, any>) => void;
+  syncTemplatesForNode: (templateId?: string | null) => Promise<void>;
+  setSubmittingTemplate: (value: string | null) => void;
 }) {
+  const currentTemplate = templates.find(
+    (template) => template.id === selectedNode.data.templateId
+  );
+
   return (
     <div className="space-y-3">
       <div>
@@ -1212,6 +1388,7 @@ function ScheduledMessageConfig({
               templateId: template.id,
               templateName: template.name,
               templateDisplayName: template.displayName,
+              templateStatus: template.status,
             });
           }}
           className="mt-1 w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm"
@@ -1229,6 +1406,15 @@ function ScheduledMessageConfig({
             ))}
         </select>
       </div>
+
+      {currentTemplate ? (
+        <TemplateDetails
+          template={currentTemplate}
+          submittingTemplate={submittingTemplate}
+          syncTemplatesForNode={syncTemplatesForNode}
+          setSubmittingTemplate={setSubmittingTemplate}
+        />
+      ) : null}
 
       {!selectedNode.data.templateId ? (
         <div>

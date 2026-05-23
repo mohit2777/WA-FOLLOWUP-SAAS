@@ -1,5 +1,36 @@
 # Current Context
 
+## 2026-05-23 - Repo Worktree Hygiene
+
+- Root agent context is now explicit in `AGENTS.md`.
+- `CLAUDE.md` now contains stack/runtime context plus the GitNexus block.
+- `.claude/skills/gitnexus/*` should be kept with the repo because `CLAUDE.md` references these workflow files.
+- Current cleanup goal: commit the validated dirty worktree into a clean restore point without pushing.
+
+## 2026-05-23 - WhatsApp Latency Tracing and Contract Tests
+
+- `handleIncomingMessage` now records cumulative runtime timings for the critical WhatsApp reply path.
+- Timed spans include stale inbound check, workspace config load, context build/rebuild, deterministic turn selection, runtime resolution, prompt composition, direct advisor call, tool-agent call, fallback call, lead update, WhatsApp send, automation-state update, and deterministic routing.
+- The timings are logged through `handleIncomingMessage.latencyTrace` and stored in AI trace diagnostics when a trace exists.
+- The direct Priya advisor prompt now explicitly requires the structured JSON fields needed to sync WhatsApp, memory, calling, and consultant next actions.
+- New tests cover the latency helper and the production WhatsApp prompt/tool contract.
+- This pass did not modify `buildUnifiedContext`, `runToolAgent`, `qualifyLead`, provider timeouts, routing rules, or database schema.
+
+## 2026-05-23 - WhatsApp Direct Advisor Latency Path
+
+- The 30 second WhatsApp chatbot latency was traced to the normal two-round tool-agent path: provider call, tool/database lookup, provider call, then persistence and WhatsApp send.
+- The shared `runToolAgent` timeout was intentionally not changed because it is a CRITICAL shared runtime path for WhatsApp, sequences, settings validation, and follow-up template generation.
+- Normal Priya advisory/qualification turns now use a direct WhatsApp advisor mode: the app loads database context first, then calls `qualifyLead` once and stores/sends the resulting structured JSON/message.
+- Tool-agent mode remains active for actual side-effect/tool cases: visual assets, interaction-memory recall questions, and human handoff requests.
+- Expected effect: normal qualification/advisory turns avoid the extra LLM tool-selection round while keeping Priya's database-backed advisor behavior.
+
+## 2026-05-22 - Sequence Template Approval Visibility
+
+- Sequence node template details now show Meta submission/sync returns and recent template learnings.
+- Scheduled Message nodes now reuse the same submit/check Meta controls as Send Message nodes.
+- `/api/templates` includes the latest five `WhatsAppTemplateLearning` rows per template.
+- Meta submission/sync internals were intentionally left unchanged because GitNexus marks `syncTemplateStatus` as CRITICAL impact across cron, sequence execution, automation processing, and simulations.
+
 ## 2026-05-22 - Real-Estate Sequence Templates Added
 
 - `/dashboard/sequences` now creates flows from safe starter templates instead of only a trigger-only blank draft.

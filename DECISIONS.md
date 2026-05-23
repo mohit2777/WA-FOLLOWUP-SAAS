@@ -1,5 +1,21 @@
 # Decisions
 
+## 2026-05-23 - Measure WhatsApp Latency Before Deeper Runtime Changes
+
+- Decision: add stage-level latency tracing and contract tests before changing tool-agent round limits, provider timeouts, queues, or database lookup internals.
+- Reason: the current production problem is not one single proven bottleneck; without timings, changes to prompts, tools, or providers would be guesswork.
+- Accepted move: instrument `handleIncomingMessage` only, because GitNexus marks `buildUnifiedContext`, `runToolAgent`, and `qualifyLead` as high or critical impact shared functions.
+- Accepted tradeoff: this adds diagnostics noise to logs/traces, but does not change user-facing behavior or external API contracts.
+
+## 2026-05-23 - WhatsApp Normal Turns Use Direct Advisor Mode
+
+- The WhatsApp chatbot latency came mainly from the two-round tool-agent path, not from database lookup.
+- Decision: do not reduce latency by removing the LLM or removing shared provider timeouts.
+- Reason: Priya must remain an advisor using database/knowledge context, and `runToolAgent` is a CRITICAL shared path for WhatsApp, sequences, settings validation, and follow-up template generation.
+- Accepted move: for normal WhatsApp advisory/qualification turns, the app loads database context first and calls `qualifyLead` once to produce strict JSON plus the lead-facing message.
+- Tool-agent mode remains for actual side effects and tool-only cases: visual assets, interaction-memory recall questions, and human handoff.
+- Accepted tradeoff: normal turns are faster and still database-backed, while image/handoff/memory turns may still be slower because they intentionally require tool side effects.
+
 ## 2026-05-22 - Sequence Builder Branching Must Be Backend-Real
 
 - The user wants a simple drag-and-drop if/else sequence builder for real-estate follow-up.

@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-05-23 - Repo Worktree Hygiene
+
+- Added a root `AGENTS.md` with concise operating rules for future coding agents.
+- Expanded `CLAUDE.md` with stack, runtime, and required-reading context while keeping the GitNexus block.
+- Kept `.claude/skills/gitnexus/*` in the repo because the root GitNexus context points to those skill files.
+- No runtime behavior changed in this hygiene pass.
+
+## 2026-05-23 - WhatsApp Agent Latency Tracing and Production Contract Tests
+
+- Added a small dependency-free latency trace helper for cumulative stage timings.
+- Instrumented `handleIncomingMessage` around stale checks, config load, context build, runtime resolution, prompt composition, direct advisor calls, tool-agent calls, lead updates, WhatsApp reply send, automation-state update, and deterministic routing.
+- Added latency diagnostics to WhatsApp agent logs and AI turn trace diagnostics without changing route paths, response shapes, routing decisions, provider selection, or WhatsApp reply sending behavior.
+- Tightened the direct Priya advisor prompt so its JSON contract explicitly includes intent, summary, six real-estate data points, missing fields, asked fields, consultant next action, and no-reply call recommendation.
+- Added tests for latency tracing and the WhatsApp production prompt/tool contract.
+- Validation passed: `npx tsc --noEmit`, `npx eslint .`, `npm test`, and `npm run build`.
+
+## 2026-05-23 - WhatsApp Direct Advisor Latency Path
+
+- Added a WhatsApp-only direct advisor path for normal Priya advisory and qualification turns.
+- Normal real-estate questions now use the already-loaded lead/database/knowledge context and make one structured JSON LLM call through `qualifyLead` instead of the two-round tool-agent path.
+- Kept the existing tool-agent path for visual asset sends, prior-memory questions, and human handoff requests because those require actual tools/side effects.
+- Did not change the shared `runToolAgent` timeout because GitNexus marks it CRITICAL impact across WhatsApp, sequences, settings validation, and follow-up template generation.
+- Added tests for direct-advisor routing and prompt safety.
+- Validation passed: `npx tsc --noEmit`, `npx eslint .`, `npm test`, and `npm run build`.
+
+## 2026-05-22 - Sequence Template Approval Visibility
+
+- Exposed recent `WhatsAppTemplateLearning` records through `/api/templates` so the sequence builder can show Meta rejection/approval learnings.
+- Added a Meta return log panel in the sequence node template details view with submission responses, submission errors, status sync results, approval attempts, and latest learnings.
+- Reused the existing submit/check Meta controls for scheduled message nodes, not only regular send-message nodes.
+- Did not change Meta submission/sync internals or sequence delivery logic because `syncTemplateStatus` is a critical runtime path used by cron, sequence execution, template routes, and automation jobs.
+
 ## 2026-05-22 - Real-Estate Sequence Starter Templates
 
 - Added source-controlled real-estate sequence templates for new-lead no-reply, qualified-not-booked, booked reminder, hot-lead callback, long-term nurture, and blank custom flows.
