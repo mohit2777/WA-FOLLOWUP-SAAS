@@ -1,5 +1,16 @@
 # Current Context
 
+## 2026-05-23 - Batch F Schema Alignment Prepared
+
+- Local Batch F code/schema alignment is complete.
+- Prisma `DocumentSource` now only allows `TEXT`, `CSV`, and `TXT`.
+- `supabase/reset-schema.sql` no longer creates vector, embedding provider fields, embedding columns, HNSW embedding index, PDF knowledge source, or URL knowledge source.
+- Reset SQL now includes `AutomationJobType.APPLY_LEAD_ROUTING`, matching the already-applied production Batch D migration.
+- Guarded migration `20260523153000_restrict_knowledge_sources_to_text_csv` is present and will refuse to run if any production `KnowledgeDocument` rows use `PDF` or `URL`.
+- Production preflight found zero `PDF`/`URL` knowledge rows, and the restriction migration was applied on 2026-05-24.
+- Production verification passed: `DocumentSource` now contains only `TEXT`, `CSV`, and `TXT`, and Prisma migration status reports the database schema is up to date.
+- Validation passed: Prisma schema validation/generation, `npx tsc --noEmit`, `npx eslint .`, `npm test`, `npm run build`, `git diff --check`, and GitNexus low-risk review for tracked edits.
+
 ## 2026-05-23 - Production Lead Routing Job Migration Applied
 
 - Production database is now up to date with migration `20260523124500_add_apply_lead_routing_job`.

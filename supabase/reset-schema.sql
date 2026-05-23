@@ -1,6 +1,3 @@
--- CreateExtension
-CREATE EXTENSION IF NOT EXISTS "vector";
-
 -- CreateEnum
 CREATE TYPE "InviteStatus" AS ENUM ('PENDING', 'ACCEPTED', 'EXPIRED', 'REVOKED');
 
@@ -12,9 +9,6 @@ CREATE TYPE "CalendarProvider" AS ENUM ('GOOGLE', 'OUTLOOK', 'CALENDLY');
 
 -- CreateEnum
 CREATE TYPE "LLMProvider" AS ENUM ('OPENAI', 'ANTHROPIC', 'GEMINI', 'GITHUB', 'GITHUB_MODELS', 'GROQ', 'OPENROUTER');
-
--- CreateEnum
-CREATE TYPE "EmbeddingProvider" AS ENUM ('OPENAI', 'OPENROUTER');
 
 -- CreateEnum
 CREATE TYPE "LeadStatus" AS ENUM ('NEW', 'QUALIFYING', 'QUALIFIED', 'INTERESTED', 'NOT_INTERESTED', 'BOOKED', 'CONVERTED', 'LOST');
@@ -53,7 +47,7 @@ CREATE TYPE "AutomationStatus" AS ENUM ('ACTIVE', 'PAUSED', 'WAITING_FOR_REPLY',
 CREATE TYPE "HandoffReason" AS ENUM ('LOW_CONFIDENCE', 'NO_RAG_MATCH', 'DELIVERY_FAILURE', 'TEMPLATE_NOT_APPROVED', 'BOOKING_CONFLICT', 'CUSTOMER_REQUESTED_HUMAN', 'HIGH_VALUE_LEAD', 'COMPLIANCE_RISK');
 
 -- CreateEnum
-CREATE TYPE "AutomationJobType" AS ENUM ('PROCESS_INBOUND_MESSAGE', 'ADVANCE_SEQUENCE', 'SEND_WHATSAPP_MESSAGE', 'START_VAPI_CALL', 'PROCESS_VAPI_RESULT', 'START_AI_CALL', 'PROCESS_AI_CALL_RESULT', 'ATTEMPT_BOOKING', 'SYNC_TEMPLATE_STATUS', 'RECONCILE_WHATSAPP_MESSAGE', 'RECONCILE_VAPI_CALL', 'CRM_SYNC');
+CREATE TYPE "AutomationJobType" AS ENUM ('PROCESS_INBOUND_MESSAGE', 'APPLY_LEAD_ROUTING', 'ADVANCE_SEQUENCE', 'SEND_WHATSAPP_MESSAGE', 'START_VAPI_CALL', 'PROCESS_VAPI_RESULT', 'START_AI_CALL', 'PROCESS_AI_CALL_RESULT', 'ATTEMPT_BOOKING', 'SYNC_TEMPLATE_STATUS', 'RECONCILE_WHATSAPP_MESSAGE', 'RECONCILE_VAPI_CALL', 'CRM_SYNC');
 
 -- CreateEnum
 CREATE TYPE "AutomationJobStatus" AS ENUM ('PENDING', 'LEASED', 'CANCELLED', 'SUCCEEDED', 'FAILED', 'DEAD_LETTER');
@@ -83,7 +77,7 @@ CREATE TYPE "BookingSource" AS ENUM ('WHATSAPP', 'VAPI', 'BOLNA', 'MANUAL');
 CREATE TYPE "BookingStatus" AS ENUM ('CONFIRMED', 'CANCELLED', 'COMPLETED', 'NO_SHOW');
 
 -- CreateEnum
-CREATE TYPE "DocumentSource" AS ENUM ('TEXT', 'PDF', 'CSV', 'TXT', 'URL');
+CREATE TYPE "DocumentSource" AS ENUM ('TEXT', 'CSV', 'TXT');
 
 -- CreateEnum
 CREATE TYPE "DocumentStatus" AS ENUM ('PROCESSING', 'READY', 'FAILED');
@@ -308,9 +302,6 @@ CREATE TABLE "AIConfig" (
     "provider" "LLMProvider" NOT NULL DEFAULT 'OPENAI',
     "apiKey" TEXT NOT NULL,
     "model" TEXT NOT NULL DEFAULT 'gpt-4o',
-    "embeddingProvider" "EmbeddingProvider" NOT NULL DEFAULT 'OPENAI',
-    "embeddingApiKey" TEXT,
-    "embeddingModel" TEXT NOT NULL DEFAULT 'text-embedding-3-small',
     "githubModelsAccessToken" TEXT,
     "githubModelsRefreshTokenCiphertext" TEXT,
     "githubModelsUserLogin" TEXT,
@@ -743,7 +734,6 @@ CREATE TABLE "DocumentChunk" (
     "id" TEXT NOT NULL,
     "documentId" TEXT NOT NULL,
     "content" TEXT NOT NULL,
-    "embedding" vector,
     "metadata" JSONB,
     "chunkIndex" INTEGER NOT NULL,
 
@@ -1510,10 +1500,6 @@ END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS "Conversation_active_workspace_lead_channel_key"
 ON "Conversation"("workspaceId", "leadId", "channel")
 WHERE "isActive" = true;
-
-CREATE INDEX IF NOT EXISTS "DocumentChunk_embedding_hnsw_idx"
-ON "DocumentChunk" USING hnsw ("embedding" vector_cosine_ops)
-WHERE "embedding" IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION enforce_same_workspace_reference()
 RETURNS trigger AS $$

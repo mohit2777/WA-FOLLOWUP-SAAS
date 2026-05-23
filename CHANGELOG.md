@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-05-23 - Batch F Schema Alignment for TXT/CSV Knowledge
+
+- Restricted Prisma `DocumentSource` to `TEXT`, `CSV`, and `TXT` so PDF and URL knowledge sources are no longer valid at the schema-contract level.
+- Removed the now-impossible PDF branch from `processKnowledgeDocument`; upload and processing paths already reject unsupported source types before this service runs.
+- Aligned `supabase/reset-schema.sql` with the current product schema: no `vector` extension, no `EmbeddingProvider` enum, no AI embedding columns, no `DocumentChunk.embedding`, no HNSW embedding index, TXT/CSV/TEXT-only knowledge source enum, and `AutomationJobType.APPLY_LEAD_ROUTING` included.
+- Added guarded migration `20260523153000_restrict_knowledge_sources_to_text_csv`; it refuses to run if any production `KnowledgeDocument` rows still use `PDF` or `URL`.
+- Production preflight found zero `PDF` or `URL` knowledge rows. The production migration was applied on 2026-05-24 and verification confirmed `DocumentSource` now contains only `TEXT`, `CSV`, and `TXT`.
+- Validation passed: Prisma schema validation/generation, `npx tsc --noEmit`, `npx eslint .`, `npm test`, `npm run build`, `git diff --check`, and GitNexus low-risk review for tracked edits.
+
 ## 2026-05-23 - Production Migration Applied for Lead Routing Jobs
 
 - Pulled production environment variables locally through the linked Vercel project without printing secret values.

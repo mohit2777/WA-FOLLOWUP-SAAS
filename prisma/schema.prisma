@@ -1019,10 +1019,8 @@ model KnowledgeDocument {
 
 enum DocumentSource {
   TEXT
-  PDF
   CSV
   TXT
-  URL
 }
 
 enum DocumentStatus {

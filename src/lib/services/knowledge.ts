@@ -66,12 +66,6 @@ export async function processKnowledgeDocument(data: {
       mimeType: doc.mimeType,
     };
 
-    if (doc.sourceType === "PDF") {
-      throw new Error(
-        "PDF knowledge uploads are no longer supported. Upload TXT or CSV content instead."
-      );
-    }
-
     if (doc.sourceType === "TEXT" && doc.content) {
       logger.info("processKnowledgeDocument.textProcessingStart", {
         requestId: data.requestId,
