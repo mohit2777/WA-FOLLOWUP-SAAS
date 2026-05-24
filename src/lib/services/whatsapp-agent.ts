@@ -485,79 +485,101 @@ export async function handleIncomingMessage(data: {
       });
     }
 
-    traceStage = "automation_state";
-    const finalAutomationStatus = await latencyTrace.measure(
-      "automation_state.post_reply",
-      () =>
-        updateWhatsAppPostReplyAutomationState({
+    let finalAutomationStatus = mapQualificationToAutomationStatus(qualification);
+    try {
+      traceStage = "automation_state";
+      finalAutomationStatus = await latencyTrace.measure(
+        "automation_state.post_reply",
+        () =>
+          updateWhatsAppPostReplyAutomationState({
+            workspaceId,
+            leadId,
+            conversationId,
+            qualification,
+            architecture,
+            handoffResult,
+            bookingResult,
+            sequenceResult,
+            executedTools: agentRun.executedTools,
+          })
+      );
+
+      await recordWhatsAppFallbackTimelineNotes({
+        workspaceId,
+        leadId,
+        conversationId,
+        runtimeAiConfig,
+        usedTechnicalFallback,
+        usedDirectAiFallback,
+        agentExecutionErrorMessage,
+        directFallbackErrorMessage,
+      });
+
+      traceStage = "deterministic_routing";
+      const routingReferenceTime = new Date();
+      const routingBudgetMs = getRemainingPostReplyBudget(
+        startedAt,
+        POST_REPLY_ROUTING_TIMEOUT_MS
+      );
+      deterministicRoutingResult =
+        routingBudgetMs > 0
+          ? await latencyTrace.measure("deterministic_routing", () =>
+              runPostReplyTaskWithTimeout({
+                label: "deterministic_routing",
+                timeoutMs: routingBudgetMs,
+                run: () =>
+                  evaluateAndApplyLeadRouting({
+                    workspaceId,
+                    leadId,
+                    trigger: "WHATSAPP_INBOUND",
+                    referenceTime: routingReferenceTime,
+                    reason: "post_whatsapp_agent_turn",
+                  }),
+                onFailure: (error) => ({
+                  action: "routing_failed",
+                  error: error instanceof Error ? error.message : String(error),
+                }),
+                onTimeout: () => ({
+                  action: "routing_deferred",
+                  reason: "post_reply_budget_exhausted",
+                  timeoutMs: routingBudgetMs,
+                }),
+                logContext: { workspaceId, leadId, conversationId },
+              })
+            )
+          : {
+              action: "routing_deferred",
+              reason: "post_reply_budget_exhausted",
+              timeoutMs: 0,
+            };
+
+      deterministicRoutingResult = await enqueueRoutingRecoveryIfDeferred({
+        workspaceId,
+        leadId,
+        conversationId,
+        referenceTime: routingReferenceTime,
+        routingResult: deterministicRoutingResult,
+      });
+    } catch (postReplyError) {
+      deterministicRoutingResult = {
+        action: "post_reply_failed_after_whatsapp_send",
+        stage: traceStage,
+        error:
+          postReplyError instanceof Error
+            ? postReplyError.message
+            : String(postReplyError),
+      };
+      logger.error(
+        "handleIncomingMessage.postReplyFailedAfterWhatsAppSend",
+        postReplyError,
+        {
           workspaceId,
           leadId,
           conversationId,
-          qualification,
-          architecture,
-          handoffResult,
-          bookingResult,
-          sequenceResult,
-          executedTools: agentRun.executedTools,
-        })
-    );
-
-    await recordWhatsAppFallbackTimelineNotes({
-      workspaceId,
-      leadId,
-      conversationId,
-      runtimeAiConfig,
-      usedTechnicalFallback,
-      usedDirectAiFallback,
-      agentExecutionErrorMessage,
-      directFallbackErrorMessage,
-    });
-
-    traceStage = "deterministic_routing";
-    const routingReferenceTime = new Date();
-    const routingBudgetMs = getRemainingPostReplyBudget(
-      startedAt,
-      POST_REPLY_ROUTING_TIMEOUT_MS
-    );
-    deterministicRoutingResult =
-      routingBudgetMs > 0
-        ? await latencyTrace.measure("deterministic_routing", () =>
-            runPostReplyTaskWithTimeout({
-              label: "deterministic_routing",
-              timeoutMs: routingBudgetMs,
-              run: () =>
-                evaluateAndApplyLeadRouting({
-                  workspaceId,
-                  leadId,
-                  trigger: "WHATSAPP_INBOUND",
-                  referenceTime: routingReferenceTime,
-                  reason: "post_whatsapp_agent_turn",
-                }),
-              onFailure: (error) => ({
-                action: "routing_failed",
-                error: error instanceof Error ? error.message : String(error),
-              }),
-              onTimeout: () => ({
-                action: "routing_deferred",
-                reason: "post_reply_budget_exhausted",
-                timeoutMs: routingBudgetMs,
-              }),
-              logContext: { workspaceId, leadId, conversationId },
-            })
-          )
-        : {
-            action: "routing_deferred",
-            reason: "post_reply_budget_exhausted",
-            timeoutMs: 0,
-          };
-
-    deterministicRoutingResult = await enqueueRoutingRecoveryIfDeferred({
-      workspaceId,
-      leadId,
-      conversationId,
-      referenceTime: routingReferenceTime,
-      routingResult: deterministicRoutingResult,
-    });
+          traceStage,
+        }
+      );
+    }
 
     schedulePostReplyMaintenance({
       workspaceId,
@@ -1670,30 +1692,44 @@ async function sendAndPersistWhatsAppReply(input: {
         input.contactPhone,
         input.qualification.suggestedResponse
       );
-      await prisma.message.create({
-        data: {
-          conversationId: input.conversationId,
-          role: "ASSISTANT",
-          content: input.qualification.suggestedResponse,
-          whatsappMsgId: confirmationMsgId,
-          metadata: {
-            source: "chatbot_asset_confirmation",
-            assetId: input.qualification.assetId,
+      try {
+        await prisma.message.create({
+          data: {
+            conversationId: input.conversationId,
+            role: "ASSISTANT",
+            content: input.qualification.suggestedResponse,
+            whatsappMsgId: confirmationMsgId,
+            metadata: {
+              source: "chatbot_asset_confirmation",
+              assetId: input.qualification.assetId,
+            },
           },
-        },
-      });
-      await createOutboundMessageRecord({
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        conversationId: input.conversationId,
-        externalMessageId: confirmationMsgId,
-        sendMode: "chatbot_asset_confirmation",
-        content: input.qualification.suggestedResponse,
-        variableData: {
-          assetId: input.qualification.assetId,
-          pairedMedia: true,
-        },
-      });
+        });
+        await createOutboundMessageRecord({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          externalMessageId: confirmationMsgId,
+          sendMode: "chatbot_asset_confirmation",
+          content: input.qualification.suggestedResponse,
+          variableData: {
+            assetId: input.qualification.assetId,
+            pairedMedia: true,
+          },
+        });
+      } catch (persistenceError) {
+        logger.error(
+          "handleIncomingMessage.assetConfirmationPersistenceFailedAfterSend",
+          persistenceError,
+          {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            outboundMessageId: confirmationMsgId,
+            assetId: input.qualification.assetId,
+          }
+        );
+      }
       logger.info("handleIncomingMessage.assetConfirmationTextSent", {
         workspaceId: input.workspaceId,
         leadId: input.leadId,
@@ -1711,22 +1747,35 @@ async function sendAndPersistWhatsAppReply(input: {
       input.contactPhone,
       input.qualification.suggestedResponse
     );
-    await prisma.message.create({
-      data: {
+    try {
+      await prisma.message.create({
+        data: {
+          conversationId: input.conversationId,
+          role: "ASSISTANT",
+          content: input.qualification.suggestedResponse,
+          whatsappMsgId: msgId,
+        },
+      });
+      await createOutboundMessageRecord({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
         conversationId: input.conversationId,
-        role: "ASSISTANT",
+        externalMessageId: msgId,
+        sendMode: "chatbot_free_text",
         content: input.qualification.suggestedResponse,
-        whatsappMsgId: msgId,
-      },
-    });
-    await createOutboundMessageRecord({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      externalMessageId: msgId,
-      sendMode: "chatbot_free_text",
-      content: input.qualification.suggestedResponse,
-    });
+      });
+    } catch (persistenceError) {
+      logger.error(
+        "handleIncomingMessage.textReplyPersistenceFailedAfterSend",
+        persistenceError,
+        {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          outboundMessageId: msgId,
+        }
+      );
+    }
     logger.info("handleIncomingMessage.textReplySent", {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
@@ -2509,7 +2558,7 @@ function detectInteractionMemoryIntent(messageContent: string) {
   }
 
   const asksAboutConversationMemory =
-    /\b(remember|memory|past conversation|previous conversation|older conversation|old conversation|past chats?|previous chats?|earlier chats?|chat history|what did we discuss|what we discussed|before this|earlier)\b/i.test(
+    /\b(remember|memory|past conversations?|previous conversations?|older conversations?|old conversations?|past chats?|previous chats?|earlier chats?|chat history|what did we discuss|what we discussed|before this|earlier)\b/i.test(
       message
     );
 
@@ -3255,13 +3304,25 @@ function parseQualificationJsonFromText(text: string) {
   }
 
   const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
-  if (!candidate.startsWith("{")) {
-    return null;
+  const candidates = [
+    fencedMatch?.[1]?.trim(),
+    trimmed.startsWith("{") ? trimmed : null,
+    findFirstBalancedJsonObject(trimmed),
+  ].filter((candidate): candidate is string => Boolean(candidate));
+
+  for (const candidate of candidates) {
+    const parsed = safeParseQualificationCandidate(candidate);
+    if (parsed) {
+      return parsed;
+    }
   }
 
+  return null;
+}
+
+function safeParseQualificationCandidate(candidate: string) {
   try {
-    const parsed = JSON.parse(candidate) as Record<string, unknown>;
+    const parsed = JSON.parse(candidate.trim()) as Record<string, unknown>;
     const hasQualificationShape =
       "score" in parsed ||
       "status" in parsed ||
@@ -3308,17 +3369,76 @@ function parseQualificationJsonFromText(text: string) {
   }
 }
 
+function findFirstBalancedJsonObject(text: string) {
+  const start = text.indexOf("{");
+  if (start === -1) {
+    return null;
+  }
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+
+    if (inString) {
+      continue;
+    }
+
+    if (char === "{") {
+      depth += 1;
+    }
+
+    if (char === "}") {
+      depth -= 1;
+    }
+
+    if (depth === 0) {
+      return text.slice(start, index + 1).trim();
+    }
+  }
+
+  return null;
+}
+
 function isInternalJsonPayload(value: string) {
   if (parseQualificationJsonFromText(value)) {
     return true;
   }
 
-  return (
-    value.trim().startsWith("{") &&
-    /"?\b(score|status|reasoning|extractedInfo|nextAction|suggestedResponse)\b"?\s*:/i.test(
-      value
-    )
+  return /"?\b(score|status|reasoning|extractedInfo|nextAction|suggestedResponse|dataPoints|missingDataPoints|consultantNextBestAction|shouldTriggerCall)\b"?\s*:/i.test(
+    value
   );
+}
+
+function stripInternalJsonFromLeadReply(value: string) {
+  const withoutFencedJson = value.replace(
+    /```(?:json)?\s*[\s\S]*?```/gi,
+    ""
+  );
+  const balancedJson = findFirstBalancedJsonObject(withoutFencedJson);
+  return (balancedJson
+    ? withoutFencedJson.replace(balancedJson, "")
+    : withoutFencedJson
+  )
+    .trim()
+    .replace(/\n{3,}/g, "\n\n");
 }
 
 function buildReplyForParsedQualification(
@@ -3326,6 +3446,16 @@ function buildReplyForParsedQualification(
 ) {
   if (!parsed) {
     return "";
+  }
+
+  const explicitReply =
+    typeof parsed.suggestedResponse === "string" && parsed.suggestedResponse.trim()
+      ? stripInternalJsonFromLeadReply(parsed.suggestedResponse)
+      : typeof parsed.message === "string" && parsed.message.trim()
+        ? stripInternalJsonFromLeadReply(parsed.message)
+        : "";
+  if (explicitReply && !isInternalJsonPayload(explicitReply)) {
+    return explicitReply;
   }
 
   if (parsed.nextAction === "BOOK_CALL") {
@@ -3532,6 +3662,19 @@ function buildLeadFacingReply(input: {
   }
 
   if (isInternalJsonPayload(rawReply)) {
+    const parsedFromRawReply = parseQualificationJsonFromText(rawReply);
+    if (parsedFromRawReply) {
+      return ensureLeadFacingReply(
+        buildReplyForParsedQualification(parsedFromRawReply),
+        input
+      );
+    }
+
+    const strippedReply = stripInternalJsonFromLeadReply(rawReply);
+    if (strippedReply && !isInternalJsonPayload(strippedReply)) {
+      return ensureLeadFacingReply(strippedReply, input);
+    }
+
     if (input.qualification.nextAction === "BOOK_CALL") {
       return ensureLeadFacingReply(
         "Thanks, I have your preferred call details noted. Our team will get in touch to confirm the meeting shortly.",

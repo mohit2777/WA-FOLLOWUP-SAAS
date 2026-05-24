@@ -183,6 +183,50 @@ test("transient direct advisor failures do not fall through to the slower tool a
   );
 });
 
+test("qualification fallback never sends raw mixed JSON content to WhatsApp", () => {
+  const source = read("src/lib/ai/qualify.ts");
+
+  assert.match(source, /extractJsonObjectFromText\(response\.content\)/);
+  assert.match(source, /findFirstBalancedJsonObject\(trimmed\)/);
+  assert.match(source, /buildSafeUnparsedSuggestedResponse/);
+  assert.match(source, /containsInternalQualificationFields/);
+  assert.doesNotMatch(source, /suggestedResponse:\s*response\.content/);
+  assert.doesNotMatch(source, /message:\s*response\.content/);
+});
+
+test("WhatsApp lead replies strip embedded qualification JSON before send", () => {
+  const source = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.match(source, /findFirstBalancedJsonObject\(trimmed\)/);
+  assert.match(source, /safeParseQualificationCandidate\(candidate\)/);
+  assert.match(source, /stripInternalJsonFromLeadReply/);
+  assert.match(
+    source,
+    /const parsedFromRawReply = parseQualificationJsonFromText\(rawReply\)/
+  );
+  assert.match(source, /dataPoints\|missingDataPoints\|consultantNextBestAction/);
+});
+
+test("post-send persistence and routing failures do not retry a delivered WhatsApp reply", () => {
+  const source = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.match(source, /postReplyFailedAfterWhatsAppSend/);
+  assert.match(source, /textReplyPersistenceFailedAfterSend/);
+  assert.match(source, /assetConfirmationPersistenceFailedAfterSend/);
+  assert.match(
+    source,
+    /let finalAutomationStatus = mapQualificationToAutomationStatus\(qualification\)/
+  );
+});
+
+test("plural previous-conversation questions route to interaction memory", () => {
+  const source = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.match(source, /previous conversations\?/);
+  assert.match(source, /past conversations\?/);
+  assert.match(source, /older conversations\?/);
+});
+
 test("inbound automation marks provider events failed before retrying unrecovered WhatsApp jobs", () => {
   const source = read("src/lib/automation/process.ts");
 

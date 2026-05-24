@@ -153,27 +153,28 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
   const response = await chatCompletion(provider, apiKey, model, messages, 0.3);
 
   try {
-    // Extract JSON from response (handle markdown code blocks)
-    let jsonStr = response.content;
-    const jsonMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)```/);
-    if (jsonMatch) {
-      jsonStr = jsonMatch[1];
+    const jsonStr = extractJsonObjectFromText(response.content);
+    if (!jsonStr) {
+      throw new Error("No qualification JSON found in LLM response");
     }
-    const result = JSON.parse(jsonStr.trim()) as QualificationResult;
+    const result = JSON.parse(jsonStr) as QualificationResult;
 
     return normalizeQualificationResult(result);
   } catch {
-    // Fallback if LLM doesn't return valid JSON
+    const safeResponse = buildSafeUnparsedSuggestedResponse(
+      response.content,
+      latestUserMessage
+    );
     return {
       score: 50,
       status: "NEEDS_MORE_INFO",
       reasoning: "Could not parse LLM response",
       extractedInfo: {},
       nextAction: "ASK_MORE",
-      suggestedResponse: response.content,
+      suggestedResponse: safeResponse,
       ...buildStructuredQualificationFields({
         source: null,
-        message: response.content,
+        message: safeResponse,
         status: "NEEDS_MORE_INFO",
         nextAction: "ASK_MORE",
         reasoning: "Could not parse LLM response",
@@ -183,6 +184,101 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
       assetCaption: null,
     };
   }
+}
+
+function extractJsonObjectFromText(text: string) {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidates = [
+    fencedMatch?.[1]?.trim(),
+    trimmed.startsWith("{") ? trimmed : null,
+    findFirstBalancedJsonObject(trimmed),
+  ].filter((candidate): candidate is string => Boolean(candidate));
+
+  for (const candidate of candidates) {
+    try {
+      JSON.parse(candidate);
+      return candidate;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+
+  return null;
+}
+
+function findFirstBalancedJsonObject(text: string) {
+  const start = text.indexOf("{");
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+
+    if (char === "\\") {
+      escaped = true;
+      continue;
+    }
+
+    if (char === '"') {
+      inString = !inString;
+      continue;
+    }
+
+    if (inString) continue;
+
+    if (char === "{") depth += 1;
+    if (char === "}") depth -= 1;
+
+    if (depth === 0) {
+      return text.slice(start, index + 1).trim();
+    }
+  }
+
+  return null;
+}
+
+function buildSafeUnparsedSuggestedResponse(
+  rawContent: string,
+  latestUserMessage: string
+) {
+  const withoutFencedJson = rawContent.replace(
+    /```(?:json)?\s*[\s\S]*?```/gi,
+    ""
+  );
+  const balancedJson = findFirstBalancedJsonObject(withoutFencedJson);
+  const cleaned = (balancedJson
+    ? withoutFencedJson.replace(balancedJson, "")
+    : withoutFencedJson
+  )
+    .trim()
+    .replace(/\n{3,}/g, "\n\n");
+
+  if (cleaned && !containsInternalQualificationFields(cleaned)) {
+    return cleaned;
+  }
+
+  if (latestUserMessage.trim()) {
+    return "Thanks, I have noted that. Which location or property type should I focus on for you?";
+  }
+
+  return buildDefaultSuggestedResponse("ASK_MORE");
+}
+
+function containsInternalQualificationFields(value: string) {
+  return /"?\b(score|status|reasoning|extractedInfo|nextAction|suggestedResponse|dataPoints|missingDataPoints|consultantNextBestAction|shouldTriggerCall)\b"?\s*:/i.test(
+    value
+  );
 }
 
 function normalizeQualificationResult(

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-05-24 - WhatsApp JSON Leak and Duplicate Reply Guard
+
+- Fixed mixed LLM output handling in `qualifyLead`: if a provider returns lead-facing text plus structured JSON, the JSON is extracted and parsed instead of falling back to sending the raw response.
+- Added a safe unparsed-output fallback so internal qualification fields such as score, status, data points, and call recommendations are never sent directly to WhatsApp.
+- Hardened `buildLeadFacingReply` so embedded/fenced qualification JSON is stripped or converted to the parsed lead-facing message before WhatsApp send.
+- Prevented duplicate replies after a successful WhatsApp send by making post-send persistence, automation-state, fallback-note, and routing failures log-only for that already-sent turn.
+- Expanded interaction-memory detection to catch plural wording such as "previous conversations".
+- Added contract tests covering raw JSON leakage, embedded JSON stripping, post-send duplicate-retry prevention, and plural memory questions.
+- Validation passed: `npx tsc --noEmit`, `npx eslint .`, `npm test`, `npm run build`, and `git diff --check`.
+
 ## 2026-05-24 - Inngest Production Env Activation
 
 - Verified the Inngest Vercel integration added `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` to Production.

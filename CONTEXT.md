@@ -1,5 +1,15 @@
 # Current Context
 
+## 2026-05-24 - WhatsApp JSON Leak and Duplicate Reply Guard
+
+- The screenshot showing Priya sending full qualification JSON to the lead was caused by mixed provider output: human text followed by a JSON object. The old parser only accepted raw/fenced JSON and then used the entire raw provider response as `suggestedResponse`.
+- `src/lib/ai/qualify.ts` now extracts the first balanced JSON object from mixed text and uses a safe fallback if parsing still fails.
+- `src/lib/services/whatsapp-agent.ts` now treats embedded/fenced qualification JSON as internal data, strips it from the lead-facing reply, and prefers the parsed `message`/`suggestedResponse` field.
+- After WhatsApp send succeeds, later persistence/routing failures are logged but do not rethrow into the automation job. This prevents the same inbound message from retrying and sending duplicate fallback replies.
+- Memory questions using plural wording such as "previous conversations" now route to the deterministic interaction-memory path.
+- Current validation for this hotfix passed: `npx tsc --noEmit`, `npx eslint .`, `npm test`, `npm run build`, and `git diff --check`.
+- Remaining live check after deploy: send a real WhatsApp turn with budget/location text and confirm the lead sees only a natural message while the dashboard still stores the structured qualification fields.
+
 ## 2026-05-24 - Inngest Production Env Activation
 
 - The Inngest Vercel integration is installed for project `wa-followup-saas-bmbj`.
