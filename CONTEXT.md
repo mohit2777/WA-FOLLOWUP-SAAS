@@ -1,5 +1,15 @@
 # Current Context
 
+## 2026-05-24 - Batch G Consultant Desk Intelligence
+
+- Local Batch G implementation is complete.
+- `/api/consultants/me` now enriches assigned leads with Priya's `realEstateQualification` fields and automation handoff state.
+- The same API now returns `unassignedHandoffs` for workspace leads with no assigned consultant and `LeadAutomationState.status = HANDOFF_REQUIRED`.
+- `/dashboard/consultant` now shows a Priya Brief per assigned lead: summary, intent, known data points, missing data points, fields Priya asked for, and consultant next best action.
+- `/dashboard/consultant` now shows a handoff alert count and an unassigned handoff alert panel linking to each lead.
+- Lead routing, consultant assignment, scoring, and qualification write paths were not changed.
+- Validation passed: `npx tsc --noEmit`, `npx eslint .`, `npm test`, and `npm run build`.
+
 ## 2026-05-23 - Batch F Schema Alignment Prepared
 
 - Local Batch F code/schema alignment is complete.

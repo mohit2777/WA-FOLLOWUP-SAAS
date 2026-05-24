@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-05-24 - Batch G Consultant Desk Intelligence
+
+- Extended `/api/consultants/me` with consultant-facing lead intelligence derived from Priya's stored `realEstateQualification` metadata: intent, summary, six real-estate data points, missing fields, fields Priya asked for, next best action, call recommendation, and update time.
+- Added automation handoff state to consultant desk leads so human handoff requirements are visible next to assigned leads.
+- Added `unassignedHandoffs` to the consultant desk API for workspace leads with no assigned consultant and `LeadAutomationState.status = HANDOFF_REQUIRED`.
+- Updated `/dashboard/consultant` to show a Priya Brief on each assigned lead, a handoff-alert stat, and an unassigned handoff alert panel with links back to the lead detail page.
+- Did not change lead routing, consultant assignment logic, lead scoring, or Priya qualification write behavior.
+- Validation passed: `npx tsc --noEmit`, `npx eslint .`, `npm test`, and `npm run build`.
+
 ## 2026-05-23 - Batch F Schema Alignment for TXT/CSV Knowledge
 
 - Restricted Prisma `DocumentSource` to `TEXT`, `CSV`, and `TXT` so PDF and URL knowledge sources are no longer valid at the schema-contract level.

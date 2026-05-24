@@ -45,6 +45,33 @@ type ConsultantLead = {
       createdAt: string;
     }>;
   }>;
+  automationState: {
+    status: string;
+    handoffReason: string | null;
+    nextActionAt: string | null;
+    updatedAt: string;
+  } | null;
+  qualificationIntelligence: QualificationIntelligence;
+};
+
+type RealEstateDataPointKey =
+  | "budget"
+  | "timeline"
+  | "location"
+  | "propertyType"
+  | "purpose"
+  | "loanApproval";
+
+type QualificationIntelligence = {
+  message: string | null;
+  intent: string | null;
+  summary: string | null;
+  dataPoints: Record<RealEstateDataPointKey, string | null>;
+  missingDataPoints: RealEstateDataPointKey[];
+  askedFor: RealEstateDataPointKey[];
+  consultantNextBestAction: string | null;
+  shouldTriggerCall: boolean | null;
+  updatedAt: string | null;
 };
 
 type ConsultantPayload = {
@@ -69,8 +96,27 @@ type ConsultantPayload = {
       };
     }>;
   } | null;
+  unassignedHandoffs: ConsultantLead[];
   role: string;
 };
+
+const dataPointLabels: Record<RealEstateDataPointKey, string> = {
+  budget: "Budget",
+  timeline: "Timeline",
+  location: "Location",
+  propertyType: "Property",
+  purpose: "Purpose",
+  loanApproval: "Loan",
+};
+
+const dataPointOrder: RealEstateDataPointKey[] = [
+  "budget",
+  "timeline",
+  "location",
+  "propertyType",
+  "purpose",
+  "loanApproval",
+];
 
 const statusClass: Record<string, string> = {
   NEW: "bg-slate-100 text-slate-700",
@@ -159,6 +205,7 @@ export default function ConsultantDeskPage() {
   }
 
   const consultant = payload?.consultant;
+  const unassignedHandoffs = payload?.unassignedHandoffs || [];
 
   if (!consultant) {
     return (
@@ -206,7 +253,7 @@ export default function ConsultantDeskPage() {
         </button>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-4">
         <StatCard label="Assigned leads" value={consultant.assignedLeads.length} />
         <StatCard label="Upcoming bookings" value={consultant.bookings.length} />
         <StatCard
@@ -216,7 +263,34 @@ export default function ConsultantDeskPage() {
               .length
           }
         />
+        <StatCard label="Handoff alerts" value={unassignedHandoffs.length} />
       </div>
+
+      {unassignedHandoffs.length > 0 ? (
+        <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-600" />
+                <h2 className="font-semibold">Unassigned Handoff Alerts</h2>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                These leads asked for or require human attention but have no
+                consultant assigned yet.
+              </p>
+            </div>
+            <span className="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+              {unassignedHandoffs.length} open
+            </span>
+          </div>
+
+          <div className="mt-4 grid gap-3 lg:grid-cols-2">
+            {unassignedHandoffs.slice(0, 6).map((lead) => (
+              <HandoffAlert key={lead.id} lead={lead} />
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3">
@@ -268,6 +342,12 @@ export default function ConsultantDeskPage() {
                           <Clock className="h-3.5 w-3.5" />
                           Updated {new Date(lead.updatedAt).toLocaleString()}
                         </span>
+                        {lead.automationState?.status === "HANDOFF_REQUIRED" ? (
+                          <span className="inline-flex items-center gap-1 text-amber-700">
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            Handoff required
+                          </span>
+                        ) : null}
                       </div>
                     </div>
 
@@ -286,6 +366,11 @@ export default function ConsultantDeskPage() {
                       Mark qualified
                     </button>
                   </div>
+
+                  <PriyaBrief
+                    intelligence={lead.qualificationIntelligence}
+                    automationState={lead.automationState}
+                  />
 
                   <div className="mt-4 grid gap-3 md:grid-cols-3">
                     <MiniPanel
@@ -322,6 +407,136 @@ export default function ConsultantDeskPage() {
       </section>
     </div>
   );
+}
+
+function HandoffAlert({ lead }: { lead: ConsultantLead }) {
+  const intelligence = lead.qualificationIntelligence;
+  const leadName = lead.name || lead.whatsappName || lead.whatsappPhone;
+  const nextAction =
+    intelligence.consultantNextBestAction ||
+    intelligence.summary ||
+    "Open the lead and assign a consultant.";
+
+  return (
+    <div className="rounded-xl border border-amber-500/30 bg-card p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <Link
+            href={`/dashboard/leads/${lead.id}`}
+            className="font-medium hover:text-amber-700 dark:hover:text-amber-300"
+          >
+            {leadName}
+          </Link>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {lead.automationState?.handoffReason || "HANDOFF_REQUIRED"}
+          </p>
+        </div>
+        <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
+          Score {lead.score}
+        </span>
+      </div>
+      <p className="mt-3 line-clamp-2 text-sm">{nextAction}</p>
+      <Link
+        href={`/dashboard/leads/${lead.id}`}
+        className="mt-3 inline-flex text-sm font-medium text-amber-700 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200"
+      >
+        Open lead
+      </Link>
+    </div>
+  );
+}
+
+function PriyaBrief({
+  intelligence,
+  automationState,
+}: {
+  intelligence: QualificationIntelligence;
+  automationState: ConsultantLead["automationState"];
+}) {
+  const knownDataPoints = dataPointOrder.filter(
+    (key) => intelligence.dataPoints[key]
+  );
+  const hasBrief =
+    Boolean(intelligence.summary) ||
+    Boolean(intelligence.consultantNextBestAction) ||
+    knownDataPoints.length > 0 ||
+    intelligence.missingDataPoints.length > 0 ||
+    intelligence.askedFor.length > 0 ||
+    Boolean(automationState?.handoffReason);
+
+  if (!hasBrief) {
+    return null;
+  }
+
+  return (
+    <div className="mt-4 rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-cyan-700 dark:text-cyan-300">
+            Priya Brief
+          </p>
+          <p className="mt-1 text-sm text-foreground">
+            {intelligence.summary || "No qualification summary yet."}
+          </p>
+        </div>
+        {intelligence.intent ? (
+          <span className="rounded-full bg-background px-2.5 py-1 text-xs font-medium text-foreground">
+            {intelligence.intent.replaceAll("_", " ")}
+          </span>
+        ) : null}
+      </div>
+
+      {knownDataPoints.length > 0 ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {knownDataPoints.map((key) => (
+            <span
+              key={key}
+              className="rounded-full bg-background px-2.5 py-1 text-xs text-foreground"
+            >
+              <span className="font-medium">{dataPointLabels[key]}:</span>{" "}
+              {intelligence.dataPoints[key]}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="mt-3 grid gap-3 md:grid-cols-3">
+        <BriefField
+          label="Missing"
+          value={formatDataPointList(intelligence.missingDataPoints)}
+        />
+        <BriefField
+          label="Asked by Priya"
+          value={formatDataPointList(intelligence.askedFor)}
+        />
+        <BriefField
+          label="Next best action"
+          value={
+            intelligence.consultantNextBestAction ||
+            automationState?.handoffReason ||
+            "Review lead before next contact."
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
+function BriefField({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs font-medium text-cyan-700 dark:text-cyan-300">
+        {label}
+      </p>
+      <p className="mt-1 text-sm text-foreground">{value}</p>
+    </div>
+  );
+}
+
+function formatDataPointList(keys: RealEstateDataPointKey[]) {
+  return keys.length > 0
+    ? keys.map((key) => dataPointLabels[key]).join(", ")
+    : "None";
 }
 
 function StatCard({ label, value }: { label: string; value: number }) {
