@@ -1,5 +1,13 @@
 # Current Context
 
+## 2026-05-24 - Inngest Production Env Activation
+
+- The Inngest Vercel integration is installed for project `wa-followup-saas-bmbj`.
+- Production has `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, `AUTOMATION_DISPATCH_PROVIDER=inngest`, `INNGEST_APP_ID=leadflow-ai`, Inngest sweep/concurrency envs, and `INNGEST_SERVE_ORIGIN`.
+- Latest redeployed production URL is `https://wa-followup-saas-bmbj-kwybtnlfh-mohit2777s-projects.vercel.app`, aliased to `https://wa-followup-saas-bmbj.vercel.app`.
+- `/api/inngest` returns an Inngest SDK `401 Unauthorized` for unsigned manual curl requests, which confirms middleware is no longer blocking it. Signed Inngest sync/execution requests should be accepted.
+- Next live check: sync/verify the app in Inngest and confirm both functions appear: `process-queued-automation-job` and `sweep-due-automation-jobs`.
+
 ## 2026-05-24 - Inngest Endpoint Middleware Bypass
 
 - Public production check showed `/api/inngest` was redirecting to login through app middleware.

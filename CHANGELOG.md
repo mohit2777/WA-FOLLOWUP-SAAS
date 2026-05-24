@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-05-24 - Inngest Production Env Activation
+
+- Verified the Inngest Vercel integration added `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` to Production.
+- Added Production envs for `AUTOMATION_DISPATCH_PROVIDER=inngest`, `INNGEST_APP_ID`, Inngest workspace/sweep concurrency, sweep cron, and `INNGEST_SERVE_ORIGIN`.
+- Redeployed the latest production deployment so the Inngest envs are active on `https://wa-followup-saas-bmbj.vercel.app`.
+- Verified `/api/inngest` no longer redirects to login and is handled by the Inngest SDK.
+
 ## 2026-05-24 - Inngest Endpoint Middleware Bypass
 
 - Added `/api/inngest` to the public middleware prefix list so Inngest can sync and execute functions without being redirected to the app login page.
