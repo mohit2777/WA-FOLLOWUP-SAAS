@@ -1,5 +1,15 @@
 # Current Context
 
+## 2026-05-24 - Prompt Contract Separation and Memory Routing Hardening
+
+- The previous prompt architecture reused `DEFAULT_QUALIFICATION_SYSTEM_PROMPT` in both direct JSON mode and tool-agent mode. That created conflicting instructions because the base prompt contained a raw JSON response schema while tool-agent mode requires `replyToLead` and `finalizeConversationTurn`.
+- `src/lib/ai/qualify.ts` now keeps Priya's reusable WhatsApp persona/rules separate from `QUALIFICATION_JSON_RESPONSE_CONTRACT`.
+- Direct qualification appends the JSON contract every time, so custom workspace chat prompts still produce the required structured fields.
+- Tool-agent prompts now get Priya behavior without inheriting the raw JSON response schema.
+- `src/lib/ai/whatsapp-direct-advisor.ts` now tells Priya to continue the thread, answer the latest message first, avoid repeated questions, and ask one focused follow-up.
+- Direct-advisor path classification now routes plural memory questions such as "previous conversations" to the interaction-memory tool path.
+- Validation passed: `npx tsc --noEmit`, `npm test`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+
 ## 2026-05-24 - WhatsApp JSON Leak and Duplicate Reply Guard
 
 - The screenshot showing Priya sending full qualification JSON to the lead was caused by mixed provider output: human text followed by a JSON object. The old parser only accepted raw/fenced JSON and then used the entire raw provider response as `suggestedResponse`.

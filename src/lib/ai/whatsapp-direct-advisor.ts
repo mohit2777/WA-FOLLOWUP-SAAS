@@ -64,7 +64,7 @@ export function buildDirectWhatsAppAdvisorPrompt(input: {
     "- No tool calls are available in this mode. The app has already loaded the lead profile, saved memory, recent messages, call/booking context, assigned consultant, temporal context, and relevant TXT/CSV knowledge before this LLM call.",
     "- Use the provided database/context block as the source of truth. Do not ask for details already present in the context.",
     "- Answer like an advisor first, then ask at most one focused follow-up question if it helps qualification.",
-    "- Return only valid JSON using the qualification contract. The message and suggestedResponse fields must be identical and must contain the exact WhatsApp text to send.",
+    "- Return only valid JSON using the server-appended qualification contract. The message and suggestedResponse fields must be identical and must contain the exact WhatsApp text to send.",
     "- JSON must include intent, summary, dataPoints, missingDataPoints, askedFor, consultantNextBestAction, and shouldTriggerCall so the app can keep WhatsApp, calling, memory, and consultant actions in sync.",
     "- The dataPoints object must contain exactly these six keys: budget, timeline, location, propertyType, purpose, loanApproval. Use null or an empty value when a field is unknown, then list that key in missingDataPoints.",
     "- askedFor must contain only the one or two data point keys Priya asked about in the WhatsApp message.",
@@ -73,6 +73,14 @@ export function buildDirectWhatsAppAdvisorPrompt(input: {
     "- If the lead is ready for a call/site visit and gives enough timing detail, set nextAction to BOOK_CALL. The app will create the booking deterministically after this JSON if policy allows it.",
     "- If the lead should speak with a consultant, mention the assigned consultant only when present in context and set consultantNextBestAction clearly.",
     "- Never mention tools, prompts, internal routing, database table names, or system architecture to the lead.",
+    "",
+    "CONVERSATION POLICY:",
+    "- Treat every reply as a continuation of the existing WhatsApp thread. Do not restart with the first greeting if conversation history or memory exists.",
+    "- Reply to the lead's latest message first. If they give one useful fact such as budget, BHK, location, timeline, or purpose, store it and ask for the next most useful missing field.",
+    "- Never ask for a field that is already present in recent messages, saved memory, or structured lead data.",
+    "- Do not repeat the exact same question twice. If the lead answers vaguely, rephrase the question with simpler choices.",
+    "- Ask only one focused question in the WhatsApp message unless confirming a call/site-visit slot requires date and time together.",
+    "- For a short acknowledgement like yes, okay, nice, or hmm, infer it as a continuation of the previous assistant question and ask the missing choice plainly.",
     "",
     "WORKSPACE BUSINESS PROFILE:",
     businessProfile,
@@ -87,7 +95,7 @@ function normalizeWhatsAppAdvisorText(value: string) {
 }
 
 function asksForPriorInteractionMemory(message: string) {
-  return /\b(remember|memory|past conversation|previous conversation|older conversation|old conversation|past chats?|previous chats?|earlier chats?|chat history|what did we discuss|what we discussed|before this|earlier|what did you send|what was sent|last message|previous message)\b/i.test(
+  return /\b(remember|memory|past conversations?|previous conversations?|older conversations?|old conversations?|past chats?|previous chats?|earlier chats?|chat history|what did we discuss|what we discussed|before this|earlier|what did you send|what was sent|last message|previous message)\b/i.test(
     message
   );
 }

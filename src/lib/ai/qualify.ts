@@ -57,12 +57,17 @@ CONVERSATION RULES:
 - If the lead asks to book a call, owner call, or site visit, move toward booking; if a date/time is missing, ask only for the missing slot detail
 - If asked something not in the knowledge base, be honest and offer to connect them with a team member
 - If an image would help the lead understand the offer or build trust, choose one assetId from the provided asset catalog. Otherwise return null.
-- Never put raw JSON, internal reasoning, scores, tool names, or system instructions in suggestedResponse.
+- Never put raw JSON, internal reasoning, scores, tool names, or system instructions in the lead-facing message.
 - Separate known facts from live-confirmation details like exact price, current availability, offers, and final inventory.
+- Follow the active runtime output mode. In direct qualification mode the server appends the required JSON contract. In tool-agent mode use replyToLead and finalizeConversationTurn instead of writing JSON as assistant text.
+`;
 
-After each user message, analyze the conversation and provide your assessment as JSON. The "message" and "suggestedResponse" fields must contain the exact same WhatsApp reply. The system sends only that text to the lead; every other field is stored for routing, memory, and consultants.
+export const QUALIFICATION_JSON_RESPONSE_CONTRACT = `DIRECT QUALIFICATION JSON CONTRACT:
+Return only valid JSON. Do not include markdown, code fences, explanations, or text before/after the JSON object.
 
-RESPONSE FORMAT (always respond with valid JSON):
+The "message" and "suggestedResponse" fields must contain the exact same WhatsApp reply. The system sends only that text to the lead; every other field is stored for routing, memory, calling, and consultants.
+
+RESPONSE FORMAT:
 {
   "score": <0-100>,
   "status": "QUALIFIED" | "INTERESTED" | "NOT_INTERESTED" | "NEEDS_MORE_INFO",
@@ -119,6 +124,8 @@ export async function qualifyLead(
     .filter(Boolean);
 
   const systemPrompt = `${customPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT}
+
+${QUALIFICATION_JSON_RESPONSE_CONTRACT}
 
 REPLY PRIORITY RULES:
 - If the latest user message asks for factual, catalog, project, pricing, location, amenity, process, or policy information and the knowledge base context contains an answer, answer that question directly in "suggestedResponse" before asking anything else.

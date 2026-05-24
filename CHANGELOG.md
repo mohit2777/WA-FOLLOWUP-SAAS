@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-05-24 - Prompt Contract Separation and Memory Routing Hardening
+
+- Split the reusable Priya WhatsApp base prompt from the direct qualification JSON response contract.
+- `qualifyLead` now appends `QUALIFICATION_JSON_RESPONSE_CONTRACT` for every direct qualification call, including workspaces with custom chat prompts.
+- Tool-agent prompts no longer inherit the raw direct-response JSON schema from the default base prompt, reducing conflict with the `replyToLead` and `finalizeConversationTurn` tool contract.
+- Strengthened direct advisor conversation rules so Priya treats each message as a continuation, avoids repeated questions, answers the latest message first, and asks one focused follow-up.
+- Fixed direct-advisor routing for plural memory questions such as "previous conversations" so those turns use the interaction-memory path.
+- Updated the default real-estate WhatsApp prompt template to require one focused question at a time.
+- Added tests for direct JSON contract separation and plural direct-advisor memory routing.
+- Validation passed: `npx tsc --noEmit`, `npm test`, `npx eslint .`, `npm run build`, `git diff --check`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS`.
+
 ## 2026-05-24 - WhatsApp JSON Leak and Duplicate Reply Guard
 
 - Fixed mixed LLM output handling in `qualifyLead`: if a provider returns lead-facing text plus structured JSON, the JSON is extracted and parsed instead of falling back to sending the raw response.

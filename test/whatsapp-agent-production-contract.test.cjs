@@ -194,6 +194,19 @@ test("qualification fallback never sends raw mixed JSON content to WhatsApp", ()
   assert.doesNotMatch(source, /message:\s*response\.content/);
 });
 
+test("direct qualification appends the JSON contract outside the reusable base prompt", () => {
+  const source = read("src/lib/ai/qualify.ts");
+  const defaultPromptMatch = source.match(
+    /export const DEFAULT_QUALIFICATION_SYSTEM_PROMPT = `([\s\S]*?)`;\s*\n\s*export const QUALIFICATION_JSON_RESPONSE_CONTRACT/
+  );
+
+  assert.ok(defaultPromptMatch);
+  assert.match(source, /export const QUALIFICATION_JSON_RESPONSE_CONTRACT/);
+  assert.match(source, /\$\{QUALIFICATION_JSON_RESPONSE_CONTRACT\}/);
+  assert.doesNotMatch(defaultPromptMatch[1], /RESPONSE FORMAT/);
+  assert.doesNotMatch(defaultPromptMatch[1], /"score": <0-100>/);
+});
+
 test("WhatsApp lead replies strip embedded qualification JSON before send", () => {
   const source = read("src/lib/services/whatsapp-agent.ts");
 

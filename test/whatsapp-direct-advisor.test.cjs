@@ -65,6 +65,16 @@ test("memory continuity questions stay on the memory tool path", () => {
   assert.equal(result.reason, "requires_interaction_memory_tool");
 });
 
+test("plural memory continuity questions stay on the memory tool path", () => {
+  const result = directAdvisor.classifyDirectWhatsAppAdvisorPath({
+    messageContent: "do you know our previous conversations",
+    conversationHistory: [],
+  });
+
+  assert.equal(result.useDirectAdvisor, false);
+  assert.equal(result.reason, "requires_interaction_memory_tool");
+});
+
 test("human handoff requests stay on the handoff tool path", () => {
   const result = directAdvisor.classifyDirectWhatsAppAdvisorPath({
     messageContent: "I want to speak to a human consultant",
