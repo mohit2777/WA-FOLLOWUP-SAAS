@@ -1,5 +1,56 @@
 # Current Context
 
+## 2026-05-24 - Dependency Audit Clean and Inngest Queue Sweep
+
+- `googleapis` is upgraded to `172.0.0`; the vulnerable old `uuid` chain is gone.
+- `npm audit --audit-level=moderate` reports zero vulnerabilities after the upgrade.
+- Inngest now has two automation functions:
+  - `process-queued-automation-job`: event-driven processing for newly queued jobs.
+  - `sweep-due-automation-jobs`: scheduled every minute by default to recover expired leases and process due automation jobs.
+- The scheduled sweep calls the existing `processDueAutomationJobsBatch` path instead of introducing a second queue implementation.
+- Sweep defaults are conservative for free-tier/low-resource operation: `INNGEST_AUTOMATION_SWEEP_LIMIT=5`, `INNGEST_AUTOMATION_SWEEP_CONCURRENCY=2`, and one active sweep at a time.
+
+## 2026-05-24 - WhatsApp Direct Advisor Timeout Fallback
+
+- Normal WhatsApp turns still try the direct Priya advisor path first.
+- If that direct advisor call fails with a transient runtime error such as timeout, rate limit, temporary provider failure, or network reset, the app now sends the existing technical fallback reply instead of starting the slower tool-agent path.
+- This prevents the known production failure pattern: 15 second direct advisor timeout -> full tool-agent starts with a large prompt -> Vercel kills the job before any WhatsApp reply is sent.
+- Tool-agent mode still runs for turns that are classified as needing side effects such as assets, explicit memory recall, or handoff.
+
+## 2026-05-24 - Inngest Durable Dispatch Added Locally
+
+- WhatsApp webhook intake still stores inbound messages, marks read/typing, and queues `PROCESS_INBOUND_MESSAGE`; it still does not call Priya inline.
+- New optional dispatch mode: set `AUTOMATION_DISPATCH_PROVIDER=inngest` with `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY`.
+- In Inngest mode, the webhook sends one idempotent `leadflow/automation.job.queued` event per queued automation job. The event id is the database job id.
+- `/api/inngest` registers `process-queued-automation-job`, which leases the database job by id and runs `processAutomationJobsByIds` with per-lead concurrency 1.
+- The Inngest worker lease is 75 seconds to avoid a second worker leasing the same job while Vercel may still be running the first invocation.
+- Cron remains the default dispatch provider and also remains the fallback if Inngest is selected but dispatch/config fails and `CRON_SECRET` is available.
+- `package.json` now requires Node `>=20.11.0` because Inngest v4 requires Node 20+.
+- `npm audit fix` removed the safe `qs` advisory. `npm audit` still reports 4 moderate findings through `googleapis@144.0.0`; the available fix is a breaking major upgrade to `googleapis@172.0.0` and remains flagged for a separate dependency-upgrade pass.
+- This improves dispatch durability and concurrency control, but a single heavy Priya turn still runs inside the existing `handleIncomingMessage` job path. Further speed work should split or shorten that critical job path.
+- Validation passed: `npx tsc --noEmit`, `npx eslint .`, `npm test`, and `npm run build`.
+
+## 2026-05-24 - WhatsApp Chat Agent Production Diagnosis
+
+- Added `WHATSAPP-CHAT-AGENT-DIAGNOSIS.md` as the current source-of-truth diagnosis for the live WhatsApp "blue tick but no reply" issue.
+- Production evidence shows WhatsApp read receipt and typing indicator succeed, the inbound message is stored, and a `PROCESS_INBOUND_MESSAGE` job is queued.
+- The latest failed production turn is stuck with `ProviderEvent.PENDING`, `AutomationJob.LEASED`, and `AgentTurnTrace.RUNNING`.
+- Vercel production has no configured cron jobs; the repo has a GitHub Actions cron file, but GitHub CLI was not authenticated locally and production DB state shows the queue is not continuously draining.
+- The failure chain is: same-app queue kick timeout -> NVIDIA direct advisor timeout after 15 seconds -> tool-agent starts with a 20k prompt -> Vercel 60 second function timeout -> no WhatsApp reply send.
+- Next technical move should be architecture work: durable worker/recovery loop first, then WhatsApp LLM timeout behavior and prompt/runtime simplification.
+
+## 2026-05-24 - Vercel Production Env Audit
+
+- Vercel project `wa-followup-saas-bmbj` is linked locally through the CLI.
+- Production env audit found the core app/database/storage/admin/cron/WhatsApp envs present.
+- `VAPI_SERVER_SECRET` was listed in Vercel but blank in the pulled production env, and the provider-neutral/Bolna calling secrets were missing.
+- Production now has sensitive envs for `VAPI_SERVER_SECRET`, `AI_CALLING_TOOL_SECRET`, `AI_CALLING_WEBHOOK_SECRET`, `BOLNA_TOOL_SECRET`, and `BOLNA_WEBHOOK_SECRET`.
+- The generated production calling secrets are mirrored in gitignored `.env.calling-secrets.local` for Vapi/Bolna native platform setup; do not commit or expose this file.
+- Production was redeployed after the env update so the new secrets are active.
+- Supabase production connectivity was verified with a Prisma `SELECT` query through Vercel production envs.
+- Preview env setup for these newly added calling secrets was not completed because the Vercel CLI requires a preview git branch in non-interactive mode; production is the configured target.
+- Temporary pulled env audit files were removed after verification.
+
 ## 2026-05-24 - WhatsApp Agent Runtime Stage Extraction
 
 - `handleIncomingMessage` now delegates major runtime stages to local helpers inside `src/lib/services/whatsapp-agent.ts`.

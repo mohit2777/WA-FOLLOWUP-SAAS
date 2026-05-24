@@ -1,5 +1,51 @@
 # Changelog
 
+## 2026-05-24 - Dependency Audit Clean and Inngest Queue Sweep
+
+- Upgraded `googleapis` from `144.0.0` to `172.0.0`, which moves the dependency chain to `googleapis-common@8.0.1` and `gaxios@7.1.4`.
+- `npm audit --audit-level=moderate` now reports zero vulnerabilities.
+- Added an Inngest scheduled function `sweep-due-automation-jobs` that runs every minute by default and calls the existing `processDueAutomationJobsBatch` path.
+- The scheduled sweep uses the existing database leases, expired-lease recovery, inbound compaction, job processing, and conservative defaults: limit 5, concurrency 2, one overlapping sweep max.
+- Added setup envs for `INNGEST_AUTOMATION_SWEEP_LIMIT`, `INNGEST_AUTOMATION_SWEEP_CONCURRENCY`, and `INNGEST_AUTOMATION_SWEEP_CRON`.
+- Added a contract test proving the Inngest function registry includes both queued-job event processing and scheduled due-job sweeping.
+
+## 2026-05-24 - Inngest Durable Automation Dispatch
+
+- Added Inngest as an optional durable dispatch provider for queued automation jobs while keeping `AutomationJob` as the source of truth.
+- Added `POST/GET/PUT /api/inngest` and the `process-queued-automation-job` function, which leases and processes one queued job by id with per-lead concurrency and bounded workspace concurrency.
+- The Inngest worker uses a 75 second database lease to avoid duplicate processing near Vercel's 60 second timeout boundary.
+- Updated WhatsApp webhook dispatch so `AUTOMATION_DISPATCH_PROVIDER=inngest` sends an idempotent Inngest event per queued AI job instead of kicking the cron route.
+- Kept cron dispatch as the default and as a fallback when Inngest is misconfigured or dispatch fails and `CRON_SECRET` is available.
+- Pinned the app Node engine to `>=20.11.0` because Inngest v4 requires Node 20+.
+- Ran `npm audit fix` to remove the non-breaking `qs` advisory from the dependency lockfile.
+- Remaining `npm audit` warning is the existing `googleapis` -> `googleapis-common` -> `gaxios` -> `uuid` chain; the available fix upgrades `googleapis` to `172.0.0` and is breaking, so it was not forced in this runtime batch.
+- Added tests for cron-default dispatch, Inngest dispatch without cron kicking, and dispatch-provider env selection.
+- Added required Inngest production envs to the running/setup guide.
+- Validation passed: `npx tsc --noEmit`, `npx eslint .`, `npm test`, and `npm run build`.
+
+## 2026-05-24 - WhatsApp Direct Advisor Timeout Fast Fallback
+
+- Changed normal WhatsApp direct-advisor transient failures so a timeout/rate-limit/network failure produces the existing technical fallback reply immediately instead of falling through to the slower tool-agent path.
+- This targets the diagnosed production failure where the direct advisor timed out after 15 seconds and then the tool-agent consumed the remaining Vercel request window.
+- Added a contract test proving transient direct-advisor failures are handled before the `agent_execution.tool_agent` path.
+
+## 2026-05-24 - WhatsApp Chat Agent Production Diagnosis
+
+- Added `WHATSAPP-CHAT-AGENT-DIAGNOSIS.md` after tracing the actual Meta webhook, database queue, automation runner, WhatsApp agent, LLM/tool-agent, Meta send, and production state paths.
+- Confirmed the current "blue tick but no reply" failure is not missing LLM configuration; production resolved NVIDIA `meta/llama-3.3-70b-instruct` from workspace AI config.
+- Documented the real failure chain: webhook marks read and queues the job, same-app queue kick times out, direct advisor LLM times out at 15 seconds, tool-agent starts with a 20k prompt, and Vercel kills the cron request at 60 seconds.
+- No runtime code, schema, env, route, prompt, or deployment behavior changed.
+
+## 2026-05-24 - Vercel Production Env Audit and Calling Secret Repair
+
+- Audited the Vercel Production environment for `wa-followup-saas-bmbj` against the repo's runtime env usage and `.env.example`.
+- Confirmed core production envs are present: app URLs, NextAuth secret, admin credentials, database URLs, Supabase storage config, durable-storage flag, cron secret, WhatsApp verify token, worker tuning, logging, and Meta token-renewal tuning.
+- Found `VAPI_SERVER_SECRET` present in Vercel but blank when pulled for production, which would make Vapi webhook/tool authentication fail.
+- Added/replaced sensitive Production envs for voice provider authentication: `VAPI_SERVER_SECRET`, `AI_CALLING_TOOL_SECRET`, `AI_CALLING_WEBHOOK_SECRET`, `BOLNA_TOOL_SECRET`, and `BOLNA_WEBHOOK_SECRET`.
+- Rotated those five values once more into `.env.calling-secrets.local` so the same generated bearer tokens are available locally for Vapi/Bolna native platform setup without exposing them in chat.
+- Redeployed the current Vercel production deployment after the env update so the new environment variables are active.
+- Verified the production Supabase database connection through Prisma and confirmed the production alias returns HTTP 200.
+
 ## 2026-05-24 - WhatsApp Agent Runtime Stage Extraction
 
 - Extracted major `handleIncomingMessage` runtime stages into local helpers for context/turn setup, runtime/prompt preparation, agent execution, auto-booking repair, lead update/timeline/CRM sync, lead-facing qualification shaping, and fallback timeline notes.

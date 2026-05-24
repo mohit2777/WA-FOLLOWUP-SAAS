@@ -1028,6 +1028,33 @@ async function executeWhatsAppAgentTurn(input: {
       });
     }
 
+    if (
+      !agentRun &&
+      directAdvisorPath.useDirectAdvisor &&
+      isTransientAiRuntimeFailure(directAdvisorErrorMessage)
+    ) {
+      usedTechnicalFallback = true;
+      qualification = buildFailureFallbackQualificationResult(
+        input.contactName,
+        input.messageContent
+      );
+      agentRun = {
+        provider: input.runtimeAiConfig.provider,
+        model: input.runtimeAiConfig.model,
+        finalText: qualification.suggestedResponse,
+        finalPayload: qualification,
+        executedTools: [],
+      };
+      logger.warn("handleIncomingMessage.directAdvisorTransientFallbackUsed", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        provider: input.runtimeAiConfig.provider,
+        model: input.runtimeAiConfig.model,
+        directAdvisorErrorMessage,
+      });
+    }
+
     if (!agentRun) {
       try {
         agentRun = await input.latencyTrace.measure(

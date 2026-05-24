@@ -153,6 +153,26 @@ test("automation queue dispatch requires CRON_SECRET", () => {
   );
 });
 
+test("automation dispatch provider defaults to cron unless Inngest is explicit", () => {
+  assert.equal(policy.getAutomationDispatchProvider({}), "cron");
+  assert.equal(
+    policy.getAutomationDispatchProvider({ AUTOMATION_DISPATCH_PROVIDER: "cron" }),
+    "cron"
+  );
+  assert.equal(
+    policy.getAutomationDispatchProvider({
+      AUTOMATION_DISPATCH_PROVIDER: "inngest",
+    }),
+    "inngest"
+  );
+  assert.equal(
+    policy.getAutomationDispatchProvider({
+      AUTOMATION_DISPATCH_PROVIDER: " INNGEST ",
+    }),
+    "inngest"
+  );
+});
+
 test("inline worker concurrency stays bounded when explicitly enabled", () => {
   assert.equal(policy.getInlineWhatsAppJobConcurrency({}), 1);
   assert.equal(

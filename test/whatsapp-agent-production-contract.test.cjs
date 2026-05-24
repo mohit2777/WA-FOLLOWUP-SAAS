@@ -166,6 +166,23 @@ test("transient WhatsApp AI failures prepare a fallback reply instead of throwin
   assert.match(source, /I have received it and will follow up with the right details shortly/);
 });
 
+test("transient direct advisor failures do not fall through to the slower tool agent", () => {
+  const source = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.match(
+    source,
+    /directAdvisorPath\.useDirectAdvisor &&\s*isTransientAiRuntimeFailure\(directAdvisorErrorMessage\)/
+  );
+  assert.match(
+    source,
+    /handleIncomingMessage\.directAdvisorTransientFallbackUsed/
+  );
+  assert.match(
+    source,
+    /directAdvisorTransientFallbackUsed[\s\S]*if \(!agentRun\) \{[\s\S]*"agent_execution\.tool_agent"/
+  );
+});
+
 test("inbound automation marks provider events failed before retrying unrecovered WhatsApp jobs", () => {
   const source = read("src/lib/automation/process.ts");
 

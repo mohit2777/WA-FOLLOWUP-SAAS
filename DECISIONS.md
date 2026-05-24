@@ -1,5 +1,27 @@
 # Decisions
 
+## 2026-05-24 - Inngest Owns Scheduled Automation Draining
+
+- Decision: add an Inngest cron function that calls the existing `processDueAutomationJobsBatch` path every minute by default.
+- Reason: fresh webhook dispatch alone does not process delayed follow-ups, retries, expired leases, or no-reply routing jobs. A scheduled durable sweep is needed for n8n-like reliability without depending on Vercel Hobby cron.
+- Accepted move: keep the database queue and lease logic as the source of truth; Inngest only triggers the existing worker path.
+- Accepted tradeoff: one scheduled sweep is intentionally conservative by default. Higher-volume deployments can raise `INNGEST_AUTOMATION_SWEEP_LIMIT` and `INNGEST_AUTOMATION_SWEEP_CONCURRENCY`.
+
+## 2026-05-24 - Direct Advisor Timeout Must Not Start Tool Agent
+
+- Decision: when a normal WhatsApp direct advisor call fails with a transient provider/runtime error, send the existing technical fallback reply instead of falling through to the tool-agent path.
+- Reason: production evidence showed direct advisor timeout followed by tool-agent execution caused the whole Vercel request to hit 60 seconds with no WhatsApp reply.
+- Accepted tradeoff: the lead gets a less intelligent fallback message for that turn, but the system stays responsive and deterministic instead of silently failing.
+- Tool-agent mode remains available for turns that are classified as needing side-effect tools.
+
+## 2026-05-24 - Inngest Dispatch Wraps the Existing Database Queue
+
+- Decision: add Inngest as a durable dispatch layer around `AutomationJob`, not as a replacement for the database queue.
+- Reason: the database job row already carries workspace, lead, payload, status, attempts, lease state, trace linkage, and provider-event state. Replacing it would be higher risk than adding durable event delivery and concurrency control on top.
+- Accepted move: Inngest event id equals the database job id, and the worker still leases the job before processing. This gives idempotency at the event layer and the database layer.
+- Accepted move: cron remains the default provider until production envs are explicitly set to `AUTOMATION_DISPATCH_PROVIDER=inngest`.
+- Accepted tradeoff: this does not automatically make a single long LLM turn faster. It makes dispatch/retry/concurrency more reliable; the next speed work must reduce the runtime inside `handleIncomingMessage`.
+
 ## 2026-05-23 - Priya JSON Controls No-Reply Call Routing
 
 - Decision: deterministic routing must consume Priya's stored `realEstateQualification` fields before scheduling WhatsApp no-reply follow-ups or AI calls.

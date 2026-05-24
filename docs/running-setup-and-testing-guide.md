@@ -85,6 +85,14 @@ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54329/leadflow?schema=publ
 DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:54329/leadflow?schema=public
 
 CRON_SECRET=replace-with-random-cron-secret
+AUTOMATION_DISPATCH_PROVIDER=inngest
+INNGEST_APP_ID=leadflow-ai
+INNGEST_EVENT_KEY=replace-with-inngest-event-key
+INNGEST_SIGNING_KEY=replace-with-inngest-signing-key
+INNGEST_WORKSPACE_AUTOMATION_CONCURRENCY=5
+INNGEST_AUTOMATION_SWEEP_LIMIT=5
+INNGEST_AUTOMATION_SWEEP_CONCURRENCY=2
+INNGEST_AUTOMATION_SWEEP_CRON="* * * * *"
 VAPI_SERVER_SECRET=replace-with-random-vapi-secret
 WHATSAPP_VERIFY_TOKEN=replace-with-random-whatsapp-token
 ```

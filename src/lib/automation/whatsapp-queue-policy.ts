@@ -61,6 +61,14 @@ export function hasAutomationQueueDispatchSecret(
   return Boolean(env.CRON_SECRET?.trim());
 }
 
+export function getAutomationDispatchProvider(
+  env: WhatsAppQueuePolicyEnv = process.env
+) {
+  return env.AUTOMATION_DISPATCH_PROVIDER?.trim().toLowerCase() === "inngest"
+    ? "inngest"
+    : "cron";
+}
+
 export function getInlineWhatsAppJobLimit(
   env: WhatsAppQueuePolicyEnv = process.env
 ) {

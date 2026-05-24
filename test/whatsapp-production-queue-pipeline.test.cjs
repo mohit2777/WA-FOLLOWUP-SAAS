@@ -56,6 +56,10 @@ function createPipelineState() {
     attachedTraceJobs: [],
     readReceiptCalls: [],
     queueKicks: [],
+    inngestDispatches: [],
+    automationDispatchProvider: "cron",
+    hasInngestConfig: false,
+    hasCronSecret: true,
     timelineEvents: [],
     automationStates: [],
     supersededRequests: [],
@@ -257,7 +261,18 @@ function loadWebhookRoute(state) {
 
     if (id === "@/lib/automation/whatsapp-queue-policy") {
       return {
-        hasAutomationQueueDispatchSecret: () => true,
+        getAutomationDispatchProvider: () => state.automationDispatchProvider,
+        hasAutomationQueueDispatchSecret: () => state.hasCronSecret,
+      };
+    }
+
+    if (id === "@/lib/inngest/events") {
+      return {
+        dispatchQueuedAutomationJobsWithInngest: async (input) => {
+          state.inngestDispatches.push(input);
+          return { dispatchedCount: input.jobs.length };
+        },
+        hasInngestEventDispatchConfig: () => state.hasInngestConfig,
       };
     }
 
@@ -492,6 +507,7 @@ test("production WhatsApp path queues from webhook and worker invokes Priya job"
 
   assert.equal(state.queueKicks.length, 1);
   assert.equal(state.queueKicks[0].source, "whatsapp_webhook_inbound_immediate");
+  assert.equal(state.inngestDispatches.length, 0);
 
   assert.equal(
     state.providerEventsProcessed.includes("provider_event_1"),
@@ -514,6 +530,63 @@ test("WhatsApp webhook source does not import or call the AI agent inline", () =
   assert.doesNotMatch(source, /handleIncomingMessage/);
   assert.doesNotMatch(source, /processAutomationJobsByIds/);
   assert.match(source, /enqueueAutomationJob/);
+  assert.match(source, /dispatchQueuedAutomationJobsWithInngest/);
   assert.match(source, /kickAutomationQueueProcessing/);
   assert.match(source, /CRON_SECRET is required to dispatch queued WhatsApp AI jobs/);
+});
+
+test("WhatsApp webhook can dispatch queued AI jobs through Inngest without kicking cron", async () => {
+  const state = createPipelineState();
+  state.automationDispatchProvider = "inngest";
+  state.hasInngestConfig = true;
+  const webhookRoute = loadWebhookRoute(state);
+
+  const response = await webhookRoute.POST(
+    createWebhookRequest({
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          changes: [
+            {
+              field: "messages",
+              value: {
+                metadata: { phone_number_id: state.phoneNumberId },
+                messages: [
+                  {
+                    id: state.inboundMessageId,
+                    from: state.contactPhone,
+                    type: "text",
+                    text: { body: "Hello, I need a 3BHK in Hyderabad" },
+                  },
+                ],
+                contacts: [
+                  {
+                    wa_id: state.contactPhone,
+                    profile: { name: state.contactName },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    })
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(state.queuedJobs.length, 1);
+  assert.equal(state.queueKicks.length, 0);
+  assert.equal(state.inngestDispatches.length, 1);
+  assert.equal(state.inngestDispatches[0].source, "whatsapp_webhook_inbound_immediate");
+  assert.deepEqual(JSON.parse(JSON.stringify(state.inngestDispatches[0].jobs)), [
+    {
+      jobId: "job_1",
+      workspaceId: state.workspaceId,
+      leadId: "lead_prod_path",
+      type: "PROCESS_INBOUND_MESSAGE",
+      traceId: "trace_1",
+      providerEventId: "provider_event_1",
+      inboundExternalMessageId: state.inboundMessageId,
+    },
+  ]);
 });
