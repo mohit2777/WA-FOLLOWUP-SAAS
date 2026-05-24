@@ -7,6 +7,7 @@ import {
   listGeminiModels,
   listGitHubModels,
   listGroqModels,
+  listNvidiaModels,
   listOpenAiModels,
   listOpenRouterModels,
   type AIModelSummary,
@@ -21,6 +22,7 @@ type ChatProvider =
   | "GITHUB"
   | "GITHUB_MODELS"
   | "GROQ"
+  | "NVIDIA"
   | "OPENROUTER";
 type RuntimeAIConfig = {
   provider?: ChatProvider | null;
@@ -49,6 +51,7 @@ function normalizeChatProvider(value: unknown): ChatProvider {
     value === "GITHUB" ||
     value === "GITHUB_MODELS" ||
     value === "GROQ" ||
+    value === "NVIDIA" ||
     value === "OPENROUTER"
     ? value
     : "OPENAI";
@@ -162,6 +165,16 @@ async function resolveLiveChatApiKey(
     );
   }
 
+  if (provider === "NVIDIA") {
+    if (config?.provider === provider && trim(config.apiKey)) {
+      return trim(config.apiKey)!;
+    }
+
+    throw new Error(
+      "NVIDIA NIM API key is required before live chat models can be loaded."
+    );
+  }
+
   if (config?.provider === provider && trim(config.apiKey)) {
     return trim(config.apiKey)!;
   }
@@ -183,7 +196,9 @@ async function resolveLiveChatModels(provider: ChatProvider, apiKey: string) {
             ? await listGitHubModels(apiKey, provider)
             : provider === "GROQ"
               ? await listGroqModels(apiKey)
-              : await listOpenRouterModels({ apiKey });
+              : provider === "NVIDIA"
+                ? await listNvidiaModels()
+                : await listOpenRouterModels({ apiKey });
 
   if (!models.length) {
     throw new Error(`No live chat models were returned for ${provider}.`);

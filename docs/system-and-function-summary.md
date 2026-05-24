@@ -72,7 +72,7 @@ Think of the system as 9 connected parts:
 - Database: Supabase PostgreSQL
 - ORM: Prisma
 - Auth: NextAuth v5 with credentials login
-- AI providers: OpenAI, Anthropic, Gemini, GitHub Copilot, GitHub Models, Groq, OpenRouter
+- AI providers: OpenAI, Anthropic, Gemini, GitHub Copilot, GitHub Models, Groq, NVIDIA NIM, OpenRouter
 - Embeddings: OpenAI or OpenRouter
 - WhatsApp: Meta Cloud API
 - Voice: Vapi

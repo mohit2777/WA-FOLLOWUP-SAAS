@@ -30,6 +30,7 @@ export const AI_PROVIDER_OPTIONS: SelectOption[] = [
   { value: "GITHUB", label: "GitHub Copilot" },
   { value: "OPENAI", label: "OpenAI" },
   { value: "GROQ", label: "Groq" },
+  { value: "NVIDIA", label: "NVIDIA NIM" },
   { value: "GEMINI", label: "Gemini" },
   { value: "OPENROUTER", label: "OpenRouter" },
 ];

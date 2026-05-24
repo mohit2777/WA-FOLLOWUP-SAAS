@@ -7,12 +7,14 @@ export type ChatProvider =
   | "GITHUB"
   | "GITHUB_MODELS"
   | "GROQ"
+  | "NVIDIA"
   | "OPENROUTER";
 
 export type UserFacingChatProvider =
   | "GITHUB"
   | "OPENAI"
   | "GROQ"
+  | "NVIDIA"
   | "GEMINI"
   | "OPENROUTER";
 
@@ -20,6 +22,7 @@ export const USER_FACING_CHAT_PROVIDERS: UserFacingChatProvider[] = [
   "GITHUB",
   "OPENAI",
   "GROQ",
+  "NVIDIA",
   "GEMINI",
   "OPENROUTER",
 ];
@@ -31,6 +34,7 @@ export const DEFAULT_CHAT_MODEL_BY_PROVIDER: Record<ChatProvider, string> = {
   GITHUB: "gpt-5-mini",
   GITHUB_MODELS: "openai/gpt-5-mini",
   GROQ: "openai/gpt-oss-120b",
+  NVIDIA: "meta/llama-3.3-70b-instruct",
   OPENROUTER: "openai/gpt-5-mini",
 };
 
@@ -55,6 +59,12 @@ export const CURATED_CHAT_MODELS_BY_PROVIDER: Record<
       label: "meta-llama/llama-4-scout-17b-16e-instruct",
     },
     { value: "qwen/qwen3-32b", label: "qwen/qwen3-32b" },
+  ],
+  NVIDIA: [
+    {
+      value: "meta/llama-3.3-70b-instruct",
+      label: "meta/llama-3.3-70b-instruct",
+    },
   ],
   GEMINI: [
     { value: "gemini-3.1-pro-preview", label: "gemini-3.1-pro-preview" },
@@ -103,6 +113,7 @@ export function normalizeChatProvider(
     provider === "GITHUB" ||
     provider === "GITHUB_MODELS" ||
     provider === "GROQ" ||
+    provider === "NVIDIA" ||
     provider === "OPENROUTER"
   ) {
     return provider;

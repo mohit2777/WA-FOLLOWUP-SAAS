@@ -314,6 +314,7 @@ enum LLMProvider {
   GITHUB
   GITHUB_MODELS
   GROQ
+  NVIDIA
   OPENROUTER
 }
 

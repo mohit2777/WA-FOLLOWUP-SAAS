@@ -163,7 +163,7 @@ This document explains the current app in simple operating language, based on th
 ## 13. Tool-Agent Runtime
 
 - `runToolAgent` is the common tool-calling loop used by WhatsApp and the follow-up-template agent.
-- It supports OpenAI-compatible providers, GitHub Copilot, GitHub Models, Anthropic, Gemini, Groq, and OpenRouter paths.
+- It supports OpenAI-compatible providers, GitHub Copilot, GitHub Models, Anthropic, Gemini, Groq, NVIDIA NIM, and OpenRouter paths.
 - It sends a system prompt, optional reference context, conversation history, and provider-specific tool schemas.
 - It supports tool choice, parallel tool calls, max rounds, max output tokens, and temperature.
 - It logs each round request and response with provider, model, tool names, and finish information.
@@ -306,7 +306,7 @@ This document explains the current app in simple operating language, based on th
 ## 24. AI Provider And Model Layer
 
 - Chat providers are represented by the `LLMProvider` enum.
-- Current provider enum values include OpenAI, Anthropic, Gemini, GitHub, GitHub Models, Groq, and OpenRouter.
+- Current provider enum values include OpenAI, Anthropic, Gemini, GitHub, GitHub Models, Groq, NVIDIA NIM, and OpenRouter.
 - User-facing provider/model choices are normalized through `src/lib/ai/model-defaults.ts`.
 - Runtime provider resolution happens through `resolveChatConfig`.
 - GitHub Copilot connection and runtime token exchange are handled through GitHub runtime/auth helper files.

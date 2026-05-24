@@ -7,6 +7,7 @@ WhatsApp chatbot agent:
 - `GITHUB` - GitHub Copilot
 - `OPENAI` - OpenAI
 - `GROQ` - Groq
+- `NVIDIA` - NVIDIA NIM
 - `GEMINI` - Google Gemini
 - `OPENROUTER` - OpenRouter
 
@@ -36,7 +37,7 @@ field if device login is not available.
 
 ### API-key Providers
 
-OpenAI, Groq, Gemini, and OpenRouter use API keys.
+OpenAI, Groq, NVIDIA NIM, Gemini, and OpenRouter use API keys.
 
 1. Select the provider.
 2. Paste the provider API key.
@@ -68,6 +69,10 @@ These are the models shown immediately in the dashboard before live fetch.
 - `meta-llama/llama-4-scout-17b-16e-instruct`
 - `qwen/qwen3-32b`
 
+### NVIDIA NIM
+
+- `meta/llama-3.3-70b-instruct`
+
 ### Gemini
 
 - `gemini-3.1-pro-preview`
@@ -87,7 +92,7 @@ These are the models shown immediately in the dashboard before live fetch.
 
 ## Runtime Wiring
 
-- OpenAI, Groq, OpenRouter, and GitHub Models legacy mode use the
+- OpenAI, Groq, NVIDIA NIM, OpenRouter, and GitHub Models legacy mode use the
   OpenAI-compatible tool-call contract.
 - Gemini uses Google Gemini function declarations and function responses.
 - GitHub Copilot GPT/Gemini/Raptor models use the Copilot Responses runtime.

@@ -1,5 +1,16 @@
 # Current Context
 
+## 2026-05-24 - NVIDIA NIM Chatbot Provider
+
+- NVIDIA NIM has been added as a workspace-level chatbot provider option.
+- The curated/default NVIDIA model is `meta/llama-3.3-70b-instruct`.
+- The runtime uses NVIDIA's OpenAI-compatible base URL `https://integrate.api.nvidia.com/v1` for direct Priya JSON calls and tool-agent validation/tool calls.
+- Dashboard Settings -> AI now exposes NVIDIA NIM and accepts a workspace-level NVIDIA API key.
+- Prisma schema, reset SQL, and a forward migration add the `NVIDIA` `LLMProvider` enum value.
+- Existing workspaces keep their current provider/model until changed manually.
+- Validation passed: Prisma schema validation/generation, `npx tsc --noEmit`, `npx eslint .`, `npm test`, `npm run build`, `git diff --check`, and GitNexus changed-flow review.
+- Production migration `20260524123000_add_nvidia_llm_provider` is applied and verified. The temporary Vercel-pulled `.env.production.local` file should remain removed after migration work.
+
 ## 2026-05-24 - Batch G Consultant Desk Intelligence
 
 - Local Batch G implementation is complete.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-05-24 - NVIDIA NIM Chatbot Provider
+
+- Added `NVIDIA` as a workspace-level chatbot LLM provider for the WhatsApp/Priya runtime.
+- Added curated/default NVIDIA model `meta/llama-3.3-70b-instruct`.
+- Wired NVIDIA NIM through the OpenAI-compatible chat endpoint `https://integrate.api.nvidia.com/v1` for direct chat completions and tool-agent calls.
+- Added the `NVIDIA` value to the Prisma `LLMProvider` enum, reset SQL, and a forward Prisma migration.
+- Added NVIDIA NIM to Dashboard Settings -> AI provider selection, API-key helper copy, integration metadata, and provider setup docs.
+- Existing workspaces are not switched automatically; an admin must select NVIDIA and save a workspace NVIDIA API key.
+- Validation passed: Prisma schema validation/generation, `npx tsc --noEmit`, `npx eslint .`, `npm test`, `npm run build`, `git diff --check`, and GitNexus changed-flow review.
+- Production migration `20260524123000_add_nvidia_llm_provider` was applied on 2026-05-24. Verification confirmed the live `LLMProvider` enum includes `NVIDIA` and `_prisma_migrations` records the migration.
+
 ## 2026-05-24 - Batch G Consultant Desk Intelligence
 
 - Extended `/api/consultants/me` with consultant-facing lead intelligence derived from Priya's stored `realEstateQualification` metadata: intent, summary, six real-estate data points, missing fields, fields Priya asked for, next best action, call recommendation, and update time.

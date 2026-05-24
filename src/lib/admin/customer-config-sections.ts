@@ -33,6 +33,7 @@ function normalizeChatProvider(value: unknown) {
     value === "GITHUB" ||
     value === "GITHUB_MODELS" ||
     value === "GROQ" ||
+    value === "NVIDIA" ||
     value === "OPENROUTER"
   ) {
     return value;

@@ -80,6 +80,7 @@ async function runProviderToolAgent<TFinalPayload>(
         : runOpenAICompatibleToolAgent(input);
     case "OPENAI":
     case "GROQ":
+    case "NVIDIA":
     case "OPENROUTER":
     case "GITHUB_MODELS":
       return runOpenAICompatibleToolAgent(input);
@@ -1109,6 +1110,14 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
     return new OpenAI({
       apiKey,
       baseURL: "https://api.groq.com/openai/v1",
+      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
+    });
+  }
+
+  if (provider === "NVIDIA") {
+    return new OpenAI({
+      apiKey,
+      baseURL: "https://integrate.api.nvidia.com/v1",
       timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
     });
   }

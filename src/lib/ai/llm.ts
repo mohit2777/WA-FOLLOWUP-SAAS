@@ -18,6 +18,7 @@ export type LLMProvider =
   | "GITHUB"
   | "GITHUB_MODELS"
   | "GROQ"
+  | "NVIDIA"
   | "OPENROUTER";
 
 export interface ChatMessage {
@@ -78,6 +79,8 @@ export async function chatCompletion(
             return githubChat(apiKey, model, messages, temperature, "models");
           case "GROQ":
             return groqChat(apiKey, model, messages, temperature);
+          case "NVIDIA":
+            return nvidiaChat(apiKey, model, messages, temperature);
           case "OPENROUTER":
             return openRouterChat(apiKey, model, messages, temperature);
           default:
@@ -243,6 +246,38 @@ async function groqChat(
   const effectiveModel = model || "openai/gpt-oss-120b";
   const response = await executeWithOptionalTemperature({
     provider: "GROQ",
+    model: effectiveModel,
+    temperature,
+    operation: "chat.completions",
+    execute: (includeTemperature) =>
+      client.chat.completions.create({
+        model: effectiveModel,
+        messages,
+        max_tokens: 900,
+        ...(includeTemperature ? { temperature } : {}),
+      }),
+  });
+
+  return {
+    content: readChatMessageContent(response.choices[0]?.message?.content),
+    usage: mapTokenUsage(response.usage),
+  };
+}
+
+async function nvidiaChat(
+  apiKey: string,
+  model: string,
+  messages: ChatMessage[],
+  temperature: number
+): Promise<LLMResponse> {
+  const client = new OpenAI({
+    apiKey,
+    baseURL: "https://integrate.api.nvidia.com/v1",
+    timeout: CHAT_COMPLETION_TIMEOUT_MS,
+  });
+  const effectiveModel = model || "meta/llama-3.3-70b-instruct";
+  const response = await executeWithOptionalTemperature({
+    provider: "NVIDIA",
     model: effectiveModel,
     temperature,
     operation: "chat.completions",

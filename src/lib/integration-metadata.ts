@@ -533,6 +533,14 @@ export async function listGroqModels(apiKey: string) {
     })) satisfies AIModelSummary[];
 }
 
+export async function listNvidiaModels() {
+  return getCuratedChatModelOptions("NVIDIA").map((model) => ({
+    id: model.value,
+    label: model.label,
+    provider: "NVIDIA",
+  })) satisfies AIModelSummary[];
+}
+
 export async function listOpenRouterModels(input?: {
   apiKey?: string | null;
 }) {

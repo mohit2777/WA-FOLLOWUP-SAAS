@@ -2578,6 +2578,10 @@ function getAiApiKeyPlaceholder(provider: string, hasApiKey: boolean) {
     return "Enter the Groq API key";
   }
 
+  if (provider === "NVIDIA") {
+    return "Enter the NVIDIA NIM API key";
+  }
+
   if (provider === "OPENROUTER") {
     return "Enter the OpenRouter API key";
   }
@@ -2595,6 +2599,7 @@ function getNormalizedChatProvider(provider: string): ChatProvider {
     provider === "GITHUB" ||
     provider === "GITHUB_MODELS" ||
     provider === "GROQ" ||
+    provider === "NVIDIA" ||
     provider === "OPENROUTER"
     ? provider
     : "OPENAI";
@@ -2611,6 +2616,10 @@ function getAiApiKeyHelperText(provider: string) {
 
   if (provider === "GROQ") {
     return "Paste the Groq API key, then fetch the live Groq model list.";
+  }
+
+  if (provider === "NVIDIA") {
+    return "Paste the NVIDIA API key. The app uses NVIDIA NIM through its OpenAI-compatible chat endpoint.";
   }
 
   if (provider === "OPENROUTER") {

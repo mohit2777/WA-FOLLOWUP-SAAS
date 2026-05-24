@@ -50,6 +50,7 @@ function normalizeChatProvider(value: unknown): LLMProvider {
     value === "GITHUB" ||
     value === "GITHUB_MODELS" ||
     value === "GROQ" ||
+    value === "NVIDIA" ||
     value === "OPENROUTER"
   ) {
     return value;
