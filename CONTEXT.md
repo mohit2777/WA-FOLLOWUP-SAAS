@@ -1,5 +1,13 @@
 # Current Context
 
+## 2026-05-24 - AI Settings LLM Tool Test
+
+- Dashboard Settings -> AI now has a `Test LLM + Tools` button.
+- The button calls `POST /api/integrations/ai/test`, which resolves the current draft/saved workspace chatbot provider, model, and credential without exposing secrets.
+- The route runs a live simulated WhatsApp tool-chat through `simulateWhatsAppAgentToolUsageChat`.
+- The simulation checks direct chat and the required Priya tool path: `lookupInteractionMemory`, `lookupKnowledgeBase`, `replyToLead`, and `finalizeConversationTurn`.
+- The test is read-only/in-memory. It does not create leads, write messages, book appointments, send WhatsApp messages, or change the saved AI config.
+
 ## 2026-05-24 - NVIDIA NIM Chatbot Provider
 
 - NVIDIA NIM has been added as a workspace-level chatbot provider option.

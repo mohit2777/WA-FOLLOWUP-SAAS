@@ -154,6 +154,27 @@ type AIModelCatalogItem = {
   provider: string;
 };
 
+type LLMToolTestCheck = {
+  name: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+  durationMs?: number;
+};
+
+type LLMToolTestResult = {
+  provider: string;
+  model: string;
+  mode: "mock" | "live";
+  passed: boolean;
+  durationMs: number;
+  directChatPreview: string;
+  finalReplyPreview: string;
+  executedToolNames: string[];
+  checks: LLMToolTestCheck[];
+  error?: string;
+};
+
 type Tab = "workspace" | "whatsapp" | "architecture" | "calling" | "ai" | "crm";
 
 const VALID_TABS: Tab[] = [
@@ -196,6 +217,9 @@ export default function SettingsPage() {
   const [chatModelsLoading, setChatModelsLoading] = useState(false);
   const [chatModelsError, setChatModelsError] = useState("");
   const [chatModelsLoadedFor, setChatModelsLoadedFor] = useState("");
+  const [llmTesting, setLlmTesting] = useState(false);
+  const [llmTestResult, setLlmTestResult] =
+    useState<LLMToolTestResult | null>(null);
   const [githubConnectLoading, setGithubConnectLoading] = useState(false);
   const [githubDisconnectLoading, setGithubDisconnectLoading] = useState(false);
   const [githubDeviceFlow, setGitHubDeviceFlow] =
@@ -536,6 +560,10 @@ export default function SettingsPage() {
   useEffect(() => {
     void loadPageData();
   }, [loadPageData]);
+
+  useEffect(() => {
+    setLlmTestResult(null);
+  }, [aiForm.apiKey, aiForm.model, aiForm.provider]);
 
   useEffect(() => {
     const requestedTab = searchParams.get("tab");
@@ -974,6 +1002,54 @@ export default function SettingsPage() {
           : aiForm.hasApiKey || Boolean(aiForm.apiKey.trim()),
       );
       setChatModelsLoadedFor("");
+      setLlmTestResult(null);
+    }
+  }
+
+  async function testLlmConnection() {
+    setLlmTesting(true);
+    setLlmTestResult(null);
+    try {
+      const response = await fetch("/api/integrations/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: aiForm.provider,
+          apiKey: aiForm.apiKey,
+          model: aiForm.model,
+        }),
+      });
+      const result = await readJsonResponse<LLMToolTestResult>(
+        response,
+        "Failed to test LLM connection",
+      );
+
+      setLlmTestResult(result);
+      if (result.passed) {
+        toast.success("LLM and tool-calling test passed.");
+      } else {
+        toast.error(result.error || "LLM tool-calling test failed.");
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to test LLM connection";
+      setLlmTestResult({
+        provider: aiForm.provider,
+        model: aiForm.model,
+        mode: "live",
+        passed: false,
+        durationMs: 0,
+        directChatPreview: "",
+        finalReplyPreview: "",
+        executedToolNames: [],
+        checks: [],
+        error: message,
+      });
+      toast.error(message);
+    } finally {
+      setLlmTesting(false);
     }
   }
 
@@ -1278,6 +1354,7 @@ export default function SettingsPage() {
       (aiForm.provider === "GITHUB" && aiForm.hasGitHubConnection)),
   );
   const aiCanSave = aiReady;
+  const canTestLlmConnection = Boolean(aiReady && aiForm.model.trim());
   const crmReady = Boolean(
     !crmForm.isActive ||
     (crmForm.provider.trim() &&
@@ -1993,7 +2070,7 @@ export default function SettingsPage() {
                 />
               </div>
 
-              <div className="mt-4 grid gap-4 lg:grid-cols-[1fr,auto] lg:items-end">
+              <div className="mt-4 grid gap-4 lg:grid-cols-[1fr,auto,auto] lg:items-end">
                 <SecretField
                   label={
                     aiForm.provider === "GITHUB"
@@ -2024,6 +2101,19 @@ export default function SettingsPage() {
                     <RefreshCw className="h-4 w-4" />
                   )}
                   Fetch Chat Models
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void testLlmConnection()}
+                  disabled={llmTesting || !canTestLlmConnection}
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {llmTesting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Wifi className="h-4 w-4" />
+                  )}
+                  Test LLM + Tools
                 </button>
               </div>
 
@@ -2174,6 +2264,10 @@ export default function SettingsPage() {
                 <p className="mt-3 text-sm text-destructive">
                   {chatModelsError}
                 </p>
+              ) : null}
+
+              {llmTestResult ? (
+                <LLMConnectionTestResult result={llmTestResult} />
               ) : null}
             </div>
 
@@ -2777,6 +2871,96 @@ function SelectField({
   );
 }
 
+function LLMConnectionTestResult({
+  result,
+}: {
+  result: LLMToolTestResult;
+}) {
+  const passed = result.passed;
+
+  return (
+    <div
+      className={`mt-4 rounded-xl border p-4 ${
+        passed
+          ? "border-emerald-500/30 bg-emerald-500/10"
+          : "border-amber-500/30 bg-amber-500/10"
+      }`}
+    >
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            {passed ? (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 text-amber-600" />
+            )}
+            <p className="text-sm font-semibold">
+              {passed ? "LLM tool test passed" : "LLM tool test failed"}
+            </p>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {result.provider} / {result.model} - {result.mode} -{" "}
+            {formatDurationMs(result.durationMs)}
+          </p>
+        </div>
+        {result.executedToolNames.length ? (
+          <p className="max-w-xl text-xs text-muted-foreground">
+            Executed: {result.executedToolNames.join(" -> ")}
+          </p>
+        ) : null}
+      </div>
+
+      {result.error ? (
+        <p className="mt-3 rounded-lg border border-amber-500/30 bg-background/70 px-3 py-2 text-xs text-amber-800">
+          {result.error}
+        </p>
+      ) : null}
+
+      <div className="mt-3 grid gap-2 md:grid-cols-2">
+        {result.checks.map((check) => (
+          <div
+            key={check.name}
+            className="rounded-lg border bg-background/70 px-3 py-2"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium">{check.label}</span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  check.passed
+                    ? "bg-emerald-500/10 text-emerald-700"
+                    : "bg-amber-500/10 text-amber-700"
+                }`}
+              >
+                {check.passed ? (
+                  <CheckCircle2 className="h-3 w-3" />
+                ) : (
+                  <AlertTriangle className="h-3 w-3" />
+                )}
+                {check.passed ? "Passed" : "Failed"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {check.detail}
+              {typeof check.durationMs === "number"
+                ? ` (${formatDurationMs(check.durationMs)})`
+                : ""}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {result.finalReplyPreview ? (
+        <div className="mt-3 rounded-lg border bg-background/70 px-3 py-2">
+          <p className="text-xs font-medium text-muted-foreground">
+            Simulated WhatsApp reply
+          </p>
+          <p className="mt-1 text-sm">{result.finalReplyPreview}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function StatusCard({
   label,
   state,
@@ -2895,6 +3079,18 @@ function buildModelFetchFingerprint(input: {
     input.hasStoredKey ? "stored-key" : "no-stored-key",
     input.hasGitHubConnection ? "github-connection" : "no-github-connection",
   ].join("|");
+}
+
+function formatDurationMs(value: number) {
+  if (!Number.isFinite(value) || value <= 0) {
+    return "0ms";
+  }
+
+  if (value < 1000) {
+    return `${Math.round(value)}ms`;
+  }
+
+  return `${(value / 1000).toFixed(1)}s`;
 }
 
 function buildModelSelectOptions(

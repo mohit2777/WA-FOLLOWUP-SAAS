@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-05-24 - AI Settings LLM Tool Test
+
+- Added a workspace-admin `POST /api/integrations/ai/test` endpoint that resolves the selected/saved chatbot runtime config and runs a live simulated WhatsApp tool-chat.
+- The simulation checks direct chat plus the required Priya tool flow: memory lookup, knowledge lookup, WhatsApp reply staging, and conversation finalization.
+- Added a `Test LLM + Tools` button to Dashboard Settings -> AI with pass/fail details for each simulated tool and the staged WhatsApp reply preview.
+- Existing AI settings save validation is unchanged; this deeper test is explicit and does not write leads, messages, bookings, WhatsApp sends, or provider credentials.
+- Added a static contract test covering the new route, runtime simulation, and settings button.
+
 ## 2026-05-24 - NVIDIA NIM Chatbot Provider
 
 - Added `NVIDIA` as a workspace-level chatbot LLM provider for the WhatsApp/Priya runtime.
