@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-05-24 - V2 Self-Hosted Rebuild Documents
+
+- Consulted the local Hermes agent with the full current situation and recorded the recommendation in `docs/v2/09-hermes-consultation-summary.md`.
+- Added the v2 system document pack under `docs/v2/`: product contract, runtime architecture, data model, job system, Priya contract, provider contracts, dashboard/operator contract, v1 acceptance tests, cutover/archive plan, and Hermes consultation summary.
+- Recorded the v2 rebuild direction in `DECISIONS.md`: rebuild the runtime, salvage the product knowledge, target one Linux server with app, Postgres, and an always-on worker.
+- No runtime code, schema, package, env, n8n workflow, deployment, or production database behavior changed.
+
+## 2026-05-24 - WhatsApp Chatbot Reliability And Latency Refactor Blueprint
+
+- Added `docs/whatsapp-chatbot-reliability-latency-refactor-plan.md` as the unified implementation document for WhatsApp chatbot runtime hardening.
+- Consolidated the current production diagnosis, queue/worker reliability gaps, latency issues, fallback contract, prompt/tool-surface reduction goals, stale-state recovery, observability, testing, and deployment gates into one execution plan.
+- No runtime code, schema, deployment config, or production behavior changed.
+
+## 2026-05-24 - Production-Grade Agent Operating Standard
+
+- Added a production-grade default instruction to the root `AGENTS.md` and repo `AGENTS.md`.
+- Future work must treat the system as a revenue-grade multi-tenant lead-conversion SaaS, not a prototype or demo.
+- The instruction requires proactive production-flow mapping for workflows, pages, prompts, and tools, including tenant isolation, secure internal APIs, dashboard visibility, consultant handoff, observability, retries, and failure states.
+- Recorded the operating decision in `DECISIONS.md`.
+- No runtime code, schema, n8n workflow, Vercel deployment, or production database behavior changed.
+
+## 2026-05-24 - n8n Workflow Workspace Cleanup And Skeleton Creation
+
+- Exported the existing n8n workflows to `D:\n8n-workflow-backups\20260524-205637` before deletion.
+- Deleted 18 old n8n workflows and preserved only the existing active `arora sugandhi` workflow.
+- Created the `Lead Flow AI` n8n tag. The tag exists, but this n8n instance's public API did not accept the tested workflow tag-attachment calls.
+- Created eight inactive `Lead Flow AI` workflow skeletons: implementation index, WhatsApp intake/Priya reply, property/media lookup, no-reply scheduler, AI voice call trigger, voice call completion, consultant handoff, and daily control room audit.
+- Added `docs/n8n-lead-conversion-prd/07-n8n-workflow-inventory.md` with workflow IDs, backup location, required variables, and activation checks.
+- No WA-FOLLOWUP-SAAS runtime code, schema, production database, Vercel deployment, or existing app behavior changed.
+
+## 2026-05-24 - n8n Rebuild PRD Pack
+
+- Added `docs/n8n-lead-conversion-prd/` with plain-language product documents for the planned n8n-led rebuild.
+- Documented the full real-estate lead conversion goal, inbound WhatsApp flow, no-reply follow-up rules, voice-call behavior, consultant handoff expectations, workspace isolation, Priya behavior, and production acceptance tests.
+- No runtime code, schema, environment, deployment, or existing app behavior changed.
+
 ## 2026-05-24 - Prompt Contract Separation and Memory Routing Hardening
 
 - Split the reusable Priya WhatsApp base prompt from the direct qualification JSON response contract.

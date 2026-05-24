@@ -1,5 +1,46 @@
 # Current Context
 
+## 2026-05-24 - V2 Self-Hosted Rebuild Docs Created
+
+- Hermes was consulted with the full current situation and recommended: rebuild the runtime, salvage the knowledge.
+- Created `docs/v2/` as the new v2 source of truth for a self-hosted Linux build without Supabase, Inngest, Vercel cron, or n8n as core runtime dependencies.
+- The v2 direction is one web app, one Postgres database, one always-on worker, WhatsApp webhook as intake-only, Priya as strict JSON, dashboard/control room visibility, and database-owned jobs/retries.
+- Added docs for product contract, runtime architecture, data model, job system, Priya contract, provider contracts, dashboard/operator contract, v1 acceptance tests, cutover/archive plan, and Hermes consultation summary.
+- No runtime code or destructive reset was performed.
+- Next required action before deletion/rebuild: freeze current state with a git backup and filesystem backup, then create the clean v2 workspace.
+
+## 2026-05-24 - WhatsApp Chatbot Reliability And Latency Refactor Blueprint
+
+- Added `docs/whatsapp-chatbot-reliability-latency-refactor-plan.md` as the single source document for the required WhatsApp chatbot runtime refactor.
+- The blueprint covers the full dependency chain from webhook intake through queue dispatch, worker execution, `handleIncomingMessage`, direct advisor/tool-agent selection, WhatsApp send, trace/provider-event finalization, stale recovery, observability, and production-path testing.
+- It defines the required workstreams: durable worker architecture, one-turn reply budget, prompt/context/tool reduction, deterministic classifier expansion, post-reply work decomposition, stale-state recovery, production-path validation, and tenant-safe routing hardening.
+- No code changed. The next implementation decision that still needs explicit confirmation is the primary production worker path: Inngest-first or separate always-on worker.
+
+## 2026-05-24 - Production-Grade Default Added To Agent Instructions
+
+- The user explicitly clarified that the goal is not a toy workflow but an earning, revenue-grade multi-tenant lead-conversion system.
+- Root and repo `AGENTS.md` now require proactive production-flow mapping before building workflows, pages, prompts, or tools.
+- Future work must identify missing tenant isolation, database ownership, dashboard visibility, consultant handoff, retries, observability, and failure handling before creating surface-level artifacts.
+- This was recorded in `DECISIONS.md`.
+- No runtime code or n8n workflow behavior changed.
+
+## 2026-05-24 - n8n Cleanup And Lead Flow AI Skeletons
+
+- n8n API access was verified through `N8N_API_URL` and `N8N_API_KEY`.
+- Existing n8n workflows were exported to `D:\n8n-workflow-backups\20260524-205637` before deletion.
+- The only preserved old workflow is `arora sugandhi` with ID `kOTFfE9JLtbmhEHl`.
+- 18 old workflows were deleted from n8n.
+- The `Lead Flow AI` n8n tag exists with ID `Yy68xFCYOw79lAeo`, but workflow tag attachment through the tested public API calls did not succeed. Workflows are therefore name-prefixed with `Lead Flow AI` and documented in `07-n8n-workflow-inventory.md`.
+- Created eight inactive n8n skeleton workflows for the rebuild: implementation index, WhatsApp intake/Priya reply, property/media lookup, no-reply scheduler, AI voice call trigger, voice call completion, consultant handoff, and daily control room audit.
+- These skeletons are not production-wired and must not be activated until variables, credentials, app endpoints, and acceptance tests are completed.
+- The requested repo backup-and-clear operation remains destructive and still requires explicit confirmation before execution.
+
+## 2026-05-24 - n8n Rebuild PRD Pack Created
+
+- Created `docs/n8n-lead-conversion-prd/` as the product source for moving the automation runtime toward n8n.
+- The docs are intentionally non-technical and describe what the system should do in natural language, including if/else lead flows, Priya behavior, consultant/operator experience, and acceptance tests.
+- No code was changed. The requested backup-and-clear operation is destructive and still requires explicit confirmation before execution.
+
 ## 2026-05-24 - Prompt Contract Separation and Memory Routing Hardening
 
 - The previous prompt architecture reused `DEFAULT_QUALIFICATION_SYSTEM_PROMPT` in both direct JSON mode and tool-agent mode. That created conflicting instructions because the base prompt contained a raw JSON response schema while tool-agent mode requires `replyToLead` and `finalizeConversationTurn`.

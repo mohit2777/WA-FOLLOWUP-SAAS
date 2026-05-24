@@ -2,6 +2,15 @@
 
 This repo is a production lead-conversion SaaS. Treat it as a graph of runtime flows, not isolated files.
 
+## Production-Grade Default
+
+- Do not treat this app as a prototype, toy, or demo.
+- Default to a revenue-grade multi-tenant SaaS standard: workspace isolation, deterministic data ownership, secure internal APIs, dashboard visibility, consultant handoff, observability, retries, and clear failure states.
+- If a requested artifact would be incomplete without supporting runtime layers, say so before building it.
+- Do not create impressive-looking skeletons that cannot run the real business pipeline.
+- Be proactive: when the user asks for a workflow, page, prompt, or tool, map the full production flow it belongs to and identify the missing backend, database, security, and operations pieces.
+- Challenge requests that would add surface area without increasing reliability, conversion, or maintainability.
+
 ## Before Any Task
 
 1. Read `CLAUDE.md`, `ARCHITECTURE.md`, `DECISIONS.md`, `CHANGELOG.md`, and `CONTEXT.md`.

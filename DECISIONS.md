@@ -1,5 +1,20 @@
 # Decisions
 
+## 2026-05-24 - V2 Runtime Rebuild Direction
+
+- Decision: create a v2 documentation source of truth for a self-hosted Linux runtime before any destructive reset.
+- Reason: the current app contains valuable product learning but too much accumulated runtime complexity from serverless, Inngest, n8n, Supabase, prompt, and workflow experiments.
+- Accepted move: v2 should target one Linux server with app, Postgres database, and always-on worker as the core runtime.
+- Accepted move: keep the old app as a reference/backup until v2 Milestone 1 proves the WhatsApp conversion loop.
+- Accepted tradeoff: rebuilding the runtime slows immediate patching, but it reduces the risk of continuing a confused system that cannot reliably reply to leads.
+
+## 2026-05-24 - Production-Grade Default Operating Standard
+
+- Decision: future work must default to a revenue-grade multi-tenant SaaS standard, not prototype/skeleton completion.
+- Reason: the project goal is an earning lead-conversion platform, and workflow/page/prompt artifacts are misleading if they do not connect to tenant-safe APIs, database ownership, dashboard visibility, consultant handoff, observability, retries, and failure handling.
+- Accepted move: agent instructions now require proactive production-flow mapping before building surface-level artifacts.
+- Accepted tradeoff: this may slow down rushed requests, but it reduces the chance of creating impressive-looking pieces that cannot run the real pipeline.
+
 ## 2026-05-24 - Inngest Owns Scheduled Automation Draining
 
 - Decision: add an Inngest cron function that calls the existing `processDueAutomationJobsBatch` path every minute by default.
