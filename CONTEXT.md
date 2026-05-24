@@ -1,5 +1,19 @@
 # Current Context
 
+## 2026-05-24 - WhatsApp Agent Runtime Stage Extraction
+
+- `handleIncomingMessage` now delegates major runtime stages to local helpers inside `src/lib/services/whatsapp-agent.ts`.
+- Extracted helpers cover context/turn setup, runtime/prompt preparation, agent execution, auto-booking repair, lead update/timeline/CRM sync, lead-facing qualification shaping, and fallback timeline notes.
+- This is a runtime readability refactor only. It does not change WhatsApp webhook intake, queue/worker dispatch, prompt construction, LLM provider calls, WhatsApp reply sending, automation-state updates, deterministic routing, or API response shapes.
+- Targeted WhatsApp tests and typecheck passed before the full validation pass.
+
+## 2026-05-24 - WhatsApp Production Queue Pipeline Test
+
+- Added `test/whatsapp-production-queue-pipeline.test.cjs`.
+- The test exercises the production-style path without a real database or provider: fake Meta webhook -> immediate read/typing receipt -> inbound message stored -> `PROCESS_INBOUND_MESSAGE` job queued -> queue kick requested -> worker `processAutomationJob` invokes `handleIncomingMessage` through the queued payload -> provider event marked processed.
+- The same test file includes a guard that the webhook source does not import or call `handleIncomingMessage` or `processAutomationJobsByIds` inline.
+- This is test-only architecture hardening. No runtime code was changed.
+
 ## 2026-05-24 - AI Settings LLM Tool Test
 
 - Dashboard Settings -> AI now has a `Test LLM + Tools` button.

@@ -88,6 +88,40 @@ type WhatsAppRuntimeArchitecture = ReturnType<typeof getWorkspaceAgentArchitectu
 type WhatsAppClient = ReturnType<typeof createWhatsAppClient>;
 type WhatsAppAgentRun = Awaited<ReturnType<typeof runToolAgent<QualificationResult>>>;
 type WhatsAppToolResult = Record<string, any> | null;
+type WhatsAppUnifiedContext = Awaited<ReturnType<typeof buildUnifiedContext>>;
+type WhatsAppResolvedRuntimeConfig = Awaited<ReturnType<typeof resolveChatConfig>>;
+type WhatsAppLatencyTrace = ReturnType<typeof createLatencyTrace>;
+type WhatsAppDeterministicTurn = Awaited<
+  ReturnType<typeof selectDeterministicWhatsAppTurn>
+>;
+type WhatsAppBusinessProfile = ReturnType<typeof getWorkspaceBusinessProfile>;
+type WhatsAppToolCatalog = ReturnType<typeof createWhatsAppChatAgentTools>;
+type WhatsAppAgentExecutionResult = {
+  qualification: QualificationResult;
+  agentRun: WhatsAppAgentRun;
+  usedTechnicalFallback: boolean;
+  usedDirectAiFallback: boolean;
+  usedDirectAdvisorPath: boolean;
+  usedFastPathReply: boolean;
+  usedDeterministicMemoryPath: boolean;
+  usedDeterministicAssetPath: boolean;
+  usedDeterministicToolContextReply: boolean;
+  agentExecutionErrorMessage: string | null;
+  directFallbackErrorMessage: string | null;
+};
+type WhatsAppAgentTurnContext = {
+  unifiedCtx: WhatsAppUnifiedContext;
+  toolAgentConversationHistory: WhatsAppConversationHistoryEntry[];
+  deterministicTurn: WhatsAppDeterministicTurn;
+};
+type WhatsAppPromptRuntimeContext = {
+  businessProfile: WhatsAppBusinessProfile;
+  tools: WhatsAppToolCatalog;
+  runtimeAiConfig: WhatsAppResolvedRuntimeConfig;
+  composedPrompt: ReturnType<typeof composeAgentPrompt>;
+  systemPrompt: string;
+  referenceContext: string;
+};
 
 export async function handleIncomingMessage(data: {
   workspaceId: string;
@@ -270,480 +304,78 @@ export async function handleIncomingMessage(data: {
     }
 
     traceStage = "build_context";
-    const shouldPrefetchKnowledge = shouldPrefetchKnowledgeForInboundMessage(
-      messageContent
-    );
-    const shouldUseLightFastPathContext =
-      shouldUseLightContextForFastPath(messageContent);
-    const shouldIncludeInteractionMemory =
-      architecture.orchestration.useLeadMemory && !shouldUseLightFastPathContext;
-    let unifiedCtx = await latencyTrace.measure(
-      "build_context.initial",
-      () =>
-        buildUnifiedContext(workspaceId, leadId, messageContent, {
-          enableKnowledgeSearch: shouldPrefetchKnowledge,
-          includeInteractionMemory: shouldIncludeInteractionMemory,
-          includeBusinessAssets: false,
-        })
-    );
-    logger.info("handleIncomingMessage.unifiedContextBuilt", {
-      workspaceId,
-      leadId,
-      chatHistoryCount: unifiedCtx.chatHistory.length,
-      hasCallContext: Boolean(unifiedCtx.callContext),
-      assetCount: unifiedCtx.businessAssets.length,
-      hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
-      interactionMemoryIncluded: shouldIncludeInteractionMemory,
-      knowledgePrefetchEnabled: shouldPrefetchKnowledge,
-      knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
-      lightFastPathContext: shouldUseLightFastPathContext,
-    });
-
-    let toolAgentConversationHistory = selectToolAgentConversationHistory(
-      unifiedCtx.chatHistory
-    );
-    let deterministicTurn = await latencyTrace.measure(
-      "deterministic_turn.initial",
-      () =>
-        selectDeterministicWhatsAppTurn({
-          workspaceId,
-          leadId,
-          conversationId,
-          messageContent,
-          contactName: data.contactName,
-          architecture,
-          conversationHistory: toolAgentConversationHistory,
-        })
-    );
-
-    if (
-      shouldUseLightFastPathContext &&
-      architecture.orchestration.useLeadMemory &&
-      !deterministicTurn.deterministicMemoryTurn &&
-      !deterministicTurn.deterministicAssetTurn &&
-      !deterministicTurn.fastPathQualification
-    ) {
-      unifiedCtx = await latencyTrace.measure(
-        "build_context.rich_rebuild",
-        () =>
-          buildUnifiedContext(workspaceId, leadId, messageContent, {
-            enableKnowledgeSearch: shouldPrefetchKnowledge,
-            includeInteractionMemory: true,
-            includeBusinessAssets: false,
-          })
-      );
-      toolAgentConversationHistory = selectToolAgentConversationHistory(
-        unifiedCtx.chatHistory
-      );
-      deterministicTurn = await latencyTrace.measure(
-        "deterministic_turn.rich_rebuild",
-        () =>
-          selectDeterministicWhatsAppTurn({
-            workspaceId,
-            leadId,
-            conversationId,
-            messageContent,
-            contactName: data.contactName,
-            architecture,
-            conversationHistory: toolAgentConversationHistory,
-          })
-      );
-      logger.info("handleIncomingMessage.richContextRebuilt", {
-        workspaceId,
-        leadId,
-        conversationId,
-        chatHistoryCount: unifiedCtx.chatHistory.length,
-        hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
-        knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
-      });
-    }
-
-    const businessProfile = latencyTrace.measureSync("business_profile", () =>
-      getWorkspaceBusinessProfile(workspace.metadata)
-    );
-    const tools = latencyTrace.measureSync("tool_catalog_prepare", () =>
-      createWhatsAppChatAgentTools({
-        workspaceId,
-        leadId,
-        conversationId,
-        architecture,
-        availableBusinessAssets: unifiedCtx.businessAssets,
-      })
-    );
-    logger.info("handleIncomingMessage.toolsPrepared", {
-      workspaceId,
-      leadId,
-      conversationId,
-      toolNames: tools.map((tool) => tool.name),
-      businessAssetCount: unifiedCtx.businessAssets.length,
-    });
-    traceStage = "resolve_runtime";
-    const runtimeAiConfig = await latencyTrace.measure("resolve_runtime", () =>
-      resolveChatConfig(workspaceId, aiConfig)
-    );
-    logger.info("handleIncomingMessage.conversationPrepared", {
-      workspaceId,
-      leadId,
-      conversationId,
-      originalMessageCount: unifiedCtx.chatHistory.length,
-      selectedMessageCount: toolAgentConversationHistory.length,
-      originalCharCount: sumConversationChars(unifiedCtx.chatHistory),
-      selectedCharCount: sumConversationChars(toolAgentConversationHistory),
-    });
-    logger.info("handleIncomingMessage.chatRuntimeResolved", {
-      workspaceId,
-      leadId,
-      conversationId,
-      provider: runtimeAiConfig.provider,
-      model: runtimeAiConfig.model,
-    });
-
-    // Use the unified prompt composer â€” produces all 8 named sections
-    const composedPrompt = latencyTrace.measureSync("prompt_compose", () =>
-      composeAgentPrompt({
-        channel: "WHATSAPP_QUALIFICATION",
-        basePrompt:
-          aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
-        workspaceName: workspace.name,
-        businessProfile,
-        architecture,
-        interactionMemory: unifiedCtx.interactionMemory,
-        leadStatus: unifiedCtx.leadProfile.status,
-        leadName: unifiedCtx.leadProfile.name,
-        toolGuidance: buildWhatsAppChatAgentToolGuidance(tools),
-      })
-    );
-    const systemPrompt = composedPrompt.systemPrompt;
-    const promptLayers = decoratePromptLayers(composedPrompt.promptLayers);
-    const referenceContext = buildWhatsAppToolAgentReferenceContext(unifiedCtx);
-    logger.info("handleIncomingMessage.promptBuilt", {
-      workspaceId,
-      leadId,
-      conversationId,
-      systemPromptLength: systemPrompt.length,
-      referenceContextLength: referenceContext.length,
-      chatHistoryCount: unifiedCtx.chatHistory.length,
-      promptLayerCount: promptLayers.length,
-    });
-
-    if (traceId) {
-      await latencyTrace.measure("trace_prepared", () =>
-        recordAgentTurnTracePrepared({
-          traceId,
-          provider: runtimeAiConfig.provider,
-          model: runtimeAiConfig.model,
-          systemPrompt,
-          promptLayers,
-          conversationHistory: toolAgentConversationHistory,
-          runtimeContext: buildTraceRuntimeContextSnapshot({
-            unifiedCtx,
-            conversationHistory: toolAgentConversationHistory,
-          }),
-          knowledgeMatches: unifiedCtx.knowledgeMatches.map((match) => ({
-            title: match.title,
-            label: match.label,
-            similarity: match.similarity,
-            guide: match.guide,
-            content: compactPromptText(match.content, 900),
-          })),
-          availableTools: buildTraceToolCatalog(tools),
-          diagnostics: {
-            inboundMessageType: inboundMessageType || null,
-            aiProcessingMode: aiProcessingMode || null,
-            architectureKnowledgeBaseEnabled:
-              architecture.orchestration.useKnowledgeBase,
-            latency: latencyTrace.snapshot(),
-          },
-        })
-      );
-    }
-
-    let qualification: QualificationResult | null = null;
-    let agentRun: Awaited<ReturnType<typeof runToolAgent<QualificationResult>>> | null =
-      null;
-    let usedTechnicalFallback = false;
-    let usedDirectAiFallback = false;
-    let usedDirectAdvisorPath = false;
-    let usedFastPathReply = false;
-    let usedDeterministicMemoryPath = false;
-    let usedDeterministicAssetPath = false;
-    let usedDeterministicToolContextReply = false;
-    let agentExecutionErrorMessage: string | null = null;
-    let directFallbackErrorMessage: string | null = null;
-    let directAdvisorErrorMessage: string | null = null;
-    traceStage = "agent_execution";
     const {
-      deterministicMemoryTurn,
-      deterministicAssetTurn,
-      fastPathQualification,
-    } = deterministicTurn;
-    if (deterministicMemoryTurn) {
-      usedDeterministicMemoryPath = true;
-      qualification = deterministicMemoryTurn.qualification;
-      agentRun = {
-        provider: runtimeAiConfig.provider,
-        model: runtimeAiConfig.model,
-        finalText: qualification.suggestedResponse,
-        finalPayload: qualification,
-        executedTools: deterministicMemoryTurn.executedTools,
-      };
-      if (traceId) {
-        await recordAgentTurnTraceToolProgress({
-          traceId,
-          executedTools: agentRun.executedTools,
-        });
-      }
-      logger.info("handleIncomingMessage.deterministicMemoryPathUsed", {
-        workspaceId,
-        leadId,
-        conversationId,
-        lastActionKind:
-          deterministicMemoryTurn.memory.lastAssistantAction?.kind || null,
-        executedToolNames: agentRun.executedTools.map((tool) => tool.name),
-      });
-    } else if (deterministicAssetTurn) {
-      usedDeterministicAssetPath = true;
-      qualification = deterministicAssetTurn.qualification;
-      agentRun = {
-        provider: runtimeAiConfig.provider,
-        model: runtimeAiConfig.model,
-        finalText: qualification.suggestedResponse,
-        finalPayload: qualification,
-        executedTools: deterministicAssetTurn.executedTools,
-      };
-      if (traceId) {
-        await recordAgentTurnTraceToolProgress({
-          traceId,
-          executedTools: agentRun.executedTools,
-        });
-      }
-      logger.info("handleIncomingMessage.deterministicAssetPathUsed", {
-        workspaceId,
-        leadId,
-        conversationId,
-        assetId: qualification.assetId || null,
-        executedToolNames: agentRun.executedTools.map((tool) => tool.name),
-      });
-    } else if (fastPathQualification) {
-      usedFastPathReply = true;
-      qualification = fastPathQualification;
-      agentRun = {
-        provider: runtimeAiConfig.provider,
-        model: runtimeAiConfig.model,
-        finalText: qualification.suggestedResponse,
-        finalPayload: qualification,
-        executedTools: [],
-      };
-      logger.info("handleIncomingMessage.fastPathReplyUsed", {
-        workspaceId,
-        leadId,
-        conversationId,
-        provider: runtimeAiConfig.provider,
-        model: runtimeAiConfig.model,
-        messageLength: messageContent.length,
-      });
-    } else {
-      const directAdvisorPath = classifyDirectWhatsAppAdvisorPath({
-        messageContent,
-        conversationHistory: toolAgentConversationHistory,
-      });
+      unifiedCtx,
+      toolAgentConversationHistory,
+      deterministicTurn,
+    } = await buildWhatsAppAgentTurnContext({
+      workspaceId,
+      leadId,
+      conversationId,
+      messageContent,
+      contactName: data.contactName,
+      architecture,
+      latencyTrace,
+    });
 
-      if (directAdvisorPath.useDirectAdvisor) {
-        try {
-          qualification = await latencyTrace.measure(
-            "agent_execution.direct_advisor",
-            () =>
-              runDirectWhatsAppAdvisorQualification({
-                workspaceId,
-                leadId,
-                messageContent,
-                runtimeAiConfig,
-                basePrompt:
-                  aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
-                workspaceName: workspace.name,
-                businessProfile,
-                unifiedCtx,
-                conversationHistory: toolAgentConversationHistory,
-              })
-          );
-          usedDirectAdvisorPath = true;
-          agentRun = {
-            provider: runtimeAiConfig.provider,
-            model: runtimeAiConfig.model,
-            finalText: qualification.suggestedResponse,
-            finalPayload: qualification,
-            executedTools: [],
-          };
-          logger.info("handleIncomingMessage.directAdvisorPathUsed", {
-            workspaceId,
-            leadId,
-            conversationId,
-            provider: runtimeAiConfig.provider,
-            model: runtimeAiConfig.model,
-            reason: directAdvisorPath.reason,
-            knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
-            conversationMessageCount: toolAgentConversationHistory.length,
-          });
-        } catch (error) {
-          directAdvisorErrorMessage =
-            error instanceof Error ? error.message : String(error);
-          logger.warn("handleIncomingMessage.directAdvisorPathFailed", {
-            workspaceId,
-            leadId,
-            conversationId,
-            provider: runtimeAiConfig.provider,
-            model: runtimeAiConfig.model,
-            reason: directAdvisorPath.reason,
-            error,
-          });
-        }
-      } else {
-        logger.info("handleIncomingMessage.directAdvisorPathSkipped", {
-          workspaceId,
-          leadId,
-          conversationId,
-          reason: directAdvisorPath.reason,
-        });
-      }
-
-      if (!agentRun) {
-        try {
-          agentRun = await latencyTrace.measure("agent_execution.tool_agent", () =>
-            runToolAgent<QualificationResult>({
-              provider: runtimeAiConfig.provider,
-              apiKey: runtimeAiConfig.apiKey,
-              model: runtimeAiConfig.model,
-              systemPrompt,
-              referenceContext,
-              conversationHistory: toolAgentConversationHistory,
-              tools,
-              maxToolRounds: WHATSAPP_TOOL_AGENT_MAX_ROUNDS,
-              maxOutputTokens: 650,
-              temperature: 0.2,
-              toolChoice: "required",
-              parallelToolCalls: true,
-              fallbackFinalizer: (plainText) =>
-                buildFallbackQualificationResult(plainText),
-              onToolExecuted: traceId
-                ? async (_record, executedTools) => {
-                    await latencyTrace.measure("trace_tool_progress", () =>
-                      recordAgentTurnTraceToolProgress({
-                        traceId,
-                        executedTools,
-                      })
-                    );
-                  }
-                : undefined,
-            })
-          );
-          qualification = agentRun.finalPayload;
-        } catch (error) {
-          agentExecutionErrorMessage =
-            error instanceof Error ? error.message : String(error);
-          logger.error("handleIncomingMessage.agentExecutionFailed", error, {
-            workspaceId,
-            leadId,
-            conversationId,
-            provider: runtimeAiConfig.provider,
-            model: runtimeAiConfig.model,
-            toolNames: tools.map((tool) => tool.name),
-          });
-
-          const deterministicToolContextTurn = buildDeterministicToolContextTurn({
-            messageContent,
-            contactName: data.contactName,
-            knowledgeMatches: unifiedCtx.knowledgeMatches,
-          });
-
-          if (
-            deterministicToolContextTurn &&
-            isTransientAiRuntimeFailure(agentExecutionErrorMessage)
-          ) {
-            qualification = deterministicToolContextTurn.qualification;
-            usedDeterministicToolContextReply = true;
-            agentRun = {
-              provider: runtimeAiConfig.provider,
-              model: runtimeAiConfig.model,
-              finalText: qualification.suggestedResponse,
-              finalPayload: qualification,
-              executedTools: deterministicToolContextTurn.executedTools,
-            };
-            if (traceId) {
-              await recordAgentTurnTraceToolProgress({
-                traceId,
-                executedTools: agentRun.executedTools,
-              });
-            }
-            logger.warn("handleIncomingMessage.deterministicToolContextReplyUsed", {
-              workspaceId,
-              leadId,
-              conversationId,
-              provider: runtimeAiConfig.provider,
-              model: runtimeAiConfig.model,
-              agentExecutionErrorMessage,
-              executedToolNames: agentRun.executedTools.map((tool) => tool.name),
-              knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
-            });
-          } else {
-            const directAiFallback = await latencyTrace.measure(
-              "agent_execution.direct_fallback",
-              () =>
-                attemptDirectQualificationFallback({
-                  workspaceId,
-                  leadId,
-                  messageContent,
-                  runtimeAiConfig,
-                  qualificationPrompt: composedPrompt.systemPrompt,
-                  contactName: data.contactName,
-                })
-            );
-            if (directAiFallback.qualification) {
-              qualification = directAiFallback.qualification;
-              usedDirectAiFallback = true;
-              logger.warn("handleIncomingMessage.directAiFallbackUsed", {
-                workspaceId,
-                leadId,
-                conversationId,
-                provider: runtimeAiConfig.provider,
-                model: runtimeAiConfig.model,
-              });
-            } else {
-              directFallbackErrorMessage = directAiFallback.errorMessage;
-              const transientAiFailure =
-                isTransientAiRuntimeFailure(agentExecutionErrorMessage) ||
-                isTransientAiRuntimeFailure(directFallbackErrorMessage);
-              usedTechnicalFallback = true;
-              qualification = buildFailureFallbackQualificationResult(
-                data.contactName,
-                messageContent
-              );
-              logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
-                workspaceId,
-                leadId,
-                conversationId,
-                provider: runtimeAiConfig.provider,
-                model: runtimeAiConfig.model,
-                transientAiFailure,
-                directAdvisorErrorMessage,
-                agentExecutionErrorMessage,
-                directFallbackErrorMessage,
-              });
-            }
-            agentRun = {
-              provider: runtimeAiConfig.provider,
-              model: runtimeAiConfig.model,
-              finalText: qualification.suggestedResponse,
-              finalPayload: qualification,
-              executedTools: [],
-            };
-          }
-        }
-      }
-    }
-
-    if (!agentRun || !qualification) {
-      throw new Error("WhatsApp agent did not produce a reply.");
-    }
+    traceStage = "resolve_runtime";
+    const promptRuntimeContext = await prepareWhatsAppAgentRuntimeAndPrompt({
+      workspaceId,
+      leadId,
+      conversationId,
+      workspaceName: workspace.name,
+      workspaceMetadata: workspace.metadata,
+      aiConfig,
+      architecture,
+      unifiedCtx,
+      conversationHistory: toolAgentConversationHistory,
+      traceId,
+      inboundMessageType,
+      aiProcessingMode,
+      latencyTrace,
+    });
+    const {
+      businessProfile,
+      tools,
+      runtimeAiConfig,
+      composedPrompt,
+      systemPrompt,
+      referenceContext,
+    } = promptRuntimeContext;
+    traceStage = "agent_execution";
+    const agentExecution = await executeWhatsAppAgentTurn({
+      workspaceId,
+      leadId,
+      conversationId,
+      messageContent,
+      contactName: data.contactName,
+      traceId,
+      aiBasePrompt: aiConfig.chatSystemPrompt,
+      workspaceName: workspace.name,
+      businessProfile,
+      runtimeAiConfig,
+      deterministicTurn,
+      unifiedCtx,
+      conversationHistory: toolAgentConversationHistory,
+      tools,
+      systemPrompt,
+      referenceContext,
+      fallbackQualificationPrompt: composedPrompt.systemPrompt,
+      latencyTrace,
+    });
+    let {
+      qualification,
+      agentRun,
+      usedTechnicalFallback,
+      usedDirectAiFallback,
+      usedDirectAdvisorPath,
+      usedFastPathReply,
+      usedDeterministicMemoryPath,
+      usedDeterministicAssetPath,
+      usedDeterministicToolContextReply,
+      agentExecutionErrorMessage,
+      directFallbackErrorMessage,
+    } = agentExecution;
 
     logger.info("handleIncomingMessage.agentCompleted", {
       workspaceId,
@@ -793,165 +425,40 @@ export async function handleIncomingMessage(data: {
       shouldAutoBookFromQualification(qualification, architecture)
     ) {
       traceStage = "booking_auto_repair";
-      const qualificationForAutoBooking = qualification;
-      const autoBookingRecord = await latencyTrace.measure(
-        "booking_auto_repair",
-        () =>
-          createAutomaticBookingToolRecord({
-            workspaceId,
-            leadId,
-            contactName: data.contactName,
-            latestUserMessage: messageContent,
-            qualification: qualificationForAutoBooking,
-          })
-      );
-      agentRun.executedTools.push(autoBookingRecord);
-      if (traceId) {
-        await recordAgentTurnTraceToolProgress({
-          traceId,
-          executedTools: agentRun.executedTools,
-        });
-      }
-      bookingResult = findToolResult(
-        agentRun.executedTools,
-        "bookCustomerAppointment"
-      );
+      bookingResult = await repairMissingWhatsAppBookingToolResult({
+        workspaceId,
+        leadId,
+        contactName: data.contactName,
+        messageContent,
+        qualification,
+        agentRun,
+        traceId,
+        latencyTrace,
+      });
     }
 
     traceStage = "lead_update";
-    const existingLeadForUpdate = await latencyTrace.measure(
-      "lead_update.load_existing",
-      () =>
-        prisma.lead.findFirst({
-          where: { id: leadId, workspaceId },
-          select: { metadata: true },
-        })
-    );
-    const realEstateLeadUpdate = buildRealEstateLeadUpdate({
-      existingMetadata: existingLeadForUpdate?.metadata,
-      qualification,
-      latestMessage: messageContent,
-      nowIso: new Date().toISOString(),
-      hasFutureBooking: Boolean(bookingResult?.success),
-      lastCallOutcome: unifiedCtx.temporalContext.lastCallOutcome || null,
-      automationStatus: handoffResult?.success ? "HANDOFF_REQUIRED" : null,
-    });
-    const updateData: Record<string, any> = {
-      score: realEstateLeadUpdate.score,
-      metadata: realEstateLeadUpdate.metadata,
-    };
-
-    if (qualification.extractedInfo.name) {
-      updateData.name = qualification.extractedInfo.name;
-    }
-    if (qualification.extractedInfo.email) {
-      updateData.email = qualification.extractedInfo.email;
-    }
-    if (qualification.extractedInfo.company) {
-      updateData.company = qualification.extractedInfo.company;
-    }
-
-    if (bookingResult?.success) {
-      updateData.status = "BOOKED";
-    } else {
-      switch (qualification.status) {
-        case "QUALIFIED":
-          updateData.status = "QUALIFIED";
-          break;
-        case "INTERESTED":
-          updateData.status = "INTERESTED";
-          break;
-        case "NOT_INTERESTED":
-          updateData.status = "NOT_INTERESTED";
-          break;
-        default:
-          updateData.status = "QUALIFYING";
-      }
-    }
-
-    await latencyTrace.measure("lead_update.persist", () =>
-      prisma.lead.update({ where: { id: leadId }, data: updateData })
-    );
-    logger.info("handleIncomingMessage.leadUpdated", {
+    await persistWhatsAppLeadUpdateAfterAgentTurn({
       workspaceId,
       leadId,
-      updatedStatus: updateData.status || null,
-      updatedFields: Object.keys(updateData),
-      realEstateApplied: realEstateLeadUpdate.realEstateApplied,
-      realEstateScoreBand: realEstateLeadUpdate.realEstateScoreBand,
-      realEstateNextAction: realEstateLeadUpdate.realEstateNextAction?.action || null,
-      executedToolNames: agentRun.executedTools.map((tool) => tool.name),
+      conversationId,
+      messageContent,
+      qualification,
+      bookingResult,
+      handoffResult,
+      architecture,
+      lastCallOutcome: unifiedCtx.temporalContext.lastCallOutcome || null,
+      executedTools: agentRun.executedTools,
+      latencyTrace,
     });
 
-    if (updateData.status) {
-      const qualificationForTimeline = qualification;
-      await latencyTrace.measure("lead_update.timeline", () =>
-        recordLeadTimelineEvent({
-          workspaceId,
-          leadId,
-          type: "LEAD_STATUS_UPDATED",
-          source: "WHATSAPP_AI",
-          summary: `Lead status updated to ${String(updateData.status).toLowerCase()} after inbound WhatsApp processing.`,
-          conversationId,
-          details: {
-            score: realEstateLeadUpdate.score,
-            nextAction: qualificationForTimeline.nextAction,
-            extractedInfo: qualificationForTimeline.extractedInfo,
-            realEstate: realEstateLeadUpdate.realEstateApplied
-              ? {
-                  profile: realEstateLeadUpdate.realEstateProfile,
-                  band: realEstateLeadUpdate.realEstateScoreBand,
-                  reasons: realEstateLeadUpdate.realEstateScoreReasons,
-                  nextAction: realEstateLeadUpdate.realEstateNextAction,
-                }
-              : null,
-            executedToolNames: agentRun.executedTools.map((tool) => tool.name),
-          },
-        })
-      );
-    }
-
-    if (
-      qualification.status === "QUALIFIED" &&
-      architecture.whatsappQualification.allowCrmSyncOnQualified
-    ) {
-      logger.info("handleIncomingMessage.crmSyncQueued", {
-        workspaceId,
-        leadId,
-        trigger: "qualified",
-      });
-      syncLeadToCrm({ workspaceId, leadId, trigger: "qualified" }).catch((e) =>
-        logger.error("handleIncomingMessage.crmSyncFailed", e, {
-          workspaceId,
-          leadId,
-          trigger: "qualified",
-        })
-      );
-    }
-
-    const leadFacingReply = buildLeadFacingReply({
+    qualification = buildLeadFacingWhatsAppQualification({
       qualification,
       bookingResult,
       contactName: data.contactName,
       latestUserMessage: messageContent,
       knowledgeMatches: unifiedCtx.knowledgeMatches,
     });
-    const structuredFields = buildStructuredQualificationFields({
-      source: qualification as unknown as Record<string, unknown>,
-      message: leadFacingReply,
-      status: qualification.status,
-      nextAction: qualification.nextAction,
-      reasoning: qualification.reasoning,
-      extractedInfo: qualification.extractedInfo,
-      realEstateProfilePatch: qualification.realEstateProfilePatch,
-    });
-    qualification = {
-      ...qualification,
-      ...structuredFields,
-      message: leadFacingReply,
-      suggestedResponse: leadFacingReply,
-      assetId: isInternalJsonPayload(leadFacingReply) ? null : qualification.assetId,
-    };
 
     traceStage = "whatsapp_reply_send";
     const waClient = await latencyTrace.measure("whatsapp_reply_send", () =>
@@ -995,52 +502,16 @@ export async function handleIncomingMessage(data: {
         })
     );
 
-    if (usedTechnicalFallback) {
-      await recordLeadTimelineEvent({
-        workspaceId,
-        leadId,
-        type: "NOTE_ADDED",
-        source: "WHATSAPP_AI",
-        summary:
-          "WhatsApp AI used a technical fallback reply because the agent or a required tool failed.",
-        conversationId,
-        details: {
-          provider: runtimeAiConfig.provider,
-          model: runtimeAiConfig.model,
-          agentExecutionErrorMessage,
-          directFallbackErrorMessage,
-        },
-      }).catch((error) => {
-        logger.warn("handleIncomingMessage.technicalFallbackTimelineFailed", {
-          workspaceId,
-          leadId,
-          conversationId,
-          error,
-        });
-      });
-    }
-    if (usedDirectAiFallback) {
-      await recordLeadTimelineEvent({
-        workspaceId,
-        leadId,
-        type: "NOTE_ADDED",
-        source: "WHATSAPP_AI",
-        summary:
-          "WhatsApp AI used a direct non-tool fallback because the tool-calling path failed.",
-        conversationId,
-        details: {
-          provider: runtimeAiConfig.provider,
-          model: runtimeAiConfig.model,
-        },
-      }).catch((error) => {
-        logger.warn("handleIncomingMessage.directFallbackTimelineFailed", {
-          workspaceId,
-          leadId,
-          conversationId,
-          error,
-        });
-      });
-    }
+    await recordWhatsAppFallbackTimelineNotes({
+      workspaceId,
+      leadId,
+      conversationId,
+      runtimeAiConfig,
+      usedTechnicalFallback,
+      usedDirectAiFallback,
+      agentExecutionErrorMessage,
+      directFallbackErrorMessage,
+    });
 
     traceStage = "deterministic_routing";
     const routingReferenceTime = new Date();
@@ -1151,6 +622,823 @@ export async function handleIncomingMessage(data: {
     });
     timer.fail(error, { stage: traceStage, latency: latencyTrace.snapshot() });
     throw error;
+  }
+}
+
+async function buildWhatsAppAgentTurnContext(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  messageContent: string;
+  contactName?: string;
+  architecture: WhatsAppRuntimeArchitecture;
+  latencyTrace: WhatsAppLatencyTrace;
+}): Promise<WhatsAppAgentTurnContext> {
+  const shouldPrefetchKnowledge = shouldPrefetchKnowledgeForInboundMessage(
+    input.messageContent
+  );
+  const shouldUseLightFastPathContext = shouldUseLightContextForFastPath(
+    input.messageContent
+  );
+  const shouldIncludeInteractionMemory =
+    input.architecture.orchestration.useLeadMemory &&
+    !shouldUseLightFastPathContext;
+  let unifiedCtx = await input.latencyTrace.measure(
+    "build_context.initial",
+    () =>
+      buildUnifiedContext(input.workspaceId, input.leadId, input.messageContent, {
+        enableKnowledgeSearch: shouldPrefetchKnowledge,
+        includeInteractionMemory: shouldIncludeInteractionMemory,
+        includeBusinessAssets: false,
+      })
+  );
+  logger.info("handleIncomingMessage.unifiedContextBuilt", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    chatHistoryCount: unifiedCtx.chatHistory.length,
+    hasCallContext: Boolean(unifiedCtx.callContext),
+    assetCount: unifiedCtx.businessAssets.length,
+    hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
+    interactionMemoryIncluded: shouldIncludeInteractionMemory,
+    knowledgePrefetchEnabled: shouldPrefetchKnowledge,
+    knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+    lightFastPathContext: shouldUseLightFastPathContext,
+  });
+
+  let toolAgentConversationHistory = selectToolAgentConversationHistory(
+    unifiedCtx.chatHistory
+  );
+  let deterministicTurn = await input.latencyTrace.measure(
+    "deterministic_turn.initial",
+    () =>
+      selectDeterministicWhatsAppTurn({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        messageContent: input.messageContent,
+        contactName: input.contactName,
+        architecture: input.architecture,
+        conversationHistory: toolAgentConversationHistory,
+      })
+  );
+
+  if (
+    shouldUseLightFastPathContext &&
+    input.architecture.orchestration.useLeadMemory &&
+    !deterministicTurn.deterministicMemoryTurn &&
+    !deterministicTurn.deterministicAssetTurn &&
+    !deterministicTurn.fastPathQualification
+  ) {
+    unifiedCtx = await input.latencyTrace.measure(
+      "build_context.rich_rebuild",
+      () =>
+        buildUnifiedContext(input.workspaceId, input.leadId, input.messageContent, {
+          enableKnowledgeSearch: shouldPrefetchKnowledge,
+          includeInteractionMemory: true,
+          includeBusinessAssets: false,
+        })
+    );
+    toolAgentConversationHistory = selectToolAgentConversationHistory(
+      unifiedCtx.chatHistory
+    );
+    deterministicTurn = await input.latencyTrace.measure(
+      "deterministic_turn.rich_rebuild",
+      () =>
+        selectDeterministicWhatsAppTurn({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          messageContent: input.messageContent,
+          contactName: input.contactName,
+          architecture: input.architecture,
+          conversationHistory: toolAgentConversationHistory,
+        })
+    );
+    logger.info("handleIncomingMessage.richContextRebuilt", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      chatHistoryCount: unifiedCtx.chatHistory.length,
+      hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
+      knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+    });
+  }
+
+  return {
+    unifiedCtx,
+    toolAgentConversationHistory,
+    deterministicTurn,
+  };
+}
+
+async function prepareWhatsAppAgentRuntimeAndPrompt(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  workspaceName: string;
+  workspaceMetadata: Parameters<typeof getWorkspaceBusinessProfile>[0];
+  aiConfig: Parameters<typeof resolveChatConfig>[1] & {
+    chatSystemPrompt?: string | null;
+  };
+  architecture: WhatsAppRuntimeArchitecture;
+  unifiedCtx: WhatsAppUnifiedContext;
+  conversationHistory: WhatsAppConversationHistoryEntry[];
+  traceId?: string;
+  inboundMessageType?: string;
+  aiProcessingMode?: string;
+  latencyTrace: WhatsAppLatencyTrace;
+}): Promise<WhatsAppPromptRuntimeContext> {
+  const businessProfile = input.latencyTrace.measureSync(
+    "business_profile",
+    () => getWorkspaceBusinessProfile(input.workspaceMetadata)
+  );
+  const tools = input.latencyTrace.measureSync("tool_catalog_prepare", () =>
+    createWhatsAppChatAgentTools({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      architecture: input.architecture,
+      availableBusinessAssets: input.unifiedCtx.businessAssets,
+    })
+  );
+  logger.info("handleIncomingMessage.toolsPrepared", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId,
+    toolNames: tools.map((tool) => tool.name),
+    businessAssetCount: input.unifiedCtx.businessAssets.length,
+  });
+
+  const runtimeAiConfig = await input.latencyTrace.measure(
+    "resolve_runtime",
+    () => resolveChatConfig(input.workspaceId, input.aiConfig)
+  );
+  logger.info("handleIncomingMessage.conversationPrepared", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId,
+    originalMessageCount: input.unifiedCtx.chatHistory.length,
+    selectedMessageCount: input.conversationHistory.length,
+    originalCharCount: sumConversationChars(input.unifiedCtx.chatHistory),
+    selectedCharCount: sumConversationChars(input.conversationHistory),
+  });
+  logger.info("handleIncomingMessage.chatRuntimeResolved", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId,
+    provider: runtimeAiConfig.provider,
+    model: runtimeAiConfig.model,
+  });
+
+  const composedPrompt = input.latencyTrace.measureSync("prompt_compose", () =>
+    composeAgentPrompt({
+      channel: "WHATSAPP_QUALIFICATION",
+      basePrompt:
+        input.aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
+      workspaceName: input.workspaceName,
+      businessProfile,
+      architecture: input.architecture,
+      interactionMemory: input.unifiedCtx.interactionMemory,
+      leadStatus: input.unifiedCtx.leadProfile.status,
+      leadName: input.unifiedCtx.leadProfile.name,
+      toolGuidance: buildWhatsAppChatAgentToolGuidance(tools),
+    })
+  );
+  const systemPrompt = composedPrompt.systemPrompt;
+  const promptLayers = decoratePromptLayers(composedPrompt.promptLayers);
+  const referenceContext = buildWhatsAppToolAgentReferenceContext(
+    input.unifiedCtx
+  );
+  logger.info("handleIncomingMessage.promptBuilt", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId,
+    systemPromptLength: systemPrompt.length,
+    referenceContextLength: referenceContext.length,
+    chatHistoryCount: input.unifiedCtx.chatHistory.length,
+    promptLayerCount: promptLayers.length,
+  });
+
+  if (input.traceId) {
+    await input.latencyTrace.measure("trace_prepared", () =>
+      recordAgentTurnTracePrepared({
+        traceId: input.traceId!,
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+        systemPrompt,
+        promptLayers,
+        conversationHistory: input.conversationHistory,
+        runtimeContext: buildTraceRuntimeContextSnapshot({
+          unifiedCtx: input.unifiedCtx,
+          conversationHistory: input.conversationHistory,
+        }),
+        knowledgeMatches: input.unifiedCtx.knowledgeMatches.map((match) => ({
+          title: match.title,
+          label: match.label,
+          similarity: match.similarity,
+          guide: match.guide,
+          content: compactPromptText(match.content, 900),
+        })),
+        availableTools: buildTraceToolCatalog(tools),
+        diagnostics: {
+          inboundMessageType: input.inboundMessageType || null,
+          aiProcessingMode: input.aiProcessingMode || null,
+          architectureKnowledgeBaseEnabled:
+            input.architecture.orchestration.useKnowledgeBase,
+          latency: input.latencyTrace.snapshot(),
+        },
+      })
+    );
+  }
+
+  return {
+    businessProfile,
+    tools,
+    runtimeAiConfig,
+    composedPrompt,
+    systemPrompt,
+    referenceContext,
+  };
+}
+
+async function executeWhatsAppAgentTurn(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  messageContent: string;
+  contactName?: string;
+  traceId?: string;
+  aiBasePrompt?: string | null;
+  workspaceName: string;
+  businessProfile: WhatsAppBusinessProfile;
+  runtimeAiConfig: WhatsAppResolvedRuntimeConfig;
+  deterministicTurn: WhatsAppDeterministicTurn;
+  unifiedCtx: WhatsAppUnifiedContext;
+  conversationHistory: WhatsAppConversationHistoryEntry[];
+  tools: WhatsAppToolCatalog;
+  systemPrompt: string;
+  referenceContext: string;
+  fallbackQualificationPrompt: string;
+  latencyTrace: WhatsAppLatencyTrace;
+}): Promise<WhatsAppAgentExecutionResult> {
+  let qualification: QualificationResult | null = null;
+  let agentRun: WhatsAppAgentRun | null = null;
+  let usedTechnicalFallback = false;
+  let usedDirectAiFallback = false;
+  let usedDirectAdvisorPath = false;
+  let usedFastPathReply = false;
+  let usedDeterministicMemoryPath = false;
+  let usedDeterministicAssetPath = false;
+  let usedDeterministicToolContextReply = false;
+  let agentExecutionErrorMessage: string | null = null;
+  let directFallbackErrorMessage: string | null = null;
+  let directAdvisorErrorMessage: string | null = null;
+
+  const {
+    deterministicMemoryTurn,
+    deterministicAssetTurn,
+    fastPathQualification,
+  } = input.deterministicTurn;
+  if (deterministicMemoryTurn) {
+    usedDeterministicMemoryPath = true;
+    qualification = deterministicMemoryTurn.qualification;
+    agentRun = {
+      provider: input.runtimeAiConfig.provider,
+      model: input.runtimeAiConfig.model,
+      finalText: qualification.suggestedResponse,
+      finalPayload: qualification,
+      executedTools: deterministicMemoryTurn.executedTools,
+    };
+    if (input.traceId) {
+      await recordAgentTurnTraceToolProgress({
+        traceId: input.traceId,
+        executedTools: agentRun.executedTools,
+      });
+    }
+    logger.info("handleIncomingMessage.deterministicMemoryPathUsed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      lastActionKind:
+        deterministicMemoryTurn.memory.lastAssistantAction?.kind || null,
+      executedToolNames: agentRun.executedTools.map((tool) => tool.name),
+    });
+  } else if (deterministicAssetTurn) {
+    usedDeterministicAssetPath = true;
+    qualification = deterministicAssetTurn.qualification;
+    agentRun = {
+      provider: input.runtimeAiConfig.provider,
+      model: input.runtimeAiConfig.model,
+      finalText: qualification.suggestedResponse,
+      finalPayload: qualification,
+      executedTools: deterministicAssetTurn.executedTools,
+    };
+    if (input.traceId) {
+      await recordAgentTurnTraceToolProgress({
+        traceId: input.traceId,
+        executedTools: agentRun.executedTools,
+      });
+    }
+    logger.info("handleIncomingMessage.deterministicAssetPathUsed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      assetId: qualification.assetId || null,
+      executedToolNames: agentRun.executedTools.map((tool) => tool.name),
+    });
+  } else if (fastPathQualification) {
+    usedFastPathReply = true;
+    qualification = fastPathQualification;
+    agentRun = {
+      provider: input.runtimeAiConfig.provider,
+      model: input.runtimeAiConfig.model,
+      finalText: qualification.suggestedResponse,
+      finalPayload: qualification,
+      executedTools: [],
+    };
+    logger.info("handleIncomingMessage.fastPathReplyUsed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      provider: input.runtimeAiConfig.provider,
+      model: input.runtimeAiConfig.model,
+      messageLength: input.messageContent.length,
+    });
+  } else {
+    const directAdvisorPath = classifyDirectWhatsAppAdvisorPath({
+      messageContent: input.messageContent,
+      conversationHistory: input.conversationHistory,
+    });
+
+    if (directAdvisorPath.useDirectAdvisor) {
+      try {
+        qualification = await input.latencyTrace.measure(
+          "agent_execution.direct_advisor",
+          () =>
+            runDirectWhatsAppAdvisorQualification({
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              messageContent: input.messageContent,
+              runtimeAiConfig: input.runtimeAiConfig,
+              basePrompt:
+                input.aiBasePrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
+              workspaceName: input.workspaceName,
+              businessProfile: input.businessProfile,
+              unifiedCtx: input.unifiedCtx,
+              conversationHistory: input.conversationHistory,
+            })
+        );
+        usedDirectAdvisorPath = true;
+        agentRun = {
+          provider: input.runtimeAiConfig.provider,
+          model: input.runtimeAiConfig.model,
+          finalText: qualification.suggestedResponse,
+          finalPayload: qualification,
+          executedTools: [],
+        };
+        logger.info("handleIncomingMessage.directAdvisorPathUsed", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          provider: input.runtimeAiConfig.provider,
+          model: input.runtimeAiConfig.model,
+          reason: directAdvisorPath.reason,
+          knowledgeMatchCount: input.unifiedCtx.knowledgeMatches.length,
+          conversationMessageCount: input.conversationHistory.length,
+        });
+      } catch (error) {
+        directAdvisorErrorMessage =
+          error instanceof Error ? error.message : String(error);
+        logger.warn("handleIncomingMessage.directAdvisorPathFailed", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          provider: input.runtimeAiConfig.provider,
+          model: input.runtimeAiConfig.model,
+          reason: directAdvisorPath.reason,
+          error,
+        });
+      }
+    } else {
+      logger.info("handleIncomingMessage.directAdvisorPathSkipped", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        reason: directAdvisorPath.reason,
+      });
+    }
+
+    if (!agentRun) {
+      try {
+        agentRun = await input.latencyTrace.measure(
+          "agent_execution.tool_agent",
+          () =>
+            runToolAgent<QualificationResult>({
+              provider: input.runtimeAiConfig.provider,
+              apiKey: input.runtimeAiConfig.apiKey,
+              model: input.runtimeAiConfig.model,
+              systemPrompt: input.systemPrompt,
+              referenceContext: input.referenceContext,
+              conversationHistory: input.conversationHistory,
+              tools: input.tools,
+              maxToolRounds: WHATSAPP_TOOL_AGENT_MAX_ROUNDS,
+              maxOutputTokens: 650,
+              temperature: 0.2,
+              toolChoice: "required",
+              parallelToolCalls: true,
+              fallbackFinalizer: (plainText) =>
+                buildFallbackQualificationResult(plainText),
+              onToolExecuted: input.traceId
+                ? async (_record, executedTools) => {
+                    await input.latencyTrace.measure(
+                      "trace_tool_progress",
+                      () =>
+                        recordAgentTurnTraceToolProgress({
+                          traceId: input.traceId!,
+                          executedTools,
+                        })
+                    );
+                  }
+                : undefined,
+            })
+        );
+        qualification = agentRun.finalPayload;
+      } catch (error) {
+        agentExecutionErrorMessage =
+          error instanceof Error ? error.message : String(error);
+        logger.error("handleIncomingMessage.agentExecutionFailed", error, {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          provider: input.runtimeAiConfig.provider,
+          model: input.runtimeAiConfig.model,
+          toolNames: input.tools.map((tool) => tool.name),
+        });
+
+        const deterministicToolContextTurn = buildDeterministicToolContextTurn({
+          messageContent: input.messageContent,
+          contactName: input.contactName,
+          knowledgeMatches: input.unifiedCtx.knowledgeMatches,
+        });
+
+        if (
+          deterministicToolContextTurn &&
+          isTransientAiRuntimeFailure(agentExecutionErrorMessage)
+        ) {
+          qualification = deterministicToolContextTurn.qualification;
+          usedDeterministicToolContextReply = true;
+          agentRun = {
+            provider: input.runtimeAiConfig.provider,
+            model: input.runtimeAiConfig.model,
+            finalText: qualification.suggestedResponse,
+            finalPayload: qualification,
+            executedTools: deterministicToolContextTurn.executedTools,
+          };
+          if (input.traceId) {
+            await recordAgentTurnTraceToolProgress({
+              traceId: input.traceId,
+              executedTools: agentRun.executedTools,
+            });
+          }
+          logger.warn("handleIncomingMessage.deterministicToolContextReplyUsed", {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            provider: input.runtimeAiConfig.provider,
+            model: input.runtimeAiConfig.model,
+            agentExecutionErrorMessage,
+            executedToolNames: agentRun.executedTools.map((tool) => tool.name),
+            knowledgeMatchCount: input.unifiedCtx.knowledgeMatches.length,
+          });
+        } else {
+          const directAiFallback = await input.latencyTrace.measure(
+            "agent_execution.direct_fallback",
+            () =>
+              attemptDirectQualificationFallback({
+                workspaceId: input.workspaceId,
+                leadId: input.leadId,
+                messageContent: input.messageContent,
+                runtimeAiConfig: input.runtimeAiConfig,
+                qualificationPrompt: input.fallbackQualificationPrompt,
+                contactName: input.contactName,
+              })
+          );
+          if (directAiFallback.qualification) {
+            qualification = directAiFallback.qualification;
+            usedDirectAiFallback = true;
+            logger.warn("handleIncomingMessage.directAiFallbackUsed", {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              provider: input.runtimeAiConfig.provider,
+              model: input.runtimeAiConfig.model,
+            });
+          } else {
+            directFallbackErrorMessage = directAiFallback.errorMessage;
+            const transientAiFailure =
+              isTransientAiRuntimeFailure(agentExecutionErrorMessage) ||
+              isTransientAiRuntimeFailure(directFallbackErrorMessage);
+            usedTechnicalFallback = true;
+            qualification = buildFailureFallbackQualificationResult(
+              input.contactName,
+              input.messageContent
+            );
+            logger.warn("handleIncomingMessage.agentFallbackReplyPrepared", {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              provider: input.runtimeAiConfig.provider,
+              model: input.runtimeAiConfig.model,
+              transientAiFailure,
+              directAdvisorErrorMessage,
+              agentExecutionErrorMessage,
+              directFallbackErrorMessage,
+            });
+          }
+          agentRun = {
+            provider: input.runtimeAiConfig.provider,
+            model: input.runtimeAiConfig.model,
+            finalText: qualification.suggestedResponse,
+            finalPayload: qualification,
+            executedTools: [],
+          };
+        }
+      }
+    }
+  }
+
+  if (!agentRun || !qualification) {
+    throw new Error("WhatsApp agent did not produce a reply.");
+  }
+
+  return {
+    qualification,
+    agentRun,
+    usedTechnicalFallback,
+    usedDirectAiFallback,
+    usedDirectAdvisorPath,
+    usedFastPathReply,
+    usedDeterministicMemoryPath,
+    usedDeterministicAssetPath,
+    usedDeterministicToolContextReply,
+    agentExecutionErrorMessage,
+    directFallbackErrorMessage,
+  };
+}
+
+async function repairMissingWhatsAppBookingToolResult(input: {
+  workspaceId: string;
+  leadId: string;
+  contactName?: string;
+  messageContent: string;
+  qualification: QualificationResult;
+  agentRun: WhatsAppAgentRun;
+  traceId?: string;
+  latencyTrace: WhatsAppLatencyTrace;
+}): Promise<WhatsAppToolResult> {
+  const autoBookingRecord = await input.latencyTrace.measure(
+    "booking_auto_repair",
+    () =>
+      createAutomaticBookingToolRecord({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        contactName: input.contactName,
+        latestUserMessage: input.messageContent,
+        qualification: input.qualification,
+      })
+  );
+
+  input.agentRun.executedTools.push(autoBookingRecord);
+  if (input.traceId) {
+    await recordAgentTurnTraceToolProgress({
+      traceId: input.traceId,
+      executedTools: input.agentRun.executedTools,
+    });
+  }
+
+  return findToolResult(input.agentRun.executedTools, "bookCustomerAppointment");
+}
+
+async function persistWhatsAppLeadUpdateAfterAgentTurn(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  messageContent: string;
+  qualification: QualificationResult;
+  bookingResult: WhatsAppToolResult;
+  handoffResult: WhatsAppToolResult;
+  architecture: WhatsAppRuntimeArchitecture;
+  lastCallOutcome: string | null;
+  executedTools: AgentToolExecutionRecord[];
+  latencyTrace: WhatsAppLatencyTrace;
+}) {
+  const existingLeadForUpdate = await input.latencyTrace.measure(
+    "lead_update.load_existing",
+    () =>
+      prisma.lead.findFirst({
+        where: { id: input.leadId, workspaceId: input.workspaceId },
+        select: { metadata: true },
+      })
+  );
+  const realEstateLeadUpdate = buildRealEstateLeadUpdate({
+    existingMetadata: existingLeadForUpdate?.metadata,
+    qualification: input.qualification,
+    latestMessage: input.messageContent,
+    nowIso: new Date().toISOString(),
+    hasFutureBooking: Boolean(input.bookingResult?.success),
+    lastCallOutcome: input.lastCallOutcome,
+    automationStatus: input.handoffResult?.success ? "HANDOFF_REQUIRED" : null,
+  });
+  const updateData: Record<string, any> = {
+    score: realEstateLeadUpdate.score,
+    metadata: realEstateLeadUpdate.metadata,
+  };
+
+  if (input.qualification.extractedInfo.name) {
+    updateData.name = input.qualification.extractedInfo.name;
+  }
+  if (input.qualification.extractedInfo.email) {
+    updateData.email = input.qualification.extractedInfo.email;
+  }
+  if (input.qualification.extractedInfo.company) {
+    updateData.company = input.qualification.extractedInfo.company;
+  }
+
+  if (input.bookingResult?.success) {
+    updateData.status = "BOOKED";
+  } else {
+    switch (input.qualification.status) {
+      case "QUALIFIED":
+        updateData.status = "QUALIFIED";
+        break;
+      case "INTERESTED":
+        updateData.status = "INTERESTED";
+        break;
+      case "NOT_INTERESTED":
+        updateData.status = "NOT_INTERESTED";
+        break;
+      default:
+        updateData.status = "QUALIFYING";
+    }
+  }
+
+  await input.latencyTrace.measure("lead_update.persist", () =>
+    prisma.lead.update({ where: { id: input.leadId }, data: updateData })
+  );
+  logger.info("handleIncomingMessage.leadUpdated", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    updatedStatus: updateData.status || null,
+    updatedFields: Object.keys(updateData),
+    realEstateApplied: realEstateLeadUpdate.realEstateApplied,
+    realEstateScoreBand: realEstateLeadUpdate.realEstateScoreBand,
+    realEstateNextAction:
+      realEstateLeadUpdate.realEstateNextAction?.action || null,
+    executedToolNames: input.executedTools.map((tool) => tool.name),
+  });
+
+  if (updateData.status) {
+    const qualificationForTimeline = input.qualification;
+    await input.latencyTrace.measure("lead_update.timeline", () =>
+      recordLeadTimelineEvent({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        type: "LEAD_STATUS_UPDATED",
+        source: "WHATSAPP_AI",
+        summary: `Lead status updated to ${String(updateData.status).toLowerCase()} after inbound WhatsApp processing.`,
+        conversationId: input.conversationId,
+        details: {
+          score: realEstateLeadUpdate.score,
+          nextAction: qualificationForTimeline.nextAction,
+          extractedInfo: qualificationForTimeline.extractedInfo,
+          realEstate: realEstateLeadUpdate.realEstateApplied
+            ? {
+                profile: realEstateLeadUpdate.realEstateProfile,
+                band: realEstateLeadUpdate.realEstateScoreBand,
+                reasons: realEstateLeadUpdate.realEstateScoreReasons,
+                nextAction: realEstateLeadUpdate.realEstateNextAction,
+              }
+            : null,
+          executedToolNames: input.executedTools.map((tool) => tool.name),
+        },
+      })
+    );
+  }
+
+  if (
+    input.qualification.status === "QUALIFIED" &&
+    input.architecture.whatsappQualification.allowCrmSyncOnQualified
+  ) {
+    logger.info("handleIncomingMessage.crmSyncQueued", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      trigger: "qualified",
+    });
+    syncLeadToCrm({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      trigger: "qualified",
+    }).catch((e) =>
+      logger.error("handleIncomingMessage.crmSyncFailed", e, {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        trigger: "qualified",
+      })
+    );
+  }
+}
+
+function buildLeadFacingWhatsAppQualification(input: {
+  qualification: QualificationResult;
+  bookingResult: WhatsAppToolResult;
+  contactName?: string;
+  latestUserMessage: string;
+  knowledgeMatches: WhatsAppUnifiedContext["knowledgeMatches"];
+}): QualificationResult {
+  const leadFacingReply = buildLeadFacingReply({
+    qualification: input.qualification,
+    bookingResult: input.bookingResult,
+    contactName: input.contactName,
+    latestUserMessage: input.latestUserMessage,
+    knowledgeMatches: input.knowledgeMatches,
+  });
+  const structuredFields = buildStructuredQualificationFields({
+    source: input.qualification as unknown as Record<string, unknown>,
+    message: leadFacingReply,
+    status: input.qualification.status,
+    nextAction: input.qualification.nextAction,
+    reasoning: input.qualification.reasoning,
+    extractedInfo: input.qualification.extractedInfo,
+    realEstateProfilePatch: input.qualification.realEstateProfilePatch,
+  });
+
+  return {
+    ...input.qualification,
+    ...structuredFields,
+    message: leadFacingReply,
+    suggestedResponse: leadFacingReply,
+    assetId: isInternalJsonPayload(leadFacingReply)
+      ? null
+      : input.qualification.assetId,
+  };
+}
+
+async function recordWhatsAppFallbackTimelineNotes(input: {
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  runtimeAiConfig: WhatsAppResolvedRuntimeConfig;
+  usedTechnicalFallback: boolean;
+  usedDirectAiFallback: boolean;
+  agentExecutionErrorMessage: string | null;
+  directFallbackErrorMessage: string | null;
+}) {
+  if (input.usedTechnicalFallback) {
+    await recordLeadTimelineEvent({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      type: "NOTE_ADDED",
+      source: "WHATSAPP_AI",
+      summary:
+        "WhatsApp AI used a technical fallback reply because the agent or a required tool failed.",
+      conversationId: input.conversationId,
+      details: {
+        provider: input.runtimeAiConfig.provider,
+        model: input.runtimeAiConfig.model,
+        agentExecutionErrorMessage: input.agentExecutionErrorMessage,
+        directFallbackErrorMessage: input.directFallbackErrorMessage,
+      },
+    }).catch((error) => {
+      logger.warn("handleIncomingMessage.technicalFallbackTimelineFailed", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        error,
+      });
+    });
+  }
+
+  if (input.usedDirectAiFallback) {
+    await recordLeadTimelineEvent({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      type: "NOTE_ADDED",
+      source: "WHATSAPP_AI",
+      summary:
+        "WhatsApp AI used a direct non-tool fallback because the tool-calling path failed.",
+      conversationId: input.conversationId,
+      details: {
+        provider: input.runtimeAiConfig.provider,
+        model: input.runtimeAiConfig.model,
+      },
+    }).catch((error) => {
+      logger.warn("handleIncomingMessage.directFallbackTimelineFailed", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        error,
+      });
+    });
   }
 }
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-05-24 - WhatsApp Agent Runtime Stage Extraction
+
+- Extracted major `handleIncomingMessage` runtime stages into local helpers for context/turn setup, runtime/prompt preparation, agent execution, auto-booking repair, lead update/timeline/CRM sync, lead-facing qualification shaping, and fallback timeline notes.
+- Preserved the existing side-effect order: stale-turn check, workspace config load, architecture gate, context build, runtime/prompt trace, agent execution, agent decision, optional auto-booking repair, lead update, reply shaping, WhatsApp send, automation-state update, fallback notes, deterministic routing, and post-reply maintenance.
+- No route paths, API response shapes, prompt text, provider behavior, routing rules, WhatsApp send behavior, or database schema changed.
+
+## 2026-05-24 - WhatsApp Production Queue Pipeline Test
+
+- Added a production-path WhatsApp pipeline contract test that simulates a Meta webhook intake, verifies immediate read/typing receipt, stores the inbound message, queues `PROCESS_INBOUND_MESSAGE`, leaves the provider event pending, then runs the automation worker processor and confirms Priya receives the queued payload.
+- Added a source-level guard proving the WhatsApp webhook route does not import or call `handleIncomingMessage` or `processAutomationJobsByIds` inline.
+- No runtime, route, schema, prompt, or UI behavior changed.
+
 ## 2026-05-24 - AI Settings LLM Tool Test
 
 - Added a workspace-admin `POST /api/integrations/ai/test` endpoint that resolves the selected/saved chatbot runtime config and runs a live simulated WhatsApp tool-chat.
