@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-05-24 - Inngest Endpoint Middleware Bypass
+
+- Added `/api/inngest` to the public middleware prefix list so Inngest can sync and execute functions without being redirected to the app login page.
+- Security remains owned by Inngest request signing through `INNGEST_SIGNING_KEY`; dashboard and normal application API auth are unchanged.
+
 ## 2026-05-24 - Dependency Audit Clean and Inngest Queue Sweep
 
 - Upgraded `googleapis` from `144.0.0` to `172.0.0`, which moves the dependency chain to `googleapis-common@8.0.1` and `gaxios@7.1.4`.

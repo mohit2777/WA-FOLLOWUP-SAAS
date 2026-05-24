@@ -1,5 +1,12 @@
 # Current Context
 
+## 2026-05-24 - Inngest Endpoint Middleware Bypass
+
+- Public production check showed `/api/inngest` was redirecting to login through app middleware.
+- `src/middleware.ts` now treats `/api/inngest` as a public integration endpoint, matching `/api/webhooks` and `/api/cron`.
+- The endpoint is still protected by Inngest's signing-key verification once `INNGEST_SIGNING_KEY` is configured.
+- Do not paste `INNGEST_SIGNING_KEY` into Inngest's "Deployment protection key" field; that field is only for Vercel Deployment Protection bypass.
+
 ## 2026-05-24 - Dependency Audit Clean and Inngest Queue Sweep
 
 - `googleapis` is upgraded to `172.0.0`; the vulnerable old `uuid` chain is gone.

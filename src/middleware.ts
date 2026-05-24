@@ -16,6 +16,7 @@ const publicPrefixes = [
   "/invite",
   "/api/webhooks",
   "/api/cron",
+  "/api/inngest",
   "/api/invite",
   "/api/ai-calling/tools",
   "/api/vapi/tools",
