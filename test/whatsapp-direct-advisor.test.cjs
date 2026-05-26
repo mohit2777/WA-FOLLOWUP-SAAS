@@ -75,14 +75,14 @@ test("plural memory continuity questions stay on the memory tool path", () => {
   assert.equal(result.reason, "requires_interaction_memory_tool");
 });
 
-test("human handoff requests stay on the handoff tool path", () => {
+test("human handoff requests use direct Priya plus app-owned tool execution", () => {
   const result = directAdvisor.classifyDirectWhatsAppAdvisorPath({
     messageContent: "I want to speak to a human consultant",
     conversationHistory: [],
   });
 
-  assert.equal(result.useDirectAdvisor, false);
-  assert.equal(result.reason, "requires_human_handoff_tool");
+  assert.equal(result.useDirectAdvisor, true);
+  assert.equal(result.reason, "direct_priya_handoff_signal");
 });
 
 test("direct advisor prompt is JSON-first and not a tool contract", () => {

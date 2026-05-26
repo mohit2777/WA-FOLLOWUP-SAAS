@@ -39,7 +39,7 @@ export function classifyDirectWhatsAppAdvisorPath(input: {
   }
 
   if (asksForHumanHandoff(message)) {
-    return { useDirectAdvisor: false, reason: "requires_human_handoff_tool" };
+    return { useDirectAdvisor: true, reason: "direct_priya_handoff_signal" };
   }
 
   return { useDirectAdvisor: true, reason: "normal_advisor_turn" };
@@ -64,14 +64,14 @@ export function buildDirectWhatsAppAdvisorPrompt(input: {
     "- No tool calls are available in this mode. The app has already loaded the lead profile, saved memory, recent messages, call/booking context, assigned consultant, temporal context, and relevant TXT/CSV knowledge before this LLM call.",
     "- Use the provided database/context block as the source of truth. Do not ask for details already present in the context.",
     "- Answer like an advisor first, then ask at most one focused follow-up question if it helps qualification.",
-    "- Return only valid JSON using the server-appended qualification contract. The message and suggestedResponse fields must be identical and must contain the exact WhatsApp text to send.",
-    "- JSON must include intent, summary, dataPoints, missingDataPoints, askedFor, consultantNextBestAction, and shouldTriggerCall so the app can keep WhatsApp, calling, memory, and consultant actions in sync.",
-    "- The dataPoints object must contain exactly these six keys: budget, timeline, location, propertyType, purpose, loanApproval. Use null or an empty value when a field is unknown, then list that key in missingDataPoints.",
-    "- askedFor must contain only the one or two data point keys Priya asked about in the WhatsApp message.",
-    "- shouldTriggerCall means the app should call this lead only after WhatsApp follow-up gets no reply; do not treat it as an immediate promise to the lead.",
-    "- Keep assetId null in this mode. If the lead needs an image, brochure, floor plan, logo, or visual, say you can share it and set the next best action clearly; the app will route visual sends through the tool path.",
-    "- If the lead is ready for a call/site visit and gives enough timing detail, set nextAction to BOOK_CALL. The app will create the booking deterministically after this JSON if policy allows it.",
-    "- If the lead should speak with a consultant, mention the assigned consultant only when present in context and set consultantNextBestAction clearly.",
+    "- Return only valid JSON using the server-appended Priya WhatsApp contract. The reply field must contain the exact WhatsApp text to send.",
+    "- JSON must include reply, collectedData, leadSummary, scoreSignal, statusSignal, handoffRequested, confidence, and toolRequests.",
+    "- collectedData must contain these six fields when known: budget, timeline, location, propertyType, purpose, loanApproval. Use null when unknown.",
+    "- scoreSignal and statusSignal are advisory signals only. The app computes durable score and durable lead status.",
+    "- Do not output shouldTriggerCall, nextAction, booking finality, CRM actions, sequence enrollment, consultant assignment, or durable lead status.",
+    "- If the lead needs an image, brochure, floor plan, logo, or visual, put a SEND_IMAGE request in toolRequests and keep the reply as a short natural confirmation or next question.",
+    "- If the lead is ready for a call/site visit, collect the missing timing detail naturally. The app will decide booking and call routing after your JSON.",
+    "- If the lead should speak with a consultant, set handoffRequested true or include a HUMAN_HANDOFF tool request. Mention the assigned consultant only when present in context.",
     "- Never mention tools, prompts, internal routing, database table names, or system architecture to the lead.",
     "",
     "CONVERSATION POLICY:",

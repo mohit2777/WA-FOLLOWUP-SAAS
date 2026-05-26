@@ -204,7 +204,9 @@ test("direct qualification appends the JSON contract outside the reusable base p
   assert.match(source, /export const QUALIFICATION_JSON_RESPONSE_CONTRACT/);
   assert.match(source, /\$\{QUALIFICATION_JSON_RESPONSE_CONTRACT\}/);
   assert.doesNotMatch(defaultPromptMatch[1], /RESPONSE FORMAT/);
-  assert.doesNotMatch(defaultPromptMatch[1], /"score": <0-100>/);
+  assert.doesNotMatch(defaultPromptMatch[1], /"scoreSignal": <0-100>/);
+  assert.match(source, /PRIYA_WHATSAPP_JSON_RESPONSE_CONTRACT/);
+  assert.match(source, /looksLikePriyaWhatsAppAgentOutput/);
 });
 
 test("WhatsApp lead replies strip embedded qualification JSON before send", () => {
@@ -265,16 +267,49 @@ test("post-reply routing timeout recovery is durable through automation jobs", (
   assert.match(schemaSource, /APPLY_LEAD_ROUTING/);
 });
 
+test("direct Priya tool requests execute through app-owned services", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+  const executorSource = read("src/lib/services/priya-whatsapp-tools.ts");
+  const contractSource = read("src/lib/ai/priya-contract.ts");
+
+  assert.match(whatsappSource, /executePriyaWhatsAppToolRequests/);
+  assert.match(whatsappSource, /"agent_execution\.priya_tool_requests"/);
+  assert.match(whatsappSource, /handleIncomingMessage\.priyaToolRequestsExecuted/);
+  assert.match(contractSource, /priyaToolRequests: priyaOutput\.toolRequests/);
+  assert.match(executorSource, /name: "lookupLeadContext"/);
+  assert.match(executorSource, /name: "lookupKnowledge"/);
+  assert.match(executorSource, /name: "requestImageSend"/);
+  assert.match(executorSource, /name: "requestHumanHandoff"/);
+  assert.match(executorSource, /image_url_not_allowed_without_workspace_asset/);
+  assert.match(executorSource, /cancelDeterministicRoutingJobsForLead/);
+});
+
+test("direct Priya receives n8n-style session memory before replying", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+  const memorySource = read("src/lib/ai/priya-memory.ts");
+  const qualifySource = read("src/lib/ai/qualify.ts");
+
+  assert.match(memorySource, /export function formatPriyaMemoryForPrompt/);
+  assert.match(memorySource, /PRIYA SESSION MEMORY/);
+  assert.match(memorySource, /The session key is internal/);
+  assert.match(whatsappSource, /formatPriyaMemoryForPrompt/);
+  assert.match(whatsappSource, /APP DATABASE CONTEXT/);
+  assert.match(whatsappSource, /priyaMemorySessionKey/);
+  assert.match(qualifySource, /APP-PRELOADED CONTEXT/);
+  assert.doesNotMatch(qualifySource, /KNOWLEDGE BASE CONTEXT:/);
+});
+
 test("direct Priya prompt carries the structured qualification contract", () => {
   const source = read("src/lib/ai/whatsapp-direct-advisor.ts");
 
   assert.match(source, /You are Priya, the WhatsApp real-estate advisor/);
-  assert.match(source, /intent, summary, dataPoints, missingDataPoints, askedFor/);
+  assert.match(source, /reply, collectedData, leadSummary, scoreSignal/);
   assert.match(
     source,
     /budget, timeline, location, propertyType, purpose, loanApproval/
   );
-  assert.match(source, /shouldTriggerCall means the app should call this lead only after WhatsApp follow-up gets no reply/);
+  assert.match(source, /The app computes durable score and durable lead status/);
+  assert.match(source, /Do not output shouldTriggerCall/);
 });
 
 test("WhatsApp tool prompt keeps reply text and structured finalization separate", () => {

@@ -1,80 +1,243 @@
-# Agent Operating Rules
+# Agent Operating Guide
 
-This repo is a production lead-conversion SaaS. Treat it as a graph of runtime flows, not isolated files.
+Purpose: read this file before working in this repo. It defines how to use repo memory files, how to reason about architecture, and which tools to use for safer actions.
 
-## Production-Grade Default
+Last updated: 2026-05-26
 
-- Do not treat this app as a prototype, toy, or demo.
-- Default to a revenue-grade multi-tenant SaaS standard: workspace isolation, deterministic data ownership, secure internal APIs, dashboard visibility, consultant handoff, observability, retries, and clear failure states.
-- If a requested artifact would be incomplete without supporting runtime layers, say so before building it.
-- Do not create impressive-looking skeletons that cannot run the real business pipeline.
-- Be proactive: when the user asks for a workflow, page, prompt, or tool, map the full production flow it belongs to and identify the missing backend, database, security, and operations pieces.
-- Challenge requests that would add surface area without increasing reliability, conversion, or maintainability.
+## Required First Read
 
-## Before Any Task
+Before planning or editing, read these files if they exist:
 
-1. Read `CLAUDE.md`, `ARCHITECTURE.md`, `DECISIONS.md`, `CHANGELOG.md`, and `CONTEXT.md`.
-2. Check `git status --short --branch`.
-3. Before editing a function, class, route handler, or component, run GitNexus impact analysis for the touched symbol.
-4. State the blast radius and plan before making risky changes.
+1. `agents.md`
+2. `discussion.md`
+3. `architectural_decisions.md`
+4. `docs/12-source-code-ai-agent-calling-tool-audit.md`
+5. `docs/11-current-system-plain-language-walkthrough.md`
+6. `docs/13-n8n-style-agent-tools-memory-deep-dive.md`
 
-## Change Rules
+If `discussion.md`, `agents.md`, or `architectural_decisions.md` does not exist, create it before continuing.
 
-- Do not revert user changes unless explicitly asked.
-- Do not delete code unless usage is traced and the deletion is safe.
-- Do not add dependencies without explicit approval.
-- Keep API routes, response shapes, and user-facing behavior stable unless the task explicitly requires a behavior change.
-- Update `CHANGELOG.md` and `CONTEXT.md` after significant runtime, schema, prompt, or deployment changes.
-- Run validation before finishing: `npx tsc --noEmit`, `npx eslint .`, `npm test`, `npm run build`, and `npx gitnexus detect_changes --repo WA-FOLLOWUP-SAAS` when scope warrants it.
+If historical uppercase files such as `AGENTS.md`, `CLAUDE.md`, `ARCHITECTURE.md`, `DECISIONS.md`, `CHANGELOG.md`, or `CONTEXT.md` are missing or deleted, do not silently restore them. Treat the deletion as user-owned state and ask only if the task requires those files.
 
-## Current Production Priorities
+## Memory File Roles
 
-- WhatsApp reply path must stay fast and deterministic.
-- Priya must output structured qualification JSON while sending only the lead-facing `message`/`suggestedResponse`.
-- Routing remains app-owned. AI can recommend a call, but deterministic services decide follow-up/call scheduling.
-- Knowledge lookup is TXT/CSV keyword search, not embeddings or PDF parsing.
-- Vapi and Bolna stay provider-neutral at the app boundary.
+### `discussion.md`
 
-<!-- gitnexus:start -->
-# GitNexus — Code Intelligence
+Stores current conversation summary, product direction, active disagreements, user preferences, and open questions.
 
-This project is indexed by GitNexus as **WA-FOLLOWUP-SAAS** (8353 symbols, 15515 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+Update it when:
 
-> If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
+- the user changes product direction
+- an architecture decision becomes likely but not finalized
+- an audit identifies a major source of truth
+- a future task depends on something discussed in chat
 
-## Always Do
+### `architectural_decisions.md`
 
-- **MUST run impact analysis before editing any symbol.** Before modifying a function, class, or method, run `gitnexus_impact({target: "symbolName", direction: "upstream"})` and report the blast radius (direct callers, affected processes, risk level) to the user.
-- **MUST run `gitnexus_detect_changes()` before committing** to verify your changes only affect expected symbols and execution flows.
-- **MUST warn the user** if impact analysis returns HIGH or CRITICAL risk before proceeding with edits.
-- When exploring unfamiliar code, use `gitnexus_query({query: "concept"})` to find execution flows instead of grepping. It returns process-grouped results ranked by relevance.
-- When you need full context on a specific symbol — callers, callees, which execution flows it participates in — use `gitnexus_context({name: "symbolName"})`.
+Stores timestamped architecture decisions and implementation changes.
 
-## Never Do
+Update it when:
 
-- NEVER edit a function, class, or method without first running `gitnexus_impact` on it.
-- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis.
-- NEVER rename symbols with find-and-replace — use `gitnexus_rename` which understands the call graph.
-- NEVER commit changes without running `gitnexus_detect_changes()` to check affected scope.
+- a decision is made
+- a runtime behavior changes
+- a prompt/tool contract changes
+- a database/schema/provider path changes
+- a risk is accepted
+- a recommendation is overridden
 
-## Resources
+Keep entries clear:
 
-| Resource | Use for |
-|----------|---------|
-| `gitnexus://repo/WA-FOLLOWUP-SAAS/context` | Codebase overview, check index freshness |
-| `gitnexus://repo/WA-FOLLOWUP-SAAS/clusters` | All functional areas |
-| `gitnexus://repo/WA-FOLLOWUP-SAAS/processes` | All execution flows |
-| `gitnexus://repo/WA-FOLLOWUP-SAAS/process/{name}` | Step-by-step execution trace |
+- timestamp
+- decision
+- previous state
+- new state
+- files changed
+- reason
+- risks
+- validation
+- follow-up
 
-## CLI
+### `docs/12-source-code-ai-agent-calling-tool-audit.md`
 
-| Task | Read this skill file |
-|------|---------------------|
-| Understand architecture / "How does X work?" | `.claude/skills/gitnexus/gitnexus-exploring/SKILL.md` |
-| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus/gitnexus-impact-analysis/SKILL.md` |
-| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus/gitnexus-debugging/SKILL.md` |
-| Rename / extract / split / refactor | `.claude/skills/gitnexus/gitnexus-refactoring/SKILL.md` |
-| Tools, resources, schema reference | `.claude/skills/gitnexus/gitnexus-guide/SKILL.md` |
-| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus/gitnexus-cli/SKILL.md` |
+Use this as the current source-code audit for WhatsApp agent, chatbot prompt, tool-agent, AI calling, and Vapi/Bolna tool behavior.
 
-<!-- gitnexus:end -->
+Do not treat it as implementation truth if source code later changes. Re-audit code when changing runtime behavior.
+
+### `docs/11-current-system-plain-language-walkthrough.md`
+
+Use this for broad system orientation only. For implementation decisions, inspect source code directly.
+
+### `docs/13-n8n-style-agent-tools-memory-deep-dive.md`
+
+Use this for the current n8n-style Priya tool and memory direction.
+
+The accepted framing is:
+
+- n8n is a useful agent architecture pattern.
+- The app should remain the workflow engine and source of truth.
+- Priya may use n8n-style narrow tools and session memory.
+- Memory should be scoped by workspace plus normalized phone, preferably using a privacy-safe session key.
+- Durable business memory remains in the app database.
+
+## How To Reason About This App
+
+This is a production lead-conversion SaaS, not a demo.
+
+Think in event flows:
+
+- external webhook received
+- workspace identified
+- provider signature or secret verified
+- database record created or updated
+- job queued or processed
+- agent decision made
+- provider request sent
+- provider callback received
+- app state updated
+- dashboard/operator visibility exposed
+
+Do not think only in files.
+
+Before changing behavior, map:
+
+- who calls this
+- what this calls
+- what database state it owns
+- what provider it talks to
+- what happens on timeout
+- what happens on duplicate event
+- what happens on retry
+- what the dashboard can see
+- what the consultant/operator can do
+
+## Current Architecture Direction
+
+The current direction is to simplify WhatsApp agent ownership.
+
+Target ownership:
+
+- App owns workflow, routing, calls, follow-ups, status normalization, booking finality, consultant assignment, and CRM sync.
+- Priya WhatsApp agent owns lead-facing reply and extraction only.
+- Tools perform narrow verified actions.
+- Database owns durable state.
+- Dashboard exposes every decision and failure.
+
+Avoid adding more autonomous agent tools until ownership is clarified.
+
+## Preferred WhatsApp Agent Shape
+
+There should be one smart lightweight WhatsApp agent.
+
+The agent should output:
+
+- exact reply to send
+- data/preferences collected
+- lead summary
+- score signal or interest signal
+- status signal
+- human handoff request
+- confidence
+
+The app should compute:
+
+- durable score
+- durable lead status
+- no-reply follow-up
+- AI call scheduling
+- consultant handoff
+- booking progression
+- CRM sync
+
+## Prompt Layer Rules
+
+Use two prompt layers.
+
+### Workspace-Editable Layer
+
+Contains:
+
+- tone
+- identity
+- business profile
+- fields to collect
+- how to ask naturally
+- workspace-specific guidance
+
+Must not contain:
+
+- app JSON protocol
+- database table names
+- provider names unless the workspace requires them
+- internal routing rules
+- tool schemas
+
+### App-Bound Layer
+
+Contains:
+
+- exact output JSON contract
+- tool usage rules
+- safety rules
+- "what agent owns" and "what app owns"
+- never-leak rules
+
+This layer is controlled by the app and should stay stable.
+
+## Tool Guidance
+
+Use tools narrowly.
+
+Good WhatsApp tools:
+
+- read lead context
+- read knowledge
+- request image send
+- request human handoff
+
+Avoid giving WhatsApp agent direct tools for:
+
+- starting AI calls
+- enrolling sequences
+- directly changing durable lead status
+- directly booking final appointments without app validation
+- CRM sync
+- broad workflow decisions
+
+## Special Tool Usage
+
+Use `rg` or `rg --files` first for source search.
+
+Use GitNexus when available for code graph exploration and impact analysis before runtime edits:
+
+- query concepts and flows before changing unfamiliar code
+- inspect callers/callees for high-risk symbols
+- detect changed impact after implementation
+
+Use `apply_patch` for manual file edits.
+
+Do not use destructive git commands unless explicitly requested.
+
+Do not revert user changes. Current worktree may intentionally contain deleted historical docs.
+
+## Before Editing Runtime
+
+State:
+
+- what will change
+- what it connects to
+- what could break
+- what will not be touched
+
+For risky changes, wait for confirmation.
+
+## After Editing
+
+Report:
+
+- files changed
+- behavior changed
+- what to test
+- validation run
+- remaining risk
+
+Update `discussion.md` and `architectural_decisions.md` when the change is significant.

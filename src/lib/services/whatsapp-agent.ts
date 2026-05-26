@@ -65,6 +65,12 @@ import { redactSensitiveText } from "@/lib/redaction";
 import { buildAgentDecision } from "@/lib/ai/agent-decision";
 import { attributeFailure } from "@/lib/ai/trace-attribution";
 import { composeAgentPrompt } from "@/lib/ai/compose-agent-prompt";
+import {
+  buildCompactPriyaMemory,
+  buildPriyaMemorySessionKeyFromEnv,
+  formatPriyaMemoryForPrompt,
+  summarizeCompactPriyaMemory,
+} from "@/lib/ai/priya-memory";
 import { buildRealEstateLeadUpdate } from "@/lib/real-estate/lead-update";
 import { buildStructuredQualificationFields } from "@/lib/real-estate/qualification-contract";
 import { bookLeadUsingCalendar, formatBookingReply, inferPreferredTimeWindow, extractPreferredDate, extractPreferredTime } from "./booking";
@@ -73,6 +79,7 @@ import {
   enqueueLeadRoutingEvaluationJob,
   evaluateAndApplyLeadRouting,
 } from "./lead-routing";
+import { executePriyaWhatsAppToolRequests } from "./priya-whatsapp-tools";
 
 const logger = createLogger({ component: "whatsappAgent" });
 const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 2;
@@ -376,6 +383,48 @@ export async function handleIncomingMessage(data: {
       agentExecutionErrorMessage,
       directFallbackErrorMessage,
     } = agentExecution;
+
+    const priyaMemorySessionKey = buildPriyaMemorySessionKeyFromEnv({
+      workspaceId,
+      phone: contactPhone || unifiedCtx.leadProfile.phone || "unknown",
+    });
+    const priyaToolExecution = await latencyTrace.measure(
+      "agent_execution.priya_tool_requests",
+      () =>
+        executePriyaWhatsAppToolRequests({
+          workspaceId,
+          leadId,
+          conversationId,
+          latestUserMessage: messageContent,
+          qualification,
+          architecture,
+          compactMemory: buildCompactPriyaMemory(
+            unifiedCtx,
+            priyaMemorySessionKey
+          ),
+        })
+    );
+    if (priyaToolExecution.executedTools.length > 0) {
+      qualification = priyaToolExecution.qualification;
+      agentRun.finalPayload = qualification;
+      agentRun.finalText = qualification.suggestedResponse;
+      agentRun.executedTools.push(...priyaToolExecution.executedTools);
+      if (traceId) {
+        await recordAgentTurnTraceToolProgress({
+          traceId,
+          executedTools: agentRun.executedTools,
+        });
+      }
+      logger.info("handleIncomingMessage.priyaToolRequestsExecuted", {
+        workspaceId,
+        leadId,
+        conversationId,
+        executedToolNames: priyaToolExecution.executedTools.map(
+          (tool) => tool.name
+        ),
+        assetId: qualification.assetId || null,
+      });
+    }
 
     logger.info("handleIncomingMessage.agentCompleted", {
       workspaceId,
@@ -831,6 +880,14 @@ async function prepareWhatsAppAgentRuntimeAndPrompt(input: {
   const referenceContext = buildWhatsAppToolAgentReferenceContext(
     input.unifiedCtx
   );
+  const priyaMemorySessionKey = buildPriyaMemorySessionKeyFromEnv({
+    workspaceId: input.workspaceId,
+    phone: input.unifiedCtx.leadProfile.phone,
+  });
+  const priyaCompactMemory = buildCompactPriyaMemory(
+    input.unifiedCtx,
+    priyaMemorySessionKey
+  );
   logger.info("handleIncomingMessage.promptBuilt", {
     workspaceId: input.workspaceId,
     leadId: input.leadId,
@@ -867,6 +924,7 @@ async function prepareWhatsAppAgentRuntimeAndPrompt(input: {
           aiProcessingMode: input.aiProcessingMode || null,
           architectureKnowledgeBaseEnabled:
             input.architecture.orchestration.useKnowledgeBase,
+          priyaMemory: summarizeCompactPriyaMemory(priyaCompactMemory),
           latency: input.latencyTrace.snapshot(),
         },
       })
@@ -2050,12 +2108,25 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     input.unifiedCtx,
     5_600
   );
+  const priyaMemorySessionKey = buildPriyaMemorySessionKeyFromEnv({
+    workspaceId: input.workspaceId,
+    phone: input.unifiedCtx.leadProfile.phone,
+  });
+  const priyaMemoryContext = formatPriyaMemoryForPrompt(
+    buildCompactPriyaMemory(input.unifiedCtx, priyaMemorySessionKey)
+  );
+  const directContext = [
+    priyaMemoryContext,
+    "",
+    "APP DATABASE CONTEXT:",
+    databaseContext,
+  ].join("\n");
   const qualification = await qualifyLead(
     input.runtimeAiConfig.provider,
     input.runtimeAiConfig.apiKey,
     input.runtimeAiConfig.model,
     input.conversationHistory,
-    databaseContext,
+    directContext,
     prompt,
     {
       latestUserMessage: input.messageContent,
@@ -2074,6 +2145,7 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     status: qualification.status,
     nextAction: qualification.nextAction,
     knowledgeMatchCount: input.unifiedCtx.knowledgeMatches.length,
+    priyaMemorySessionKey,
   });
 
   return {
@@ -3422,7 +3494,7 @@ function isInternalJsonPayload(value: string) {
     return true;
   }
 
-  return /"?\b(score|status|reasoning|extractedInfo|nextAction|suggestedResponse|dataPoints|missingDataPoints|consultantNextBestAction|shouldTriggerCall)\b"?\s*:/i.test(
+  return /"?\b(score|status|reasoning|extractedInfo|nextAction|suggestedResponse|dataPoints|missingDataPoints|consultantNextBestAction|shouldTriggerCall|reply|collectedData|leadSummary|scoreSignal|statusSignal|handoffRequested|toolRequests)\b"?\s*:/i.test(
     value
   );
 }

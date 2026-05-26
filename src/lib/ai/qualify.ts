@@ -1,5 +1,12 @@
 import { chatCompletion, ChatMessage, LLMProvider } from "@/lib/ai/llm";
 import {
+  type PriyaToolRequest,
+  looksLikePriyaWhatsAppAgentOutput,
+  normalizePriyaWhatsAppAgentOutput,
+  priyaOutputToQualificationResult,
+  PRIYA_WHATSAPP_JSON_RESPONSE_CONTRACT,
+} from "@/lib/ai/priya-contract";
+import {
   buildStructuredQualificationFields,
   type RealEstateDataPointKey,
   type RealEstateQualificationDataPoints,
@@ -33,6 +40,9 @@ export interface QualificationResult {
   assetId?: string | null;
   assetCaption?: string | null;
   realEstateProfilePatch?: Partial<RealEstateLeadProfile>;
+  priyaToolRequests?: PriyaToolRequest[];
+  priyaHandoffRequested?: boolean;
+  priyaConfidence?: number;
 }
 
 type QualificationPromptOptions = {
@@ -62,45 +72,8 @@ CONVERSATION RULES:
 - Follow the active runtime output mode. In direct qualification mode the server appends the required JSON contract. In tool-agent mode use replyToLead and finalizeConversationTurn instead of writing JSON as assistant text.
 `;
 
-export const QUALIFICATION_JSON_RESPONSE_CONTRACT = `DIRECT QUALIFICATION JSON CONTRACT:
-Return only valid JSON. Do not include markdown, code fences, explanations, or text before/after the JSON object.
-
-The "message" and "suggestedResponse" fields must contain the exact same WhatsApp reply. The system sends only that text to the lead; every other field is stored for routing, memory, calling, and consultants.
-
-RESPONSE FORMAT:
-{
-  "score": <0-100>,
-  "status": "QUALIFIED" | "INTERESTED" | "NOT_INTERESTED" | "NEEDS_MORE_INFO",
-  "reasoning": "<brief internal reasoning>",
-  "extractedInfo": {
-    "name": "<if mentioned>",
-    "email": "<if mentioned>",
-    "company": "<if mentioned>",
-    "budget": "<if mentioned>",
-    "timeline": "<if mentioned>",
-    "needs": ["<list of needs>"],
-    "objections": ["<list of objections>"]
-  },
-  "nextAction": "BOOK_CALL" | "FOLLOW_UP" | "DISQUALIFY" | "ASK_MORE",
-  "message": "<the WhatsApp message to send to the lead>",
-  "suggestedResponse": "<the WhatsApp message to send to the lead>",
-  "intent": "BUY" | "RENT" | "INVEST" | "SELL" | "PROPERTY_MANAGEMENT" | "BOOK_CALL" | "SITE_VISIT" | "ASK_PROJECT_DETAILS" | "NOT_INTERESTED" | "UNKNOWN",
-  "summary": "<1-2 sentence internal summary of the lead's intent and current state>",
-  "dataPoints": {
-    "budget": "<budget or null>",
-    "timeline": "<timeline or null>",
-    "location": "<preferred area/city/project location or null>",
-    "propertyType": "<BHK/property type/configuration or null>",
-    "purpose": "<buy/invest/rent/sell/property management/self use or null>",
-    "loanApproval": "<cash/home loan/pre-approved/unknown details or null>"
-  },
-  "missingDataPoints": ["budget", "timeline", "location", "propertyType", "purpose", "loanApproval"],
-  "askedFor": ["<which one or two missing data point keys Priya asked in this reply>"],
-  "consultantNextBestAction": "<short instruction for the human consultant>",
-  "shouldTriggerCall": <true when the app should call after WhatsApp follow-up gets no reply, false otherwise>,
-  "assetId": "<one asset id from catalog or null>",
-  "assetCaption": "<optional short image caption or null>"
-}`;
+export const QUALIFICATION_JSON_RESPONSE_CONTRACT =
+  PRIYA_WHATSAPP_JSON_RESPONSE_CONTRACT;
 
 export async function qualifyLead(
   provider: LLMProvider,
@@ -149,8 +122,8 @@ KNOWLEDGE SIGNALS:
       : "none listed"
   }
 
-KNOWLEDGE BASE CONTEXT:
-${knowledgeContext || "No knowledge base configured yet. Answer based on general business context."}`;
+APP-PRELOADED CONTEXT:
+${knowledgeContext || "No app context configured yet. Answer based on general business context."}`;
 
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt },
@@ -164,9 +137,15 @@ ${knowledgeContext || "No knowledge base configured yet. Answer based on general
     if (!jsonStr) {
       throw new Error("No qualification JSON found in LLM response");
     }
-    const result = JSON.parse(jsonStr) as QualificationResult;
+    const result = JSON.parse(jsonStr);
 
-    return normalizeQualificationResult(result);
+    if (looksLikePriyaWhatsAppAgentOutput(result)) {
+      return priyaOutputToQualificationResult(
+        normalizePriyaWhatsAppAgentOutput(result)
+      );
+    }
+
+    return normalizeQualificationResult(result as Partial<QualificationResult>);
   } catch {
     const safeResponse = buildSafeUnparsedSuggestedResponse(
       response.content,
@@ -283,7 +262,7 @@ function buildSafeUnparsedSuggestedResponse(
 }
 
 function containsInternalQualificationFields(value: string) {
-  return /"?\b(score|status|reasoning|extractedInfo|nextAction|suggestedResponse|dataPoints|missingDataPoints|consultantNextBestAction|shouldTriggerCall)\b"?\s*:/i.test(
+  return /"?\b(score|status|reasoning|extractedInfo|nextAction|suggestedResponse|dataPoints|missingDataPoints|consultantNextBestAction|shouldTriggerCall|reply|collectedData|leadSummary|scoreSignal|statusSignal|handoffRequested|toolRequests)\b"?\s*:/i.test(
     value
   );
 }

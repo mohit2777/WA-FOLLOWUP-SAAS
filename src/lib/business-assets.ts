@@ -166,6 +166,41 @@ export async function listWorkspaceAssetCatalog(
   }
 }
 
+export async function getWorkspaceAssetCatalogItem(
+  workspaceId: string,
+  assetId: string
+) {
+  try {
+    return await prisma.businessAsset.findFirst({
+      where: {
+        id: assetId,
+        workspaceId,
+        isActive: true,
+        assetType: "IMAGE",
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        usageGuide: true,
+        tags: true,
+        mimeType: true,
+        publicToken: true,
+      },
+    });
+  } catch (error) {
+    if (isMissingTableError(error, "BusinessAsset")) {
+      logger.warn("getWorkspaceAssetCatalogItem.skippedMissingTable", {
+        workspaceId,
+        assetId,
+      });
+      return null;
+    }
+
+    throw error;
+  }
+}
+
 function normalizeAssetSearchText(value: unknown) {
   return String(value || "")
     .trim()
