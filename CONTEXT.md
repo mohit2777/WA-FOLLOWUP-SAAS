@@ -22,6 +22,7 @@ Current working direction:
 - Session memory is differentiated per lead by workspace ID plus normalized phone through the privacy-safe `wa:{workspaceId}:{digest}` key.
 - The prompt-facing memory block is compact and read-only; durable business memory remains in database-owned `LeadMemory`, messages, timeline, calls, bookings, and outbound records.
 - Memory and visual requests now stay on direct Priya with live tools instead of going to the old WhatsApp tool-agent path.
+- Settings > AI "Test LLM + Tools" now runs a production-style Priya dry run against real workspace database context and live Priya tools. It creates and later deletes a temporary diagnostic lead; it does not send WhatsApp.
 - User preference recorded in `AGENTS.md`: when replacing behavior, completely cut the obsolete flow and rewrite the scoped path cleanly instead of isolating old logic or layering patches over stale logic.
 
 Important files:
@@ -37,4 +38,5 @@ Known risk:
 - The current source still contains overlapping direct advisor, tool-agent, fallback, deterministic routing, voice tool, and callback ownership paths.
 - Remaining risk: the old WhatsApp tool-agent path still exists for non-direct fallback and recovery surfaces.
 - Live Priya tools may increase latency and depend on provider tool-call compliance.
+- The AI settings production dry run is more realistic and can be slower than the old placeholder test.
 - Prompt size is slightly larger because direct Priya now receives explicit compact memory.

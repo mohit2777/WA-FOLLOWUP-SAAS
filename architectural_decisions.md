@@ -475,3 +475,63 @@ Follow-up:
 
 - Watch real WhatsApp traces for tool-call latency and finalizer compliance.
 - Decide later whether the remaining old WhatsApp tool-agent path should be removed entirely or kept only for explicit recovery.
+
+## 2026-05-26 16:11 IST - Replaced Placeholder LLM Tool Test With Production Dry Run
+
+Decision status:
+
+- Implemented.
+
+Decision:
+
+- The Settings > AI "Test LLM + Tools" action must not pass by using placeholder memory/knowledge data or a fake old tool contract.
+- Replace the old simulated validator with a production-style dry run using real workspace-owned database context and Priya live tools.
+- Keep the dry run non-destructive for real customer data: create a temporary diagnostic lead/conversation/messages/memory, run the provider/tool action, then delete that diagnostic lead.
+
+Previous state:
+
+- The test made a basic direct "OK" chat call.
+- It exposed fake in-memory tools named `lookupInteractionMemory`, `lookupKnowledgeBase`, `replyToLead`, and `finalizeConversationTurn`.
+- The fake knowledge tool returned a hard-coded property option, so a provider could pass without proving it works against real app context.
+
+New state:
+
+- `src/lib/ai/runtime-validation.ts` creates a real temporary workspace-owned dry-run lead.
+- The dry run loads context through `buildUnifiedContext`.
+- The dry run executes the configured provider through `createPriyaWhatsAppLiveTools`.
+- The required production dry-run tools are `lookupLeadContext`, `lookupKnowledge`, and `finalizePriyaWhatsAppTurn`.
+- The settings page now labels the result as an LLM production dry run and shows a dry-run WhatsApp reply.
+- Saving AI settings now validates with the same workspace-aware production dry-run function.
+
+Files changed:
+
+- `src/lib/ai/runtime-validation.ts`
+- `src/app/api/integrations/ai/test/route.ts`
+- `src/app/api/settings/route.ts`
+- `src/app/(dashboard)/dashboard/settings/page.tsx`
+- `test/ai-runtime-test-button.test.cjs`
+- `discussion.md`
+- `architectural_decisions.md`
+- `CHANGELOG.md`
+- `CONTEXT.md`
+
+Runtime impact:
+
+- Medium.
+- Admin AI diagnostics now perform real database setup, context loading, provider tool calling, and cleanup.
+- The test remains a dry run: it does not send WhatsApp messages and should not mutate real customer leads.
+
+Risk:
+
+- The test is more realistic and therefore can be slower.
+- If cleanup fails, a lead tagged `runtime-diagnostic` may remain and should be safe to delete.
+- Models that cannot reliably call tools will now fail instead of passing a placeholder test.
+
+Validation:
+
+- `npx tsc --noEmit --pretty false` passed.
+- `node --test test/ai-runtime-test-button.test.cjs test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-agent-production-contract.test.cjs` passed.
+
+Follow-up:
+
+- After deployment, run the button against the configured NVIDIA model and inspect the shown executed tool names and dry-run reply.

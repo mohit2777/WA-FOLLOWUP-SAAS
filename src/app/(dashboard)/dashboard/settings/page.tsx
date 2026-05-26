@@ -2895,7 +2895,9 @@ function LLMConnectionTestResult({
               <AlertTriangle className="h-4 w-4 text-amber-600" />
             )}
             <p className="text-sm font-semibold">
-              {passed ? "LLM tool test passed" : "LLM tool test failed"}
+              {passed
+                ? "LLM production dry run passed"
+                : "LLM production dry run failed"}
             </p>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -2952,7 +2954,7 @@ function LLMConnectionTestResult({
       {result.finalReplyPreview ? (
         <div className="mt-3 rounded-lg border bg-background/70 px-3 py-2">
           <p className="text-xs font-medium text-muted-foreground">
-            Simulated WhatsApp reply
+            Dry-run WhatsApp reply
           </p>
           <p className="mt-1 text-sm">{result.finalReplyPreview}</p>
         </div>

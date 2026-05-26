@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
-import { simulateWhatsAppAgentToolUsageChat } from "@/lib/ai/runtime-validation";
+import { runWhatsAppAgentProductionDryRun } from "@/lib/ai/runtime-validation";
 import type { LLMProvider } from "@/lib/ai/llm";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
@@ -85,7 +85,10 @@ export async function POST(req: NextRequest) {
       membership.workspaceId,
       buildRuntimeConfig(config, provider, model, body)
     );
-    const result = await simulateWhatsAppAgentToolUsageChat(runtimeConfig);
+    const result = await runWhatsAppAgentProductionDryRun({
+      workspaceId: membership.workspaceId,
+      ...runtimeConfig,
+    });
 
     logger.info("aiIntegrationTest.completed", {
       workspaceId: membership.workspaceId,

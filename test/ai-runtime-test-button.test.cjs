@@ -15,14 +15,24 @@ test("AI settings exposes a live LLM tool-calling test", () => {
   assert.match(settingsPage, /Test LLM \+ Tools/);
   assert.match(settingsPage, /LLMConnectionTestResult/);
   assert.match(settingsPage, /\/api\/integrations\/ai\/test/);
+  assert.match(settingsPage, /LLM production dry run/);
+  assert.match(settingsPage, /Dry-run WhatsApp reply/);
 
-  assert.match(testRoute, /simulateWhatsAppAgentToolUsageChat/);
+  assert.match(testRoute, /runWhatsAppAgentProductionDryRun/);
   assert.match(testRoute, /resolveChatConfig/);
   assert.match(testRoute, /getWorkspaceMembershipWithRole/);
+  assert.match(testRoute, /workspaceId: membership\.workspaceId/);
 
-  assert.match(runtimeValidation, /lookupInteractionMemory/);
-  assert.match(runtimeValidation, /lookupKnowledgeBase/);
-  assert.match(runtimeValidation, /replyToLead/);
-  assert.match(runtimeValidation, /finalizeConversationTurn/);
+  assert.match(runtimeValidation, /createDiagnosticLead/);
+  assert.match(runtimeValidation, /buildUnifiedContext/);
+  assert.match(runtimeValidation, /createPriyaWhatsAppLiveTools/);
+  assert.match(runtimeValidation, /lookupLeadContext/);
+  assert.match(runtimeValidation, /lookupKnowledge/);
+  assert.match(runtimeValidation, /finalizePriyaWhatsAppTurn/);
+  assert.match(runtimeValidation, /cleanupDiagnosticLead/);
   assert.match(runtimeValidation, /validateRequiredToolOrder/);
+  assert.doesNotMatch(runtimeValidation, /Reply with exactly: OK/);
+  assert.doesNotMatch(runtimeValidation, /This is a simulated read-only tool/);
+  assert.doesNotMatch(runtimeValidation, /Skyline Heights/);
+  assert.doesNotMatch(runtimeValidation, /replyToLead/);
 });

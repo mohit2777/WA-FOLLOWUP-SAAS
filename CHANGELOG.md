@@ -102,3 +102,24 @@ Validation:
 
 - `npx tsc --noEmit --pretty false`
 - `node --test test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-agent-production-contract.test.cjs`
+
+## 2026-05-26 - Production-Style LLM Tool Test
+
+Changed:
+
+- Replaced the placeholder AI settings tool simulation in `src/lib/ai/runtime-validation.ts`.
+- Updated `/api/integrations/ai/test` to run a workspace-aware Priya production dry run.
+- Updated AI settings save validation to use the same workspace-aware runtime validation.
+- Updated the settings UI labels from simulated tool test to production dry run.
+- Updated `test/ai-runtime-test-button.test.cjs`.
+
+Effect:
+
+- The "Test LLM + Tools" button now creates a temporary diagnostic lead/conversation/messages/memory, loads real unified context, runs the configured provider through Priya live tools, validates `lookupLeadContext -> lookupKnowledge -> finalizePriyaWhatsAppTurn`, then cleans up the diagnostic lead.
+- The test does not send WhatsApp messages.
+- Hard-coded fake knowledge and fake old WhatsApp tool placeholders were removed.
+
+Validation:
+
+- `npx tsc --noEmit --pretty false`
+- `node --test test/ai-runtime-test-button.test.cjs test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-agent-production-contract.test.cjs`

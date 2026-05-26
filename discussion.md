@@ -187,6 +187,7 @@ Implementation started:
 - The old post-output Priya tool-request executor was removed from the WhatsApp runtime so direct Priya has one tool path, not two competing paths.
 - The normal tool-agent fallback path still exists for non-direct recovery and older tool-agent surfaces, but direct Priya memory/image/handoff/knowledge turns should not use it.
 - New user preference recorded in `AGENTS.md`: when replacing behavior, completely cut the old flow and rewrite the scoped section cleanly. Do not isolate the old flow as a fallback unless the user explicitly approves that exception.
+- User flagged that the Settings > AI "Test LLM + Tools" result was misleading because it used placeholder-style fake memory/knowledge tools. The test path has been changed to a production-style dry run: create a temporary workspace-owned lead/conversation/messages/memory, load real unified context, run the configured provider through Priya's live tools, validate tool order, return the dry-run reply, and delete the temporary lead afterward. It does not send a WhatsApp message.
 
 ## Current Worktree Warning
 

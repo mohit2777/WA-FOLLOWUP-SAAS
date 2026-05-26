@@ -731,6 +731,7 @@ export async function PUT(req: NextRequest) {
 
         try {
           const validation = await validateWhatsAppAgentRuntime({
+            workspaceId,
             provider: nextProvider,
             apiKey,
             model: nextModel,
