@@ -535,3 +535,48 @@ Validation:
 Follow-up:
 
 - After deployment, run the button against the configured NVIDIA model and inspect the shown executed tool names and dry-run reply.
+
+## 2026-05-26 16:25 IST - Defined Production Chat Agent Plan For Today's Work
+
+Decision status:
+
+- Planning decision.
+
+Decision:
+
+- Today's work should be governed by a single production chat-agent plan before more runtime changes are made.
+- The plan defines the target WhatsApp event flow, ownership model, live Priya tool contract, current gaps, and today's todo order.
+- The main technical direction is to cut conflicting old WhatsApp agent paths instead of layering more fallbacks.
+
+Previous state:
+
+- The repo had audits and n8n memory/tool notes, but no single work plan for the production-grade chat-agent cutover.
+- Current code already has Priya live tools and production dry-run validation, but the old WhatsApp tool-agent path still exists.
+
+New state:
+
+- Added `docs/14-production-chat-agent-plan.md`.
+- Updated `CONTEXT.md` and `discussion.md` so future work starts from this plan.
+
+Files changed:
+
+- `docs/14-production-chat-agent-plan.md`
+- `CONTEXT.md`
+- `discussion.md`
+- `architectural_decisions.md`
+
+Runtime impact:
+
+- None. Planning/documentation only.
+
+Risk:
+
+- The plan calls for cutting old runtime paths later. Those future cuts will be high-impact and must be done with caller tracing and tests.
+
+Validation:
+
+- Documentation only; no runtime validation needed.
+
+Follow-up:
+
+- Start with Phase 1 and Phase 2 from `docs/14-production-chat-agent-plan.md`.

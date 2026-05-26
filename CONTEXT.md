@@ -4,7 +4,7 @@ Last updated: 2026-05-26
 
 Current focus:
 
-- Audit and redesign the WhatsApp chatbot agent, tool structure, AI calling ownership, and memory model.
+- Make the WhatsApp chat agent production-grade by following `docs/14-production-chat-agent-plan.md`.
 
 Current working direction:
 
@@ -29,6 +29,7 @@ Important files:
 
 - `discussion.md`
 - `architectural_decisions.md`
+- `docs/14-production-chat-agent-plan.md`
 - `docs/12-source-code-ai-agent-calling-tool-audit.md`
 - `docs/11-current-system-plain-language-walkthrough.md`
 - `docs/13-n8n-style-agent-tools-memory-deep-dive.md`

@@ -123,3 +123,18 @@ Validation:
 
 - `npx tsc --noEmit --pretty false`
 - `node --test test/ai-runtime-test-button.test.cjs test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-agent-production-contract.test.cjs`
+
+## 2026-05-26 - Production Chat Agent Work Plan
+
+Changed:
+
+- Added `docs/14-production-chat-agent-plan.md`.
+- Updated `CONTEXT.md`, `discussion.md`, and `architectural_decisions.md` to make the plan today's source of truth.
+
+Effect:
+
+- Defines the target production WhatsApp chat-agent flow, current code state, gaps, and ordered todo for cutting conflicting old agent paths.
+
+Validation:
+
+- Documentation only.
