@@ -79,7 +79,9 @@ import {
   enqueueLeadRoutingEvaluationJob,
   evaluateAndApplyLeadRouting,
 } from "./lead-routing";
-import { executePriyaWhatsAppToolRequests } from "./priya-whatsapp-tools";
+import {
+  createPriyaWhatsAppLiveTools,
+} from "./priya-whatsapp-tools";
 
 const logger = createLogger({ component: "whatsappAgent" });
 const WHATSAPP_TOOL_AGENT_MAX_ROUNDS = 2;
@@ -362,6 +364,7 @@ export async function handleIncomingMessage(data: {
       businessProfile,
       runtimeAiConfig,
       deterministicTurn,
+      architecture,
       unifiedCtx,
       conversationHistory: toolAgentConversationHistory,
       tools,
@@ -383,48 +386,6 @@ export async function handleIncomingMessage(data: {
       agentExecutionErrorMessage,
       directFallbackErrorMessage,
     } = agentExecution;
-
-    const priyaMemorySessionKey = buildPriyaMemorySessionKeyFromEnv({
-      workspaceId,
-      phone: contactPhone || unifiedCtx.leadProfile.phone || "unknown",
-    });
-    const priyaToolExecution = await latencyTrace.measure(
-      "agent_execution.priya_tool_requests",
-      () =>
-        executePriyaWhatsAppToolRequests({
-          workspaceId,
-          leadId,
-          conversationId,
-          latestUserMessage: messageContent,
-          qualification,
-          architecture,
-          compactMemory: buildCompactPriyaMemory(
-            unifiedCtx,
-            priyaMemorySessionKey
-          ),
-        })
-    );
-    if (priyaToolExecution.executedTools.length > 0) {
-      qualification = priyaToolExecution.qualification;
-      agentRun.finalPayload = qualification;
-      agentRun.finalText = qualification.suggestedResponse;
-      agentRun.executedTools.push(...priyaToolExecution.executedTools);
-      if (traceId) {
-        await recordAgentTurnTraceToolProgress({
-          traceId,
-          executedTools: agentRun.executedTools,
-        });
-      }
-      logger.info("handleIncomingMessage.priyaToolRequestsExecuted", {
-        workspaceId,
-        leadId,
-        conversationId,
-        executedToolNames: priyaToolExecution.executedTools.map(
-          (tool) => tool.name
-        ),
-        assetId: qualification.assetId || null,
-      });
-    }
 
     logger.info("handleIncomingMessage.agentCompleted", {
       workspaceId,
@@ -953,6 +914,7 @@ async function executeWhatsAppAgentTurn(input: {
   businessProfile: WhatsAppBusinessProfile;
   runtimeAiConfig: WhatsAppResolvedRuntimeConfig;
   deterministicTurn: WhatsAppDeterministicTurn;
+  architecture: WhatsAppRuntimeArchitecture;
   unifiedCtx: WhatsAppUnifiedContext;
   conversationHistory: WhatsAppConversationHistoryEntry[];
   tools: WhatsAppToolCatalog;
@@ -1058,12 +1020,14 @@ async function executeWhatsAppAgentTurn(input: {
             runDirectWhatsAppAdvisorQualification({
               workspaceId: input.workspaceId,
               leadId: input.leadId,
+              conversationId: input.conversationId,
               messageContent: input.messageContent,
               runtimeAiConfig: input.runtimeAiConfig,
               basePrompt:
                 input.aiBasePrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
               workspaceName: input.workspaceName,
               businessProfile: input.businessProfile,
+              architecture: input.architecture,
               unifiedCtx: input.unifiedCtx,
               conversationHistory: input.conversationHistory,
             })
@@ -1074,7 +1038,7 @@ async function executeWhatsAppAgentTurn(input: {
           model: input.runtimeAiConfig.model,
           finalText: qualification.suggestedResponse,
           finalPayload: qualification,
-          executedTools: [],
+          executedTools: qualification.priyaLiveExecutedTools || [],
         };
         logger.info("handleIncomingMessage.directAdvisorPathUsed", {
           workspaceId: input.workspaceId,
@@ -2086,6 +2050,7 @@ async function recordFailedWhatsAppTurnTrace(input: {
 async function runDirectWhatsAppAdvisorQualification(input: {
   workspaceId: string;
   leadId: string;
+  conversationId: string;
   messageContent: string;
   runtimeAiConfig: {
     provider: LLMProvider;
@@ -2095,6 +2060,7 @@ async function runDirectWhatsAppAdvisorQualification(input: {
   basePrompt: string;
   workspaceName: string;
   businessProfile: ReturnType<typeof getWorkspaceBusinessProfile>;
+  architecture: WhatsAppRuntimeArchitecture;
   unifiedCtx: Awaited<ReturnType<typeof buildUnifiedContext>>;
   conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }>;
 }) {
@@ -2121,20 +2087,31 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     "APP DATABASE CONTEXT:",
     databaseContext,
   ].join("\n");
-  const qualification = await qualifyLead(
-    input.runtimeAiConfig.provider,
-    input.runtimeAiConfig.apiKey,
-    input.runtimeAiConfig.model,
-    input.conversationHistory,
-    directContext,
-    prompt,
-    {
-      latestUserMessage: input.messageContent,
-      knowledgeSourceTitles: input.unifiedCtx.knowledgeMatches.map(
-        (match) => match.title
-      ),
-    }
-  );
+  const liveTools = createPriyaWhatsAppLiveTools({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId,
+    latestUserMessage: input.messageContent,
+    architecture: input.architecture,
+    compactMemory: buildCompactPriyaMemory(input.unifiedCtx, priyaMemorySessionKey),
+  });
+  const liveToolAgentRun = await runToolAgent<QualificationResult>({
+    provider: input.runtimeAiConfig.provider,
+    apiKey: input.runtimeAiConfig.apiKey,
+    model: input.runtimeAiConfig.model,
+    systemPrompt: buildDirectPriyaLiveToolSystemPrompt(prompt),
+    referenceContext: directContext,
+    conversationHistory: input.conversationHistory,
+    tools: liveTools,
+    maxToolRounds: 3,
+    maxOutputTokens: 850,
+    temperature: 0.25,
+    toolChoice: "auto",
+    parallelToolCalls: false,
+    fallbackFinalizer: (plainText) =>
+      buildFallbackQualificationResult(plainText || input.messageContent),
+  });
+  const qualification = liveToolAgentRun.finalPayload;
 
   logger.info("handleIncomingMessage.directAdvisorQualificationCompleted", {
     workspaceId: input.workspaceId,
@@ -2146,13 +2123,27 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     nextAction: qualification.nextAction,
     knowledgeMatchCount: input.unifiedCtx.knowledgeMatches.length,
     priyaMemorySessionKey,
+    liveToolNames: liveToolAgentRun.executedTools.map((tool) => tool.name),
   });
 
   return {
     ...qualification,
-    assetId: null,
-    assetCaption: null,
+    priyaLiveExecutedTools: liveToolAgentRun.executedTools,
   } satisfies QualificationResult;
+}
+
+function buildDirectPriyaLiveToolSystemPrompt(basePrompt: string) {
+  return [
+    basePrompt,
+    "",
+    "LIVE PRIYA TOOL MODE:",
+    "- You may execute only these app-owned tools: lookupLeadContext, lookupKnowledge, requestImageSend, requestHumanHandoff.",
+    "- Use tools yourself when the latest lead message needs memory, factual workspace knowledge, an image, or human handoff.",
+    "- Do not put pending side effects only in final toolRequests. If a supported tool is needed, call it before finalizing.",
+    "- Do not use tools for durable lead status, durable score, AI calls, bookings, consultant assignment, sequence enrollment, CRM sync, or workflow routing.",
+    "- Always finish by calling finalizePriyaWhatsAppTurn exactly once with the simplified Priya JSON fields.",
+    "- The app will send only the final reply field to WhatsApp and will validate every tool result.",
+  ].join("\n");
 }
 
 function buildWhatsAppToolAgentReferenceContext(

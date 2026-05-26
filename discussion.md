@@ -181,7 +181,12 @@ Implementation started:
 - Direct Priya now receives a preloaded `PRIYA SESSION MEMORY` block before replying.
 - The memory block is keyed by `workspaceId + phone` through the privacy-safe `wa:{workspaceId}:{digest}` session key.
 - The memory block contains durable summary, known preferences, open questions, recent messages, last assistant action, lead status/score, and assigned consultant label.
-- The normal tool-agent fallback path still exists for selected paths such as explicit memory/visual fallbacks and non-direct recovery. It has not been fully removed.
+- User explicitly corrected the tool direction: Priya should be able to execute the approved tools herself during the turn, like an n8n agent, not only emit tool requests for the app to execute after JSON.
+- Direct Priya now runs through bounded live tools: `lookupLeadContext`, `lookupKnowledge`, `requestImageSend`, `requestHumanHandoff`, and `finalizePriyaWhatsAppTurn`.
+- Memory and visual requests now stay on direct Priya with live tools instead of being diverted to the old WhatsApp tool-agent route.
+- The old post-output Priya tool-request executor was removed from the WhatsApp runtime so direct Priya has one tool path, not two competing paths.
+- The normal tool-agent fallback path still exists for non-direct recovery and older tool-agent surfaces, but direct Priya memory/image/handoff/knowledge turns should not use it.
+- New user preference recorded in `agents.md`: when replacing behavior, remove or isolate the old flow and rewrite the scoped section cleanly instead of layering patches over stale logic.
 
 ## Current Worktree Warning
 

@@ -1,4 +1,5 @@
 import { chatCompletion, ChatMessage, LLMProvider } from "@/lib/ai/llm";
+import type { AgentToolExecutionRecord } from "@/lib/ai/chat-agent-types";
 import {
   type PriyaToolRequest,
   looksLikePriyaWhatsAppAgentOutput,
@@ -43,6 +44,7 @@ export interface QualificationResult {
   priyaToolRequests?: PriyaToolRequest[];
   priyaHandoffRequested?: boolean;
   priyaConfidence?: number;
+  priyaLiveExecutedTools?: AgentToolExecutionRecord[];
 }
 
 type QualificationPromptOptions = {

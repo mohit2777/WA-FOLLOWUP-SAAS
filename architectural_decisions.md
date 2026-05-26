@@ -410,3 +410,68 @@ Validation:
 Follow-up:
 
 - Consider a controlled second-pass answer only for rare cases where Priya asks for `LOOKUP_LEAD_CONTEXT` because preloaded memory was insufficient.
+
+## 2026-05-26 15:58 IST - Replaced Post-Output Priya Tool Requests With Live Priya Tools
+
+Decision status:
+
+- Implemented.
+
+Decision:
+
+- User overrode the prior post-output tool request direction and explicitly wanted Priya to execute tools herself during the WhatsApp turn.
+- Accept live tool execution for direct Priya, but keep the tool set bounded and app-owned.
+- Remove the old post-output Priya tool-request executor from the WhatsApp runtime so direct Priya does not have two competing tool paths.
+- Route memory and visual requests through direct Priya live tools instead of diverting them to the old WhatsApp tool-agent path.
+
+Previous state:
+
+- Direct Priya returned JSON first.
+- The app then inspected `toolRequests` and executed a second app-owned request executor after Priya had already written the reply.
+- Memory continuity and visual requests were classified away from direct Priya into the older WhatsApp tool-agent route.
+
+New state:
+
+- Direct Priya runs through `runToolAgent<QualificationResult>` with `toolChoice: "auto"` and `parallelToolCalls: false`.
+- Direct Priya can call only `lookupLeadContext`, `lookupKnowledge`, `requestImageSend`, and `requestHumanHandoff`.
+- Direct Priya must finish by calling `finalizePriyaWhatsAppTurn`, which returns the simplified Priya JSON shape adapted into `QualificationResult`.
+- The runtime no longer calls `executePriyaWhatsAppToolRequests` after direct Priya output.
+- Memory and image requests now stay on direct Priya with live tools.
+- `agents.md` now records the user's implementation preference: replace scoped old flows cleanly instead of layering new paths over stale paths.
+
+Files changed:
+
+- `src/lib/services/whatsapp-agent.ts`
+- `src/lib/services/priya-whatsapp-tools.ts`
+- `src/lib/ai/whatsapp-direct-advisor.ts`
+- `test/whatsapp-direct-advisor.test.cjs`
+- `test/whatsapp-agent-production-contract.test.cjs`
+- `agents.md`
+- `discussion.md`
+- `architectural_decisions.md`
+- `CHANGELOG.md`
+- `CONTEXT.md`
+- `docs/13-n8n-style-agent-tools-memory-deep-dive.md`
+
+Runtime impact:
+
+- Medium to high.
+- Direct WhatsApp Priya can now execute narrow tools before finalizing her reply.
+- Tool calls may add model/tool round trips compared with the older one-shot JSON path.
+- The old direct post-output tool execution path no longer runs, reducing duplicate ownership.
+
+Risk:
+
+- Live tool mode depends more on provider tool-call reliability.
+- Tool calls can increase latency on turns that need memory, knowledge, image, or handoff tools.
+- The old broad WhatsApp tool-agent still exists for fallback/recovery surfaces and must be demoted carefully in later work.
+
+Validation:
+
+- `npx tsc --noEmit --pretty false` passed.
+- `node --test test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-agent-production-contract.test.cjs` passed.
+
+Follow-up:
+
+- Watch real WhatsApp traces for tool-call latency and finalizer compliance.
+- Decide later whether the remaining old WhatsApp tool-agent path should be removed entirely or kept only for explicit recovery.

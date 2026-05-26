@@ -267,19 +267,25 @@ test("post-reply routing timeout recovery is durable through automation jobs", (
   assert.match(schemaSource, /APPLY_LEAD_ROUTING/);
 });
 
-test("direct Priya tool requests execute through app-owned services", () => {
+test("direct Priya executes bounded live tools instead of post-output tool requests", () => {
   const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
   const executorSource = read("src/lib/services/priya-whatsapp-tools.ts");
   const contractSource = read("src/lib/ai/priya-contract.ts");
 
-  assert.match(whatsappSource, /executePriyaWhatsAppToolRequests/);
-  assert.match(whatsappSource, /"agent_execution\.priya_tool_requests"/);
-  assert.match(whatsappSource, /handleIncomingMessage\.priyaToolRequestsExecuted/);
+  assert.match(whatsappSource, /createPriyaWhatsAppLiveTools/);
+  assert.match(whatsappSource, /runToolAgent<QualificationResult>/);
+  assert.match(whatsappSource, /toolChoice: "auto"/);
+  assert.match(whatsappSource, /parallelToolCalls: false/);
+  assert.match(whatsappSource, /finalizePriyaWhatsAppTurn/);
+  assert.doesNotMatch(whatsappSource, /executePriyaWhatsAppToolRequests/);
+  assert.doesNotMatch(whatsappSource, /"agent_execution\.priya_tool_requests"/);
+  assert.doesNotMatch(whatsappSource, /handleIncomingMessage\.priyaToolRequestsExecuted/);
   assert.match(contractSource, /priyaToolRequests: priyaOutput\.toolRequests/);
   assert.match(executorSource, /name: "lookupLeadContext"/);
   assert.match(executorSource, /name: "lookupKnowledge"/);
   assert.match(executorSource, /name: "requestImageSend"/);
   assert.match(executorSource, /name: "requestHumanHandoff"/);
+  assert.match(executorSource, /name: "finalizePriyaWhatsAppTurn"/);
   assert.match(executorSource, /image_url_not_allowed_without_workspace_asset/);
   assert.match(executorSource, /cancelDeterministicRoutingJobsForLead/);
 });

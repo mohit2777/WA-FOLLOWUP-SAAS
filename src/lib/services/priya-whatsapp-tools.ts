@@ -1,8 +1,15 @@
 import { prisma } from "@/lib/db";
 import type { QualificationResult } from "@/lib/ai/qualify";
 import type { PriyaCompactMemory } from "@/lib/ai/priya-memory";
-import type { PriyaToolRequest } from "@/lib/ai/priya-contract";
-import type { AgentToolExecutionRecord } from "@/lib/ai/chat-agent-types";
+import {
+  normalizePriyaWhatsAppAgentOutput,
+  priyaOutputToQualificationResult,
+  type PriyaToolRequest,
+} from "@/lib/ai/priya-contract";
+import type {
+  AgentToolDefinition,
+  AgentToolExecutionRecord,
+} from "@/lib/ai/chat-agent-types";
 import { searchKnowledgeBaseDetailed } from "@/lib/ai/rag";
 import {
   getWorkspaceAssetCatalogItem,
@@ -20,11 +27,6 @@ import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
 const logger = createLogger({ component: "priyaWhatsAppTools" });
 type WorkspaceAgentArchitecture = ReturnType<typeof getWorkspaceAgentArchitecture>;
 
-export type PriyaWhatsAppToolExecutionResult = {
-  qualification: QualificationResult;
-  executedTools: AgentToolExecutionRecord[];
-};
-
 type PriyaToolExecutionContext = {
   workspaceId: string;
   leadId: string;
@@ -35,68 +37,254 @@ type PriyaToolExecutionContext = {
   compactMemory: PriyaCompactMemory;
 };
 
-export async function executePriyaWhatsAppToolRequests(
-  input: PriyaToolExecutionContext
-): Promise<PriyaWhatsAppToolExecutionResult> {
-  const requests = collectExecutablePriyaToolRequests(input.qualification);
-  if (requests.length === 0) {
-    return {
-      qualification: input.qualification,
-      executedTools: [],
-    };
-  }
+type PriyaLiveToolContext = Omit<PriyaToolExecutionContext, "qualification">;
 
-  let qualification = input.qualification;
-  const executedTools: AgentToolExecutionRecord[] = [];
+type PriyaLiveToolState = {
+  stagedAssetId: string | null;
+  stagedAssetCaption: string | null;
+  handoffRequested: boolean;
+};
 
-  for (const request of requests.slice(0, 4)) {
-    switch (request.type) {
-      case "LOOKUP_LEAD_CONTEXT":
-        executedTools.push(executeLeadContextLookup(input, request));
-        break;
-      case "LOOKUP_KNOWLEDGE":
-        executedTools.push(await executeKnowledgeLookup(input, request));
-        break;
-      case "SEND_IMAGE": {
-        const result = await executeImageRequest(input, request, qualification);
-        qualification = result.qualification;
-        executedTools.push(...result.executedTools);
-        break;
-      }
-      case "HUMAN_HANDOFF":
-        executedTools.push(await executeHumanHandoffRequest(input, request));
-        break;
-      case "NONE":
-        break;
-    }
-  }
+export function createPriyaWhatsAppLiveTools(
+  input: PriyaLiveToolContext
+): AgentToolDefinition<QualificationResult>[] {
+  const state: PriyaLiveToolState = {
+    stagedAssetId: null,
+    stagedAssetCaption: null,
+    handoffRequested: false,
+  };
 
-  return { qualification, executedTools };
-}
+  return [
+    {
+      name: "lookupLeadContext",
+      description:
+        "Read the current WhatsApp lead session memory, known preferences, open questions, recent message count, last assistant action, assigned consultant label, and durable lead summary. Use only when the preloaded memory is not enough or the lead asks about prior context.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "The specific prior-context question or memory need.",
+          },
+        },
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const request = buildToolRequest("LOOKUP_LEAD_CONTEXT", args);
+        return {
+          result: executeLeadContextLookup(
+            withQualification(input, request),
+            request
+          ).result,
+        };
+      },
+    },
+    {
+      name: "lookupKnowledge",
+      description:
+        "Search workspace TXT/CSV knowledge for factual business, project, pricing, amenity, availability, policy, or process questions. Use before answering factual questions when preloaded context is insufficient.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "The exact workspace knowledge question to search.",
+          },
+        },
+        required: ["query"],
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const request = buildToolRequest("LOOKUP_KNOWLEDGE", args);
+        return {
+          result: (
+            await executeKnowledgeLookup(withQualification(input, request), request)
+          ).result,
+        };
+      },
+    },
+    {
+      name: "requestImageSend",
+      description:
+        "Ask the app to validate and stage a workspace-owned image asset for WhatsApp delivery. Never pass arbitrary external image URLs; use a query or known workspace asset id.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description:
+              "The image intent, such as brochure, floor plan, logo, project photo, or map.",
+          },
+          assetId: {
+            type: ["string", "null"],
+            description:
+              "Optional known workspace asset id. The app validates workspace ownership.",
+          },
+          caption: {
+            type: ["string", "null"],
+            description: "Optional short caption for the staged image.",
+          },
+        },
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const request = buildToolRequest("SEND_IMAGE", args);
+        const result = await executeImageRequest(
+          withQualification(input, request),
+          request,
+          buildEmptyQualification(input.latestUserMessage)
+        );
+        const imageResult = result.executedTools
+          .map((tool) => tool.result)
+          .find(
+            (value): value is Record<string, unknown> =>
+              Boolean(value && typeof value === "object" && "accepted" in value)
+          );
 
-export function collectExecutablePriyaToolRequests(
-  qualification: QualificationResult
-): PriyaToolRequest[] {
-  const embedded = Array.isArray(qualification.priyaToolRequests)
-    ? qualification.priyaToolRequests
-    : [];
-  const requests = embedded.filter((request) => request.type !== "NONE");
-  const hasHandoffRequest = requests.some(
-    (request) => request.type === "HUMAN_HANDOFF"
-  );
+        if (result.qualification.assetId) {
+          state.stagedAssetId = result.qualification.assetId;
+          state.stagedAssetCaption = result.qualification.assetCaption || null;
+        }
 
-  if (qualification.priyaHandoffRequested && !hasHandoffRequest) {
-    requests.push({
-      type: "HUMAN_HANDOFF",
-      query: null,
-      imageUrl: null,
-      assetId: null,
-      caption: null,
-      reason: "Priya set handoffRequested true.",
-    });
-  }
-
-  return dedupePriyaToolRequests(requests);
+        return {
+          result:
+            imageResult || {
+              accepted: false,
+              reason: "image_request_failed",
+            },
+        };
+      },
+    },
+    {
+      name: "requestHumanHandoff",
+      description:
+        "Request a human handoff when the lead asks for a person, the situation is risky, or Priya is not confident enough to continue. The app owns the actual handoff state transition.",
+      parameters: {
+        type: "object",
+        properties: {
+          reason: {
+            type: "string",
+            description:
+              "Short reason: customer_requested_human, low_confidence, compliance_risk, high_value_lead, or other.",
+          },
+          note: {
+            type: ["string", "null"],
+            description: "Optional short note for the human teammate.",
+          },
+        },
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const request = buildToolRequest("HUMAN_HANDOFF", {
+          reason: readArg(args, "reason") || readArg(args, "note"),
+          query: readArg(args, "note"),
+        });
+        const record = await executeHumanHandoffRequest(
+          withQualification(input, request),
+          request
+        );
+        const result =
+          record.result && typeof record.result === "object"
+            ? (record.result as Record<string, unknown>)
+            : {};
+        state.handoffRequested = Boolean(result.success);
+        return { result };
+      },
+    },
+    {
+      name: "finalizePriyaWhatsAppTurn",
+      description:
+        "Finalize the WhatsApp turn after any needed tools. This is required exactly once. Return Priya's simplified app-bound JSON fields here; the app will send only reply and will own all workflow decisions.",
+      parameters: {
+        type: "object",
+        properties: {
+          reply: { type: "string" },
+          collectedData: {
+            type: "object",
+            properties: {
+              budget: { type: ["string", "null"] },
+              timeline: { type: ["string", "null"] },
+              location: { type: ["string", "null"] },
+              propertyType: { type: ["string", "null"] },
+              purpose: { type: ["string", "null"] },
+              loanApproval: { type: ["string", "null"] },
+              otherPreferences: {
+                type: "array",
+                items: { type: "string" },
+              },
+            },
+            additionalProperties: false,
+          },
+          leadSummary: { type: "string" },
+          scoreSignal: { type: ["number", "null"] },
+          statusSignal: {
+            type: "string",
+            enum: [
+              "NEW",
+              "QUALIFYING",
+              "INTERESTED",
+              "QUALIFIED",
+              "NOT_INTERESTED",
+              "HANDOFF_NEEDED",
+              "UNKNOWN",
+            ],
+          },
+          handoffRequested: { type: "boolean" },
+          confidence: { type: "number" },
+          toolRequests: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                type: {
+                  type: "string",
+                  enum: [
+                    "LOOKUP_LEAD_CONTEXT",
+                    "LOOKUP_KNOWLEDGE",
+                    "SEND_IMAGE",
+                    "HUMAN_HANDOFF",
+                  ],
+                },
+                query: { type: ["string", "null"] },
+                assetId: { type: ["string", "null"] },
+                imageUrl: { type: ["string", "null"] },
+                caption: { type: ["string", "null"] },
+                reason: { type: ["string", "null"] },
+              },
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["reply", "collectedData", "leadSummary", "statusSignal"],
+        additionalProperties: false,
+      },
+      execute: async (args) => {
+        const output = normalizePriyaWhatsAppAgentOutput({
+          ...args,
+          handoffRequested:
+            Boolean(args.handoffRequested) || state.handoffRequested,
+        });
+        const qualification = priyaOutputToQualificationResult(output);
+        return {
+          result: {
+            accepted: true,
+            hasStagedAsset: Boolean(state.stagedAssetId),
+            handoffRequested: output.handoffRequested,
+          },
+          stop: true,
+          finalPayload: {
+            ...qualification,
+            assetId: state.stagedAssetId || qualification.assetId || null,
+            assetCaption:
+              state.stagedAssetCaption || qualification.assetCaption || null,
+            priyaToolRequests: [],
+            priyaHandoffRequested: output.handoffRequested,
+            priyaConfidence: output.confidence,
+          },
+        };
+      },
+    },
+  ];
 }
 
 function executeLeadContextLookup(
@@ -123,6 +311,50 @@ function executeLeadContextLookup(
     executedAt: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
   };
+}
+
+function withQualification(
+  input: PriyaLiveToolContext,
+  request: PriyaToolRequest
+): PriyaToolExecutionContext {
+  return {
+    ...input,
+    qualification: buildEmptyQualification(input.latestUserMessage),
+  };
+}
+
+function buildToolRequest(
+  type: PriyaToolRequest["type"],
+  args: Record<string, unknown>
+): PriyaToolRequest {
+  return {
+    type,
+    query: readArg(args, "query"),
+    imageUrl: null,
+    assetId: readArg(args, "assetId"),
+    caption: readArg(args, "caption"),
+    reason: readArg(args, "reason"),
+  };
+}
+
+function buildEmptyQualification(message: string): QualificationResult {
+  return {
+    score: 50,
+    status: "NEEDS_MORE_INFO",
+    reasoning: "Temporary Priya live-tool context.",
+    extractedInfo: {
+      needs: message ? [message] : [],
+    },
+    nextAction: "ASK_MORE",
+    suggestedResponse: "",
+    assetId: null,
+    assetCaption: null,
+  };
+}
+
+function readArg(args: Record<string, unknown>, key: string) {
+  const value = args[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 async function executeKnowledgeLookup(
@@ -158,7 +390,7 @@ async function executeKnowledgeLookup(
       durationMs: Date.now() - startedAt,
     };
   } catch (error) {
-    logger.warn("executePriyaWhatsAppToolRequests.knowledgeLookupFailed", {
+    logger.warn("createPriyaWhatsAppLiveTools.knowledgeLookupFailed", {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
       conversationId: input.conversationId,
@@ -363,7 +595,7 @@ async function executeHumanHandoffRequest(
     leadId: input.leadId,
     reason: "priya_contract_handoff",
   }).catch((error) => {
-    logger.warn("executePriyaWhatsAppToolRequests.cancelRoutingFailed", {
+    logger.warn("createPriyaWhatsAppLiveTools.cancelRoutingFailed", {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
       conversationId: input.conversationId,
@@ -384,7 +616,7 @@ async function executeHumanHandoffRequest(
       source: "priya_contract",
     },
   }).catch((error) => {
-    logger.warn("executePriyaWhatsAppToolRequests.timelineFailed", {
+    logger.warn("createPriyaWhatsAppLiveTools.timelineFailed", {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
       conversationId: input.conversationId,
@@ -397,7 +629,7 @@ async function executeHumanHandoffRequest(
     leadId: input.leadId,
     mode: "light",
   }).catch((error) => {
-    logger.warn("executePriyaWhatsAppToolRequests.memoryRefreshFailed", {
+    logger.warn("createPriyaWhatsAppLiveTools.memoryRefreshFailed", {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
       conversationId: input.conversationId,
@@ -420,22 +652,6 @@ async function executeHumanHandoffRequest(
     executedAt: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
   };
-}
-
-function dedupePriyaToolRequests(requests: PriyaToolRequest[]) {
-  const seen = new Set<string>();
-  return requests.filter((request) => {
-    const key = [
-      request.type,
-      request.query || "",
-      request.assetId || "",
-      request.caption || "",
-      request.reason || "",
-    ].join("|");
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 function normalizeHandoffReason(reason: string | null) {

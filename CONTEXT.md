@@ -15,11 +15,14 @@ Current working direction:
 - Priya contract and memory foundation has started in code.
 - Direct Priya now requests the simplified contract, then adapts it back into the existing `QualificationResult` downstream pipeline.
 - Priya tool request execution now exists in `src/lib/services/priya-whatsapp-tools.ts`.
-- The app now executes direct Priya requests for lead-context lookup, knowledge lookup, validated workspace image staging, and human handoff.
+- Direct Priya now executes approved tools herself during the turn: lead-context lookup, knowledge lookup, validated workspace image staging, and human handoff.
+- The old post-output Priya tool request execution path has been removed from the WhatsApp runtime to avoid competing direct-tool ownership.
 - Human handoff wording now stays on direct Priya and app-owned execution disables AI, updates automation state, records timeline, cancels routing, and refreshes memory.
 - Direct Priya now receives explicit n8n-style session memory before replying.
 - Session memory is differentiated per lead by workspace ID plus normalized phone through the privacy-safe `wa:{workspaceId}:{digest}` key.
 - The prompt-facing memory block is compact and read-only; durable business memory remains in database-owned `LeadMemory`, messages, timeline, calls, bookings, and outbound records.
+- Memory and visual requests now stay on direct Priya with live tools instead of going to the old WhatsApp tool-agent path.
+- User preference recorded in `agents.md`: when replacing behavior, remove or isolate the obsolete flow and rewrite the scoped path cleanly instead of layering patches over stale logic.
 
 Important files:
 
@@ -32,5 +35,6 @@ Important files:
 Known risk:
 
 - The current source still contains overlapping direct advisor, tool-agent, fallback, deterministic routing, voice tool, and callback ownership paths.
-- Remaining risk: the old WhatsApp tool-agent path still exists for memory/visual fallback and recovery. Read-only Priya tool lookups currently run after Priya's first reply, so they are not yet second-pass answer tools.
+- Remaining risk: the old WhatsApp tool-agent path still exists for non-direct fallback and recovery surfaces.
+- Live Priya tools may increase latency and depend on provider tool-call compliance.
 - Prompt size is slightly larger because direct Priya now receives explicit compact memory.

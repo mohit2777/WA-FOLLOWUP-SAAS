@@ -12,5 +12,6 @@ Current accepted decisions:
 - App owns durable score/status, routing, calls, follow-ups, booking finality, consultant assignment, CRM sync, and sequence state.
 - Prompt should be split into workspace-editable tone/collection guidance and app-bound output/tool contract.
 - Tool surface should stay narrow: lead context lookup, knowledge lookup, image send request, human handoff request.
+- Direct Priya may execute those narrow tools herself during the turn, but the app validates side effects and owns durable workflow decisions.
 
 Record new decisions in `architectural_decisions.md`.

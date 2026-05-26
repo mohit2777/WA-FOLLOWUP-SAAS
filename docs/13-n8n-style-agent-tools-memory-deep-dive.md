@@ -424,7 +424,7 @@ Cost:
 
 - Complex factual answers may need a second turn or deterministic pre-retrieval.
 
-### Recommended hybrid
+### Current accepted hybrid
 
 Use deterministic pre-retrieval first.
 
@@ -437,7 +437,13 @@ For common routes:
 
 Then Priya usually answers in one model call.
 
-Only use real tool calling for rare cases where the needed context was not known before the call.
+Accepted update after implementation:
+
+- Direct Priya may now execute the approved tools herself during the turn.
+- The allowed tools are `lookupLeadContext`, `lookupKnowledge`, `requestImageSend`, and `requestHumanHandoff`.
+- Direct Priya must finish with `finalizePriyaWhatsAppTurn`.
+- The app still validates every side effect and still owns durable workflow decisions.
+- The old post-output `toolRequests` executor is no longer the direct WhatsApp runtime path.
 
 This keeps the n8n tool model without copying n8n's latency into every WhatsApp turn.
 
@@ -715,11 +721,12 @@ Implementation has started with the first safe foundation. The likely migration 
    - image request
    - human handoff request
 
-7. Turn side effects into app-owned execution after Priya returns: implemented first slice in `src/lib/services/priya-whatsapp-tools.ts`.
-   - `LOOKUP_LEAD_CONTEXT`: read-only compact memory/context trace result.
-   - `LOOKUP_KNOWLEDGE`: read-only TXT/CSV knowledge search trace result.
-   - `SEND_IMAGE`: validates a workspace image asset and stages it for the existing WhatsApp media send path.
-   - `HUMAN_HANDOFF`: disables AI on the conversation, updates automation state, cancels pending routing, records timeline, and refreshes memory.
+7. Give direct Priya bounded live tools: implemented in `src/lib/services/priya-whatsapp-tools.ts` and `src/lib/services/whatsapp-agent.ts`.
+   - `lookupLeadContext`: read-only compact memory/context result.
+   - `lookupKnowledge`: read-only TXT/CSV knowledge search result.
+   - `requestImageSend`: validates a workspace image asset and stages it for the existing WhatsApp media send path.
+   - `requestHumanHandoff`: disables AI on the conversation, updates automation state, cancels pending routing, records timeline, and refreshes memory.
+   - `finalizePriyaWhatsAppTurn`: returns the simplified Priya JSON adapted into the existing `QualificationResult` pipeline.
 
 8. Record every decision in the agent trace:
    - session key hash
@@ -734,12 +741,11 @@ Current runtime note:
 
 - WhatsApp traces now include compact Priya memory session diagnostics.
 - Direct Priya now receives explicit `PRIYA SESSION MEMORY` before generating the WhatsApp reply.
-- Direct Priya now requests the simplified Priya contract.
+- Direct Priya now uses bounded live tools and finalizes through the simplified Priya contract.
 - The live downstream pipeline still uses the existing `QualificationResult` flow through an adapter.
-- Priya tool requests now execute through app-owned services after the direct model output.
-- Human handoff wording now uses direct Priya plus app-owned execution instead of the old full WhatsApp tool-agent route.
-- The full tool-agent removal is intentionally not done yet. Memory/visual fallback and recovery paths still exist.
-- Read-only lookup tool requests currently execute after Priya's first reply, so they are not yet second-pass answer tools.
+- The old post-output Priya tool-request executor was removed from the WhatsApp runtime.
+- Human handoff, memory continuity, factual lookup, and image request turns now stay on direct Priya live tools instead of the old full WhatsApp tool-agent route.
+- The full tool-agent removal is intentionally not done yet. Non-direct recovery/fallback surfaces still exist.
 
 ## 20. Final Recommendation
 

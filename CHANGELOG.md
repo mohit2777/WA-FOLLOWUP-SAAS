@@ -80,3 +80,25 @@ Validation:
 
 - `npx tsc --noEmit --pretty false`
 - `node --test test/priya-contract-memory.test.cjs test/whatsapp-agent-production-contract.test.cjs test/whatsapp-direct-advisor.test.cjs`
+
+## 2026-05-26 - Live Priya WhatsApp Tool Execution
+
+Changed:
+
+- Updated `src/lib/services/whatsapp-agent.ts` so direct Priya runs with bounded live tools and finalizes through `finalizePriyaWhatsAppTurn`.
+- Updated `src/lib/services/priya-whatsapp-tools.ts` to keep the live tool surface as the direct Priya tool path.
+- Removed the old post-output Priya tool request execution from the WhatsApp runtime.
+- Updated `src/lib/ai/whatsapp-direct-advisor.ts` so memory and visual requests stay on direct Priya with live tools.
+- Updated focused WhatsApp/Priya tests.
+- Added the user's "rewrite instead of layering" rule to `agents.md`.
+
+Effect:
+
+- Priya can now execute `lookupLeadContext`, `lookupKnowledge`, `requestImageSend`, and `requestHumanHandoff` herself during the direct WhatsApp turn.
+- Direct Priya must still return the app-bound JSON through `finalizePriyaWhatsAppTurn`.
+- The app still validates tool side effects; Priya does not get tools for calls, bookings, CRM sync, durable status, durable score, consultant assignment, or routing.
+
+Validation:
+
+- `npx tsc --noEmit --pretty false`
+- `node --test test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-agent-production-contract.test.cjs`

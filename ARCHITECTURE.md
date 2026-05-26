@@ -17,8 +17,8 @@ Current target model:
 3. App stores provider event, lead, conversation, and message.
 4. App creates/leases a durable automation job.
 5. App loads only the context needed for the turn, including compact session memory keyed by workspace plus lead phone.
-6. Priya receives the session memory before replying, then returns a small structured result: reply, collected data, summary, score/status signal, confidence, handoff signal, and narrow tool request.
-7. App validates any requested side effect through the Priya tool executor: lead-context lookup, knowledge lookup, workspace image staging, or human handoff.
+6. Priya receives the session memory before replying, can execute bounded live tools when needed, then finalizes a small structured result: reply, collected data, summary, score/status signal, confidence, and handoff signal.
+7. App validates every live tool side effect: lead-context lookup, knowledge lookup, workspace image staging, or human handoff.
 8. App sends WhatsApp reply or media through Meta.
 9. App computes durable lead status, score, routing, follow-up, AI call timing, booking progression, consultant assignment, and CRM sync.
 10. Dashboard exposes state, traces, failures, and recovery points.

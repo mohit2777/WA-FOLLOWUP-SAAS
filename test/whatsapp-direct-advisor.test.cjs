@@ -45,34 +45,34 @@ test("normal real-estate questions use the direct advisor path", () => {
   assert.equal(result.reason, "normal_advisor_turn");
 });
 
-test("visual asset requests stay on the tool-agent path", () => {
+test("visual asset requests stay on direct Priya with live image tools", () => {
   const result = directAdvisor.classifyDirectWhatsAppAdvisorPath({
     messageContent: "send me the brochure",
     conversationHistory: [],
   });
 
-  assert.equal(result.useDirectAdvisor, false);
-  assert.equal(result.reason, "requires_business_asset_tool");
+  assert.equal(result.useDirectAdvisor, true);
+  assert.equal(result.reason, "direct_priya_image_tool");
 });
 
-test("memory continuity questions stay on the memory tool path", () => {
+test("memory continuity questions stay on direct Priya with live memory tools", () => {
   const result = directAdvisor.classifyDirectWhatsAppAdvisorPath({
     messageContent: "what did you send me earlier?",
     conversationHistory: [],
   });
 
-  assert.equal(result.useDirectAdvisor, false);
-  assert.equal(result.reason, "requires_interaction_memory_tool");
+  assert.equal(result.useDirectAdvisor, true);
+  assert.equal(result.reason, "direct_priya_memory_tool");
 });
 
-test("plural memory continuity questions stay on the memory tool path", () => {
+test("plural memory continuity questions stay on direct Priya with live memory tools", () => {
   const result = directAdvisor.classifyDirectWhatsAppAdvisorPath({
     messageContent: "do you know our previous conversations",
     conversationHistory: [],
   });
 
-  assert.equal(result.useDirectAdvisor, false);
-  assert.equal(result.reason, "requires_interaction_memory_tool");
+  assert.equal(result.useDirectAdvisor, true);
+  assert.equal(result.reason, "direct_priya_memory_tool");
 });
 
 test("human handoff requests use direct Priya plus app-owned tool execution", () => {
@@ -85,7 +85,7 @@ test("human handoff requests use direct Priya plus app-owned tool execution", ()
   assert.equal(result.reason, "direct_priya_handoff_signal");
 });
 
-test("direct advisor prompt is JSON-first and not a tool contract", () => {
+test("direct advisor prompt is JSON-first with bounded live tools", () => {
   const prompt = directAdvisor.buildDirectWhatsAppAdvisorPrompt({
     basePrompt: "Priya qualifies real-estate leads.",
     workspaceName: "Thinkbig",
@@ -96,8 +96,12 @@ test("direct advisor prompt is JSON-first and not a tool contract", () => {
   });
 
   assert.match(prompt, /DIRECT WHATSAPP ADVISOR MODE/);
-  assert.match(prompt, /No tool calls are available/i);
-  assert.match(prompt, /Return only valid JSON/i);
+  assert.match(prompt, /lookupLeadContext/);
+  assert.match(prompt, /lookupKnowledge/);
+  assert.match(prompt, /requestImageSend/);
+  assert.match(prompt, /requestHumanHandoff/);
+  assert.match(prompt, /app-bound Priya WhatsApp JSON contract/i);
   assert.doesNotMatch(prompt, /replyToLead/);
   assert.doesNotMatch(prompt, /finalizeConversationTurn/);
+  assert.doesNotMatch(prompt, /bookCustomerAppointment/);
 });
