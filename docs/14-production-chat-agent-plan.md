@@ -294,6 +294,8 @@ Priya does not schedule these directly.
   - `finalizePriyaWhatsAppTurn`
 - Settings AI test now runs a production dry run with real database context and Priya live tools.
 - Human handoff is app-owned and performs real state transition.
+- Normal inbound WhatsApp model execution now uses direct Priya live tools as the only model-backed chat-agent path.
+- Missing `finalizePriyaWhatsAppTurn` now fails the Priya live turn instead of being hidden by fallback completion.
 
 ### Still Broken Or Not Production-Grade
 
@@ -301,12 +303,9 @@ Priya does not schedule these directly.
    - deterministic memory path
    - deterministic asset path
    - direct Priya live tools
-   - old WhatsApp tool-agent path
-   - direct fallback
-   - technical fallback
-   - deterministic tool-context fallback
+   - deterministic fast path
 
-2. The old WhatsApp tool-agent path still exists and still exposes old tools:
+2. The old WhatsApp tool-agent source still exists outside the normal inbound runtime and still exposes old tools:
    - `lookupInteractionMemory`
    - `lookupKnowledgeBase`
    - `replyToLead`
@@ -317,7 +316,7 @@ Priya does not schedule these directly.
 
 3. The live Priya path still adapts into `QualificationResult`, so old operational fields still exist downstream.
 
-4. `runToolAgent` still contains repair and fallback behavior that can make tool failure look completed.
+4. Generic `runToolAgent` still contains repair and fallback behavior for other tool-agent users, but Priya live mode now rejects completion unless `finalizePriyaWhatsAppTurn` actually executed.
 
 5. Some deterministic branches can answer before Priya, which may be useful, but they must not compete with Priya ownership.
 
@@ -366,7 +365,7 @@ Done when:
 
 ### Phase 2: Cut Old WhatsApp Tool-Agent From Normal Runtime
 
-Status: not done.
+Status: implemented for normal inbound WhatsApp runtime.
 
 Tasks:
 
@@ -413,7 +412,7 @@ Done when:
 
 ### Phase 4: Make Priya Finalizer The Only Completion Path
 
-Status: not done.
+Status: implemented for Priya live mode.
 
 Tasks:
 
@@ -517,7 +516,7 @@ Current state:
 - Memory foundation exists.
 - Simplified contract exists.
 - AI settings dry run is real enough to catch provider/tool-call issues.
-- Old WhatsApp tool-agent still exists and is the largest remaining conflict.
+- Old WhatsApp tool-agent is cut from normal inbound runtime, but legacy source and dashboard descriptions still exist outside that path.
 
 The main job today is not to add more features.
 

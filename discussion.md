@@ -185,7 +185,10 @@ Implementation started:
 - Direct Priya now runs through bounded live tools: `lookupLeadContext`, `lookupKnowledge`, `requestImageSend`, `requestHumanHandoff`, and `finalizePriyaWhatsAppTurn`.
 - Memory and visual requests now stay on direct Priya with live tools instead of being diverted to the old WhatsApp tool-agent route.
 - The old post-output Priya tool-request executor was removed from the WhatsApp runtime so direct Priya has one tool path, not two competing paths.
-- The normal tool-agent fallback path still exists for non-direct recovery and older tool-agent surfaces, but direct Priya memory/image/handoff/knowledge turns should not use it.
+- The normal inbound WhatsApp model runtime no longer falls back to the old WhatsApp tool-agent path.
+- Direct Priya live tools are now the only model-backed path for normal inbound WhatsApp replies.
+- Missing `finalizePriyaWhatsAppTurn` is now a hard failure for Priya live mode, so provider/tool-call failure is visible instead of being hidden by a fake completion.
+- The old WhatsApp tool-agent source still exists outside the normal runtime and should be treated as legacy until removed or explicitly repurposed.
 - New user preference recorded in `AGENTS.md`: when replacing behavior, completely cut the old flow and rewrite the scoped section cleanly. Do not isolate the old flow as a fallback unless the user explicitly approves that exception.
 - User flagged that the Settings > AI "Test LLM + Tools" result was misleading because it used placeholder-style fake memory/knowledge tools. The test path has been changed to a production-style dry run: create a temporary workspace-owned lead/conversation/messages/memory, load real unified context, run the configured provider through Priya's live tools, validate tool order, return the dry-run reply, and delete the temporary lead afterward. It does not send a WhatsApp message.
 - Today's stated goal is to make the WhatsApp chat agent run like a real production-grade system. The working plan is now `docs/14-production-chat-agent-plan.md`. Today's work should follow that plan instead of adding unrelated features.

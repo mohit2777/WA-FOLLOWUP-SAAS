@@ -138,3 +138,26 @@ Effect:
 Validation:
 
 - Documentation only.
+
+## 2026-05-26 - Cut Legacy WhatsApp Tool-Agent Runtime Branch
+
+Changed:
+
+- Refactored `src/lib/services/whatsapp-agent.ts` so normal inbound WhatsApp model execution uses only direct Priya live tools.
+- Removed old runtime preparation for `createWhatsAppChatAgentTools`, old WhatsApp tool-agent prompt composition, `agent_execution.tool_agent`, direct AI fallback, technical fallback reply, and deterministic tool-context fallback from the normal inbound path.
+- Added a hard finalizer check: Priya live mode fails if `finalizePriyaWhatsAppTurn` was not executed.
+- Updated deterministic memory/image fast-path trace records to use target Priya tool names instead of old `replyToLead` / `finalizeConversationTurn` records.
+- Updated `test/whatsapp-agent-production-contract.test.cjs` to assert the new production runtime contract.
+
+Effect:
+
+- Direct Priya live tools are now the only model-backed WhatsApp chat-agent path for normal inbound replies.
+- Provider/tool-call failure is visible and retryable instead of being converted into a fake successful WhatsApp reply.
+- The old WhatsApp tool-agent code still exists outside the runtime and should be treated as legacy until later cleanup.
+
+Validation:
+
+- `npx tsc --noEmit --pretty false`
+- `node --test test/whatsapp-agent-production-contract.test.cjs`
+- `node --test test/ai-runtime-test-button.test.cjs test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-agent-production-contract.test.cjs`
+- `npm test` still fails only on the known unrelated missing demo prompt file and lead-routing booking-guard expectation.
