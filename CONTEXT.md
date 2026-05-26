@@ -22,7 +22,7 @@ Current working direction:
 - Session memory is differentiated per lead by workspace ID plus normalized phone through the privacy-safe `wa:{workspaceId}:{digest}` key.
 - The prompt-facing memory block is compact and read-only; durable business memory remains in database-owned `LeadMemory`, messages, timeline, calls, bookings, and outbound records.
 - Memory and visual requests now stay on direct Priya with live tools instead of going to the old WhatsApp tool-agent path.
-- User preference recorded in `agents.md`: when replacing behavior, remove or isolate the obsolete flow and rewrite the scoped path cleanly instead of layering patches over stale logic.
+- User preference recorded in `AGENTS.md`: when replacing behavior, completely cut the obsolete flow and rewrite the scoped path cleanly instead of isolating old logic or layering patches over stale logic.
 
 Important files:
 

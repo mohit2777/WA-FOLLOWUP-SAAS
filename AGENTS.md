@@ -237,9 +237,10 @@ When changing a runtime flow, do not leave the old behavior in place and add a s
 Expected behavior:
 
 - Identify the old flow that the new flow replaces.
-- Remove or isolate obsolete branches, prompts, tool contracts, and fallback paths that would keep competing ownership alive.
+- Completely remove obsolete branches, prompts, tool contracts, and fallback paths that would keep competing ownership alive.
 - Rewrite the affected section into one clear flow with one owner.
-- Keep only compatibility adapters that are required for existing callers, and label them as migration adapters in comments or docs.
+- Do not isolate the old flow as a fallback unless the user explicitly approves that exception.
+- Keep only compatibility adapters that are required for existing callers, and label them as temporary migration adapters in comments or docs.
 - If deleting the old path is risky because callers are unclear, stop and map the callers first instead of stacking another patch on top.
 
 This does not mean broad refactors are allowed by default. It means when a requested change replaces behavior, the replacement should be clean and complete inside the scoped area, not an accumulation of old plus new logic.

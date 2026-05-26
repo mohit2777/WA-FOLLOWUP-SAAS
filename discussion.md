@@ -186,7 +186,7 @@ Implementation started:
 - Memory and visual requests now stay on direct Priya with live tools instead of being diverted to the old WhatsApp tool-agent route.
 - The old post-output Priya tool-request executor was removed from the WhatsApp runtime so direct Priya has one tool path, not two competing paths.
 - The normal tool-agent fallback path still exists for non-direct recovery and older tool-agent surfaces, but direct Priya memory/image/handoff/knowledge turns should not use it.
-- New user preference recorded in `agents.md`: when replacing behavior, remove or isolate the old flow and rewrite the scoped section cleanly instead of layering patches over stale logic.
+- New user preference recorded in `AGENTS.md`: when replacing behavior, completely cut the old flow and rewrite the scoped section cleanly. Do not isolate the old flow as a fallback unless the user explicitly approves that exception.
 
 ## Current Worktree Warning
 

@@ -437,7 +437,7 @@ New state:
 - Direct Priya must finish by calling `finalizePriyaWhatsAppTurn`, which returns the simplified Priya JSON shape adapted into `QualificationResult`.
 - The runtime no longer calls `executePriyaWhatsAppToolRequests` after direct Priya output.
 - Memory and image requests now stay on direct Priya with live tools.
-- `agents.md` now records the user's implementation preference: replace scoped old flows cleanly instead of layering new paths over stale paths.
+- `AGENTS.md` now records the user's implementation preference: replace scoped old flows by completely cutting obsolete paths, not by layering or isolating stale fallbacks.
 
 Files changed:
 

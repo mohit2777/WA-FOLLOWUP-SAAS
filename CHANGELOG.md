@@ -90,7 +90,7 @@ Changed:
 - Removed the old post-output Priya tool request execution from the WhatsApp runtime.
 - Updated `src/lib/ai/whatsapp-direct-advisor.ts` so memory and visual requests stay on direct Priya with live tools.
 - Updated focused WhatsApp/Priya tests.
-- Added the user's "rewrite instead of layering" rule to `agents.md`.
+- Added the user's "rewrite instead of layering, and cut the old flow completely" rule to `AGENTS.md`.
 
 Effect:
 
