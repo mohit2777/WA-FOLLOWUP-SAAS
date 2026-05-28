@@ -18,6 +18,7 @@ type AutomationWorkerRunInput = {
   concurrency: number;
   limit: number;
   jobIds: string[];
+  deferProcessing: boolean;
 };
 
 export async function POST(req: NextRequest) {
@@ -61,6 +62,7 @@ export async function POST(req: NextRequest) {
             concurrency,
             limit,
             jobIds,
+            deferProcessing,
           });
           deferredTimer.success({
             leased: result.leasedCount,
@@ -93,6 +95,7 @@ export async function POST(req: NextRequest) {
       concurrency,
       limit,
       jobIds,
+      deferProcessing,
     });
 
     timer.success({
@@ -114,17 +117,23 @@ export async function POST(req: NextRequest) {
 }
 
 async function runAutomationWorker(input: AutomationWorkerRunInput) {
+  const limit = input.deferProcessing
+    ? Math.min(input.limit, input.concurrency)
+    : input.limit;
+  const drainLeadQueue = !input.deferProcessing;
+
   return input.jobIds.length > 0
     ? processAutomationJobsByIds({
         jobIds: input.jobIds,
         concurrency: input.concurrency,
         source: input.source,
-        drainLeadQueue: true,
+        drainLeadQueue,
       })
     : processDueAutomationJobsBatch({
-        limit: input.limit,
+        limit,
         concurrency: input.concurrency,
         source: input.source,
+        drainLeadQueue,
       });
 }
 

@@ -4,6 +4,28 @@ Last updated: 2026-05-28
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-28 - Serverless Worker Chain Budget
+
+Changed:
+
+- Changed deferred `/api/automation/worker` runs so they do not drain additional same-lead jobs after the requested work.
+- Capped deferred due-batch worker leases to the configured concurrency.
+- Added an exact deferred worker kick when WhatsApp post-reply maintenance is queued.
+
+Result:
+
+- A WhatsApp reply worker no longer chains itself into post-reply work plus another same-lead maintenance job inside one Vercel invocation.
+- Post-reply maintenance still runs quickly, but in its own exact deferred worker request.
+
+Validation:
+
+- Focused WhatsApp/worker tests passed.
+- TypeScript passed.
+- Lint passed.
+- Full test suite passed.
+- Production build passed.
+- Diff whitespace check passed.
+
 ## 2026-05-28 - WhatsApp Worker Budget Repair
 
 Changed:

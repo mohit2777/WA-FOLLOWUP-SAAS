@@ -52,6 +52,13 @@ Follow-up worker-budget correction:
 - OpenAI-compatible tool-agent clients now set `maxRetries: 0` so NVIDIA and similar providers obey the explicit app timeout instead of silently retrying inside the same serverless budget.
 - The app now guards booking-confirmation wording before send: if Priya says a call/site visit is booked but the app has no future confirmed booking, the reply is replaced with a narrow clarification. This keeps booking finality app-owned.
 
+Serverless worker-chain correction:
+
+- Production logs after the reply recovery showed post-reply business work completed, but the same worker invocation still timed out because it drained another same-lead maintenance job.
+- Deferred serverless worker calls now process the requested lease only and do not drain same-lead jobs.
+- WhatsApp post-reply maintenance now gets its own exact deferred worker request after enqueue.
+- The standalone/non-deferred worker path can keep drain behavior, but the Vercel deferred path must stay budget-bounded.
+
 ## 2026-05-28 WhatsApp No-Reply Repair
 
 Live production logs showed the lead could get blue ticks and typing before the worker had a reply, then the worker could time out during Priya/context/model execution and never send a message.

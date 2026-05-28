@@ -10,6 +10,8 @@ import {
 } from "@/lib/ai/turn-trace";
 import { enqueueAutomationJob } from "@/lib/automation/jobs";
 import { refreshLeadMemory } from "@/lib/automation/memory";
+import { kickAutomationQueueProcessing } from "@/lib/automation/queue-kick";
+import { hasAutomationQueueDispatchSecret } from "@/lib/automation/whatsapp-queue-policy";
 import { prisma } from "@/lib/db";
 import {
   createLatencyTrace,
@@ -86,7 +88,49 @@ export async function enqueueWhatsAppPostReplyMaintenanceJob(
     traceId: input.traceId || null,
   });
 
+  await requestPostReplyMaintenanceWorker(job, input);
+
   return job;
+}
+
+async function requestPostReplyMaintenanceWorker(
+  job: AutomationJob | null,
+  input: Pick<
+    WhatsAppPostReplyMaintenancePayload,
+    "workspaceId" | "leadId" | "conversationId" | "traceId"
+  >
+) {
+  if (!job) {
+    return;
+  }
+
+  if (!hasAutomationQueueDispatchSecret()) {
+    logger.warn("enqueueWhatsAppPostReplyMaintenanceJob.workerKickSkipped", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      jobId: job.id,
+      reason: "missing_worker_secret",
+    });
+    return;
+  }
+
+  const kicked = await kickAutomationQueueProcessing({
+    jobIds: [job.id],
+    source: "whatsapp_post_reply_queued",
+    timeoutMs: 2000,
+    deferProcessing: true,
+  });
+
+  if (!kicked) {
+    logger.warn("enqueueWhatsAppPostReplyMaintenanceJob.workerKickFailed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      traceId: input.traceId || null,
+      jobId: job.id,
+    });
+  }
 }
 
 export async function processWhatsAppPostReplyMaintenanceJob(payload: unknown) {

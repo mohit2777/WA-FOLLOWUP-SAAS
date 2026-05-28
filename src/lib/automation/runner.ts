@@ -221,6 +221,7 @@ export async function processDueAutomationJobsBatch(input?: {
   leaseMs?: number;
   source?: string;
   concurrency?: number;
+  drainLeadQueue?: boolean;
 }) {
   const limit = input?.limit ?? getAutomationJobBatchSize();
   const leaseMs = input?.leaseMs;
@@ -248,6 +249,7 @@ export async function processDueAutomationJobsBatch(input?: {
     leasedJobs,
     source,
     concurrency: input?.concurrency,
+    drainLeadQueue: input?.drainLeadQueue,
   });
 
   timer.success({

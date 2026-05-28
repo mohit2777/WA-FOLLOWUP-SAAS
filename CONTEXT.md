@@ -4,6 +4,8 @@ Last updated: 2026-05-28
 
 Current focus:
 
+- Fresh production verification found the reply path is recovered, but a deferred worker request could still hit Vercel's 60-second ceiling after business logic completed because it drained another same-lead post-reply job in the same invocation.
+- Current correction: deferred `/api/automation/worker` runs no longer drain same-lead jobs, deferred due-batch runs are capped to worker concurrency, and WhatsApp post-reply maintenance now requests its own exact deferred worker kick after enqueue.
 - Latest correction: the hardcoded WhatsApp provider recovery reply and broad short-message reply shortcuts were removed. Priya remains responsible for normal lead-facing wording; the app may only use narrow deterministic utility replies.
 - WhatsApp webhook dispatch now uses Next after-response work only to request a separate deferred `/api/automation/worker` invocation. Priya no longer runs inside the webhook function's remaining timeout budget.
 - The current live WhatsApp pipe is: webhook stores event/message/job -> marks the durably accepted inbound as read -> returns success to Meta -> after-response schedules deferred app-worker request -> worker leases exact job with a fresh function budget -> Priya runs -> outbound dedupe claims before Meta send -> post-reply maintenance runs as separate durable work.

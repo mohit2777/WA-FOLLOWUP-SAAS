@@ -2,6 +2,50 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 19:10 IST - Serverless Worker Chain Budget
+
+Decision status:
+
+- Implemented and locally validated; production deploy follows this entry.
+
+Decision:
+
+- A deferred Vercel worker invocation must not drain additional same-lead jobs after finishing the exact job it was asked to process.
+- A deferred due-batch worker invocation must cap its lease count to the configured concurrency and avoid same-lead drain chaining.
+- WhatsApp post-reply maintenance gets its own exact deferred worker kick after the reply job enqueues it, instead of being silently pulled into the same invocation by lead drain.
+
+Evidence:
+
+- Production logs after the deferred worker fix showed lead-facing replies and post-reply maintenance completed, but the `/api/automation/worker` invocation still hit Vercel's 60-second timeout because it processed one post-reply maintenance job and then drained another same-lead maintenance job in the same request.
+- Database state showed the lead-facing inbound jobs had succeeded and traces had completed, but the second drained post-reply job could remain leased until the next recovery sweep even though its business logic had logged success.
+
+Previous state:
+
+- `/api/automation/worker` used `drainLeadQueue: true` for exact job processing.
+- `processDueAutomationJobsBatch` always used the runner default, which also drained same-lead jobs.
+- Post-reply maintenance relied on drain or cron recovery instead of explicitly requesting its own worker invocation.
+
+New state:
+
+- Deferred `/api/automation/worker` runs pass `drainLeadQueue: false`.
+- Deferred due-batch runs cap the request limit to worker concurrency.
+- `processDueAutomationJobsBatch` accepts an explicit `drainLeadQueue` option.
+- `enqueueWhatsAppPostReplyMaintenanceJob` requests a separate exact deferred worker kick for the maintenance job.
+
+Risk:
+
+- Post-reply maintenance may wait for cron recovery if the exact kick fails, but it no longer risks blocking or timing out the lead-facing worker chain.
+- Non-deferred worker calls retain the existing drain behavior for local/standalone worker use.
+
+Validation:
+
+- `node --test test/app-worker-automation-functions.test.cjs test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/worker-dispatch-cutover.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-28 18:38 IST - WhatsApp Worker Budget Repair
 
 Decision status:
