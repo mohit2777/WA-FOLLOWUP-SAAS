@@ -307,6 +307,14 @@ test("direct Priya receives n8n-style session memory before replying", () => {
   assert.doesNotMatch(qualifySource, /KNOWLEDGE BASE CONTEXT:/);
 });
 
+test("short WhatsApp turns do not rebuild rich interaction context before Priya", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.match(whatsappSource, /shouldUseLightContextForFastPath/);
+  assert.doesNotMatch(whatsappSource, /build_context\.rich_rebuild/);
+  assert.doesNotMatch(whatsappSource, /richContextRebuilt/);
+});
+
 test("direct Priya prompt carries the structured qualification contract", () => {
   const source = read("src/lib/ai/whatsapp-direct-advisor.ts");
 

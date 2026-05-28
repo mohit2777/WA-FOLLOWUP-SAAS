@@ -2,6 +2,49 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 18:38 IST - WhatsApp Worker Budget Repair
+
+Decision status:
+
+- Implemented and locally validated; production deploy follows this entry.
+
+Decision:
+
+- Keep the deferred app-worker dispatch, but stop spending the worker's reply budget on a second rich interaction-memory rebuild for short WhatsApp turns.
+- Keep compact durable Priya memory in the prompt for short turns; load heavier interaction memory only when the inbound message needs richer context.
+- Disable OpenAI-compatible SDK retries for tool-agent calls so NVIDIA, OpenAI, Groq, OpenRouter, and GitHub Models obey the app's explicit provider timeout instead of multiplying it through SDK retries.
+
+Evidence:
+
+- Production logs after the deferred worker deploy showed the webhook was no longer the blocker, but `/api/automation/worker` still timed out.
+- The worker spent roughly 36 seconds on database/context preparation before the NVIDIA model call.
+- The OpenAI-compatible SDK started the NVIDIA request with an 8-second app timeout, but SDK retries could stretch the provider wait close to the remaining serverless budget.
+
+Previous state:
+
+- Short messages could first load light context and then rebuild rich interaction memory before Priya if no deterministic reply was chosen.
+- OpenAI-compatible tool-agent clients used the SDK retry default, so a single provider round could consume multiple timeout windows.
+
+New state:
+
+- `src/lib/services/whatsapp-agent.ts` no longer runs `build_context.rich_rebuild` for short WhatsApp turns.
+- `src/lib/ai/chat-agent.ts` creates OpenAI-compatible clients with `maxRetries: 0`.
+- `test/whatsapp-agent-production-contract.test.cjs` asserts the short-turn rich rebuild does not return.
+
+Risk:
+
+- Very short ambiguous messages rely on durable lead memory, recent chat history, and compact Priya memory rather than the heavier interaction-memory read. Explicit memory questions and richer/actionable messages still load interaction memory.
+- A provider can still fail or timeout, but that failure now returns to the durable job path faster instead of waiting until Vercel kills the function.
+
+Validation:
+
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/worker-dispatch-cutover.test.cjs test/app-worker-automation-functions.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-28 18:35 IST - WhatsApp Deferred Worker Timeout Repair
 
 Decision status:

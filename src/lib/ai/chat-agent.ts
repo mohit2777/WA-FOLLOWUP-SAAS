@@ -887,6 +887,7 @@ function createOpenAICompatibleClient(
       apiKey,
       baseURL: "https://openrouter.ai/api/v1",
       timeout,
+      maxRetries: 0,
     });
   }
 
@@ -895,6 +896,7 @@ function createOpenAICompatibleClient(
       apiKey,
       baseURL: "https://api.groq.com/openai/v1",
       timeout,
+      maxRetries: 0,
     });
   }
 
@@ -903,6 +905,7 @@ function createOpenAICompatibleClient(
       apiKey,
       baseURL: "https://integrate.api.nvidia.com/v1",
       timeout,
+      maxRetries: 0,
     });
   }
 
@@ -915,10 +918,11 @@ function createOpenAICompatibleClient(
         "X-GitHub-Api-Version": "2026-03-10",
       },
       timeout,
+      maxRetries: 0,
     });
   }
 
-  return new OpenAI({ apiKey, timeout });
+  return new OpenAI({ apiKey, timeout, maxRetries: 0 });
 }
 
 function resolveToolAgentProviderTimeoutMs(timeoutMs?: number) {

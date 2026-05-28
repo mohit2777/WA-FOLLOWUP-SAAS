@@ -45,6 +45,12 @@ Current expected WhatsApp pipe after this correction:
 
 `Meta webhook -> verify workspace/signature -> store provider event/lead/conversation/message -> mark accepted inbound read -> create trace/job -> after-response request to deferred app worker -> worker leases exact job with fresh function budget -> Priya live tools/finalizer -> outbound dedupe -> Meta send -> queue post-reply maintenance`
 
+Follow-up worker-budget correction:
+
+- Production logs after the deferred worker deploy showed the webhook was no longer the only blocker; a fresh `/api/automation/worker` invocation could still spend too much time before Meta send.
+- The short WhatsApp turn path was doing a light context load, then a second rich interaction-memory rebuild before Priya. That was removed for short turns.
+- OpenAI-compatible tool-agent clients now set `maxRetries: 0` so NVIDIA and similar providers obey the explicit app timeout instead of silently retrying inside the same serverless budget.
+
 ## 2026-05-28 WhatsApp No-Reply Repair
 
 Live production logs showed the lead could get blue ticks and typing before the worker had a reply, then the worker could time out during Priya/context/model execution and never send a message.

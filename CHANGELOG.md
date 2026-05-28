@@ -4,6 +4,29 @@ Last updated: 2026-05-28
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-28 - WhatsApp Worker Budget Repair
+
+Changed:
+
+- Removed the short-turn rich interaction-memory rebuild from the WhatsApp reply worker path.
+- Kept compact Priya memory and recent conversation context for short turns.
+- Disabled OpenAI-compatible SDK retries for tool-agent clients so the configured provider timeout is the real upper bound.
+- Added a contract test preventing the short-turn rich rebuild from returning.
+
+Result:
+
+- The deferred worker has more budget left for Priya and the Meta reply.
+- A stalled NVIDIA/OpenAI-compatible provider call fails inside the app-owned timeout window instead of being multiplied by SDK retries.
+
+Validation:
+
+- Focused WhatsApp agent, queue pipeline, app-worker, and worker-dispatch tests passed.
+- TypeScript passed.
+- Lint passed.
+- Full test suite passed.
+- Production build passed.
+- Diff whitespace check passed.
+
 ## 2026-05-28 - WhatsApp After-Response Dispatch And Hardcoded Reply Cleanup
 
 Changed:

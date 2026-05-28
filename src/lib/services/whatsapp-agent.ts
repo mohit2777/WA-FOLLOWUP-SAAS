@@ -755,49 +755,6 @@ async function buildWhatsAppAgentTurnContext(input: {
       })
   );
 
-  if (
-    shouldUseLightFastPathContext &&
-    input.architecture.orchestration.useLeadMemory &&
-    !deterministicTurn.deterministicMemoryTurn &&
-    !deterministicTurn.deterministicAssetTurn &&
-    !deterministicTurn.fastPathQualification
-  ) {
-    unifiedCtx = await input.latencyTrace.measure(
-      "build_context.rich_rebuild",
-      () =>
-        buildUnifiedContext(input.workspaceId, input.leadId, input.messageContent, {
-          enableKnowledgeSearch: shouldPrefetchKnowledge,
-          includeInteractionMemory: true,
-          includeBusinessAssets: false,
-        })
-    );
-    conversationHistory = selectWhatsAppAgentConversationHistory(
-      unifiedCtx.chatHistory
-    );
-    deterministicTurn = await input.latencyTrace.measure(
-      "deterministic_turn.rich_rebuild",
-      () =>
-        selectDeterministicWhatsAppTurn({
-          workspaceId: input.workspaceId,
-          leadId: input.leadId,
-          conversationId: input.conversationId,
-          messageContent: input.messageContent,
-          contactName: input.contactName,
-          architecture: input.architecture,
-          temporalContext: unifiedCtx.temporalContext,
-          conversationHistory,
-        })
-    );
-    logger.info("handleIncomingMessage.richContextRebuilt", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      chatHistoryCount: unifiedCtx.chatHistory.length,
-      hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
-      knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
-    });
-  }
-
   return {
     unifiedCtx,
     conversationHistory,
