@@ -6,7 +6,7 @@ Purpose: timestamp architecture decisions, accepted risks, and implementation ch
 
 Decision status:
 
-- Implemented locally; server deployment verification pending.
+- Implemented and deployed on the Linux server.
 
 Decision:
 
@@ -21,11 +21,14 @@ Affected path:
 - `src/lib/automation/whatsapp-queue-policy.ts` owns the external-worker flag.
 - `scripts/automation-worker.mjs` polls the local Linux app server.
 - `docker-compose.linux-worker.yml` runs the local app server plus worker without binding public ports.
+- `Dockerfile.linux-worker` installs OpenSSL in both build and runtime stages for Prisma.
+- Server `139.59.21.44` uses `/swapfile-wa-followup` for build headroom while n8n stays running.
 
 Risk:
 
 - If the Linux worker is down while Vercel external-worker mode is enabled, jobs will wait for GitHub cron or manual recovery instead of immediate Vercel worker dispatch.
-- The Linux worker needs production env parity, especially database, Supabase, WhatsApp, AI, and cron secrets.
+- The Linux worker depends on production env parity, especially database, Supabase, WhatsApp, AI, and cron secrets.
+- Idle queue checks currently take about two seconds because the cron path still performs database recovery and lease scans on each poll.
 
 Validation:
 
@@ -36,6 +39,11 @@ Validation:
 - `npm test` passed.
 - `npm run build` passed.
 - `git diff --check` passed.
+- Linux Docker build completed on server `139.59.21.44`.
+- `wa-followup-saas-web` is healthy on `127.0.0.1:3200`.
+- `wa-followup-saas-worker` starts with `requestTimeoutMs: 180000`.
+- Linux web logs show `cron.automation.post.success` idle cycles from `source: "automation_worker"`.
+- n8n containers remained running throughout deployment.
 
 ## 2026-05-28 19:10 IST - Serverless Worker Chain Budget
 

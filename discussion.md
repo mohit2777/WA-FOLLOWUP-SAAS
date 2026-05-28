@@ -22,6 +22,12 @@ The safe backend direction is:
 - Run the automation worker against `http://web:3000` inside that compose network.
 - Enable `AUTOMATION_EXTERNAL_WORKER_ENABLED=true` on Vercel so Vercel stores jobs but Linux owns heavy queue processing.
 
+Deployment status:
+
+- Active on `139.59.21.44` as `wa-followup-saas-web` and `wa-followup-saas-worker`.
+- n8n stayed untouched and continues running as `n8n-docker-caddy-*`.
+- `/swapfile-wa-followup` exists for Docker build memory headroom.
+
 ## 2026-05-28 WhatsApp Pipe Correction
 
 The user rejected the previous hardcoded reply shortcut approach. That rejection is correct.

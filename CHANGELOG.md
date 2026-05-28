@@ -15,6 +15,8 @@ Result:
 
 - The Linux worker can process the production database queue through a local app server instead of Vercel's serverless worker endpoint.
 - n8n remains a separate Docker Compose project and is not part of this backend.
+- Server `139.59.21.44` now runs `wa-followup-saas-web` on `127.0.0.1:3200` and `wa-followup-saas-worker` in the private `wa-followup-saas` Docker network.
+- A 4 GB swap file `/swapfile-wa-followup` was added so Docker image builds can finish without stopping n8n.
 
 Validation:
 
@@ -25,6 +27,8 @@ Validation:
 - `npm test` passed.
 - `npm run build` passed.
 - `git diff --check` passed.
+- Linux Docker build completed on server `139.59.21.44`.
+- Linux worker logs show `cron.automation.post.success` idle cycles against the production queue.
 
 ## 2026-05-28 - Serverless Worker Chain Budget
 
