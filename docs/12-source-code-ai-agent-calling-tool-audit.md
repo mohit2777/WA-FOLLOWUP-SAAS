@@ -2,6 +2,18 @@
 
 Date reviewed: 2026-05-26
 
+Update note, 2026-05-27:
+
+- This audit captured the code before the Phase 1 and Phase 2 v3 cutover work.
+- The normal WhatsApp runtime has since been cleaned to direct Priya live tools.
+- `src/lib/ai/chat-agent-tools.ts` and `src/lib/ai/compose-agent-prompt.ts` have been removed.
+- The active WhatsApp finalizer is now `finalizePriyaWhatsAppTurn` returning `PriyaWhatsAppAgentOutput`.
+- Phase 3 added `src/lib/services/whatsapp-post-turn-decision.ts` as the app-owned WhatsApp post-turn decision layer.
+- WhatsApp auto-booking repair that created synthetic `bookCustomerAppointment` records after Priya has been removed from the active runtime.
+- Phase 7 added `src/lib/services/ai-call-outcome-policy.ts` as the provider-neutral final voice outcome owner for Vapi, Bolna, and live voice finalization.
+- Voice `updateLeadStatus` is now observation-only, and voice booking creation requires a concrete `preferredDate` plus a confirmed booking record before durable `BOOKED`.
+- Keep this file as historical diagnosis; use `docs/v3-production-architecture/05-whatsapp-agent-contract.md` and `docs/v3-production-architecture/12-build-cutover-plan.md` for the current WhatsApp contract and phase status.
+
 Scope: actual source code only. This audit is based on the live code paths under `src/lib` and `src/app/api`, especially:
 
 - `src/lib/services/whatsapp-agent.ts`
@@ -572,7 +584,7 @@ Good:
 
 Problems:
 
-### `finalizeAiCallOutcome` can mark a lead booked without creating booking
+### Previous risk: `finalizeAiCallOutcome` could mark a lead booked without creating booking
 
 If `bookingScheduled` is true, it maps lead status to `BOOKED`. But it does not itself create a booking. Booking creation is a separate tool.
 
@@ -586,6 +598,13 @@ What should happen:
 
 - `BOOKED` status should require a booking record or an explicit manual-booking-needed state.
 - Finalize should not mark BOOKED just because provider says bookingScheduled.
+
+Current implementation note, 2026-05-27:
+
+- This specific path is now blocked.
+- `src/lib/services/ai-call-outcome-policy.ts` decides whether a booked claim has a future confirmed booking record.
+- `finalizeAiCallOutcome` keeps booking claims without a booking record as interested/active and records the app decision.
+- Provider-facing `updateLeadStatus` schemas no longer expose direct `BOOKED`.
 
 ### `updateLeadStatus` lets provider set durable lead status
 
@@ -646,6 +665,12 @@ The webhook handlers do the right first step:
 The result processors then update call logs, lead status, booking, memory, and routing.
 
 What is wrong:
+
+Current implementation note, 2026-05-27:
+
+- Vapi and Bolna webhooks now call `dispatchAutomationJobImmediately` after enqueue.
+- Call-result jobs can be sent to Inngest immediately when configured, with cron kick fallback.
+- The remaining callback risk is outcome-policy drift, not missing immediate dispatch.
 
 ### Vapi and Bolna outcome processing are separate brains
 

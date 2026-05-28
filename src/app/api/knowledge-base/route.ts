@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { checkPlanLimit, getWorkspacePlan } from "@/lib/stripe";
+import { createAuditLog } from "@/lib/audit";
+import { listKnowledgeOperationsOverview } from "@/lib/services/knowledge";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -16,27 +18,9 @@ export async function GET() {
     );
   }
 
-  const knowledgeBases = await prisma.knowledgeBase.findMany({
-    where: { workspaceId: membership.workspaceId },
-    include: {
-      documents: {
-        select: {
-          id: true,
-          title: true,
-          label: true,
-          guide: true,
-          sourceType: true,
-          status: true,
-          chunkCount: true,
-          createdAt: true,
-          fileName: true,
-          mimeType: true,
-        },
-        orderBy: { createdAt: "desc" },
-      },
-    },
-    orderBy: { updatedAt: "desc" },
-  });
+  const knowledgeBases = await listKnowledgeOperationsOverview(
+    membership.workspaceId
+  );
 
   return NextResponse.json(knowledgeBases);
 }
@@ -77,6 +61,15 @@ export async function POST(req: NextRequest) {
       name: name || "Default Knowledge Base",
       description: description || null,
     },
+  });
+
+  await createAuditLog({
+    workspaceId: membership.workspaceId,
+    userId: user.id!,
+    action: "knowledge_base.create",
+    resource: "knowledge_base",
+    resourceId: kb.id,
+    details: JSON.stringify({ name: kb.name }),
   });
 
   return NextResponse.json(kb, { status: 201 });

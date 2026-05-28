@@ -35,6 +35,10 @@ function loadTsModule(relativePath) {
 
 const aiCalling = loadTsModule("ai-calling.ts");
 
+function readSrc(relativePath) {
+  return fs.readFileSync(path.join(__dirname, "..", "src", relativePath), "utf8");
+}
+
 function plain(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -79,6 +83,93 @@ test("Bolna custom function templates point at direct tool endpoints", () => {
     "https://app.example.com/api/ai-calling/tools/finalize-call"
   );
   assert.equal(finalizeTool.value.param.provider, "BOLNA");
+
+  const bookingTool = tools.find(
+    (tool) => tool.name === "bookCustomerAppointment"
+  );
+  assert.ok(bookingTool);
+  assert.ok(bookingTool.parameters.required.includes("preferredDate"));
+  assert.equal(bookingTool.value.param.preferredTime, "%(preferredTime)s");
+});
+
+test("voice status tools do not expose direct booked finality", () => {
+  const tools = aiCalling.buildBolnaCustomFunctionTemplates({
+    appBaseUrl: "https://app.example.com",
+  });
+  const statusTool = tools.find((tool) => tool.name === "updateLeadStatus");
+  assert.ok(statusTool);
+  assert.ok(
+    !statusTool.parameters.properties.status.enum.includes("BOOKED"),
+    "Bolna status tool must not let the model mark booked without the booking tool"
+  );
+
+  const vapiSource = readSrc("lib/vapi.ts");
+  const statusToolBlock = vapiSource.slice(
+    vapiSource.indexOf("function buildLeadStatusTool"),
+    vapiSource.indexOf("function buildFinalizeCallTool")
+  );
+  assert.doesNotMatch(statusToolBlock, /"BOOKED"/);
+});
+
+test("voice booking tools require a concrete preferred date", () => {
+  const operations = readSrc("lib/services/ai-calling-tool-operations.ts");
+  const vapiSource = readSrc("lib/vapi.ts");
+  const bookingToolBlock = vapiSource.slice(
+    vapiSource.indexOf("function buildBookingTool"),
+    vapiSource.indexOf("function buildHumanHandoffTool")
+  );
+
+  assert.match(operations, /normalizeVoiceBookingRequest/);
+  assert.match(
+    operations,
+    /Booking requires an explicit preferredDate before the app can create a booking/
+  );
+  assert.match(bookingToolBlock, /required: \["preferredDate"\]/);
+  assert.match(bookingToolBlock, /Do not call this tool if the caller has not given a date/);
+});
+
+test("Vapi lead-status route delegates to the shared AI-calling operation", () => {
+  const route = readSrc("app/api/vapi/tools/lead-status/route.ts");
+  assert.match(route, /executeAICallingToolRequestBody\("lead-status"/);
+  assert.doesNotMatch(route, /prisma\.lead\.update/);
+  assert.doesNotMatch(route, /touchLeadAutomationState/);
+});
+
+test("voice outcomes use one provider-neutral app-owned state machine", () => {
+  const operations = readSrc("lib/services/ai-calling-tool-operations.ts");
+  const policy = readSrc("lib/services/ai-call-outcome-policy.ts");
+  const vapiEvents = readSrc("lib/vapi-events.ts");
+  const bolnaEvents = readSrc("lib/bolna-events.ts");
+
+  assert.match(operations, /applyVoiceCallOutcome/);
+  assert.match(operations, /recordVoiceLeadStatusObservation/);
+  assert.doesNotMatch(operations, /requireConfirmedBookingForBookedStatus/);
+  assert.doesNotMatch(operations, /prisma\.lead\.update/);
+  assert.doesNotMatch(operations, /bookingScheduled \|\| outcome === "BOOKED"\) return "BOOKED"/);
+
+  assert.match(policy, /export async function applyVoiceCallOutcome/);
+  assert.match(policy, /export async function recordVoiceLeadStatusObservation/);
+  assert.match(policy, /voiceOutcomeStateMachine/);
+  assert.match(policy, /BOOKING_REQUESTED_WITHOUT_RECORD/);
+  assert.match(policy, /leadStatus: "INTERESTED"/);
+  assert.match(policy, /appDecision\.leadStatus/);
+  assert.match(policy, /bookLeadUsingCalendar/);
+  assert.match(policy, /insufficient_booking_details/);
+  assert.match(policy, /if \(!normalized\.preferredDate\)/);
+
+  for (const source of [vapiEvents, bolnaEvents]) {
+    assert.match(source, /applyVoiceCallOutcome/);
+    assert.doesNotMatch(source, /bookLeadUsingCalendar/);
+    assert.doesNotMatch(source, /mapOutcomeToLeadStatus/);
+    assert.doesNotMatch(source, /mapOutcomeToAutomationStatus/);
+    assert.doesNotMatch(source, /leadAutomationState\.upsert/);
+    assert.doesNotMatch(source, /recordLeadTimelineEvent/);
+    assert.doesNotMatch(source, /refreshLeadMemory/);
+    assert.doesNotMatch(source, /evaluateAndApplyLeadRouting/);
+  }
+
+  assert.match(vapiEvents, /customer-did-not-answer[\s\S]*?return "NO_ANSWER"/);
+  assert.match(bolnaEvents, /normalizedStatus === "no-answer"[\s\S]*?return "NO_ANSWER"/);
 });
 
 test("calling provider normalization is conservative", () => {

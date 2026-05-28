@@ -37,6 +37,21 @@ test("normal WhatsApp runtime does not keep the old tool-agent fallback branch",
   assert.doesNotMatch(source, /buildFailureFallbackQualificationResult/);
 });
 
+test("WhatsApp decision diagnostics use active Priya tool names", () => {
+  const decision = read("src/lib/ai/agent-decision.ts");
+  const attribution = read("src/lib/ai/trace-attribution.ts");
+
+  assert.match(decision, /requestHumanHandoff/);
+  assert.match(decision, /lookupKnowledge/);
+  assert.match(decision, /lookupLeadContext/);
+  assert.doesNotMatch(decision, /enrollDefaultFollowUpSequence/);
+  assert.doesNotMatch(decision, /lookupKnowledgeBase/);
+
+  assert.match(attribution, /finalizepriyawhatsappturn/);
+  assert.match(attribution, /lookupknowledgebase/);
+  assert.doesNotMatch(attribution, /bookCustomerAppointment/);
+});
+
 test("qualification fallback never sends raw mixed JSON content to WhatsApp", () => {
   const source = read("src/lib/ai/qualify.ts");
 
@@ -82,10 +97,36 @@ test("post-send persistence and routing failures do not retry a delivered WhatsA
   assert.match(source, /postReplyFailedAfterWhatsAppSend/);
   assert.match(source, /textReplyPersistenceFailedAfterSend/);
   assert.match(source, /assetConfirmationPersistenceFailedAfterSend/);
-  assert.match(
-    source,
-    /let finalAutomationStatus = mapQualificationToAutomationStatus\(qualification\)/
-  );
+  assert.match(source, /let finalAutomationStatus = postTurnDecision\.automation\.status/);
+  assert.match(source, /applyWhatsAppPostReplyAutomationDecision/);
+});
+
+test("post-Priya workflow decisions are app-owned without synthetic WhatsApp booking repair", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+  const decisionSource = read("src/lib/services/whatsapp-post-turn-decision.ts");
+
+  assert.match(whatsappSource, /applyWhatsAppPostTurnLeadDecision/);
+  assert.match(whatsappSource, /applyWhatsAppPostReplyAutomationDecision/);
+  assert.match(whatsappSource, /"app_post_turn_decision"/);
+  assert.match(whatsappSource, /appPostTurnDecision: input\.postTurnDecision/);
+  assert.match(whatsappSource, /reason: postTurnDecision\.routing\.reason/);
+
+  assert.match(decisionSource, /whatsapp_app_post_turn_decision/);
+  assert.match(decisionSource, /buildRealEstateLeadUpdate/);
+  assert.match(decisionSource, /activeFutureBooking/);
+  assert.match(decisionSource, /BOOKING_POLICY_PENDING/);
+  assert.match(decisionSource, /recordWhatsAppPostTurnDecisionTimeline/);
+  assert.match(decisionSource, /lastAiDecision: input\.decision/);
+
+  assert.doesNotMatch(whatsappSource, /booking_auto_repair/);
+  assert.doesNotMatch(whatsappSource, /repairMissingWhatsAppBookingToolResult/);
+  assert.doesNotMatch(whatsappSource, /createAutomaticBookingToolRecord/);
+  assert.doesNotMatch(whatsappSource, /shouldAutoBookFromQualification/);
+  assert.doesNotMatch(whatsappSource, /bookCustomerAppointment/);
+  assert.doesNotMatch(whatsappSource, /enrollDefaultFollowUpSequence/);
+  assert.doesNotMatch(whatsappSource, /bookLeadUsingCalendar/);
+  assert.doesNotMatch(whatsappSource, /formatBookingReply/);
+  assert.doesNotMatch(whatsappSource, /mapQualificationToAutomationStatus/);
 });
 
 test("plural previous-conversation questions route to interaction memory", () => {
@@ -127,7 +168,8 @@ test("direct Priya executes bounded live tools instead of post-output tool reque
   const contractSource = read("src/lib/ai/priya-contract.ts");
 
   assert.match(whatsappSource, /createPriyaWhatsAppLiveTools/);
-  assert.match(whatsappSource, /runToolAgent<QualificationResult>/);
+  assert.match(whatsappSource, /runToolAgent<PriyaWhatsAppAgentOutput>/);
+  assert.match(whatsappSource, /priyaOutputToQualificationResult/);
   assert.match(whatsappSource, /toolChoice: "auto"/);
   assert.match(whatsappSource, /parallelToolCalls: false/);
   assert.match(whatsappSource, /finalizePriyaWhatsAppTurn/);
@@ -185,11 +227,8 @@ test("Priya live mode makes the finalizer a hard completion requirement", () => 
     whatsappSource,
     /model did not call finalizePriyaWhatsAppTurn/
   );
-  assert.match(agentRuntimeSource, /tryBuildToolBackedFallbackResult/);
-  assert.doesNotMatch(
-    whatsappSource,
-    /tryBuildToolBackedFallbackResult[\s\S]*finalizePriyaWhatsAppTurn/
-  );
+  assert.doesNotMatch(agentRuntimeSource, /tryBuildToolBackedFallbackResult/);
+  assert.match(agentRuntimeSource, /finish by calling \$\{terminalTool\}/);
 });
 
 test("production WhatsApp traces use target Priya tool names only", () => {

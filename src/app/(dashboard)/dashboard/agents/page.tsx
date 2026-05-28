@@ -17,24 +17,23 @@ export default function AgentsIndexPage() {
             Understand the two live AI agent surfaces.
           </h1>
           <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600 sm:text-base">
-            The app exposes one WhatsApp chat-management agent and one voice
-            agent. Each page shows the
-            exact layered prompt, runtime inputs, connected knowledge bases, and
-            the real distinction between policy guidance, server actions, and
-            true model-callable tools.
+            The app exposes Priya for WhatsApp and one voice provider agent.
+            Each page shows the exact prompt layers, runtime inputs, connected
+            knowledge bases, and the line between Priya-visible tools and
+            app-owned workflow decisions.
           </p>
         </div>
 
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           <SummaryTile
             label="Prompt Layers"
-            value="Exact composition"
-            helper="Base prompt, business profile, channel rules, capabilities, and strict rules are shown separately."
+            value="Two-part contract"
+            helper="Workspace-editable Priya guidance and the read-only app-bound tool contract are shown separately."
           />
           <SummaryTile
             label="Tool Surfaces"
-            value="Callable vs implied"
-            helper="The UI makes it explicit when a tool is only policy text, a server action, or a real provider tool."
+            value="Priya vs app"
+            helper="The UI separates what Priya can call from what the app owns after the agent finalizes."
           />
           <SummaryTile
             label="Knowledge Links"

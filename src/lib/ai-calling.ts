@@ -100,7 +100,8 @@ export function getAICallingToolRoutes(appBaseUrl: string): AICallingToolRoute[]
     {
       name: "bookCustomerAppointment",
       url: `${base}/api/ai-calling/tools/book`,
-      description: "Create a booking when the caller explicitly agrees to a meeting.",
+      description:
+        "Create a booking when the caller explicitly agrees to a meeting and gives a preferred date.",
     },
     {
       name: "requestHumanHandoff",
@@ -110,7 +111,8 @@ export function getAICallingToolRoutes(appBaseUrl: string): AICallingToolRoute[]
     {
       name: "updateLeadStatus",
       url: `${base}/api/ai-calling/tools/lead-status`,
-      description: "Persist a durable lead status from the call.",
+      description:
+        "Record a non-booking lead-status observation from the call. The app finalizer decides durable lead status.",
     },
     {
       name: "finalizeAiCallOutcome",
@@ -143,11 +145,11 @@ export function buildAICallingPromptToolContract(appBaseUrl: string) {
     "Required tool behavior:",
     "1. Before the first substantive answer, call lookupInteractionMemory with workspaceId and leadId.",
     "2. Before answering factual business, pricing, policy, project, inventory, or availability questions, call lookupKnowledgeBase.",
-    "3. Only call bookCustomerAppointment after the caller clearly agrees to book or schedule.",
+    "3. Only call bookCustomerAppointment after the caller clearly agrees to book or schedule and you have a concrete preferredDate. If no date is clear, finalize with bookingScheduled=false and ask the team to follow up.",
     "4. Call requestHumanHandoff when the caller asks for a person, compliance risk appears, or confidence is low.",
-    "5. Call updateLeadStatus when the caller clearly becomes interested, qualified, not interested, booked, converted, or lost.",
-    "6. If the caller says they already spoke with the assigned consultant, greet them, stop qualification, call updateLeadStatus with QUALIFIED, then finalizeAiCallOutcome with alreadySpokeWithConsultant=true and followUpNeeded=false.",
-    "7. Before ending the call, always call finalizeAiCallOutcome exactly once with outcome, summary, nextStep, followUpNeeded, bookingScheduled, and alreadySpokeWithConsultant.",
+    "5. Call updateLeadStatus to record an observation when the caller clearly becomes interested, qualified, not interested, converted, or lost. Do not use it to mark booked.",
+    "6. If the caller says they already spoke with the assigned consultant, greet them, stop qualification, call updateLeadStatus with QUALIFIED as an observation, then finalizeAiCallOutcome with alreadySpokeWithConsultant=true and followUpNeeded=false.",
+    "7. Before ending the call, always call finalizeAiCallOutcome exactly once with outcome, summary, nextStep, followUpNeeded, bookingScheduled, and alreadySpokeWithConsultant. A booked outcome is final only when the app has a confirmed booking record.",
     "8. If a tool fails, do not invent the result. Explain that the team will follow up and continue safely.",
     "",
     "Tool URLs:",
@@ -220,7 +222,8 @@ export function buildBolnaCustomFunctionTemplates(input: {
     },
     {
       name: "bookCustomerAppointment",
-      description: "Create a booking after explicit caller agreement.",
+      description:
+        "Create a booking after explicit caller agreement and a concrete preferred date.",
       parameters: {
         type: "object",
         properties: {
@@ -232,11 +235,12 @@ export function buildBolnaCustomFunctionTemplates(input: {
             type: "string",
             enum: ["morning", "afternoon", "evening", "anytime"],
           },
+          preferredTime: { type: "string" },
           attendeeName: { type: "string" },
           attendeeEmail: { type: "string" },
           notes: { type: "string" },
         },
-        required: ["workspaceId", "leadId"],
+        required: ["workspaceId", "leadId", "preferredDate"],
       },
       key: "custom_task",
       value: buildBolnaToolApiConfig(routes.bookCustomerAppointment, tokenPlaceholder, {
@@ -246,6 +250,7 @@ export function buildBolnaCustomFunctionTemplates(input: {
         provider: "BOLNA",
         preferredDate: "%(preferredDate)s",
         preferredTimeWindow: "%(preferredTimeWindow)s",
+        preferredTime: "%(preferredTime)s",
         attendeeName: "%(attendeeName)s",
         attendeeEmail: "%(attendeeEmail)s",
         notes: "%(notes)s",
@@ -286,7 +291,8 @@ export function buildBolnaCustomFunctionTemplates(input: {
     },
     {
       name: "updateLeadStatus",
-      description: "Persist a durable lead status from the live call.",
+      description:
+        "Record a non-booking lead-status observation from the live call. The app finalizer decides durable status.",
       parameters: {
         type: "object",
         properties: {
@@ -301,7 +307,6 @@ export function buildBolnaCustomFunctionTemplates(input: {
               "QUALIFIED",
               "INTERESTED",
               "NOT_INTERESTED",
-              "BOOKED",
               "CONVERTED",
               "LOST",
             ],

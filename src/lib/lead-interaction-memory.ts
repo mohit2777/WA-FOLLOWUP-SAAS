@@ -29,6 +29,13 @@ export type LeadInteractionMemory = {
     latestUserIntent: string | null;
     relationshipStage: string | null;
     nextBestAction: string | null;
+    lastInboundAt: string | null;
+    lastOutboundAt: string | null;
+    lastCallAt: string | null;
+    lastCallOutcome: string | null;
+    lastChannel: string | null;
+    lastInteractionAt: string | null;
+    updatedAt: string;
     openQuestions: string[];
     extractedFacts: Prisma.JsonValue | null;
   } | null;
@@ -167,6 +174,13 @@ export async function getLeadInteractionMemory(input: {
             latestUserIntent: true,
             relationshipStage: true,
             nextBestAction: true,
+            lastInboundAt: true,
+            lastOutboundAt: true,
+            lastCallAt: true,
+            lastCallOutcome: true,
+            lastChannel: true,
+            lastInteractionAt: true,
+            updatedAt: true,
             openQuestions: true,
             extractedFacts: true,
           },
@@ -315,6 +329,13 @@ export async function getLeadInteractionMemory(input: {
           latestUserIntent: lead.memory.latestUserIntent,
           relationshipStage: lead.memory.relationshipStage,
           nextBestAction: lead.memory.nextBestAction,
+          lastInboundAt: lead.memory.lastInboundAt?.toISOString() || null,
+          lastOutboundAt: lead.memory.lastOutboundAt?.toISOString() || null,
+          lastCallAt: lead.memory.lastCallAt?.toISOString() || null,
+          lastCallOutcome: lead.memory.lastCallOutcome,
+          lastChannel: lead.memory.lastChannel,
+          lastInteractionAt: lead.memory.lastInteractionAt?.toISOString() || null,
+          updatedAt: lead.memory.updatedAt.toISOString(),
           openQuestions: lead.memory.openQuestions || [],
           extractedFacts: lead.memory.extractedFacts,
         }

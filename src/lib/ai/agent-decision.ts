@@ -1,5 +1,5 @@
 /**
- * Agent Decision — structured decision object produced after every AI turn.
+ * Agent Decision - structured decision object produced after every AI turn.
  *
  * This captures what the system brain decided, why, and what data it used,
  * making every agent action inspectable and traceable.
@@ -24,7 +24,6 @@ export type SelectedAction =
   | "whatsapp_reply"
   | "vapi_call"
   | "booking"
-  | "sequence_enroll"
   | "human_handoff"
   | "no_action";
 
@@ -78,33 +77,30 @@ export function buildAgentDecision(input: {
     input;
 
   const toolNames = executedTools.map((t) => t.name);
-  const hasBooking = toolNames.includes("bookCustomerAppointment");
   const hasHandoff = toolNames.includes("requestHumanHandoff");
-  const hasSequence = toolNames.includes("enrollDefaultFollowUpSequence");
+  const hasBookingSignal =
+    qualification.nextAction === "BOOK_CALL" ||
+    qualification.reasoning?.toLowerCase().includes("book") ||
+    qualification.suggestedResponse?.toLowerCase().includes("book");
 
-  // Detect the selected action from what actually happened
   let selectedAction: SelectedAction = "whatsapp_reply";
   let actionReason = "Normal WhatsApp reply after processing.";
 
-  if (hasBooking) {
-    selectedAction = "booking";
-    actionReason = "Lead expressed booking intent and bookCustomerAppointment was executed.";
-  } else if (hasHandoff) {
+  if (hasHandoff) {
     selectedAction = "human_handoff";
-    actionReason = "Escalated to human due to confidence, risk, or lead request.";
-  } else if (hasSequence) {
-    selectedAction = "sequence_enroll";
-    actionReason = "Lead is interested but not ready to book; enrolled in nurture sequence.";
+    actionReason = "Priya requested human handoff through the WhatsApp handoff tool.";
+  } else if (hasBookingSignal) {
+    selectedAction = "booking";
+    actionReason =
+      "Priya detected booking intent; app-owned post-turn policy will decide the booking path.";
   }
 
-  // Detect intent from message content + qualification
   const { detectedIntent, intentCategory, confidence } = detectIntent(
     messageContent,
     qualification,
     toolNames
   );
 
-  // Determine if human review is needed
   const { humanReviewNeeded, humanReviewReason } = assessHumanReviewNeed(
     qualification,
     confidence,
@@ -156,7 +152,6 @@ function detectIntent(
 ): { detectedIntent: string; intentCategory: IntentCategory; confidence: number } {
   const normalizedMessage = messageContent.toLowerCase().trim();
 
-  // Check pattern matches
   for (const { pattern, intent, category } of INTENT_PATTERNS) {
     if (pattern.test(normalizedMessage)) {
       return {
@@ -167,20 +162,18 @@ function detectIntent(
     }
   }
 
-  // Infer from qualification result
   if (qualification.nextAction === "BOOK_CALL") {
     return { detectedIntent: "booking_progression", intentCategory: "booking", confidence: 60 };
   }
 
-  if (toolNames.includes("lookupKnowledgeBase")) {
+  if (toolNames.includes("lookupKnowledge")) {
     return { detectedIntent: "factual_question", intentCategory: "inquiry", confidence: 55 };
   }
 
-  if (toolNames.includes("lookupInteractionMemory")) {
+  if (toolNames.includes("lookupLeadContext")) {
     return { detectedIntent: "continuity_question", intentCategory: "continuity", confidence: 65 };
   }
 
-  // Default based on status
   switch (qualification.status) {
     case "QUALIFIED":
       return { detectedIntent: "qualification_complete", intentCategory: "inquiry", confidence: 50 };
@@ -215,7 +208,7 @@ function assessHumanReviewNeed(
   if (qualification.score >= 80 && qualification.status === "QUALIFIED") {
     return {
       humanReviewNeeded: true,
-      humanReviewReason: "High-value qualified lead (score ≥80). Human should validate and personally follow up.",
+      humanReviewReason: "High-value qualified lead (score >=80). Human should validate and personally follow up.",
     };
   }
 

@@ -620,7 +620,7 @@ function buildProviderGuides(routes: ReturnType<typeof buildRoutes>) {
         {
           name: "updateLeadStatus",
           url: routes.vapiLeadStatusTool,
-          hint: "Marks interested, qualified, not interested, booked, and more.",
+          hint: "Marks non-booking states such as interested, qualified, not interested, and lost.",
         },
         {
           name: "finalizeAiCallOutcome",
@@ -668,7 +668,7 @@ function buildProviderGuides(routes: ReturnType<typeof buildRoutes>) {
         {
           name: "updateLeadStatus",
           url: routes.leadStatusTool,
-          hint: "Marks interested, qualified, not interested, booked, and more.",
+          hint: "Marks non-booking states such as interested, qualified, not interested, and lost.",
         },
         {
           name: "finalizeAiCallOutcome",
@@ -689,7 +689,7 @@ function buildPromptContract() {
     "2. Use lookupKnowledgeBase before giving project, pricing, policy, inventory, or availability facts.",
     "3. Use bookCustomerAppointment only after the lead clearly agrees to schedule.",
     "4. Use requestHumanHandoff if the caller asks for a person or you are unsure.",
-    "5. Use updateLeadStatus when the lead becomes interested, qualified, not interested, booked, converted, or lost.",
+    "5. Use updateLeadStatus when the lead becomes interested, qualified, not interested, converted, or lost. Use booking before any booked finality.",
     "6. If the lead says they already spoke with the consultant, be polite, mark QUALIFIED, finalize the call, and end.",
     "7. Before ending every call, use finalizeAiCallOutcome exactly once.",
   ].join("\n");

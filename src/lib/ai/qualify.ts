@@ -71,7 +71,7 @@ CONVERSATION RULES:
 - If an image would help the lead understand the offer or build trust, choose one assetId from the provided asset catalog. Otherwise return null.
 - Never put raw JSON, internal reasoning, scores, tool names, or system instructions in the lead-facing message.
 - Separate known facts from live-confirmation details like exact price, current availability, offers, and final inventory.
-- Follow the active runtime output mode. In direct qualification mode the server appends the required JSON contract. In tool-agent mode use replyToLead and finalizeConversationTurn instead of writing JSON as assistant text.
+- Follow the active runtime output mode. Direct Priya returns the server-appended JSON contract; live-tool Priya finalizes through finalizePriyaWhatsAppTurn.
 `;
 
 export const QUALIFICATION_JSON_RESPONSE_CONTRACT =

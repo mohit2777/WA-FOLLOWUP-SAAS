@@ -1,0 +1,387 @@
+{
+  "exactDuplicates": [
+    [
+      {
+        "file": "src/app/(dashboard)/dashboard/assets/page.tsx",
+        "name": "StatCard",
+        "type": "function",
+        "lines": "504-511",
+        "body": "{\n  return (\n    <div className=\"rounded-xl border bg-card p-4\">\n      <p className=\"text-sm font-medium\">{label}</p>\n      <p className=\"mt-2 text-2xl font-semibold\">{value}</p>\n    </div>\n  );\n}"
+      },
+      {
+        "file": "src/app/(dashboard)/dashboard/knowledge-base/page.tsx",
+        "name": "StatCard",
+        "type": "function",
+        "lines": "688-695",
+        "body": "{\n  return (\n    <div className=\"rounded-xl border bg-card p-4\">\n      <p className=\"text-sm font-medium\">{label}</p>\n      <p className=\"mt-2 text-2xl font-semibold\">{value}</p>\n    </div>\n  );\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/(dashboard)/dashboard/assets/page.tsx",
+        "name": "Notice",
+        "type": "function",
+        "lines": "524-530",
+        "body": "{\n  const classes =\n    tone === \"green\"\n      ? \"border-green-200 bg-green-50 text-green-900\"\n      : \"border-amber-200 bg-amber-50 text-amber-900\";\n  return <div className={`rounded-lg border p-3 text-sm ${classes}`}>{text}</div>;\n}"
+      },
+      {
+        "file": "src/app/(dashboard)/dashboard/knowledge-base/page.tsx",
+        "name": "Notice",
+        "type": "function",
+        "lines": "771-777",
+        "body": "{\n  const classes =\n    tone === \"green\"\n      ? \"border-green-200 bg-green-50 text-green-900\"\n      : \"border-amber-200 bg-amber-50 text-amber-900\";\n  return <div className={`rounded-lg border p-3 text-sm ${classes}`}>{text}</div>;\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/(dashboard)/dashboard/assets/page.tsx",
+        "name": "Modal",
+        "type": "function",
+        "lines": "532-556",
+        "body": "{\n  return (\n    <div className=\"fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4\">\n      <div className={`w-full ${widthClassName} rounded-xl bg-card p-6 shadow-xl`}>\n        <div className=\"mb-4 flex items-center justify-between gap-4\">\n          <h2 className=\"text-lg font-semibold\">{title}</h2>\n          <button onClick={onClose}>\n            <X className=\"h-5 w-5 text-muted-foreground\" />\n          </button>\n        </div>\n        {children}\n      </div>\n    </div>\n  );\n}"
+      },
+      {
+        "file": "src/app/(dashboard)/dashboard/knowledge-base/page.tsx",
+        "name": "Modal",
+        "type": "function",
+        "lines": "779-803",
+        "body": "{\n  return (\n    <div className=\"fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4\">\n      <div className={`w-full ${widthClassName} rounded-xl bg-card p-6 shadow-xl`}>\n        <div className=\"mb-4 flex items-center justify-between gap-4\">\n          <h2 className=\"text-lg font-semibold\">{title}</h2>\n          <button onClick={onClose}>\n            <X className=\"h-5 w-5 text-muted-foreground\" />\n          </button>\n        </div>\n        {children}\n      </div>\n    </div>\n  );\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/(dashboard)/dashboard/conversations/page.tsx",
+        "name": "StatCard",
+        "type": "function",
+        "lines": "473-489",
+        "body": "{\r\n  return (\r\n    <div className=\"rounded-2xl border bg-card p-4\">\r\n      <p className=\"text-sm font-medium\">{label}</p>\r\n      <p className=\"mt-2 text-2xl font-semibold\">{value}</p>\r\n      <p className=\"mt-1 text-xs text-muted-foreground\">{detail}</p>\r\n    </div>\r\n  );\r\n}"
+      },
+      {
+        "file": "src/app/(dashboard)/dashboard/leads/[id]/page.tsx",
+        "name": "StatCard",
+        "type": "function",
+        "lines": "1119-1135",
+        "body": "{\r\n  return (\r\n    <div className=\"rounded-2xl border bg-card p-4\">\r\n      <p className=\"text-sm font-medium\">{label}</p>\r\n      <p className=\"mt-2 text-2xl font-semibold\">{value}</p>\r\n      <p className=\"mt-1 text-xs text-muted-foreground\">{detail}</p>\r\n    </div>\r\n  );\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/(dashboard)/dashboard/page.tsx",
+        "name": "formatDateTime",
+        "type": "function",
+        "lines": "790-797",
+        "body": "{\r\n  return new Intl.DateTimeFormat(undefined, {\r\n    month: \"short\",\r\n    day: \"numeric\",\r\n    hour: \"2-digit\",\r\n    minute: \"2-digit\",\r\n  }).format(new Date(value));\r\n}"
+      },
+      {
+        "file": "src/components/dashboard/reliability-control-room.tsx",
+        "name": "formatDateTime",
+        "type": "function",
+        "lines": "678-685",
+        "body": "{\n  return new Intl.DateTimeFormat(undefined, {\n    month: \"short\",\n    day: \"numeric\",\n    hour: \"2-digit\",\n    minute: \"2-digit\",\n  }).format(new Date(value));\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/admin/customers/[id]/route.ts",
+        "name": "getWorkspaceDescription",
+        "type": "function",
+        "lines": "7-14",
+        "body": "{\r\n  if (!metadata || typeof metadata !== \"object\" || Array.isArray(metadata)) {\r\n    return \"\";\r\n  }\r\n\r\n  const description = (metadata as Record<string, unknown>).description;\r\n  return typeof description === \"string\" ? description : \"\";\r\n}"
+      },
+      {
+        "file": "src/app/api/admin/customers/route.ts",
+        "name": "getWorkspaceDescription",
+        "type": "function",
+        "lines": "7-14",
+        "body": "{\r\n  if (!metadata || typeof metadata !== \"object\" || Array.isArray(metadata)) {\r\n    return \"\";\r\n  }\r\n\r\n  const description = (metadata as Record<string, unknown>).description;\r\n  return typeof description === \"string\" ? description : \"\";\r\n}"
+      },
+      {
+        "file": "src/lib/workspace-profile.ts",
+        "name": "getWorkspaceDescription",
+        "type": "function",
+        "lines": "121-128",
+        "body": "{\r\n  if (!metadata || typeof metadata !== \"object\" || Array.isArray(metadata)) {\r\n    return \"\";\r\n  }\r\n\r\n  const description = (metadata as Record<string, unknown>).description;\r\n  return typeof description === \"string\" ? description : \"\";\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/assets/[id]/route.ts",
+        "name": "resolveAssetAccess",
+        "type": "function",
+        "lines": "98-125",
+        "body": "{\n  const user = await getCurrentUser();\n  if (!user) {\n    return {\n      error: NextResponse.json({ error: \"Unauthorized\" }, { status: 401 }),\n      workspaceId: \"\",\n      userId: \"\",\n    };\n  }\n\n  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, \"ADMIN\");\n  if (!membership) {\n    return {\n      error: NextResponse.json(\n        { error: error === \"Forbidden\" ? \"Insufficient permissions\" : \"No workspace\" },\n        { status: error === \"Forbidden\" ? 403 : 404 }\n      ),\n      workspaceId: \"\",\n      userId: \"\",\n    };\n  }\n\n  return {\n    error: null,\n    workspaceId: membership.workspaceId,\n    userId: user.id!,\n  };\n}"
+      },
+      {
+        "file": "src/app/api/knowledge-base/documents/[documentId]/route.ts",
+        "name": "resolveKnowledgeAccess",
+        "type": "function",
+        "lines": "115-142",
+        "body": "{\n  const user = await getCurrentUser();\n  if (!user) {\n    return {\n      error: NextResponse.json({ error: \"Unauthorized\" }, { status: 401 }),\n      workspaceId: \"\",\n      userId: \"\",\n    };\n  }\n\n  const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, \"ADMIN\");\n  if (!membership) {\n    return {\n      error: NextResponse.json(\n        { error: error === \"Forbidden\" ? \"Insufficient permissions\" : \"No workspace\" },\n        { status: error === \"Forbidden\" ? 403 : 404 }\n      ),\n      workspaceId: \"\",\n      userId: \"\",\n    };\n  }\n\n  return {\n    error: null,\n    workspaceId: membership.workspaceId,\n    userId: user.id!,\n  };\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/bookings/[id]/route.ts",
+        "name": "resolveBookingAccess",
+        "type": "function",
+        "lines": "97-121",
+        "body": "{\n  const user = await getCurrentUser();\n  if (!user) {\n    return {\n      error: NextResponse.json({ error: \"Unauthorized\" }, { status: 401 }),\n      workspaceId: \"\",\n      userId: \"\",\n    };\n  }\n\n  const membership = await getWorkspaceForAPI(user.id!);\n  if (!membership) {\n    return {\n      error: NextResponse.json({ error: \"No workspace\" }, { status: 404 }),\n      workspaceId: \"\",\n      userId: \"\",\n    };\n  }\n\n  return {\n    error: null,\n    workspaceId: membership.workspaceId,\n    userId: user.id!,\n  };\n}"
+      },
+      {
+        "file": "src/app/api/bookings/route.ts",
+        "name": "resolveBookingAccess",
+        "type": "function",
+        "lines": "98-122",
+        "body": "{\n  const user = await getCurrentUser();\n  if (!user) {\n    return {\n      error: NextResponse.json({ error: \"Unauthorized\" }, { status: 401 }),\n      workspaceId: \"\",\n      userId: \"\",\n    };\n  }\n\n  const membership = await getWorkspaceForAPI(user.id!);\n  if (!membership) {\n    return {\n      error: NextResponse.json({ error: \"No workspace\" }, { status: 404 }),\n      workspaceId: \"\",\n      userId: \"\",\n    };\n  }\n\n  return {\n    error: null,\n    workspaceId: membership.workspaceId,\n    userId: user.id!,\n  };\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/bookings/[id]/route.ts",
+        "name": "readRequiredString",
+        "type": "function",
+        "lines": "135-141",
+        "body": "{\n  const text = readOptionalString(value);\n  if (!text) {\n    throw new BookingOperationError(`${field} is required.`, 400, \"missing_field\");\n  }\n  return text;\n}"
+      },
+      {
+        "file": "src/app/api/bookings/route.ts",
+        "name": "readRequiredString",
+        "type": "function",
+        "lines": "124-130",
+        "body": "{\n  const text = readOptionalString(value);\n  if (!text) {\n    throw new BookingOperationError(`${field} is required.`, 400, \"missing_field\");\n  }\n  return text;\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/conversations/[id]/route.ts",
+        "name": "clampNumber",
+        "type": "function",
+        "lines": "26-37",
+        "body": "{\r\n  if (!value) {\r\n    return fallback;\r\n  }\r\n\r\n  const parsed = Number(value);\r\n  if (!Number.isFinite(parsed)) {\r\n    return fallback;\r\n  }\r\n\r\n  return Math.min(Math.max(Math.round(parsed), min), max);\r\n}"
+      },
+      {
+        "file": "src/app/api/conversations/route.ts",
+        "name": "clampNumber",
+        "type": "function",
+        "lines": "11-22",
+        "body": "{\r\n  if (!value) {\r\n    return fallback;\r\n  }\r\n\r\n  const parsed = Number(value);\r\n  if (!Number.isFinite(parsed)) {\r\n    return fallback;\r\n  }\r\n\r\n  return Math.min(Math.max(Math.round(parsed), min), max);\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/integrations/ai/metadata/route.ts",
+        "name": "normalizeChatProvider",
+        "type": "function",
+        "lines": "48-58",
+        "body": "{\n  return value === \"ANTHROPIC\" ||\r\n    value === \"GEMINI\" ||\r\n    value === \"GITHUB\" ||\r\n    value === \"GITHUB_MODELS\" ||\n    value === \"GROQ\" ||\n    value === \"NVIDIA\" ||\n    value === \"OPENROUTER\"\n    ? value\n    : \"OPENAI\";\r\n}"
+      },
+      {
+        "file": "src/app/api/integrations/ai/test/route.ts",
+        "name": "normalizeChatProvider",
+        "type": "function",
+        "lines": "29-39",
+        "body": "{\n  return value === \"ANTHROPIC\" ||\n    value === \"GEMINI\" ||\n    value === \"GITHUB\" ||\n    value === \"GITHUB_MODELS\" ||\n    value === \"GROQ\" ||\n    value === \"NVIDIA\" ||\n    value === \"OPENROUTER\"\n    ? value\n    : \"OPENAI\";\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/integrations/vapi/metadata/route.ts",
+        "name": "createEmptyFieldOptions",
+        "type": "function",
+        "lines": "37-51",
+        "body": "{\r\n  return {\r\n    modelProviders: [],\r\n    modelNames: [],\r\n    modelNamesByProvider: {},\r\n    voiceProviders: [],\r\n    voiceIds: [],\r\n    voiceIdsByProvider: {},\r\n    transcriberProviders: [],\r\n    transcriberModels: [],\r\n    transcriberModelsByProvider: {},\r\n    languages: [],\r\n    languagesByTranscriberProvider: {},\r\n  };\r\n}"
+      },
+      {
+        "file": "src/lib/integration-metadata.ts",
+        "name": "createEmptyVapiFieldOptions",
+        "type": "function",
+        "lines": "756-770",
+        "body": "{\r\n  return {\r\n    modelProviders: [],\r\n    modelNames: [],\r\n    modelNamesByProvider: {},\r\n    voiceProviders: [],\r\n    voiceIds: [],\r\n    voiceIdsByProvider: {},\r\n    transcriberProviders: [],\r\n    transcriberModels: [],\r\n    transcriberModelsByProvider: {},\r\n    languages: [],\r\n    languagesByTranscriberProvider: {},\r\n  };\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/settings/route.ts",
+        "name": "normalizeChatProvider",
+        "type": "function",
+        "lines": "34-48",
+        "body": "{\r\n  if (\r\n    value === \"ANTHROPIC\" ||\r\n    value === \"GEMINI\" ||\r\n    value === \"GITHUB\" ||\n    value === \"GITHUB_MODELS\" ||\n    value === \"GROQ\" ||\n    value === \"NVIDIA\" ||\n    value === \"OPENROUTER\"\n  ) {\n    return value;\r\n  }\r\n\r\n  return \"OPENAI\";\r\n}"
+      },
+      {
+        "file": "src/lib/admin/customer-config-sections.ts",
+        "name": "normalizeChatProvider",
+        "type": "function",
+        "lines": "29-43",
+        "body": "{\n  if (\n    value === \"ANTHROPIC\" ||\n    value === \"GEMINI\" ||\n    value === \"GITHUB\" ||\n    value === \"GITHUB_MODELS\" ||\n    value === \"GROQ\" ||\n    value === \"NVIDIA\" ||\n    value === \"OPENROUTER\"\n  ) {\n    return value;\n  }\n\n  return \"OPENAI\";\n}"
+      },
+      {
+        "file": "src/lib/ai/runtime-config.ts",
+        "name": "normalizeChatProvider",
+        "type": "function",
+        "lines": "46-60",
+        "body": "{\r\n  if (\r\n    value === \"ANTHROPIC\" ||\r\n    value === \"GEMINI\" ||\r\n    value === \"GITHUB\" ||\n    value === \"GITHUB_MODELS\" ||\n    value === \"GROQ\" ||\n    value === \"NVIDIA\" ||\n    value === \"OPENROUTER\"\n  ) {\n    return value;\r\n  }\r\n\r\n  return \"OPENAI\";\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/stripe/checkout/route.ts",
+        "name": "POST",
+        "type": "function",
+        "lines": "4-12",
+        "body": "{\r\n  const user = await getCurrentUser();\r\n  if (!user) return NextResponse.json({ error: \"Unauthorized\" }, { status: 401 });\r\n\r\n  return NextResponse.json(\r\n    { error: \"Stripe billing has been removed from this deployment.\" },\r\n    { status: 410 }\r\n  );\r\n}"
+      },
+      {
+        "file": "src/app/api/stripe/portal/route.ts",
+        "name": "POST",
+        "type": "function",
+        "lines": "4-12",
+        "body": "{\r\n  const user = await getCurrentUser();\r\n  if (!user) return NextResponse.json({ error: \"Unauthorized\" }, { status: 401 });\r\n\r\n  return NextResponse.json(\r\n    { error: \"Stripe billing has been removed from this deployment.\" },\r\n    { status: 410 }\r\n  );\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/team/[memberId]/route.ts",
+        "name": "PATCH",
+        "type": "function",
+        "lines": "5-16",
+        "body": "{\n  await params;\n  const user = await getCurrentUser();\n  if (!user) return NextResponse.json({ error: \"Unauthorized\" }, { status: 401 });\r\n  return NextResponse.json(\r\n    { error: \"Client member management is disabled in single-admin mode.\" },\r\n    { status: 403 }\r\n  );\r\n}"
+      },
+      {
+        "file": "src/app/api/team/[memberId]/route.ts",
+        "name": "DELETE",
+        "type": "function",
+        "lines": "19-30",
+        "body": "{\n  await params;\n  const user = await getCurrentUser();\n  if (!user) return NextResponse.json({ error: \"Unauthorized\" }, { status: 401 });\r\n  return NextResponse.json(\r\n    { error: \"Client member management is disabled in single-admin mode.\" },\r\n    { status: 403 }\r\n  );\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/app/api/vapi/tools/handoff/route.ts",
+        "name": "mapHandoffReason",
+        "type": "function",
+        "lines": "116-129",
+        "body": "{\n  switch (reason) {\n    case \"low_confidence\":\n      return \"LOW_CONFIDENCE\";\n    case \"compliance_risk\":\n      return \"COMPLIANCE_RISK\";\n    case \"high_value_lead\":\n      return \"HIGH_VALUE_LEAD\";\n    case \"customer_requested_human\":\n      return \"CUSTOMER_REQUESTED_HUMAN\";\n    default:\n      return \"LOW_CONFIDENCE\";\n  }\n}"
+      },
+      {
+        "file": "src/lib/services/ai-calling-tool-operations.ts",
+        "name": "mapHandoffReason",
+        "type": "function",
+        "lines": "491-504",
+        "body": "{\n  switch (reason) {\n    case \"low_confidence\":\n      return \"LOW_CONFIDENCE\";\n    case \"compliance_risk\":\n      return \"COMPLIANCE_RISK\";\n    case \"high_value_lead\":\n      return \"HIGH_VALUE_LEAD\";\n    case \"customer_requested_human\":\n      return \"CUSTOMER_REQUESTED_HUMAN\";\n    default:\n      return \"LOW_CONFIDENCE\";\n  }\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/lib/ai/chat-agent.ts",
+        "name": "readProviderErrorMessage",
+        "type": "function",
+        "lines": "1277-1297",
+        "body": "{\r\n  if (!value || typeof value !== \"object\") {\r\n    return null;\r\n  }\r\n\r\n  const record = value as Record<string, unknown>;\r\n  const nestedError = record.error;\r\n  if (nestedError && typeof nestedError === \"object\") {\r\n    const nestedMessage = (nestedError as Record<string, unknown>).message;\r\n    if (typeof nestedMessage === \"string\" && nestedMessage.trim()) {\r\n      return nestedMessage.trim();\r\n    }\r\n  }\r\n\r\n  const message = record.message;\r\n  if (typeof message === \"string\" && message.trim()) {\r\n    return message.trim();\r\n  }\r\n\r\n  return null;\r\n}"
+      },
+      {
+        "file": "src/lib/ai/llm.ts",
+        "name": "readProviderErrorMessage",
+        "type": "function",
+        "lines": "569-589",
+        "body": "{\r\n  if (!value || typeof value !== \"object\") {\r\n    return null;\r\n  }\r\n\r\n  const record = value as Record<string, unknown>;\r\n  const nestedError = record.error;\r\n  if (nestedError && typeof nestedError === \"object\") {\r\n    const nestedMessage = (nestedError as Record<string, unknown>).message;\r\n    if (typeof nestedMessage === \"string\" && nestedMessage.trim()) {\r\n      return nestedMessage.trim();\r\n    }\r\n  }\r\n\r\n  const message = record.message;\r\n  if (typeof message === \"string\" && message.trim()) {\r\n    return message.trim();\r\n  }\r\n\r\n  return null;\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/lib/ai/chat-agent.ts",
+        "name": "looksLikeKnowledgeQuestion",
+        "type": "function",
+        "lines": "1381-1394",
+        "body": "{\r\n  const trimmed = message.trim();\r\n  if (!trimmed) {\r\n    return false;\r\n  }\r\n\r\n  if (trimmed.includes(\"?\")) {\r\n    return true;\r\n  }\r\n\r\n  return /(?:^|\\b)(what|which|where|when|why|how|price|pricing|cost|budget|location|amenities|amenity|configuration|bhk|sqft|sq\\.?\\s*ft|project|possession|availability|brochure|layout|floor plan|faq|documents|process|policy|contact|phone|email|investment|nri|yield|rental|management)(?:\\b|$)/i.test(\r\n    trimmed\r\n  );\r\n}"
+      },
+      {
+        "file": "src/lib/ai/qualify.ts",
+        "name": "looksLikeKnowledgeQuestion",
+        "type": "function",
+        "lines": "366-379",
+        "body": "{\r\n  const trimmed = message.trim();\r\n  if (!trimmed) {\r\n    return false;\r\n  }\r\n\r\n  if (trimmed.includes(\"?\")) {\r\n    return true;\r\n  }\r\n\r\n  return /(?:^|\\b)(what|which|where|when|why|how|price|pricing|cost|budget|location|amenities|amenity|configuration|bhk|sqft|sq\\.?\\s*ft|project|possession|availability|brochure|layout|floor plan|faq|documents|process|policy|contact|phone|email|investment|nri|yield|rental|management)(?:\\b|$)/i.test(\r\n    trimmed\r\n  );\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/lib/ai/context.ts",
+        "name": "formatDateTimeForZone",
+        "type": "function",
+        "lines": "531-542",
+        "body": "{\r\n  return new Intl.DateTimeFormat(\"en-US\", {\r\n    timeZone,\r\n    year: \"numeric\",\r\n    month: \"2-digit\",\r\n    day: \"2-digit\",\r\n    hour: \"2-digit\",\r\n    minute: \"2-digit\",\r\n    second: \"2-digit\",\r\n    hour12: false,\r\n  }).format(date);\r\n}"
+      },
+      {
+        "file": "src/lib/ai/prompting.ts",
+        "name": "formatDateTime",
+        "type": "function",
+        "lines": "405-416",
+        "body": "{\r\n  return new Intl.DateTimeFormat(\"en-US\", {\r\n    timeZone,\r\n    year: \"numeric\",\r\n    month: \"2-digit\",\r\n    day: \"2-digit\",\r\n    hour: \"2-digit\",\r\n    minute: \"2-digit\",\r\n    second: \"2-digit\",\r\n    hour12: false,\r\n  }).format(date);\r\n}"
+      },
+      {
+        "file": "src/lib/prompt-template.ts",
+        "name": "formatDateTime",
+        "type": "function",
+        "lines": "41-52",
+        "body": "{\r\n  return new Intl.DateTimeFormat(\"en-US\", {\r\n    timeZone,\r\n    year: \"numeric\",\r\n    month: \"2-digit\",\r\n    day: \"2-digit\",\r\n    hour: \"2-digit\",\r\n    minute: \"2-digit\",\r\n    second: \"2-digit\",\r\n    hour12: false,\r\n  }).format(date);\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/lib/ai/qualify.ts",
+        "name": "normalizeStatus",
+        "type": "function",
+        "lines": "326-338",
+        "body": "{\r\n  const normalized = String(value || \"\").toUpperCase();\r\n  if (\r\n    normalized === \"QUALIFIED\" ||\r\n    normalized === \"INTERESTED\" ||\r\n    normalized === \"NOT_INTERESTED\" ||\r\n    normalized === \"NEEDS_MORE_INFO\"\r\n  ) {\r\n    return normalized;\r\n  }\r\n\r\n  return \"NEEDS_MORE_INFO\";\r\n}"
+      },
+      {
+        "file": "src/lib/services/whatsapp-agent.ts",
+        "name": "normalizeQualificationStatus",
+        "type": "function",
+        "lines": "2740-2754",
+        "body": "{\r\n  const normalized = String(value || \"\").toUpperCase();\r\n  if (\r\n    normalized === \"QUALIFIED\" ||\r\n    normalized === \"INTERESTED\" ||\r\n    normalized === \"NOT_INTERESTED\" ||\r\n    normalized === \"NEEDS_MORE_INFO\"\r\n  ) {\r\n    return normalized;\r\n  }\r\n\r\n  return \"NEEDS_MORE_INFO\";\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/lib/ai/qualify.ts",
+        "name": "normalizeNextAction",
+        "type": "function",
+        "lines": "340-354",
+        "body": "{\r\n  const normalized = String(value || \"\").toUpperCase();\r\n  if (\r\n    normalized === \"BOOK_CALL\" ||\r\n    normalized === \"FOLLOW_UP\" ||\r\n    normalized === \"DISQUALIFY\" ||\r\n    normalized === \"ASK_MORE\"\r\n  ) {\r\n    return normalized;\r\n  }\r\n\r\n  return \"ASK_MORE\";\r\n}"
+      },
+      {
+        "file": "src/lib/services/whatsapp-agent.ts",
+        "name": "normalizeQualificationNextAction",
+        "type": "function",
+        "lines": "2756-2770",
+        "body": "{\r\n  const normalized = String(value || \"\").toUpperCase();\r\n  if (\r\n    normalized === \"BOOK_CALL\" ||\r\n    normalized === \"FOLLOW_UP\" ||\r\n    normalized === \"DISQUALIFY\" ||\r\n    normalized === \"ASK_MORE\"\r\n  ) {\r\n    return normalized;\r\n  }\r\n\r\n  return \"ASK_MORE\";\r\n}"
+      }
+    ],
+    [
+      {
+        "file": "src/lib/consultants.ts",
+        "name": "compactJsonObject",
+        "type": "function",
+        "lines": "996-1003",
+        "body": "{\n  return Object.entries(value).reduce((acc, [key, entry]) => {\n    if (entry !== undefined) {\n      acc[key] = entry as Prisma.InputJsonValue;\n    }\n    return acc;\n  }, {} as Record<string, Prisma.InputJsonValue>) as Prisma.InputJsonObject;\n}"
+      },
+      {
+        "file": "src/lib/services/booking.ts",
+        "name": "compactJsonObject",
+        "type": "function",
+        "lines": "1217-1224",
+        "body": "{\n  return Object.entries(value).reduce((acc, [key, entry]) => {\n    if (entry !== undefined) {\n      acc[key] = entry as Prisma.InputJsonValue;\n    }\n    return acc;\n  }, {} as Record<string, Prisma.InputJsonValue>) as Prisma.InputJsonObject;\n}"
+      }
+    ]
+  ],
+  "nearDuplicates": [],
+  "versionedCandidates": [
+    {
+      "kind": "file",
+      "file": "prisma/migrations/20260502034500_add_gemini_embedding_provider_and_new_defaults/migration.sql",
+      "name": "migration.sql",
+      "evidence": "Version/history naming pattern in file path."
+    }
+  ],
+  "commentedBlocks": []
+}

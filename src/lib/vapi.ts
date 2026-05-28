@@ -605,8 +605,8 @@ export function buildVoiceBasePromptTemplate(
     "- If the caller is uninterested, wrap up politely.",
     "- Confirm the next step before ending the call.",
     "- If the lead qualifies or asks who will call them, mention the assigned consultant when one is present. Do not invent consultant details.",
-    "- If the caller says they already spoke with the assigned consultant or that the consultant is already handling them, acknowledge it, stop qualification, call updateLeadStatus with QUALIFIED, call finalizeAiCallOutcome with alreadySpokeWithConsultant=true and followUpNeeded=false, then end politely.",
-    "- Before ending the call, call finalizeAiCallOutcome once with the final outcome, summary, next step, and whether follow-up is needed.",
+    "- If the caller says they already spoke with the assigned consultant or that the consultant is already handling them, acknowledge it, stop qualification, call updateLeadStatus with QUALIFIED as an observation, call finalizeAiCallOutcome with alreadySpokeWithConsultant=true and followUpNeeded=false, then end politely.",
+    "- Before ending the call, call finalizeAiCallOutcome once with the final outcome, summary, next step, and whether follow-up is needed. A booked outcome is final only when the app has a confirmed booking record.",
     "",
     "Available knowledge labels:",
     "{{knowledgeCatalog}}",
@@ -778,20 +778,25 @@ function buildBookingTool(appBaseUrl: string, serverSecret?: string) {
     function: {
       name: "bookCustomerAppointment",
       description:
-        "Use this when the caller explicitly agrees to book. It creates a calendar booking, updates the lead, and syncs CRM if configured.",
+        "Use this only when the caller explicitly agrees to book and gives a concrete preferred date. It creates a calendar booking, updates the lead, and syncs CRM if configured.",
       parameters: {
         type: "object",
         properties: {
           preferredDate: {
             type: "string",
             description:
-              "Optional preferred date in YYYY-MM-DD format. Omit if the caller is flexible.",
+              "Required preferred date in YYYY-MM-DD format. Do not call this tool if the caller has not given a date.",
           },
           preferredTimeWindow: {
             type: "string",
             enum: ["morning", "afternoon", "evening", "anytime"],
             description:
               "Optional time preference. Use anytime if the caller has no preference.",
+          },
+          preferredTime: {
+            type: "string",
+            description:
+              "Optional preferred time in HH:mm format when the caller gives one.",
           },
           attendeeName: {
             type: "string",
@@ -806,6 +811,7 @@ function buildBookingTool(appBaseUrl: string, serverSecret?: string) {
             description: "Any short notes or context that should be stored with the booking.",
           },
         },
+        required: ["preferredDate"],
       },
     },
     server: {
@@ -867,7 +873,7 @@ function buildLeadStatusTool(appBaseUrl: string, serverSecret?: string) {
     function: {
       name: "updateLeadStatus",
       description:
-        "Use this when the caller clearly communicates a lead state that should be persisted during the call, such as interested, qualified, not interested, or lost.",
+        "Use this when the caller clearly communicates a non-booking lead-state observation during the call, such as interested, qualified, not interested, or lost. The app finalizer decides durable status.",
       parameters: {
         type: "object",
         properties: {
@@ -879,11 +885,10 @@ function buildLeadStatusTool(appBaseUrl: string, serverSecret?: string) {
               "QUALIFIED",
               "INTERESTED",
               "NOT_INTERESTED",
-              "BOOKED",
               "CONVERTED",
               "LOST",
             ],
-            description: "The lead status to store.",
+            description: "The lead-status observation to record.",
           },
           note: {
             type: "string",
@@ -1028,10 +1033,10 @@ export function buildVoiceToolRules(
 
   if (architecture?.vapiVoice.allowBookingTool !== false) {
     rules.push(
-      "- Use the bookCustomerAppointment tool when the caller clearly agrees to book and you have enough information to proceed."
+      "- Use the bookCustomerAppointment tool only when the caller clearly agrees to book and gives a concrete preferred date."
     );
     rules.push(
-      "- If a booking tool call cannot secure a slot, explain that you will follow up on WhatsApp or with a human."
+      "- If the caller wants a booking but no date is clear, do not call the booking tool; record the intent in finalization and explain that the team will follow up on WhatsApp or with a human."
     );
   } else {
     rules.push(
@@ -1047,7 +1052,7 @@ export function buildVoiceToolRules(
 
   if (architecture?.vapiVoice.allowLeadStatusTool) {
     rules.push(
-      "- Use the updateLeadStatus tool when the caller clearly moves into a new durable state such as interested, qualified, not interested, or lost."
+      "- Use the updateLeadStatus tool when the caller clearly moves into a new non-booking observed state such as interested, qualified, not interested, or lost. The app finalizer decides durable lead status."
     );
   }
 

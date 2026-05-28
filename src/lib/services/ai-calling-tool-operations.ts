@@ -12,6 +12,13 @@ import {
 } from "@/lib/lead-interaction-memory";
 import { bookLeadUsingCalendar } from "@/lib/services/booking";
 import {
+  applyVoiceCallOutcome,
+  normalizeVoiceBookingRequest,
+  recordVoiceLeadStatusObservation,
+  type VoiceCallOutcome,
+  type VoiceLeadStatus,
+} from "@/lib/services/ai-call-outcome-policy";
+import {
   cancelDeterministicRoutingJobsForLead,
   evaluateAndApplyLeadRouting,
 } from "@/lib/services/lead-routing";
@@ -46,7 +53,6 @@ const ALLOWED_LEAD_STATUSES = new Set([
   "QUALIFIED",
   "INTERESTED",
   "NOT_INTERESTED",
-  "BOOKED",
   "CONVERTED",
   "LOST",
 ]);
@@ -118,6 +124,11 @@ async function lookupKnowledgeBase(body: unknown) {
 
   return {
     success: true,
+    answerable: matches.length > 0,
+    noMatchPolicy:
+      matches.length > 0
+        ? null
+        : "Do not invent facts. Acknowledge that the team will verify the detail.",
     matches,
     context: formatKnowledgeMatches(matches),
   };
@@ -130,14 +141,30 @@ async function bookCustomerAppointment(body: unknown) {
     throw new Error("Booking tool is disabled for this workspace.");
   }
 
-  const bookingResult = await bookLeadUsingCalendar({
-    workspaceId: context.workspaceId,
-    leadId: context.leadId,
+  const bookingRequest = normalizeVoiceBookingRequest({
     attendeeName: readStringField(body, "attendeeName") || undefined,
     attendeeEmail: readStringField(body, "attendeeEmail") || undefined,
     preferredDate: readStringField(body, "preferredDate") || undefined,
     preferredTimeWindow: readStringField(body, "preferredTimeWindow") || undefined,
+    preferredTime: readStringField(body, "preferredTime") || undefined,
     notes: readStringField(body, "notes") || undefined,
+  });
+
+  if (!bookingRequest) {
+    throw new Error(
+      "Booking requires an explicit preferredDate before the app can create a booking."
+    );
+  }
+
+  const bookingResult = await bookLeadUsingCalendar({
+    workspaceId: context.workspaceId,
+    leadId: context.leadId,
+    attendeeName: bookingRequest.attendeeName,
+    attendeeEmail: bookingRequest.attendeeEmail,
+    preferredDate: bookingRequest.preferredDate,
+    preferredTimeWindow: bookingRequest.preferredTimeWindow,
+    preferredTime: bookingRequest.preferredTime,
+    notes: bookingRequest.notes,
     source: getBookingSource(context.provider),
   });
 
@@ -263,63 +290,16 @@ async function updateLeadStatus(body: unknown) {
     throw new Error(`Unsupported lead status: ${requestedStatus || "missing"}.`);
   }
 
-  await prisma.lead.update({
-    where: { id: context.leadId },
-    data: { status: requestedStatus as any },
-  });
-
-  await touchLeadAutomationState({
+  return recordVoiceLeadStatusObservation({
     workspaceId: context.workspaceId,
     leadId: context.leadId,
-    status: mapLeadStatusToAutomationStatus(requestedStatus),
-    patch: {
-      lastAiConfidence: confidence,
-      lastAiDecision: {
-        source: getToolSource(context.provider),
-        tool: "updateLeadStatus",
-        status: requestedStatus,
-        note: note || null,
-        confidence: confidence ?? null,
-      },
-    },
-  });
-
-  await recordLeadTimelineEvent({
-    workspaceId: context.workspaceId,
-    leadId: context.leadId,
-    type: "LEAD_STATUS_UPDATED",
+    provider: context.provider,
+    providerCallId: context.providerCallId,
+    requestedStatus: requestedStatus as VoiceLeadStatus,
+    note,
+    confidence,
     source: getToolSource(context.provider),
-    summary: note
-      ? `Lead status updated to ${requestedStatus.toLowerCase()}: ${note}`
-      : `Lead status updated to ${requestedStatus.toLowerCase()} from ${getProviderLabel(
-          context.provider
-        )} tool.`,
-    details: {
-      status: requestedStatus,
-      note: note || null,
-      confidence: confidence ?? null,
-      providerCallId: context.providerCallId || null,
-    },
   });
-
-  await refreshLeadMemory({
-    workspaceId: context.workspaceId,
-    leadId: context.leadId,
-    mode: "light",
-  });
-
-  await evaluateAndApplyLeadRouting({
-    workspaceId: context.workspaceId,
-    leadId: context.leadId,
-    trigger: "MANUAL_STATUS_CHANGE",
-    reason: "voice_tool_status_update",
-  }).catch(() => null);
-
-  return {
-    success: true,
-    status: requestedStatus,
-    message: "Lead status updated successfully.",
-  };
 }
 
 async function finalizeAiCallOutcome(body: unknown) {
@@ -339,104 +319,47 @@ async function finalizeAiCallOutcome(body: unknown) {
     throw new Error("summary is required");
   }
 
-  const callLog = await findRelevantCallLog(context);
-  const now = new Date();
-  const mappedOutcome = mapToolOutcomeToCallOutcome(outcome);
-  const mappedStatus = outcome === "NO_ANSWER" ? "NO_ANSWER" : "COMPLETED";
-
-  const updatedCallLog = callLog
-    ? await prisma.callLog.update({
-        where: { id: callLog.id },
-        data: {
-          status: mappedStatus as any,
-          outcome: mappedOutcome as any,
-          summary,
-          endedAt: callLog.endedAt || now,
-          metadata: {
-            ...asRecord(callLog.metadata),
-            finalToolOutcome: {
-              outcome,
-              summary,
-              nextStep: nextStep || null,
-              followUpNeeded,
-              bookingScheduled,
-              alreadySpokeWithConsultant,
-              notes: notes || null,
-              provider: context.provider,
-              providerCallId: context.providerCallId || null,
-              finalizedAt: now.toISOString(),
-            },
-          },
-        },
-      })
-    : null;
-
-  await recordLeadTimelineEvent({
+  const result = await applyVoiceCallOutcome({
     workspaceId: context.workspaceId,
     leadId: context.leadId,
-    type: "CALL_SUMMARIZED",
+    provider: context.provider,
+    providerCallId: context.providerCallId,
     source: getToolSource(context.provider),
+    statusObservation: outcome === "NO_ANSWER" ? "NO_ANSWER" : "COMPLETED",
+    outcomeObservation: outcome,
     summary,
-    callLogId: updatedCallLog?.id || null,
-    occurredAt: now,
-    details: {
-      outcome,
-      mappedOutcome,
-      nextStep: nextStep || null,
-      followUpNeeded,
-      bookingScheduled,
-      alreadySpokeWithConsultant,
-      notes: notes || null,
-      providerCallId: context.providerCallId || null,
-    },
-  });
-
-  const leadStatus = alreadySpokeWithConsultant
-    ? "QUALIFIED"
-    : mapCallOutcomeToLeadStatus(outcome, bookingScheduled);
-  if (leadStatus) {
-    await prisma.lead.update({
-      where: { id: context.leadId },
-      data: { status: leadStatus as any },
-    });
-
-    await touchLeadAutomationState({
-      workspaceId: context.workspaceId,
-      leadId: context.leadId,
-      status: mapLeadStatusToAutomationStatus(leadStatus),
-      patch: {
-        replyRequired: Boolean(followUpNeeded),
-        lastAiDecision: {
-          source: getToolSource(context.provider),
-          tool: "finalizeAiCallOutcome",
-          outcome,
-          nextStep: nextStep || null,
-          alreadySpokeWithConsultant,
-        },
+    nextStep: nextStep || null,
+    followUpNeeded,
+    bookingRequested: bookingScheduled,
+    alreadySpokeWithConsultant,
+    metadataPatch: {
+      finalToolOutcome: {
+        outcome,
+        summary,
+        nextStep: nextStep || null,
+        followUpNeeded,
+        bookingScheduled,
+        alreadySpokeWithConsultant,
+        notes: notes || null,
+        provider: context.provider,
+        providerCallId: context.providerCallId || null,
+        finalizedAt: new Date().toISOString(),
       },
-    });
-  }
-
-  await refreshLeadMemory({
-    workspaceId: context.workspaceId,
-    leadId: context.leadId,
-    mode: "light",
-  });
-
-  await evaluateAndApplyLeadRouting({
-    workspaceId: context.workspaceId,
-    leadId: context.leadId,
-    trigger: "AI_CALL_FINALIZED",
-    reason: alreadySpokeWithConsultant
+    },
+    refreshMode: "light",
+    routingReason: alreadySpokeWithConsultant
       ? "already_spoke_with_consultant"
       : "voice_tool_finalized",
-  }).catch(() => null);
+  });
 
   return {
     success: true,
     outcome,
-    callLogId: updatedCallLog?.id || null,
-    leadStatus: leadStatus || null,
+    finalCallOutcome: result.finalCallOutcome,
+    callLogId: result.callLogId,
+    leadStatus: result.leadStatus,
+    bookingDisposition: result.appDecision.bookingDisposition,
+    confirmedBooking: result.appDecision.confirmedBooking,
     message: "Call outcome finalized successfully.",
   };
 }
@@ -448,34 +371,6 @@ async function getVoiceArchitecture(workspaceId: string) {
   });
 
   return getWorkspaceAgentArchitecture(workspace?.metadata).vapiVoice;
-}
-
-async function findRelevantCallLog(context: ToolContext) {
-  if (context.providerCallId) {
-    const callLog = await prisma.callLog.findFirst({
-      where: {
-        providerCallId: context.providerCallId,
-        leadId: context.leadId,
-        lead: {
-          workspaceId: context.workspaceId,
-        },
-      },
-    });
-    if (callLog) {
-      return callLog;
-    }
-  }
-
-  return prisma.callLog.findFirst({
-    where: {
-      leadId: context.leadId,
-      lead: {
-        workspaceId: context.workspaceId,
-      },
-      provider: context.provider,
-    },
-    orderBy: { createdAt: "desc" },
-  });
 }
 
 type ToolContext = {
@@ -585,7 +480,7 @@ function getBookingSource(provider: AICallingProvider): "VAPI" | "BOLNA" {
   return provider === "BOLNA" ? "BOLNA" : "VAPI";
 }
 
-function getToolSource(provider: AICallingProvider) {
+function getToolSource(provider: AICallingProvider): "VAPI_TOOL" | "BOLNA_TOOL" {
   return provider === "BOLNA" ? "BOLNA_TOOL" : "VAPI_TOOL";
 }
 
@@ -621,44 +516,7 @@ function normalizeOutcome(value: string) {
       "UNRESOLVED",
     ].includes(normalized)
   ) {
-    return normalized;
+    return normalized as VoiceCallOutcome;
   }
   return "UNRESOLVED";
-}
-
-function mapToolOutcomeToCallOutcome(outcome: string) {
-  switch (outcome) {
-    case "BOOKED":
-    case "INTERESTED":
-    case "NOT_INTERESTED":
-    case "CALLBACK_REQUESTED":
-    case "VOICEMAIL":
-      return outcome;
-    case "NO_ANSWER":
-      return "VOICEMAIL";
-    default:
-      return null;
-  }
-}
-
-function mapCallOutcomeToLeadStatus(outcome: string, bookingScheduled: boolean) {
-  if (bookingScheduled || outcome === "BOOKED") return "BOOKED";
-  if (outcome === "INTERESTED" || outcome === "CALLBACK_REQUESTED") {
-    return "INTERESTED";
-  }
-  if (outcome === "NOT_INTERESTED") return "NOT_INTERESTED";
-  return null;
-}
-
-function mapLeadStatusToAutomationStatus(status: string) {
-  switch (status) {
-    case "BOOKED":
-    case "CONVERTED":
-      return "COMPLETED";
-    case "NOT_INTERESTED":
-    case "LOST":
-      return "STOPPED";
-    default:
-      return "ACTIVE";
-  }
 }

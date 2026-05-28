@@ -485,6 +485,7 @@ model BusinessAsset {
   tags        String[]
   isActive    Boolean           @default(true)
   publicToken String            @unique @default(cuid())
+  lastUsedAt  DateTime?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
@@ -492,6 +493,7 @@ model BusinessAsset {
 
   @@index([workspaceId, assetType, createdAt])
   @@index([workspaceId, isActive, createdAt])
+  @@index([workspaceId, lastUsedAt])
 }
 
 enum BusinessAssetType {
@@ -1010,12 +1012,18 @@ model KnowledgeDocument {
   mimeType        String?
   chunkCount      Int            @default(0)
   status          DocumentStatus @default(PROCESSING)
+  isActive        Boolean        @default(true)
+  lastSearchedAt  DateTime?
+  lastMatchedAt   DateTime?
   createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
   knowledgeBase KnowledgeBase   @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
   chunks        DocumentChunk[]
 
   @@index([knowledgeBaseId])
+  @@index([knowledgeBaseId, isActive, status])
+  @@index([lastMatchedAt])
 }
 
 enum DocumentSource {

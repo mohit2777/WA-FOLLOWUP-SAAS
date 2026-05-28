@@ -1,6 +1,5 @@
 import {
   buildChannelSystemPromptLayers,
-  composeChannelSystemPrompt,
   type SystemPromptLayer,
 } from "@/lib/ai/prompting";
 import {
@@ -8,6 +7,17 @@ import {
   type UnifiedContext,
 } from "@/lib/ai/context";
 import { DEFAULT_QUALIFICATION_SYSTEM_PROMPT } from "@/lib/ai/qualify";
+import { buildDirectWhatsAppAdvisorPrompt } from "@/lib/ai/whatsapp-direct-advisor";
+import {
+  buildDirectPriyaLiveToolInstructionLayer,
+  buildDirectPriyaLiveToolPromptLayers,
+  buildDirectPriyaLiveToolSystemPrompt,
+} from "@/lib/ai/priya-live-tool-prompt";
+import {
+  buildCompactPriyaMemory,
+  buildPriyaMemorySessionKeyFromEnv,
+  formatPriyaMemoryForPrompt,
+} from "@/lib/ai/priya-memory";
 import { prisma } from "@/lib/db";
 import { renderPromptTemplate } from "@/lib/prompt-template";
 import { truncate } from "@/lib/utils";
@@ -59,6 +69,7 @@ export type AgentTransparencyPayload = {
     channel: "WHATSAPP" | "VAPI";
     executionMode:
       | "server_orchestrated_structured_output"
+      | "direct_priya_live_tools"
       | "provider_tool_calling";
     summary: string;
     promptSurface: string;
@@ -131,7 +142,7 @@ export function listTransparencyAgents() {
       shortLabel: "Chat Management",
       channel: "WHATSAPP" as const,
       summary:
-        "Manages WhatsApp conversations and app-orchestrated follow-ups, using shared memory to reply, book, hand off, or continue nurturing.",
+        "Runs the direct Priya WhatsApp live-tool turn: reply to the lead, extract facts, request approved tools, and leave durable workflow decisions to the app.",
     },
     {
       id: "vapi-voice" as const,
@@ -248,22 +259,20 @@ function buildQualificationPayload(
 ): AgentTransparencyPayload {
   const basePrompt =
     snapshot.aiConfig?.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT;
-  const systemLayers = mapPromptLayers(
-    buildChannelSystemPromptLayers({
-      channel: "WHATSAPP_QUALIFICATION",
-      basePrompt,
-      workspaceName: snapshot.workspace.name,
-      businessProfile: snapshot.businessProfile,
-      agentArchitecture: snapshot.architecture,
-    })
-  );
-  const renderedSystemPrompt = composeChannelSystemPrompt({
-    channel: "WHATSAPP_QUALIFICATION",
+  const workspacePrompt = buildDirectWhatsAppAdvisorPrompt({
     basePrompt,
     workspaceName: snapshot.workspace.name,
     businessProfile: snapshot.businessProfile,
-    agentArchitecture: snapshot.architecture,
   });
+  const appInstructionPrompt = buildDirectPriyaLiveToolInstructionLayer();
+  const systemLayers = mapPromptLayers(
+    buildDirectPriyaLiveToolPromptLayers({
+      workspacePrompt,
+      appInstructionPrompt,
+    })
+  );
+  const renderedSystemPrompt =
+    buildDirectPriyaLiveToolSystemPrompt(workspacePrompt);
 
   return {
     workspace: {
@@ -275,12 +284,12 @@ function buildQualificationPayload(
       name: meta.name,
       shortLabel: meta.shortLabel,
       channel: meta.channel,
-      executionMode: "provider_tool_calling",
+      executionMode: "direct_priya_live_tools",
       summary: meta.summary,
       promptSurface:
-        "System prompt plus runtime context, with real callable internal tools for RAG, assets, booking, handoff, sequence enrollment, reply staging, and finalization.",
+        "Two-part Priya prompt: workspace-editable tone and collection guidance, plus the app-bound live-tool and finalizer contract.",
       outputMode:
-        "Tool calls culminating in replyToLead and finalizeConversationTurn, which together produce the outbound WhatsApp reply and structured qualification result.",
+        "Priya may call lookupLeadContext, lookupKnowledge, requestImageSend, or requestHumanHandoff, then must finish with finalizePriyaWhatsAppTurn. The app sends only the reply and owns durable workflow.",
     },
     lead: mapLead(snapshot.lead),
     model: {
@@ -295,11 +304,11 @@ function buildQualificationPayload(
     tools: buildQualificationTools(snapshot.architecture),
     connectedKnowledge: mapKnowledge(snapshot),
     notes: [
-      "This is the single WhatsApp AI agent surface. Sequence follow-ups remain app-side orchestration that uses shared memory and prompt policy under this WhatsApp channel.",
-      "This agent now uses real model-callable tools through the shared tool-agent runner.",
-      "The allowKnowledgeBaseLookup toggle still works alongside the shared orchestration.useKnowledgeBase flag, which remains the hard gate for knowledge usage.",
-      "The model must stage the outbound reply through replyToLead before finalizeConversationTurn can complete successfully.",
-      "Server code still performs the actual persistence, WhatsApp send, CRM sync, and automation-state updates after tool finalization.",
+      "This page describes the active normal WhatsApp path: direct Priya live tools, not the retired broad WhatsApp tool-agent contract.",
+      "Priya owns the lead-facing reply, collected facts, summary, confidence, and advisory score/status signals.",
+      "The app owns durable lead status, durable score, calls, bookings, consultant assignment, sequence enrollment, CRM sync, retries, and WhatsApp delivery.",
+      "The required terminal tool is finalizePriyaWhatsAppTurn. A turn without that finalizer is a failed Priya turn, not a successful reply.",
+      "Workspace admins can edit the workspace layer. The app-bound tool and output contract is shown for transparency but is not workspace-editable.",
     ],
   };
 }
@@ -367,7 +376,7 @@ async function buildVoicePayload(
     tools: buildVoiceTools(snapshot.architecture),
     connectedKnowledge: mapKnowledge(snapshot),
     notes: [
-      "This is the only agent in the repo that currently has true model-callable tools attached to the LLM.",
+      "This voice surface uses provider-native callable tools. It is separate from the direct Priya WhatsApp live-tool path.",
       "The assistant runs inside Vapi, but booking, handoff, RAG, and lead-status writes still terminate in your app endpoints with workspace guardrails.",
       "Post-call summary, structured extraction, and success evaluation are additional Vapi analysis layers beyond the live assistant prompt.",
     ],
@@ -385,19 +394,35 @@ function buildQualificationRuntimeBlocks(snapshot: WorkspaceSnapshot) {
       kind: "runtime_context",
       contrastTone: "slate",
       content:
-        "Select a lead to inspect the knowledge append, asset catalog, and recent conversation history this agent would receive at runtime.",
+        "Select a lead to inspect compact Priya memory, knowledge matches, asset catalog, and recent conversation history this agent would receive at runtime.",
     });
     return runtimeBlocks;
   }
 
+  const memorySessionKey = buildPriyaMemorySessionKeyFromEnv({
+    workspaceId: snapshot.workspace.id,
+    phone: context.leadProfile.phone,
+  });
+  const compactMemory = buildCompactPriyaMemory(context, memorySessionKey);
+
+  runtimeBlocks.push({
+    id: "priya-session-memory",
+    title: "Compact Priya Session Memory",
+    kind: "runtime_context",
+    contrastTone: "emerald",
+    content: formatPriyaMemoryForPrompt(compactMemory),
+    note:
+      "This is the attached workspace-plus-phone memory block Priya receives before replying. The session key is internal and must not be sent to the lead.",
+  });
+
   runtimeBlocks.push({
     id: "knowledge-context",
-    title: "Knowledge Context Append",
+    title: "Preloaded Knowledge And Asset Context",
     kind: "knowledge_context",
     contrastTone: "cyan",
     content: buildQualificationKnowledgeContext(context),
     note:
-      "This block is appended inside qualifyLead() under KNOWLEDGE BASE CONTEXT. It is not a callable tool.",
+      "The app can preload relevant context before Priya runs. Priya can also call lookupKnowledge when the latest message needs a specific factual lookup.",
   });
 
   runtimeBlocks.push({
@@ -525,73 +550,53 @@ function buildQualificationTools(
 ): AgentTransparencyPayload["tools"] {
   return [
     {
-      id: "qualification-kb-tool",
-      name: "lookupKnowledgeBase",
+      id: "priya-lead-context-tool",
+      name: "lookupLeadContext",
       kind: "model_callable",
-      availability: architecture.orchestration.useKnowledgeBase
+      availability: architecture.orchestration.useLeadMemory
         ? "enabled"
         : "disabled",
       modelCallable: true,
       description:
-        "The WhatsApp agent can fetch grounded business facts from the workspace knowledge base during the chat instead of relying on pre-attached KB text.",
-      trigger: "Tool agent function call",
-      endpoint: "Internal tool registry -> searchKnowledgeBaseDetailed",
-      guardrail: "Only enabled when shared knowledge-base usage and the WhatsApp KB tool toggle are both on.",
+        "Priya can read compact workspace-plus-phone session memory, known preferences, open questions, recent message count, and last assistant action.",
+      trigger: "Direct Priya live-tool call",
+      endpoint: "Internal Priya tool -> compact memory read model",
+      guardrail: "Read-only. The app owns durable memory writes and refresh timing.",
     },
     {
-      id: "qualification-asset-tool",
-      name: "listBusinessAssets",
+      id: "priya-knowledge-tool",
+      name: "lookupKnowledge",
       kind: "model_callable",
-      availability: architecture.whatsappQualification.allowAssetSelection
+      availability:
+        architecture.orchestration.useKnowledgeBase &&
+        architecture.whatsappQualification.allowKnowledgeBaseLookup
+          ? "enabled"
+          : "disabled",
+      modelCallable: true,
+      description:
+        "Priya can search workspace TXT/CSV knowledge for factual project, pricing, policy, amenity, inventory, or process questions.",
+      trigger: "Direct Priya live-tool call",
+      endpoint: "Internal Priya tool -> searchKnowledgeBaseDetailed",
+      guardrail: "Workspace-scoped and read-only. No answer should be invented when no match is returned.",
+    },
+    {
+      id: "priya-image-tool",
+      name: "requestImageSend",
+      kind: "model_callable",
+      availability:
+        architecture.orchestration.useBusinessAssets &&
+        architecture.whatsappQualification.allowAssetSelection
         ? "enabled"
         : "disabled",
       modelCallable: true,
       description:
-        "The WhatsApp agent can search the active workspace image catalog by title, description, usage guide, and tags before choosing a visual asset.",
-      trigger: "Tool agent function call",
-      endpoint: "Internal tool registry -> listWorkspaceAssetCatalog",
+        "Priya can request a workspace-owned image asset. The app validates ownership, active state, and WhatsApp-safe delivery before sending.",
+      trigger: "Direct Priya live-tool call",
+      endpoint: "Internal Priya tool -> workspace asset validator",
+      guardrail: "Priya cannot send arbitrary external image URLs.",
     },
     {
-      id: "qualification-send-image-tool",
-      name: "sendBusinessImage",
-      kind: "model_callable",
-      availability: architecture.whatsappQualification.allowAssetSelection
-        ? "enabled"
-        : "disabled",
-      modelCallable: true,
-      description:
-        "The WhatsApp agent can stage a selected image asset for WhatsApp delivery, then send a separate confirmation text through replyToLead.",
-      trigger: "Tool agent function call after listBusinessAssets",
-      endpoint: "Internal tool registry -> sendBusinessAssetMessage",
-    },
-    {
-      id: "qualification-booking-tool",
-      name: "bookCustomerAppointment",
-      kind: "model_callable",
-      availability: architecture.whatsappQualification.allowAutoBooking
-        ? "enabled"
-        : "disabled",
-      modelCallable: true,
-      description:
-        "The WhatsApp agent can create a real booking through the calendar executor instead of merely proposing a call.",
-      trigger: "Tool agent function call",
-      endpoint: "Internal tool registry -> bookLeadUsingCalendar",
-    },
-    {
-      id: "qualification-sequence-tool",
-      name: "enrollDefaultFollowUpSequence",
-      kind: "model_callable",
-      availability: architecture.whatsappQualification.allowSequenceEnrollment
-        ? "enabled"
-        : "disabled",
-      modelCallable: true,
-      description:
-        "The WhatsApp agent can explicitly enroll an interested lead into the default follow-up sequence when nurture is the right next step.",
-      trigger: "Tool agent function call",
-      endpoint: "Internal tool registry -> enrollInDefaultSequence",
-    },
-    {
-      id: "qualification-handoff-tool",
+      id: "priya-handoff-tool",
       name: "requestHumanHandoff",
       kind: "model_callable",
       availability: architecture.whatsappQualification.allowHumanHandoff
@@ -599,51 +604,45 @@ function buildQualificationTools(
         : "disabled",
       modelCallable: true,
       description:
-        "The WhatsApp agent can stop autonomous handling and hand the lead to a human when the conversation requires it.",
-      trigger: "Tool agent function call",
-      endpoint: "Internal tool registry -> requestHumanHandoff",
+        "Priya can request human handoff when the lead asks for a person, confidence is low, compliance risk appears, or a high-touch case needs a teammate.",
+      trigger: "Direct Priya live-tool call",
+      endpoint: "Internal Priya tool -> handoff service",
+      guardrail:
+        "The app performs the handoff state transition, disables AI, cancels routing jobs, writes timeline, and refreshes memory.",
     },
     {
-      id: "qualification-reply-tool",
-      name: "replyToLead",
+      id: "priya-finalizer-tool",
+      name: "finalizePriyaWhatsAppTurn",
       kind: "model_callable",
       availability: "enabled",
       modelCallable: true,
       description:
-        "The WhatsApp agent stages the exact outbound text reply. If sendBusinessImage was used, this text is sent as a separate confirmation after the image.",
-      trigger: "Tool agent function call before finalization",
+        "Required terminal tool. Priya returns the exact WhatsApp reply, collected data, lead summary, advisory score/status signals, handoff flag, confidence, and any explanatory toolRequests.",
+      trigger: "Direct Priya terminal tool call",
+      guardrail: "If this tool is not called, the Priya turn fails visibly and can be retried.",
     },
     {
-      id: "qualification-finalizer-tool",
-      name: "finalizeConversationTurn",
-      kind: "model_callable",
-      availability: "enabled",
-      modelCallable: true,
-      description:
-        "Required terminal tool that records the qualification result after replyToLead has already staged the outbound message.",
-      trigger: "Tool agent terminal function call",
-    },
-    {
-      id: "qualification-lead-persistence",
-      name: "Lead State Persistence",
+      id: "priya-whatsapp-send",
+      name: "WhatsApp Outbound Send",
       kind: "server_action",
       availability: "enabled",
       modelCallable: false,
       description:
-        "After finalization, server code persists score, extracted facts, CRM-eligible status changes, outbound records, and automation state updates.",
-      trigger: "replyToLead + finalizeConversationTurn output -> lead update pipeline and WhatsApp send",
+        "After Priya finalizes, the app sends only the final reply text and any validated staged image through the workspace WhatsApp channel.",
+      trigger: "finalizePriyaWhatsAppTurn accepted by app",
+      guardrail: "Meta delivery state and outbound message records remain app-owned.",
     },
     {
-      id: "qualification-crm-sync",
-      name: "CRM Sync On Qualified",
+      id: "app-owned-workflow-policy",
+      name: "App-Owned Workflow Decisions",
       kind: "server_action",
-      availability: architecture.whatsappQualification.allowCrmSyncOnQualified
-        ? "conditional"
-        : "disabled",
+      availability: "enabled",
       modelCallable: false,
       description:
-        "Qualified outcomes can still trigger CRM sync after the tool agent finalizes, if CRM is configured and active for the workspace.",
-      trigger: "finalized qualification.status === QUALIFIED",
+        "The app normalizes durable score/status, routing, follow-up timing, AI call consideration, booking progression, consultant assignment, and CRM sync after Priya responds.",
+      trigger: "Validated Priya output plus workspace policy",
+      guardrail:
+        "Priya's scoreSignal and statusSignal are advisory only. Durable workflow remains server-owned.",
     },
   ];
 }
@@ -701,7 +700,7 @@ function buildVoiceTools(
         : "disabled",
       modelCallable: true,
       description:
-        "Persists durable lead state changes during the call and refreshes lead memory afterward.",
+        "Persists non-booking lead state changes during the call and refreshes lead memory afterward. Booked finality belongs to the booking tool and app policy.",
       trigger: "Vapi tool call",
       endpoint: "/api/vapi/tools/lead-status",
     },

@@ -1,91 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 
-import { touchLeadAutomationState } from "@/lib/automation/jobs";
-import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
-import { prisma } from "@/lib/db";
+import { executeAICallingToolRequestBody } from "@/lib/ai-calling-tools";
 import { handleVapiToolRequest } from "@/lib/services/vapi-tool-handler";
 import { getWorkspaceAgentArchitectureForLead } from "@/lib/voice-tool-security";
-
-const ALLOWED_LEAD_STATUSES = new Set([
-  "NEW",
-  "QUALIFYING",
-  "QUALIFIED",
-  "INTERESTED",
-  "NOT_INTERESTED",
-  "BOOKED",
-  "CONVERTED",
-  "LOST",
-]);
-
-async function updateLeadStatus(input: {
-  workspaceId: string;
-  leadId: string;
-  status: string;
-  note: string;
-  confidence?: number;
-}) {
-  if (!ALLOWED_LEAD_STATUSES.has(input.status)) {
-    throw new Error(`Unsupported lead status: ${input.status || "missing"}.`);
-  }
-
-  await prisma.lead.update({
-    where: { id: input.leadId },
-    data: {
-      status: input.status as
-        | "NEW"
-        | "QUALIFYING"
-        | "QUALIFIED"
-        | "INTERESTED"
-        | "NOT_INTERESTED"
-        | "BOOKED"
-        | "CONVERTED"
-        | "LOST",
-    },
-  });
-
-  await touchLeadAutomationState({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    status: mapLeadStatusToAutomationStatus(input.status),
-    patch: {
-      lastAiConfidence: input.confidence,
-      lastAiDecision: {
-        source: "vapi_tool",
-        tool: "updateLeadStatus",
-        status: input.status,
-        note: input.note || null,
-        confidence: input.confidence ?? null,
-      },
-    },
-  });
-
-  await recordLeadTimelineEvent({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    type: "LEAD_STATUS_UPDATED",
-    source: "VAPI_TOOL",
-    summary: input.note
-      ? `Lead status updated to ${input.status.toLowerCase()}: ${input.note}`
-      : `Lead status updated to ${input.status.toLowerCase()} from Vapi tool.`,
-    details: {
-      status: input.status,
-      note: input.note || null,
-      confidence: input.confidence ?? null,
-    },
-  });
-
-  await refreshLeadMemory({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    mode: "light",
-  });
-
-  return {
-    success: true,
-    status: input.status,
-    message: "Lead status updated successfully.",
-  };
-}
 
 function readLeadStatusPayload(input: Record<string, any>) {
   return {
@@ -110,46 +27,27 @@ export async function POST(req: NextRequest) {
           ? error.message
           : "Lead not found in workspace.",
     isToolEnabled: (architecture) => architecture.vapiVoice.allowLeadStatusTool,
-    handleDirectBody: async ({ body, workspaceId, leadId }) => {
-      const payload = readLeadStatusPayload(body);
-      if (!ALLOWED_LEAD_STATUSES.has(payload.status)) {
-        return NextResponse.json(
-          { error: `Unsupported lead status: ${payload.status || "missing"}.` },
-          { status: 400 }
-        );
-      }
-      return updateLeadStatus({
+    handleDirectBody: ({ body, workspaceId, leadId }) =>
+      executeAICallingToolRequestBody("lead-status", {
+        ...readLeadStatusPayload(body),
         workspaceId,
         leadId,
-        ...payload,
-      });
-    },
-    handleToolCall: ({ args, workspaceId, leadId }) =>
-      updateLeadStatus({
-        workspaceId,
-        leadId,
+        providerCallId:
+          typeof body.providerCallId === "string" ? body.providerCallId : null,
+        provider: "VAPI",
+      }),
+    handleToolCall: ({ args, workspaceId, leadId, providerCallId }) =>
+      executeAICallingToolRequestBody("lead-status", {
         ...readLeadStatusPayload(args),
+        workspaceId,
+        leadId,
+        providerCallId,
+        provider: "VAPI",
       }),
     toolErrorPrefix: "Lead status update failed",
     toolErrorMessage: (error) =>
-      error instanceof Error &&
-      error.message.startsWith("Unsupported lead status:")
-        ? error.message
-        : error instanceof Error
-          ? `Lead status update failed: ${error.message}`
-          : "Lead status update failed.",
+      error instanceof Error
+        ? `Lead status update failed: ${error.message}`
+        : "Lead status update failed.",
   });
-}
-
-function mapLeadStatusToAutomationStatus(status: string) {
-  switch (status) {
-    case "BOOKED":
-    case "CONVERTED":
-      return "COMPLETED";
-    case "NOT_INTERESTED":
-    case "LOST":
-      return "STOPPED";
-    default:
-      return "ACTIVE";
-  }
 }

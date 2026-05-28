@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
-import { executeSequenceNode } from "@/lib/services/pipeline";
+import { executeSequenceNode } from "@/lib/services/sequences";
 import { createWhatsAppClient } from "@/lib/whatsapp";
 import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";

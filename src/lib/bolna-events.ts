@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
-import { evaluateAndApplyLeadRouting } from "@/lib/services/lead-routing";
-import { bookLeadUsingCalendar } from "@/lib/services/booking";
+import {
+  applyVoiceCallOutcome,
+  type VoiceCallStatusObservation,
+  type VoiceCallOutcome,
+} from "@/lib/services/ai-call-outcome-policy";
 
 const logger = createLogger({ component: "bolnaEvents" });
 
@@ -69,190 +71,65 @@ export async function processBolnaServerMessage(message: BolnaServerMessage) {
   const extractedData = readRecord(message, ["extracted_data", "extractedData", "analysis"]);
   const outcome = deriveBolnaOutcome(extractedData, rawStatus);
 
-  await prisma.callLog.update({
-    where: { id: callLog.id },
-    data: {
-      status: mappedStatus as any,
-      summary: summary || undefined,
-      outcome: outcome as any,
-      transcript: transcript || undefined,
-      recordingUrl: recordingUrl || undefined,
-      duration: duration ?? undefined,
-      endedAt,
-      metadata: {
-        ...currentMetadata,
-        latestBolnaStatus: rawStatus || null,
-        bolnaPayload: message,
-        extractedData,
-        recordingUrl: recordingUrl || currentMetadata.recordingUrl || null,
-      } as any,
-    },
-  });
-
   if (!isFinal) {
-    timer.success({ status: "ok", final: false });
-    return { status: "ok" as const };
-  }
-
-  await recordLeadTimelineEvent({
-    workspaceId: callLog.lead.workspaceId,
-    leadId: callLog.lead.id,
-    type: "CALL_COMPLETED",
-    source: "BOLNA",
-    summary: `Bolna call completed with status ${mappedStatus.toLowerCase()}.`,
-    callLogId: callLog.id,
-    occurredAt: endedAt || new Date(),
-    details: {
-      providerCallId,
-      rawStatus: rawStatus || null,
-      status: mappedStatus,
-      outcome,
-    },
-  });
-
-  if (summary || outcome) {
-    await recordLeadTimelineEvent({
-      workspaceId: callLog.lead.workspaceId,
-      leadId: callLog.lead.id,
-      type: "CALL_SUMMARIZED",
-      source: "BOLNA",
-      summary: summary || "Bolna call analysis completed.",
-      callLogId: callLog.id,
-      occurredAt: new Date(),
-      details: {
-        providerCallId,
-        outcome,
-        extractedData,
-      } as any,
-    });
-  }
-
-  const nextLeadStatus = mapOutcomeToLeadStatus(outcome);
-  if (nextLeadStatus) {
-    await prisma.lead.update({
-      where: { id: callLog.lead.id },
-      data: { status: nextLeadStatus as any },
-    });
-
-    await recordLeadTimelineEvent({
-      workspaceId: callLog.lead.workspaceId,
-      leadId: callLog.lead.id,
-      type: "LEAD_STATUS_UPDATED",
-      source: "BOLNA",
-      summary: `Lead status updated to ${nextLeadStatus.toLowerCase()} from Bolna call outcome.`,
-      callLogId: callLog.id,
-      occurredAt: new Date(),
-      details: {
-        outcome,
-        status: nextLeadStatus,
-      },
-    });
-  }
-
-  await prisma.leadAutomationState.upsert({
-    where: { leadId: callLog.lead.id },
-    create: {
-      workspaceId: callLog.lead.workspaceId,
-      leadId: callLog.lead.id,
-      status: mapOutcomeToAutomationStatus(outcome),
-      lastAiDecision: {
-        source: "bolna",
-        outcome,
-        rawStatus: rawStatus || null,
-      },
-    },
-    update: {
-      status: mapOutcomeToAutomationStatus(outcome),
-      lastAiDecision: {
-        source: "bolna",
-        outcome,
-        rawStatus: rawStatus || null,
-      },
-    },
-  });
-
-  if (outcome === "BOOKED") {
-    const bookingResult = await bookLeadUsingCalendar({
-      workspaceId: callLog.lead.workspaceId,
-      leadId: callLog.lead.id,
-      attendeeName:
-        readString(extractedData, ["attendeeName", "attendee_name", "name"]) ||
-        undefined,
-      attendeeEmail:
-        readString(extractedData, ["attendeeEmail", "attendee_email", "email"]) ||
-        undefined,
-      preferredDate:
-        readString(extractedData, ["preferredDate", "preferred_date", "bookingDate", "booking_date"]) ||
-        undefined,
-      preferredTimeWindow:
-        readString(extractedData, [
-          "preferredTimeWindow",
-          "preferred_time_window",
-          "timeWindow",
-          "time_window",
-        ]) || undefined,
-      preferredTime:
-        readString(extractedData, ["preferredTime", "preferred_time", "bookingTime", "booking_time"]) ||
-        undefined,
-      notes: summary || undefined,
-      source: "BOLNA",
-    });
-
     await prisma.callLog.update({
       where: { id: callLog.id },
       data: {
+        status: mappedStatus as any,
+        summary: summary || undefined,
+        transcript: transcript || undefined,
+        recordingUrl: recordingUrl || undefined,
+        duration: duration ?? undefined,
         metadata: {
           ...currentMetadata,
           latestBolnaStatus: rawStatus || null,
           bolnaPayload: message,
           extractedData,
           recordingUrl: recordingUrl || currentMetadata.recordingUrl || null,
-          bookingResult: bookingResult.success
-            ? {
-                bookingId: bookingResult.booking?.id || null,
-                meetingLink: bookingResult.booking?.meetingLink || null,
-                alreadyBooked: bookingResult.alreadyBooked || false,
-              }
-            : {
-                success: false,
-                reason: bookingResult.reason || "Booking failed",
-              },
         } as any,
       },
     });
-
-    if (!bookingResult.success) {
-      await prisma.lead.update({
-        where: { id: callLog.lead.id },
-        data: { status: "INTERESTED" },
-      });
-      await prisma.leadAutomationState.update({
-        where: { leadId: callLog.lead.id },
-        data: { status: "ACTIVE" },
-      });
-    }
+    timer.success({ status: "ok", final: false });
+    return { status: "ok" as const };
   }
 
-  await refreshLeadMemory({
+  const result = await applyVoiceCallOutcome({
     workspaceId: callLog.lead.workspaceId,
     leadId: callLog.lead.id,
-    mode: "light",
-  });
-  await evaluateAndApplyLeadRouting({
-    workspaceId: callLog.lead.workspaceId,
-    leadId: callLog.lead.id,
-    trigger: "AI_CALL_COMPLETED",
-    reason: "bolna_final_status",
-  }).catch((routingError) => {
-    logger.warn("processBolnaServerMessage.deterministicRoutingFailed", {
-      workspaceId: callLog.lead.workspaceId,
-      leadId: callLog.lead.id,
-      providerCallId,
-      error: routingError,
-    });
+    callLogId: callLog.id,
+    provider: "BOLNA",
+    providerCallId,
+    source: "BOLNA_WEBHOOK",
+    statusObservation: mappedStatus,
+    outcomeObservation: outcome,
+    summary: summary || null,
+    transcript,
+    recordingUrl,
+    durationSeconds: duration,
+    endedAt: endedAt || new Date(),
+    bookingRequested: outcome === "BOOKED",
+    bookingRequest:
+      outcome === "BOOKED"
+        ? buildBolnaBookingRequest(extractedData, summary)
+        : null,
+    sourceEvents: [
+      {
+        status: rawStatus || null,
+        normalizedStatus,
+      },
+    ],
+    providerPayload: message,
+    metadataPatch: {
+      latestBolnaStatus: rawStatus || null,
+      bolnaPayload: message,
+      extractedData,
+      recordingUrl: recordingUrl || currentMetadata.recordingUrl || null,
+    },
+    refreshMode: "light",
+    routingReason: "bolna_final_status",
   });
 
-  timer.success({ status: "ok", final: true, outcome });
+  timer.success({ status: "ok", final: true, outcome, appDecision: result.appDecision });
   return { status: "ok" as const };
 }
 
@@ -269,7 +146,7 @@ export function readBolnaCallId(message: BolnaServerMessage) {
   );
 }
 
-function mapBolnaStatus(status?: string) {
+function mapBolnaStatus(status?: string): VoiceCallStatusObservation {
   const normalized = normalizeStatus(status);
   if (normalized === "queued" || normalized === "scheduled" || normalized === "initiated") {
     return "INITIATED";
@@ -292,14 +169,26 @@ function mapBolnaStatus(status?: string) {
   return "IN_PROGRESS";
 }
 
-function deriveBolnaOutcome(extractedData: Record<string, unknown>, status?: string) {
+function deriveBolnaOutcome(
+  extractedData: Record<string, unknown>,
+  status?: string
+): VoiceCallOutcome {
   const rawOutcome =
     readString(extractedData, ["outcome", "callOutcome", "lead_outcome"]) ||
     readString(extractedData, ["disposition", "lead_status"]);
   const normalizedOutcome = rawOutcome.toUpperCase().replace(/[\s-]+/g, "_");
 
-  if (["BOOKED", "INTERESTED", "NOT_INTERESTED", "CALLBACK_REQUESTED", "VOICEMAIL"].includes(normalizedOutcome)) {
-    return normalizedOutcome;
+  if (
+    [
+      "BOOKED",
+      "INTERESTED",
+      "NOT_INTERESTED",
+      "CALLBACK_REQUESTED",
+      "VOICEMAIL",
+      "NO_ANSWER",
+    ].includes(normalizedOutcome)
+  ) {
+    return normalizedOutcome as VoiceCallOutcome;
   }
 
   if (readBoolean(extractedData, ["bookingScheduled", "booked", "meeting_booked"])) {
@@ -317,35 +206,46 @@ function deriveBolnaOutcome(extractedData: Record<string, unknown>, status?: str
 
   const normalizedStatus = normalizeStatus(status);
   if (normalizedStatus === "no-answer" || normalizedStatus === "no_answer" || normalizedStatus === "busy") {
-    return "VOICEMAIL";
+    return "NO_ANSWER";
   }
 
-  return null;
+  return "UNRESOLVED";
 }
 
-function mapOutcomeToLeadStatus(outcome: string | null) {
-  switch (outcome) {
-    case "BOOKED":
-      return "BOOKED";
-    case "INTERESTED":
-    case "CALLBACK_REQUESTED":
-      return "INTERESTED";
-    case "NOT_INTERESTED":
-      return "NOT_INTERESTED";
-    default:
-      return null;
-  }
-}
-
-function mapOutcomeToAutomationStatus(outcome: string | null) {
-  switch (outcome) {
-    case "BOOKED":
-      return "COMPLETED";
-    case "NOT_INTERESTED":
-      return "STOPPED";
-    default:
-      return "ACTIVE";
-  }
+function buildBolnaBookingRequest(
+  extractedData: Record<string, unknown>,
+  summary?: string
+) {
+  return {
+    attendeeName:
+      readString(extractedData, ["attendeeName", "attendee_name", "name"]) ||
+      undefined,
+    attendeeEmail:
+      readString(extractedData, ["attendeeEmail", "attendee_email", "email"]) ||
+      undefined,
+    preferredDate:
+      readString(extractedData, [
+        "preferredDate",
+        "preferred_date",
+        "bookingDate",
+        "booking_date",
+      ]) || undefined,
+    preferredTimeWindow:
+      readString(extractedData, [
+        "preferredTimeWindow",
+        "preferred_time_window",
+        "timeWindow",
+        "time_window",
+      ]) || undefined,
+    preferredTime:
+      readString(extractedData, [
+        "preferredTime",
+        "preferred_time",
+        "bookingTime",
+        "booking_time",
+      ]) || undefined,
+    notes: summary || undefined,
+  };
 }
 
 function readTranscript(message: Record<string, unknown>) {

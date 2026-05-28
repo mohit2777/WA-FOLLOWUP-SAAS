@@ -1,0 +1,387 @@
+{
+  "summary": {
+    "totalFilesScanned": 450,
+    "totalSymbolsAnalyzed": 2935,
+    "deadSymbolsFound": 11,
+    "duplicateCodeBlocksFound": 25,
+    "unusedImportsFound": 0,
+    "estimatedLinesRemovable": 0
+  },
+  "deadSymbols": [
+    {
+      "id": "src/lib/calendar.ts#GoogleCalendarClient.getAvailableSlots@53",
+      "file": "src/lib/calendar.ts",
+      "symbol": "getAvailableSlots",
+      "fullName": "GoogleCalendarClient.getAvailableSlots",
+      "type": "method",
+      "lines": "53-124",
+      "lineStart": 53,
+      "lineEnd": 124,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/calendar.ts#GoogleCalendarClient.createBooking@126",
+      "file": "src/lib/calendar.ts",
+      "symbol": "createBooking",
+      "fullName": "GoogleCalendarClient.createBooking",
+      "type": "method",
+      "lines": "126-157",
+      "lineStart": 126,
+      "lineEnd": 157,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/calendar.ts#GoogleCalendarClient.cancelBooking@159",
+      "file": "src/lib/calendar.ts",
+      "symbol": "cancelBooking",
+      "fullName": "GoogleCalendarClient.cancelBooking",
+      "type": "method",
+      "lines": "159-164",
+      "lineStart": 159,
+      "lineEnd": 164,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/calendar.ts#OutlookCalendarClient.getAvailableSlots@192",
+      "file": "src/lib/calendar.ts",
+      "symbol": "getAvailableSlots",
+      "fullName": "OutlookCalendarClient.getAvailableSlots",
+      "type": "method",
+      "lines": "192-248",
+      "lineStart": 192,
+      "lineEnd": 248,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/calendar.ts#OutlookCalendarClient.createBooking@250",
+      "file": "src/lib/calendar.ts",
+      "symbol": "createBooking",
+      "fullName": "OutlookCalendarClient.createBooking",
+      "type": "method",
+      "lines": "250-288",
+      "lineStart": 250,
+      "lineEnd": 288,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/calendar.ts#OutlookCalendarClient.cancelBooking@290",
+      "file": "src/lib/calendar.ts",
+      "symbol": "cancelBooking",
+      "fullName": "OutlookCalendarClient.cancelBooking",
+      "type": "method",
+      "lines": "290-292",
+      "lineStart": 290,
+      "lineEnd": 292,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/calendar.ts#MockCalendarClient.getAvailableSlots@296",
+      "file": "src/lib/calendar.ts",
+      "symbol": "getAvailableSlots",
+      "fullName": "MockCalendarClient.getAvailableSlots",
+      "type": "method",
+      "lines": "296-310",
+      "lineStart": 296,
+      "lineEnd": 310,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/calendar.ts#MockCalendarClient.createBooking@312",
+      "file": "src/lib/calendar.ts",
+      "symbol": "createBooking",
+      "fullName": "MockCalendarClient.createBooking",
+      "type": "method",
+      "lines": "312-319",
+      "lineStart": 312,
+      "lineEnd": 319,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/calendar.ts#MockCalendarClient.cancelBooking@321",
+      "file": "src/lib/calendar.ts",
+      "symbol": "cancelBooking",
+      "fullName": "MockCalendarClient.cancelBooking",
+      "type": "method",
+      "lines": "321-323",
+      "lineStart": 321,
+      "lineEnd": 323,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/whatsapp.ts#WhatsAppClient.verifyWebhookSignature@292",
+      "file": "src/lib/whatsapp.ts",
+      "symbol": "verifyWebhookSignature",
+      "fullName": "WhatsAppClient.verifyWebhookSignature",
+      "type": "method",
+      "lines": "292-312",
+      "lineStart": 292,
+      "lineEnd": 312,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "id": "src/lib/whatsapp.ts#WhatsAppClient.parseWebhook@314",
+      "file": "src/lib/whatsapp.ts",
+      "symbol": "parseWebhook",
+      "fullName": "WhatsAppClient.parseWebhook",
+      "type": "method",
+      "lines": "314-343",
+      "lineStart": 314,
+      "lineEnd": 343,
+      "exported": false,
+      "defaultExport": false,
+      "entryPoint": "",
+      "referenceCount": 0,
+      "referenceSites": [],
+      "dynamicStringSites": [],
+      "deadCandidate": true,
+      "risk": "YELLOW",
+      "riskLabel": "Review required",
+      "riskReason": "Methods can be invoked through object shape or framework callbacks."
+    }
+  ],
+  "duplicateRows": [
+    {
+      "deadVersion": "src/app/(dashboard)/dashboard/knowledge-base/page.tsx#StatCard (688-695)",
+      "canonicalVersion": "src/app/(dashboard)/dashboard/assets/page.tsx#StatCard (504-511)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/(dashboard)/dashboard/knowledge-base/page.tsx#Notice (771-777)",
+      "canonicalVersion": "src/app/(dashboard)/dashboard/assets/page.tsx#Notice (524-530)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/(dashboard)/dashboard/knowledge-base/page.tsx#Modal (779-803)",
+      "canonicalVersion": "src/app/(dashboard)/dashboard/assets/page.tsx#Modal (532-556)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/(dashboard)/dashboard/leads/[id]/page.tsx#StatCard (1119-1135)",
+      "canonicalVersion": "src/app/(dashboard)/dashboard/conversations/page.tsx#StatCard (473-489)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/components/dashboard/reliability-control-room.tsx#formatDateTime (678-685)",
+      "canonicalVersion": "src/app/(dashboard)/dashboard/page.tsx#formatDateTime (790-797)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/api/admin/customers/route.ts#getWorkspaceDescription (7-14)",
+      "canonicalVersion": "src/app/api/admin/customers/[id]/route.ts#getWorkspaceDescription (7-14)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/workspace-profile.ts#getWorkspaceDescription (121-128)",
+      "canonicalVersion": "src/app/api/admin/customers/[id]/route.ts#getWorkspaceDescription (7-14)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/api/knowledge-base/documents/[documentId]/route.ts#resolveKnowledgeAccess (115-142)",
+      "canonicalVersion": "src/app/api/assets/[id]/route.ts#resolveAssetAccess (98-125)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/api/bookings/route.ts#resolveBookingAccess (98-122)",
+      "canonicalVersion": "src/app/api/bookings/[id]/route.ts#resolveBookingAccess (97-121)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/api/bookings/route.ts#readRequiredString (124-130)",
+      "canonicalVersion": "src/app/api/bookings/[id]/route.ts#readRequiredString (135-141)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/api/conversations/route.ts#clampNumber (11-22)",
+      "canonicalVersion": "src/app/api/conversations/[id]/route.ts#clampNumber (26-37)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/api/integrations/ai/test/route.ts#normalizeChatProvider (29-39)",
+      "canonicalVersion": "src/app/api/integrations/ai/metadata/route.ts#normalizeChatProvider (48-58)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/integration-metadata.ts#createEmptyVapiFieldOptions (756-770)",
+      "canonicalVersion": "src/app/api/integrations/vapi/metadata/route.ts#createEmptyFieldOptions (37-51)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/admin/customer-config-sections.ts#normalizeChatProvider (29-43)",
+      "canonicalVersion": "src/app/api/settings/route.ts#normalizeChatProvider (34-48)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/ai/runtime-config.ts#normalizeChatProvider (46-60)",
+      "canonicalVersion": "src/app/api/settings/route.ts#normalizeChatProvider (34-48)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/api/stripe/portal/route.ts#POST (4-12)",
+      "canonicalVersion": "src/app/api/stripe/checkout/route.ts#POST (4-12)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/app/api/team/[memberId]/route.ts#DELETE (19-30)",
+      "canonicalVersion": "src/app/api/team/[memberId]/route.ts#PATCH (5-16)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/services/ai-calling-tool-operations.ts#mapHandoffReason (491-504)",
+      "canonicalVersion": "src/app/api/vapi/tools/handoff/route.ts#mapHandoffReason (116-129)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/ai/llm.ts#readProviderErrorMessage (569-589)",
+      "canonicalVersion": "src/lib/ai/chat-agent.ts#readProviderErrorMessage (1277-1297)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/ai/qualify.ts#looksLikeKnowledgeQuestion (366-379)",
+      "canonicalVersion": "src/lib/ai/chat-agent.ts#looksLikeKnowledgeQuestion (1381-1394)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/ai/prompting.ts#formatDateTime (405-416)",
+      "canonicalVersion": "src/lib/ai/context.ts#formatDateTimeForZone (531-542)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/prompt-template.ts#formatDateTime (41-52)",
+      "canonicalVersion": "src/lib/ai/context.ts#formatDateTimeForZone (531-542)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/services/whatsapp-agent.ts#normalizeQualificationStatus (2740-2754)",
+      "canonicalVersion": "src/lib/ai/qualify.ts#normalizeStatus (326-338)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/services/whatsapp-agent.ts#normalizeQualificationNextAction (2756-2770)",
+      "canonicalVersion": "src/lib/ai/qualify.ts#normalizeNextAction (340-354)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    },
+    {
+      "deadVersion": "src/lib/services/booking.ts#compactJsonObject (1217-1224)",
+      "canonicalVersion": "src/lib/consultants.ts#compactJsonObject (996-1003)",
+      "similarity": "100%",
+      "action": "Review raw exact duplicate; canonical ownership is not proven by static scan."
+    }
+  ],
+  "importHygiene": [],
+  "commentedBlocks": [],
+  "recommendedDeletionOrder": []
+}

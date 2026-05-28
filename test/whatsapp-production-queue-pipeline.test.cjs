@@ -57,8 +57,9 @@ function createPipelineState() {
     readReceiptCalls: [],
     queueKicks: [],
     inngestDispatches: [],
-    automationDispatchProvider: "cron",
-    hasInngestConfig: false,
+    dispatches: [],
+    automationDispatchProvider: "inngest",
+    hasInngestConfig: true,
     hasCronSecret: true,
     timelineEvents: [],
     automationStates: [],
@@ -208,7 +209,7 @@ function loadWebhookRoute(state) {
       };
     }
 
-    if (id === "@/lib/services/pipeline") {
+    if (id === "@/lib/services/sequences") {
       return {
         cancelSequencesOnReply: async () => 0,
       };
@@ -255,6 +256,25 @@ function loadWebhookRoute(state) {
         kickAutomationQueueProcessing: async (input) => {
           state.queueKicks.push(input);
           return true;
+        },
+      };
+    }
+
+    if (id === "@/lib/automation/dispatch") {
+      return {
+        dispatchAutomationJobsImmediately: async (input) => {
+          state.dispatches.push(input);
+          return {
+            selectedProvider: state.automationDispatchProvider,
+            provider: state.automationDispatchProvider,
+            dispatched: true,
+            fallbackUsed: false,
+            reason: null,
+            jobCount: input.jobs.length,
+            dispatchedJobIds: input.jobs.map((item) => item.job.id),
+            skippedJobIds: [],
+            attemptedAt: "2026-05-24T10:00:03.000Z",
+          };
         },
       };
     }
@@ -371,10 +391,20 @@ function loadAutomationProcess(state) {
       return { refreshLeadMemory: async () => undefined };
     }
 
-    if (id === "@/lib/services/pipeline") {
+    if (id === "@/lib/services/booking") {
       return {
         bookLeadUsingCalendar: async () => undefined,
+      };
+    }
+
+    if (id === "@/lib/services/sequences") {
+      return {
         executeSequenceNode: async () => undefined,
+      };
+    }
+
+    if (id === "@/lib/services/whatsapp-agent") {
+      return {
         handleIncomingMessage: async (payload) => {
           state.agentCalls.push(payload);
           return {
@@ -386,7 +416,17 @@ function loadAutomationProcess(state) {
             executedTools: [],
           };
         },
+      };
+    }
+
+    if (id === "@/lib/services/crm-sync") {
+      return {
         syncLeadToCrm: async () => undefined,
+      };
+    }
+
+    if (id === "@/lib/services/vapi-calls") {
+      return {
         triggerAICall: async () => undefined,
       };
     }
@@ -505,9 +545,9 @@ test("production WhatsApp path queues from webhook and worker invokes Priya job"
   assert.equal(job.payload.inboundExternalMessageId, state.inboundMessageId);
   assert.equal(job.dedupeKey, `whatsapp-inbound:${state.inboundMessageId}`);
 
-  assert.equal(state.queueKicks.length, 1);
-  assert.equal(state.queueKicks[0].source, "whatsapp_webhook_inbound_immediate");
-  assert.equal(state.inngestDispatches.length, 0);
+  assert.equal(state.dispatches.length, 1);
+  assert.equal(state.dispatches[0].source, "whatsapp_webhook_inbound_immediate");
+  assert.equal(state.dispatches[0].jobs[0].job.id, "job_1");
 
   assert.equal(
     state.providerEventsProcessed.includes("provider_event_1"),
@@ -530,9 +570,9 @@ test("WhatsApp webhook source does not import or call the AI agent inline", () =
   assert.doesNotMatch(source, /handleIncomingMessage/);
   assert.doesNotMatch(source, /processAutomationJobsByIds/);
   assert.match(source, /enqueueAutomationJob/);
-  assert.match(source, /dispatchQueuedAutomationJobsWithInngest/);
-  assert.match(source, /kickAutomationQueueProcessing/);
-  assert.match(source, /CRON_SECRET is required to dispatch queued WhatsApp AI jobs/);
+  assert.match(source, /dispatchAutomationJobsImmediately/);
+  assert.doesNotMatch(source, /dispatchQueuedAutomationJobsWithInngest/);
+  assert.doesNotMatch(source, /kickAutomationQueueProcessing/);
 });
 
 test("WhatsApp webhook can dispatch queued AI jobs through Inngest without kicking cron", async () => {
@@ -576,17 +616,14 @@ test("WhatsApp webhook can dispatch queued AI jobs through Inngest without kicki
   assert.equal(response.status, 200);
   assert.equal(state.queuedJobs.length, 1);
   assert.equal(state.queueKicks.length, 0);
-  assert.equal(state.inngestDispatches.length, 1);
-  assert.equal(state.inngestDispatches[0].source, "whatsapp_webhook_inbound_immediate");
-  assert.deepEqual(JSON.parse(JSON.stringify(state.inngestDispatches[0].jobs)), [
-    {
-      jobId: "job_1",
-      workspaceId: state.workspaceId,
-      leadId: "lead_prod_path",
-      type: "PROCESS_INBOUND_MESSAGE",
-      traceId: "trace_1",
-      providerEventId: "provider_event_1",
-      inboundExternalMessageId: state.inboundMessageId,
-    },
-  ]);
+  assert.equal(state.dispatches.length, 1);
+  assert.equal(state.dispatches[0].source, "whatsapp_webhook_inbound_immediate");
+  const dispatchedJob = state.dispatches[0].jobs[0];
+  assert.equal(dispatchedJob.job.id, "job_1");
+  assert.equal(dispatchedJob.job.workspaceId, state.workspaceId);
+  assert.equal(dispatchedJob.job.leadId, "lead_prod_path");
+  assert.equal(dispatchedJob.job.type, "PROCESS_INBOUND_MESSAGE");
+  assert.equal(dispatchedJob.traceId, "trace_1");
+  assert.equal(dispatchedJob.providerEventId, "provider_event_1");
+  assert.equal(dispatchedJob.inboundExternalMessageId, state.inboundMessageId);
 });

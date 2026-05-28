@@ -5,6 +5,13 @@ import { buildUnifiedContext, formatContextForPrompt } from "@/lib/ai/context";
 import {
   DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
 } from "@/lib/ai/qualify";
+import { PRIYA_WHATSAPP_JSON_RESPONSE_CONTRACT } from "@/lib/ai/priya-contract";
+import { buildDirectWhatsAppAdvisorPrompt } from "@/lib/ai/whatsapp-direct-advisor";
+import {
+  PRIYA_LIVE_TOOL_NAMES,
+  buildDirectPriyaLiveToolInstructionLayer,
+  buildDirectPriyaLiveToolSystemPrompt,
+} from "@/lib/ai/priya-live-tool-prompt";
 import { DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
 import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
 import { renderPromptTemplate } from "@/lib/prompt-template";
@@ -67,14 +74,14 @@ export async function GET(req: NextRequest) {
   const businessProfile = getWorkspaceBusinessProfile(workspace.metadata);
   const agentArchitecture = getWorkspaceAgentArchitecture(workspace.metadata);
 
-  const whatsappQualificationPrompt = composeChannelSystemPrompt({
-    channel: "WHATSAPP_QUALIFICATION",
-    basePrompt:
-      aiConfig?.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
+  const whatsappWorkspaceLayer = buildDirectWhatsAppAdvisorPrompt({
+    basePrompt: aiConfig?.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT,
     workspaceName: workspace.name,
     businessProfile,
-    agentArchitecture,
   });
+  const whatsappAppBoundLayer = buildDirectPriyaLiveToolInstructionLayer();
+  const whatsappQualificationPrompt =
+    buildDirectPriyaLiveToolSystemPrompt(whatsappWorkspaceLayer);
 
   const whatsappFollowUpPrompt = composeChannelSystemPrompt({
     channel: "WHATSAPP_FOLLOW_UP",
@@ -101,6 +108,21 @@ export async function GET(req: NextRequest) {
       : null,
     whatsapp: {
       qualificationPrompt: whatsappQualificationPrompt,
+      workspaceLayer: whatsappWorkspaceLayer,
+      appBoundLayer: whatsappAppBoundLayer,
+      finalizerContract: PRIYA_WHATSAPP_JSON_RESPONSE_CONTRACT,
+      liveTools: PRIYA_LIVE_TOOL_NAMES,
+      appOwnedWorkflow: [
+        "durable lead status",
+        "durable lead score",
+        "AI call timing",
+        "booking finality",
+        "consultant assignment",
+        "sequence enrollment",
+        "CRM sync",
+        "retry policy",
+        "WhatsApp delivery state",
+      ],
       followUpPrompt: whatsappFollowUpPrompt,
     },
   };

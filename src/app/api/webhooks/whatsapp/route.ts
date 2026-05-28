@@ -12,7 +12,7 @@ import {
 import { createCorrelationId, createLogger } from "@/lib/logging";
 import { WhatsAppClient, WhatsAppWebhookPayload } from "@/lib/whatsapp";
 import { normalizeInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
-import { cancelSequencesOnReply } from "@/lib/services/pipeline";
+import { cancelSequencesOnReply } from "@/lib/services/sequences";
 import {
   enqueueAutomationJob,
   markProviderEventFailed,
@@ -21,21 +21,12 @@ import {
   supersedePendingInboundMessageJobsForLead,
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
-import { kickAutomationQueueProcessing } from "@/lib/automation/runner";
-import {
-  getAutomationDispatchProvider,
-  hasAutomationQueueDispatchSecret,
-} from "@/lib/automation/whatsapp-queue-policy";
+import { dispatchAutomationJobsImmediately } from "@/lib/automation/dispatch";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
 import {
   recordLeadTimelineEvent,
   refreshLeadMemory,
 } from "@/lib/automation/memory";
-import {
-  dispatchQueuedAutomationJobsWithInngest,
-  hasInngestEventDispatchConfig,
-  type QueuedAutomationJobForDispatch,
-} from "@/lib/inngest/events";
 import { ensureWhatsAppTokenRenewalSchema } from "@/lib/production-schema-repair";
 import { RATE_LIMITS } from "@/lib/rate-limit";
 import { enforceRateLimit } from "@/lib/request-security";
@@ -46,6 +37,10 @@ const WHATSAPP_QUEUE_KICK_SOURCE = "whatsapp_webhook_inbound_immediate";
 const WHATSAPP_QUEUE_KICK_TIMEOUT_MS = 5000;
 const WHATSAPP_READ_RECEIPT_TIMEOUT_MS = 5000;
 const WHATSAPP_GRAPH_API_URL = "https://graph.facebook.com/v21.0";
+
+type QueuedWhatsAppAiJobDispatch = Parameters<
+  typeof dispatchAutomationJobsImmediately
+>[0]["jobs"][number];
 
 async function recordQueueDispatchFailureDiagnostics(input: {
   logger: ReturnType<typeof createLogger>;
@@ -364,7 +359,7 @@ export async function POST(req: NextRequest) {
     let queuedAiJobCount = 0;
     const queuedAiJobIds: string[] = [];
     const queuedAiTraceIds: string[] = [];
-    const queuedAiJobs: QueuedAutomationJobForDispatch[] = [];
+    const queuedAiJobs: QueuedWhatsAppAiJobDispatch[] = [];
 
     for (const statusUpdate of statusUpdates) {
       if (rejectedPhoneIds.has(statusUpdate.phoneNumberId)) continue;
@@ -709,10 +704,7 @@ export async function POST(req: NextRequest) {
               queuedAiJobIds.push(job.id);
               queuedAiTraceIds.push(trace.id);
               queuedAiJobs.push({
-                jobId: job.id,
-                workspaceId,
-                leadId: lead.id,
-                type: job.type,
+                job,
                 traceId: trace.id,
                 providerEventId: providerEvent.event?.id || null,
                 inboundExternalMessageId: parsed.message.id,
@@ -820,135 +812,39 @@ export async function POST(req: NextRequest) {
     }
 
     if (queuedAiJobIds.length > 0) {
-      const dispatchProvider = getAutomationDispatchProvider();
-      let shouldKickCronQueue = dispatchProvider !== "inngest";
+      const dispatchResult = await dispatchAutomationJobsImmediately({
+        jobs: queuedAiJobs,
+        source: WHATSAPP_QUEUE_KICK_SOURCE,
+        cronTimeoutMs: WHATSAPP_QUEUE_KICK_TIMEOUT_MS,
+      });
 
-      if (dispatchProvider === "inngest") {
-        if (!hasInngestEventDispatchConfig()) {
-          const error = new Error(
-            "INNGEST_EVENT_KEY and INNGEST_SIGNING_KEY are required when AUTOMATION_DISPATCH_PROVIDER=inngest."
-          );
-          logger.error("webhooks.whatsapp.inngestDispatchMisconfigured", error, {
-            queuedAiJobCount,
-            queuedAiJobIds,
-            queuedAiTraceIds,
-          });
-          await recordQueueDispatchFailureDiagnostics({
-            logger,
-            queuedAiJobCount,
-            queuedAiJobIds,
-            queuedAiTraceIds,
-            reason: "missing_inngest_config",
-            errorMessage: error.message,
-          });
-          shouldKickCronQueue = hasAutomationQueueDispatchSecret();
-          if (!shouldKickCronQueue) {
-            timer.fail(error, {
-              queuedAiJobCount,
-              queuedAiJobIds,
-            });
-            return NextResponse.json({ status: "error" }, { status: 503 });
-          }
-        } else {
-          try {
-            await dispatchQueuedAutomationJobsWithInngest({
-              jobs: queuedAiJobs,
-              source: WHATSAPP_QUEUE_KICK_SOURCE,
-            });
-            logger.info("webhooks.whatsapp.inngestJobsDispatched", {
-              queuedAiJobCount,
-              queuedAiJobIds,
-              queuedAiTraceIds,
-            });
-          } catch (error) {
-            logger.error("webhooks.whatsapp.inngestDispatchFailed", error, {
-              queuedAiJobCount,
-              queuedAiJobIds,
-              queuedAiTraceIds,
-            });
-            await recordQueueDispatchFailureDiagnostics({
-              logger,
-              queuedAiJobCount,
-              queuedAiJobIds,
-              queuedAiTraceIds,
-              reason: "inngest_dispatch_failed",
-              errorMessage:
-                error instanceof Error ? error.message : String(error),
-            });
-            shouldKickCronQueue = hasAutomationQueueDispatchSecret();
-            if (!shouldKickCronQueue) {
-              timer.fail(error, {
-                queuedAiJobCount,
-                queuedAiJobIds,
-              });
-              return NextResponse.json({ status: "error" }, { status: 503 });
-            }
-          }
-        }
-      }
+      logger.info("webhooks.whatsapp.aiJobsDispatchRequested", {
+        queuedAiJobCount,
+        queuedAiJobIds,
+        queuedAiTraceIds,
+        dispatchResult,
+      });
 
-      if (shouldKickCronQueue && !hasAutomationQueueDispatchSecret()) {
+      if (!dispatchResult.dispatched) {
         const error = new Error(
-          "CRON_SECRET is required to dispatch queued WhatsApp AI jobs."
+          `Queued WhatsApp AI jobs were not dispatched: ${
+            dispatchResult.reason || "unknown_dispatch_failure"
+          }.`
         );
-        logger.error("webhooks.whatsapp.queueDispatchMisconfigured", error, {
-          queuedAiJobCount,
-          queuedAiJobIds,
-          queuedAiTraceIds,
-        });
         await recordQueueDispatchFailureDiagnostics({
           logger,
           queuedAiJobCount,
           queuedAiJobIds,
           queuedAiTraceIds,
-          reason: "missing_cron_secret",
+          reason: dispatchResult.reason || "dispatch_failed",
           errorMessage: error.message,
         });
         timer.fail(error, {
           queuedAiJobCount,
           queuedAiJobIds,
+          dispatchResult,
         });
         return NextResponse.json({ status: "error" }, { status: 503 });
-      }
-
-      if (shouldKickCronQueue) {
-        void kickAutomationQueueProcessing({
-          limit: queuedAiJobIds.length,
-          source: WHATSAPP_QUEUE_KICK_SOURCE,
-          timeoutMs: WHATSAPP_QUEUE_KICK_TIMEOUT_MS,
-        })
-          .then(async (kicked) => {
-            if (kicked) return;
-            await recordQueueDispatchFailureDiagnostics({
-              logger,
-              queuedAiJobCount,
-              queuedAiJobIds,
-              queuedAiTraceIds,
-              reason:
-                dispatchProvider === "inngest"
-                  ? "inngest_fallback_queue_kick_failed"
-                  : "queue_kick_failed",
-            });
-          })
-          .catch(async (error) => {
-            logger.error("webhooks.whatsapp.queueKickUnexpectedFailure", error, {
-              queuedAiJobCount,
-              queuedAiJobIds,
-              queuedAiTraceIds,
-            });
-            await recordQueueDispatchFailureDiagnostics({
-              logger,
-              queuedAiJobCount,
-              queuedAiJobIds,
-              queuedAiTraceIds,
-              reason:
-                dispatchProvider === "inngest"
-                  ? "inngest_fallback_queue_kick_error"
-                  : "queue_kick_error",
-              errorMessage:
-                error instanceof Error ? error.message : String(error),
-            });
-          });
       }
     }
 

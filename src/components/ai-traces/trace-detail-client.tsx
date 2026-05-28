@@ -16,6 +16,7 @@ import "reactflow/dist/style.css";
 import {
   AlertTriangle,
   ArrowLeft,
+  Brain,
   CheckCircle2,
   Loader2,
   RefreshCw,
@@ -229,6 +230,7 @@ export default function TraceDetailClient({ traceId }: { traceId: string }) {
 
     return { nodes, edges };
   }, [trace]);
+  const traceMemory = trace ? readTraceMemory(trace) : null;
 
   if (loading) {
     return <div className="h-[760px] animate-pulse rounded-[32px] bg-card" />;
@@ -447,6 +449,64 @@ export default function TraceDetailClient({ traceId }: { traceId: string }) {
 
         <div className="space-y-6">
           <DetailSection
+            eyebrow="Memory"
+            title="Memory Used By Priya"
+            description="This is the memory snapshot stored with this exact turn."
+          >
+            {traceMemory ? (
+              <div className="grid gap-4">
+                <div className="rounded-[24px] border border-cyan-200 bg-cyan-50/80 p-4">
+                  <div className="flex items-center gap-2">
+                    <Brain className="h-4 w-4 text-cyan-700" />
+                    <p className="text-sm font-semibold text-cyan-950">
+                      Compact Priya memory
+                    </p>
+                  </div>
+                  <dl className="mt-3 grid gap-2 text-sm text-cyan-950/80">
+                    <TraceMetric label="Session key" value={traceMemory.sessionKey} />
+                    <TraceMetric
+                      label="Durable summary"
+                      value={traceMemory.hasDurableSummary ? "present" : "missing"}
+                    />
+                    <TraceMetric
+                      label="Known preferences"
+                      value={
+                        traceMemory.knownPreferenceKeys.length > 0
+                          ? traceMemory.knownPreferenceKeys.join(", ")
+                          : "none"
+                      }
+                    />
+                    <TraceMetric
+                      label="Open questions"
+                      value={String(traceMemory.openQuestionCount)}
+                    />
+                    <TraceMetric
+                      label="Recent messages"
+                      value={String(traceMemory.recentMessageCount)}
+                    />
+                    <TraceMetric
+                      label="Last assistant action"
+                      value={traceMemory.hasLastAssistantAction ? "present" : "missing"}
+                    />
+                  </dl>
+                </div>
+
+                <div className="rounded-[24px] border border-slate-200 bg-slate-50 p-4">
+                  <p className="text-sm font-semibold text-slate-950">
+                    Durable lead memory
+                  </p>
+                  <p className="mt-3 text-sm leading-6 text-slate-700">
+                    {trace.runtimeContext?.leadMemory?.summary ||
+                      "No durable memory summary was recorded in runtime context."}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <EmptyState text="This trace does not include a compact Priya memory summary." />
+            )}
+          </DetailSection>
+
+          <DetailSection
             eyebrow="Knowledge"
             title="Retrieved KB Matches"
             description="These are the stored knowledge chunks or document references from the run."
@@ -610,6 +670,15 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
+function TraceMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <dt className="text-cyan-950/60">{label}</dt>
+      <dd className="max-w-[62%] break-words text-right font-medium">{value}</dd>
+    </div>
+  );
+}
+
 function EmptyState({ text }: { text: string }) {
   return (
     <div className="rounded-[20px] border border-dashed border-slate-200 bg-white px-4 py-6 text-sm text-slate-500">
@@ -671,4 +740,31 @@ function describeFallback(trace: AgentTurnTraceDetail) {
     return "direct AI fallback";
   }
   return "none";
+}
+
+function readTraceMemory(trace: AgentTurnTraceDetail) {
+  const candidate = trace.diagnostics?.priyaMemory;
+  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+    return null;
+  }
+
+  const record = candidate as Record<string, unknown>;
+  return {
+    sessionKey: readString(record.sessionKey) || "not recorded",
+    hasDurableSummary: Boolean(record.hasDurableSummary),
+    knownPreferenceKeys: Array.isArray(record.knownPreferenceKeys)
+      ? record.knownPreferenceKeys.map(String)
+      : [],
+    openQuestionCount: readNumber(record.openQuestionCount),
+    recentMessageCount: readNumber(record.recentMessageCount),
+    hasLastAssistantAction: Boolean(record.hasLastAssistantAction),
+  };
+}
+
+function readString(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function readNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }

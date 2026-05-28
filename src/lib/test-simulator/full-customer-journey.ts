@@ -6,13 +6,12 @@ import { POST as vapiMemoryToolPost } from "@/app/api/vapi/tools/interaction-mem
 import { POST as vapiRagToolPost } from "@/app/api/vapi/tools/rag/route";
 import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
 import { prisma } from "@/lib/db";
-import { startSequence } from "@/lib/services/pipeline";
+import { startSequence } from "@/lib/services/sequences";
 import {
   callVapiToolRoute,
   ensureSimulationFixture,
   resetLeadState,
 } from "@/lib/test-simulator/fixtures";
-import { buildLeadInspectionData } from "@/lib/test-simulator/inspection";
 import { handleWhatsAppSimulation } from "@/lib/test-simulator/whatsapp";
 export async function handleFullCustomerJourney(body: { workspaceId?: string }) {
   const workspace = body.workspaceId

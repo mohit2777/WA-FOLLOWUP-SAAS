@@ -30,3 +30,42 @@ export function isMissingTableError(
     );
   });
 }
+
+export function isMissingColumnError(
+  error: unknown,
+  ...identifiers: string[]
+) {
+  const matchesIdentifier = (value: unknown) => {
+    const loweredValue = String(value || "").toLowerCase();
+    if (identifiers.length === 0) {
+      return Boolean(loweredValue);
+    }
+
+    return identifiers.some((identifier) =>
+      loweredValue.includes(identifier.toLowerCase())
+    );
+  };
+
+  if (isPrismaKnownRequestError(error)) {
+    if (error.code === "P2022") {
+      return matchesIdentifier(error.meta?.column);
+    }
+
+    if (error.code === "P2010") {
+      const rawCode = String(error.meta?.code || "");
+      const rawMessage = String(error.meta?.message || error.message || "");
+      return (
+        rawCode === "42703" ||
+        rawMessage.toLowerCase().includes("does not exist")
+      ) && matchesIdentifier(rawMessage);
+    }
+
+    return false;
+  }
+
+  const message = error instanceof Error ? error.message : String(error || "");
+  return (
+    message.toLowerCase().includes("does not exist") &&
+    matchesIdentifier(message)
+  );
+}

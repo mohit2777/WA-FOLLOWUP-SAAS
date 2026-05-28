@@ -6,6 +6,12 @@ import {
 import { chatCompletion, type ChatMessage, type LLMProvider } from "@/lib/ai/llm";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { prisma } from "@/lib/db";
+import {
+  formatMemoryError,
+  MEMORY_REFRESH_FAILED_SOURCE,
+  type LeadMemoryRefreshMode,
+  truncateMemoryEventText,
+} from "@/lib/lead-memory-health";
 import { createLogger } from "@/lib/logging";
 import { isMissingTableError } from "@/lib/prisma-errors";
 
@@ -119,10 +125,35 @@ export async function recordLeadTimelineEvent(input: {
 export async function refreshLeadMemory(input: {
   workspaceId: string;
   leadId: string;
-  mode?: "light" | "full";
+  mode?: LeadMemoryRefreshMode;
+  recordFailureTimeline?: boolean;
 }) {
   const mode = input.mode || "light";
+  try {
+    return await refreshLeadMemoryInternal({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      mode,
+    });
+  } catch (error) {
+    if (input.recordFailureTimeline !== false) {
+      await recordMemoryRefreshFailure({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        mode,
+        error,
+      });
+    }
+    throw error;
+  }
+}
 
+async function refreshLeadMemoryInternal(input: {
+  workspaceId: string;
+  leadId: string;
+  mode: LeadMemoryRefreshMode;
+}) {
+  const mode = input.mode;
   const [lead, recentMessages, recentCalls, latestOutbound, latestBooking, automationState, aiConfig] =
     await Promise.all([
       loadLeadWithOptionalMemory(input.workspaceId, input.leadId),
@@ -302,6 +333,35 @@ export async function refreshLeadMemory(input: {
     }
 
     throw error;
+  }
+}
+
+async function recordMemoryRefreshFailure(input: {
+  workspaceId: string;
+  leadId: string;
+  mode: LeadMemoryRefreshMode;
+  error: unknown;
+}) {
+  const message = truncateMemoryEventText(formatMemoryError(input.error), 180);
+  try {
+    await recordLeadTimelineEvent({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      type: "NOTE_ADDED",
+      source: MEMORY_REFRESH_FAILED_SOURCE,
+      summary: `Lead memory ${input.mode} refresh failed: ${message}.`,
+      details: {
+        mode: input.mode,
+        error: message,
+      },
+    });
+  } catch (timelineError) {
+    logger.warn("refreshLeadMemory.failureTimelineSkipped", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      mode: input.mode,
+      error: timelineError,
+    });
   }
 }
 

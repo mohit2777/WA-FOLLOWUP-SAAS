@@ -3,7 +3,7 @@
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { prisma } from "@/lib/db";
 import { isMockValue } from "@/lib/mock-mode";
-import { handleIncomingMessage } from "@/lib/services/pipeline";
+import { handleIncomingMessage } from "@/lib/services/whatsapp-agent";
 import { isProduction } from "@/lib/test-simulator/auth";
 export async function getSimulatorDeliveryReadiness(workspaceId: string) {
   const [aiConfig, waConfig] = await Promise.all([

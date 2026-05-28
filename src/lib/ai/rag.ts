@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
+import { isMissingColumnError } from "@/lib/prisma-errors";
 
 const CHUNK_SIZE = 700;
 const CHUNK_OVERLAP = 100;
@@ -19,13 +20,29 @@ export interface DocumentProcessingOptions {
 }
 
 export interface KnowledgeMatch {
+  documentId: string;
+  chunkId: string;
+  chunkIndex: number;
   title: string;
   label: string | null;
   guide: string | null;
   sourceType: string;
+  fileName: string | null;
   content: string;
   similarity: number;
 }
+
+type RawKnowledgeChunk = {
+  chunkId: string;
+  documentId: string;
+  chunkIndex: number;
+  content: string;
+  title: string;
+  label: string | null;
+  guide: string | null;
+  sourceType: string;
+  fileName: string | null;
+};
 
 export async function processTextDocument(
   documentId: string,
@@ -201,6 +218,13 @@ export async function searchKnowledgeBaseDetailed(
   } = {}
 ): Promise<KnowledgeMatch[]> {
   const matches = await searchKnowledgeBaseLexical(workspaceId, query, options);
+  await recordKnowledgeSearchUsage(workspaceId, matches).catch((error) => {
+    logger.warn("searchKnowledgeBaseDetailed.usageUpdateFailed", {
+      workspaceId,
+      query,
+      error,
+    });
+  });
 
   logger.info("searchKnowledgeBaseDetailed.completed", {
     workspaceId,
@@ -238,42 +262,23 @@ async function searchKnowledgeBaseLexical(
     return [];
   }
 
-  const chunks = await prisma.documentChunk.findMany({
-    where: {
-      document: {
-        knowledgeBase: { workspaceId },
-        status: "READY",
-        ...(labels.length > 0
-          ? {
-              label: {
-                in: labels,
-                mode: "insensitive",
-              },
-            }
-          : {}),
-      },
-    },
-    include: {
-      document: {
-        select: {
-          title: true,
-          label: true,
-          guide: true,
-          sourceType: true,
-        },
-      },
-    },
-    orderBy: [{ documentId: "asc" }, { chunkIndex: "asc" }],
-    take: MAX_SEARCH_CANDIDATES,
-  });
+  const searchableChunks = await readSearchableKnowledgeChunks(workspaceId);
+  const filteredChunks =
+    labels.length > 0
+      ? searchableChunks.filter(
+          (chunk) =>
+            chunk.label &&
+            labels.includes(chunk.label.trim().toLowerCase())
+        )
+      : searchableChunks;
 
-  return chunks
+  return filteredChunks
     .map((chunk): KnowledgeMatch | null => {
       const score = scoreLexicalMatch(
         {
-          title: chunk.document.title,
-          label: chunk.document.label || "",
-          guide: chunk.document.guide || "",
+          title: chunk.title,
+          label: chunk.label || "",
+          guide: chunk.guide || "",
           content: chunk.content,
         },
         fullQuery,
@@ -285,10 +290,14 @@ async function searchKnowledgeBaseLexical(
       }
 
       return {
-        title: chunk.document.title,
-        label: chunk.document.label,
-        guide: chunk.document.guide,
-        sourceType: String(chunk.document.sourceType),
+        documentId: chunk.documentId,
+        chunkId: chunk.chunkId,
+        chunkIndex: chunk.chunkIndex,
+        title: chunk.title,
+        label: chunk.label,
+        guide: chunk.guide,
+        sourceType: String(chunk.sourceType),
+        fileName: chunk.fileName,
         content: chunk.content,
         similarity: score,
       };
@@ -319,6 +328,8 @@ export function formatKnowledgeMatches(matches: KnowledgeMatch[]) {
     .map((match) => {
       const headerParts = [
         `Source: ${match.title}`,
+        `Document ID: ${match.documentId}`,
+        `Chunk: ${match.chunkIndex + 1}`,
         match.label ? `Label: ${match.label}` : null,
         match.guide ? `Guide: ${match.guide}` : null,
       ].filter(Boolean);
@@ -326,6 +337,96 @@ export function formatKnowledgeMatches(matches: KnowledgeMatch[]) {
       return `[${headerParts.join(" | ")}]\n${match.content}`;
     })
     .join("\n\n---\n\n");
+}
+
+async function readSearchableKnowledgeChunks(workspaceId: string) {
+  try {
+    return await prisma.$queryRaw<RawKnowledgeChunk[]>`
+      SELECT
+        c.id AS "chunkId",
+        c."documentId" AS "documentId",
+        c."chunkIndex" AS "chunkIndex",
+        c.content AS "content",
+        d.title AS "title",
+        d.label AS "label",
+        d.guide AS "guide",
+        d."sourceType"::text AS "sourceType",
+        d."fileName" AS "fileName"
+      FROM "DocumentChunk" c
+      INNER JOIN "KnowledgeDocument" d ON d.id = c."documentId"
+      INNER JOIN "KnowledgeBase" b ON b.id = d."knowledgeBaseId"
+      WHERE b."workspaceId" = ${workspaceId}
+        AND d.status = 'READY'
+        AND d."isActive" = true
+      ORDER BY c."documentId" ASC, c."chunkIndex" ASC
+      LIMIT ${MAX_SEARCH_CANDIDATES}
+    `;
+  } catch (error) {
+    if (!isMissingColumnError(error, "isActive")) {
+      throw error;
+    }
+
+    logger.warn("readSearchableKnowledgeChunks.missingActiveColumnFallback", {
+      workspaceId,
+    });
+    const chunks = await prisma.documentChunk.findMany({
+      where: {
+        document: {
+          knowledgeBase: { workspaceId },
+          status: "READY",
+        },
+      },
+      include: {
+        document: {
+          select: {
+            title: true,
+            label: true,
+            guide: true,
+            sourceType: true,
+            fileName: true,
+          },
+        },
+      },
+      orderBy: [{ documentId: "asc" }, { chunkIndex: "asc" }],
+      take: MAX_SEARCH_CANDIDATES,
+    });
+
+    return chunks.map((chunk) => ({
+      chunkId: chunk.id,
+      documentId: chunk.documentId,
+      chunkIndex: chunk.chunkIndex,
+      content: chunk.content,
+      title: chunk.document.title,
+      label: chunk.document.label,
+      guide: chunk.document.guide,
+      sourceType: String(chunk.document.sourceType),
+      fileName: chunk.document.fileName,
+    }));
+  }
+}
+
+async function recordKnowledgeSearchUsage(
+  workspaceId: string,
+  matches: KnowledgeMatch[]
+) {
+  const documentIds = [
+    ...new Set(matches.map((match) => match.documentId).filter(Boolean)),
+  ];
+
+  if (documentIds.length === 0) {
+    return;
+  }
+
+  await prisma.$executeRaw`
+    UPDATE "KnowledgeDocument" d
+    SET "lastSearchedAt" = NOW(),
+        "lastMatchedAt" = NOW(),
+        "updatedAt" = NOW()
+    FROM "KnowledgeBase" b
+    WHERE b.id = d."knowledgeBaseId"
+      AND b."workspaceId" = ${workspaceId}
+      AND d.id IN (${Prisma.join(documentIds)})
+  `;
 }
 
 function parseCsvRows(text: string): string[][] {

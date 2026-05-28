@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { createAuditLog } from "@/lib/audit";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import {
   assignConsultantToLead,
   unassignConsultantFromLead,
 } from "@/lib/consultants";
 import { prisma } from "@/lib/db";
+import { getLeadMemoryDashboardView } from "@/lib/lead-memory-dashboard-view";
 import { evaluateAndApplyLeadRouting } from "@/lib/services/lead-routing";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 
@@ -29,7 +31,20 @@ export async function GET(
         },
         orderBy: { updatedAt: "desc" },
       },
-      bookings: { orderBy: { startTime: "desc" } },
+      bookings: {
+        orderBy: { startTime: "desc" },
+        include: {
+          consultant: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              title: true,
+            },
+          },
+        },
+      },
       callLogs: { orderBy: { createdAt: "desc" } },
       assignedConsultant: {
         select: {
@@ -46,6 +61,17 @@ export async function GET(
         include: { sequence: { select: { id: true, name: true } } },
         orderBy: { startedAt: "desc" },
       },
+      timelineEvents: {
+        where: {
+          OR: [
+            { source: "CONSULTANT_ASSIGNMENT" },
+            { source: "CONSULTANT_HANDOFF" },
+            { type: "HANDOFF_CHANGED" },
+          ],
+        },
+        orderBy: { occurredAt: "desc" },
+        take: 12,
+      },
     },
   });
 
@@ -53,7 +79,13 @@ export async function GET(
     return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   }
 
-  return NextResponse.json(lead);
+  const memoryView = await getLeadMemoryDashboardView({
+    workspaceId: membership.workspaceId,
+    leadId: lead.id,
+    conversationId: lead.conversations[0]?.id || null,
+  }).catch(() => null);
+
+  return NextResponse.json({ ...lead, memoryView });
 }
 
 export async function PATCH(
@@ -103,11 +135,27 @@ export async function PATCH(
         assignedByUserId: user.id!,
         reason: "manual_lead_update",
       });
+      await createAuditLog({
+        workspaceId: membership.workspaceId,
+        userId: user.id!,
+        action: "consultant.assign",
+        resource: "lead",
+        resourceId: id,
+        details: JSON.stringify({ consultantId: assignedConsultantId }),
+      });
     } else {
       await unassignConsultantFromLead({
         workspaceId: membership.workspaceId,
         leadId: id,
         assignedByUserId: user.id!,
+      });
+      await createAuditLog({
+        workspaceId: membership.workspaceId,
+        userId: user.id!,
+        action: "consultant.unassign",
+        resource: "lead",
+        resourceId: id,
+        details: JSON.stringify({ previousConsultantId: existing.assignedConsultantId }),
       });
     }
   }

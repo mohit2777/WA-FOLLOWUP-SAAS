@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 
+import {
+  getConsultantForWorkspaceUser,
+  getConsultantOperationsOverview,
+} from "@/lib/consultants";
 import { prisma } from "@/lib/db";
 import {
   REAL_ESTATE_DATA_POINT_KEYS,
@@ -33,6 +37,7 @@ const leadInclude = {
       status: true,
       handoffReason: true,
       nextActionAt: true,
+      metadata: true,
       updatedAt: true,
     },
   },
@@ -137,26 +142,25 @@ export async function GET() {
     },
   } satisfies Prisma.ConsultantInclude;
 
-  const consultant =
-    (await prisma.consultant.findFirst({
-      where: {
-        workspaceId: membership.workspaceId,
-        userId: user.id!,
-        isActive: true,
-      },
-      include,
-    })) ||
-    (user.email
-      ? await prisma.consultant.findFirst({
-          where: {
-            workspaceId: membership.workspaceId,
-            email: { equals: user.email, mode: "insensitive" },
-            isActive: true,
-          },
-          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-          include,
-        })
-      : null);
+  const [consultantProfile, operationsOverview] = await Promise.all([
+    getConsultantForWorkspaceUser({
+      workspaceId: membership.workspaceId,
+      userId: user.id!,
+      userEmail: user.email,
+    }),
+    getConsultantOperationsOverview(membership.workspaceId),
+  ]);
+
+  const consultant = consultantProfile
+    ? await prisma.consultant.findFirst({
+        where: {
+          id: consultantProfile.id,
+          workspaceId: membership.workspaceId,
+          isActive: true,
+        },
+        include,
+      })
+    : null;
 
   const unassignedHandoffs = await prisma.lead.findMany({
     where: {
@@ -178,9 +182,20 @@ export async function GET() {
       ? {
           ...consultant,
           assignedLeads: consultant.assignedLeads.map(enrichLeadForDesk),
+          performance:
+            operationsOverview.consultants.find((row) => row.id === consultant.id)
+              ?.performance || null,
+          routingLoad:
+            operationsOverview.consultants.find((row) => row.id === consultant.id)
+              ?.routingLoad || null,
+          capacity:
+            operationsOverview.consultants.find((row) => row.id === consultant.id)
+              ?.capacity || null,
         }
       : null,
     unassignedHandoffs: unassignedHandoffs.map(enrichLeadForDesk),
+    routingPolicy: operationsOverview.routingPolicy,
+    fairnessReport: operationsOverview.fairnessReport,
     role: membership.role,
   });
 }

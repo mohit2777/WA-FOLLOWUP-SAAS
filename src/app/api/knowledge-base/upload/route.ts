@@ -13,7 +13,8 @@ import {
 import { createCorrelationId, createLogger } from "@/lib/logging";
 import { getCurrentUser } from "@/lib/session";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
-import { processKnowledgeDocument } from "@/lib/services/pipeline";
+import { createAuditLog } from "@/lib/audit";
+import { processKnowledgeDocument } from "@/lib/services/knowledge";
 import { checkRateLimit, getRateLimitKey, RATE_LIMITS } from "@/lib/rate-limit";
 import { isStrictProductionStorageMode } from "@/lib/storage-safety";
 import { MAX_KNOWLEDGE_BASE_FILE_BYTES } from "@/lib/knowledge-base/upload-limits";
@@ -322,6 +323,19 @@ export async function POST(req: NextRequest) {
       documentId: doc.id,
       sourceType: doc.sourceType,
       status: processedDoc?.status || doc.status,
+    });
+
+    await createAuditLog({
+      workspaceId: membership.workspaceId,
+      userId: user.id!,
+      action: "knowledge_document.create",
+      resource: "knowledge_document",
+      resourceId: doc.id,
+      details: JSON.stringify({
+        title: doc.title,
+        sourceType: doc.sourceType,
+        status: processedDoc?.status || doc.status,
+      }),
     });
 
     return NextResponse.json(processedDoc || doc, {

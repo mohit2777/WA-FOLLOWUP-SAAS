@@ -6,6 +6,7 @@ import {
   markProviderEventFailed,
   recordProviderEvent,
 } from "@/lib/automation/jobs";
+import { dispatchAutomationJobImmediately } from "@/lib/automation/dispatch";
 import {
   verifyAICallingWebhookRequest,
   type AICallingProvider,
@@ -154,15 +155,36 @@ export async function POST(req: NextRequest) {
       jobId: job?.id || null,
       providerEventId: event?.id || null,
     });
+    const dispatchResult = job
+      ? await dispatchAutomationJobImmediately({
+          job,
+          source: "bolna_webhook_call_result_immediate",
+          providerEventId: event?.id || null,
+        })
+      : {
+          provider: "none" as const,
+          dispatched: false,
+          fallbackUsed: false,
+          reason: "job_not_found",
+        };
+    logger.info("webhooks.bolna.jobDispatchRequested", {
+      workspaceId,
+      leadId,
+      providerCallId,
+      eventType,
+      jobId: job?.id || null,
+      dispatchResult,
+    });
     timer.success({
       workspaceId,
       leadId,
       providerCallId,
       eventType,
       jobId: job?.id || null,
+      dispatchResult,
     });
 
-    return NextResponse.json({ status: "queued" });
+    return NextResponse.json({ status: "queued", dispatch: dispatchResult });
   } catch (error) {
     logger.error("webhooks.bolna.queueFailed", error, {
       workspaceId,

@@ -3,7 +3,7 @@
 import { GET as sequenceCronGet } from "@/app/api/cron/sequences/route";
 import { POST as vapiWebhookPost } from "@/app/api/webhooks/vapi/route";
 import { prisma } from "@/lib/db";
-import { startSequence } from "@/lib/services/pipeline";
+import { startSequence } from "@/lib/services/sequences";
 import {
   callVapiToolRoute,
   ensureSimulationFixture,

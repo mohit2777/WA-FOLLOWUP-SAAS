@@ -12,7 +12,7 @@ test("AI settings exposes a live LLM tool-calling test", () => {
   const testRoute = read("src/app/api/integrations/ai/test/route.ts");
   const runtimeValidation = read("src/lib/ai/runtime-validation.ts");
 
-  assert.match(settingsPage, /Test LLM \+ Tools/);
+  assert.match(settingsPage, /Run Priya Dry Run/);
   assert.match(settingsPage, /LLMConnectionTestResult/);
   assert.match(settingsPage, /\/api\/integrations\/ai\/test/);
   assert.match(settingsPage, /LLM production dry run/);
@@ -35,4 +35,13 @@ test("AI settings exposes a live LLM tool-calling test", () => {
   assert.doesNotMatch(runtimeValidation, /This is a simulated read-only tool/);
   assert.doesNotMatch(runtimeValidation, /Skyline Heights/);
   assert.doesNotMatch(runtimeValidation, /replyToLead/);
+});
+
+test("mock tool agent keeps one executable fallback path", () => {
+  const chatAgent = read("src/lib/ai/chat-agent.ts");
+
+  assert.match(chatAgent, /runToolAgent\.mockStart/);
+  assert.doesNotMatch(chatAgent, /mockExecutedTools/);
+  assert.doesNotMatch(chatAgent, /mockFallbackText/);
+  assert.doesNotMatch(chatAgent, /mockReasoning/);
 });

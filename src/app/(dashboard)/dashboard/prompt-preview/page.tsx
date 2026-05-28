@@ -18,6 +18,11 @@ type PreviewResponse = {
   context: { unifiedContext: string } | null;
   whatsapp: {
     qualificationPrompt: string;
+    workspaceLayer?: string;
+    appBoundLayer?: string;
+    finalizerContract?: string;
+    liveTools?: string[];
+    appOwnedWorkflow?: string[];
     followUpPrompt: string;
   };
   vapi:
@@ -135,7 +140,7 @@ export default function PromptPreviewPage() {
       <div>
         <h1 className="text-2xl font-bold">AI Runtime Preview</h1>
         <p className="text-sm text-muted-foreground">
-          See the real instruction text and the real runtime context the app prepares for WhatsApp and Vapi.
+          See the real prompt layers, live-tool contract, and runtime context the app prepares for Priya and the voice provider.
         </p>
       </div>
 
@@ -182,12 +187,27 @@ export default function PromptPreviewPage() {
 
       <div className="grid gap-6 xl:grid-cols-2">
         <PreviewCard
-          title="WhatsApp Agent Instructions"
-          content={preview?.whatsapp.qualificationPrompt || ""}
+          title="Workspace-Editable Priya Layer"
+          content={
+            preview?.whatsapp.workspaceLayer ||
+            preview?.whatsapp.qualificationPrompt ||
+            ""
+          }
         />
         <PreviewCard
-          title="Follow-up Writer Instructions"
-          content={preview?.whatsapp.followUpPrompt || ""}
+          title="App-Bound Priya Instruction Layer"
+          content={preview?.whatsapp.appBoundLayer || ""}
+        />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        <PreviewCard
+          title="Priya Finalizer Output Contract"
+          content={preview?.whatsapp.finalizerContract || ""}
+        />
+        <PreviewCard
+          title="Priya Tool And App Ownership"
+          content={formatPriyaOwnership(preview)}
         />
       </div>
 
@@ -199,6 +219,13 @@ export default function PromptPreviewPage() {
             "Select a lead to preview the business, memory, timeline, and knowledge context attached at runtime."
           }
         />
+        <PreviewCard
+          title="Follow-up Writer Instructions"
+          content={preview?.whatsapp.followUpPrompt || ""}
+        />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-2">
         <PreviewCard
           title="Vapi Voice Instructions"
           content={
@@ -260,6 +287,45 @@ export default function PromptPreviewPage() {
       />
     </div>
   );
+}
+
+function formatPriyaOwnership(preview: PreviewResponse | null) {
+  if (!preview) {
+    return "";
+  }
+
+  const tools = preview.whatsapp.liveTools?.length
+    ? preview.whatsapp.liveTools
+    : [
+        "lookupLeadContext",
+        "lookupKnowledge",
+        "requestImageSend",
+        "requestHumanHandoff",
+        "finalizePriyaWhatsAppTurn",
+      ];
+  const appOwned = preview.whatsapp.appOwnedWorkflow?.length
+    ? preview.whatsapp.appOwnedWorkflow
+    : [
+        "durable lead status",
+        "durable lead score",
+        "AI call timing",
+        "booking finality",
+        "consultant assignment",
+        "sequence enrollment",
+        "CRM sync",
+        "retry policy",
+        "WhatsApp delivery state",
+      ];
+
+  return [
+    "Priya-visible live tools:",
+    ...tools.map((tool) => `- ${tool}`),
+    "",
+    "App-owned workflow after Priya finalizes:",
+    ...appOwned.map((item) => `- ${item}`),
+    "",
+    "Rule: Priya writes the reply and extracts what she understood. The app validates tools, sends WhatsApp output, and owns durable business actions.",
+  ].join("\n");
 }
 
 function PreviewCard({

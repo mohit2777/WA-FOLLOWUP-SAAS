@@ -667,6 +667,47 @@ export async function completeAutomationJob(jobId: string) {
   timer.success();
 }
 
+export async function recordAutomationJobWorkerRun(input: {
+  jobId: string;
+  source: string;
+  status: "SUCCEEDED" | "FAILED";
+  errorMessage?: string | null;
+}) {
+  try {
+    const job = await prisma.automationJob.findUnique({
+      where: { id: input.jobId },
+      select: { payload: true },
+    });
+    if (!job) {
+      return;
+    }
+
+    const payload = asPayloadRecord(job.payload);
+    await prisma.automationJob.update({
+      where: { id: input.jobId },
+      data: {
+        payload: {
+          ...payload,
+          worker: {
+            ...asPayloadRecord(payload.worker),
+            source: input.source,
+            status: input.status,
+            errorMessage: input.errorMessage || null,
+            processedAt: new Date().toISOString(),
+          },
+        } satisfies Prisma.InputJsonValue,
+      },
+    });
+  } catch (error) {
+    logger.warn("recordAutomationJobWorkerRun.failed", {
+      jobId: input.jobId,
+      source: input.source,
+      status: input.status,
+      error,
+    });
+  }
+}
+
 export async function failAutomationJob(job: AutomationJob, error: unknown) {
   const timer = logger.startTimer("failAutomationJob", {
     jobId: job.id,
@@ -755,6 +796,12 @@ export async function failAutomationJob(job: AutomationJob, error: unknown) {
     retryDelayMinutes: hasAttemptsLeft ? retryDelayMinutes : null,
     errorMessage: message,
   });
+}
+
+function asPayloadRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 export async function touchLeadAutomationState(input: {
@@ -911,67 +958,4 @@ function buildDeadLetterSource(jobType: string): string {
     default:
       return "AUTOMATION_QUEUE";
   }
-}
-
-export async function getDeadLetterSummary(workspaceId: string) {
-  const [deadLetterCounts, recentDeadLetters, pendingStats] = await Promise.all([
-    prisma.automationJob.groupBy({
-      by: ["type"],
-      where: {
-        workspaceId,
-        status: "DEAD_LETTER",
-      },
-      _count: { id: true },
-    }),
-    prisma.automationJob.findMany({
-      where: {
-        workspaceId,
-        status: "DEAD_LETTER",
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 5,
-      select: {
-        id: true,
-        type: true,
-        leadId: true,
-        lastError: true,
-        attempts: true,
-        maxAttempts: true,
-        updatedAt: true,
-        createdAt: true,
-      },
-    }),
-    prisma.automationJob.aggregate({
-      where: {
-        workspaceId,
-        status: "PENDING",
-      },
-      _count: { id: true },
-      _min: { runAt: true },
-    }),
-  ]);
-
-  const totalDeadLetters = deadLetterCounts.reduce(
-    (sum, group) => sum + group._count.id,
-    0
-  );
-
-  const oldestPendingAge = pendingStats._min.runAt
-    ? Math.max(
-        0,
-        Math.floor(
-          (Date.now() - pendingStats._min.runAt.getTime()) / (1000 * 60)
-        )
-      )
-    : null;
-
-  return {
-    totalDeadLetters,
-    deadLettersByType: Object.fromEntries(
-      deadLetterCounts.map((group) => [group.type, group._count.id])
-    ),
-    recentDeadLetters,
-    pendingJobCount: pendingStats._count.id,
-    oldestPendingAgeMinutes: oldestPendingAge,
-  };
 }

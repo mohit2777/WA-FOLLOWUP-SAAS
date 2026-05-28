@@ -1,6 +1,6 @@
 # Project Conventions
 
-Last updated: 2026-05-26
+Last updated: 2026-05-27
 
 This repo is `WA-FOLLOWUP-SAAS`, a production lead-conversion SaaS centered on WhatsApp, Priya, automation jobs, AI calling, booking, and consultant handoff.
 
@@ -18,3 +18,11 @@ Current architecture direction:
 - Priya owns lead-facing reply, extraction, summary, confidence, handoff signal, and narrow tool requests.
 - Database owns durable lead memory and audit trail.
 - Tools should be narrow, verified, and observable.
+- Memory should be app-owned, workspace-scoped, inspectable, and recoverable from dashboard operator actions.
+- Automation dispatch should stay Inngest-primary by default, with database jobs as source of truth and cron POST as fallback/recovery.
+- Automation recovery should stay admin-only and queue-owned: retry existing jobs, cancel only safe jobs, and replay provider events through deduped jobs.
+- AI calling final state should stay app-owned: Vapi callbacks, Bolna callbacks, and live voice finalization feed one shared outcome policy; provider status tools are observations only.
+- Knowledge operations should stay service-owned in `src/lib/services/knowledge.ts`.
+- Business asset operations should stay service-owned in `src/lib/business-assets.ts`.
+- Settings readiness should stay read-model-owned in `src/lib/settings-readiness.ts`.
+- Avoid catch-all facades such as the removed `src/lib/services/pipeline.ts`; import the real owner service directly.

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getAutomationWorkerRuntimeStatus } from "@/lib/automation/runtime-status";
+import { MEMORY_FAILURE_SOURCES } from "@/lib/lead-memory-health";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 
 export async function GET() {
@@ -10,6 +12,7 @@ export async function GET() {
   if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
 
   const workspaceId = membership.workspaceId;
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
   // Get dashboard stats
   const [
@@ -25,6 +28,11 @@ export async function GET() {
     agentTraceDistribution,
     recentTechnicalFallbacks,
     providerEventDistribution,
+    leadMemoryCount,
+    staleLeadMemoryRows,
+    recentMemoryFailureCount,
+    latestMemoryFailure,
+    workerRuntimeStatus,
   ] = await Promise.all([
     prisma.lead.count({ where: { workspaceId } }),
     prisma.lead.count({ where: { workspaceId, status: "QUALIFIED" } }),
@@ -78,6 +86,37 @@ export async function GET() {
       where: { workspaceId },
       _count: true,
     }),
+    prisma.leadMemory.count({ where: { workspaceId } }).catch(() => 0),
+    prisma.$queryRaw<Array<{ count: number | bigint }>>`
+      SELECT COUNT(*)::int AS count
+      FROM "LeadMemory"
+      WHERE "workspaceId" = ${workspaceId}
+        AND "lastInteractionAt" IS NOT NULL
+        AND "updatedAt" < "lastInteractionAt"
+    `.catch(() => [{ count: 0 }]),
+    prisma.leadTimelineEvent.count({
+      where: {
+        workspaceId,
+        type: "NOTE_ADDED",
+        source: { in: [...MEMORY_FAILURE_SOURCES] },
+        occurredAt: { gte: dayAgo },
+      },
+    }).catch(() => 0),
+    prisma.leadTimelineEvent.findFirst({
+      where: {
+        workspaceId,
+        type: "NOTE_ADDED",
+        source: { in: [...MEMORY_FAILURE_SOURCES] },
+      },
+      orderBy: { occurredAt: "desc" },
+      select: {
+        leadId: true,
+        source: true,
+        summary: true,
+        occurredAt: true,
+      },
+    }).catch(() => null),
+    getAutomationWorkerRuntimeStatus(workspaceId),
   ]);
   const automationCounts = Object.fromEntries(
     automationJobDistribution.map((item) => [item.status, item._count])
@@ -88,6 +127,8 @@ export async function GET() {
   const providerEventCounts = Object.fromEntries(
     providerEventDistribution.map((item) => [item.processStatus, item._count])
   );
+  const staleLeadMemoryCount = readQueryCount(staleLeadMemoryRows);
+  const missingLeadMemoryCount = Math.max(totalLeads - leadMemoryCount, 0);
 
   return NextResponse.json({
     stats: {
@@ -125,6 +166,26 @@ export async function GET() {
         pending: providerEventCounts.PENDING || 0,
         failed: providerEventCounts.FAILED || 0,
       },
+      memory: {
+        total: leadMemoryCount,
+        missing: missingLeadMemoryCount,
+        stale: staleLeadMemoryCount,
+        failures24h: recentMemoryFailureCount,
+        latestFailure: latestMemoryFailure
+          ? {
+              leadId: latestMemoryFailure.leadId,
+              source: latestMemoryFailure.source,
+              summary: latestMemoryFailure.summary,
+              occurredAt: latestMemoryFailure.occurredAt.toISOString(),
+            }
+          : null,
+      },
+      worker: workerRuntimeStatus,
     },
   });
+}
+
+function readQueryCount(rows: Array<{ count: number | bigint }>) {
+  const value = rows[0]?.count ?? 0;
+  return typeof value === "bigint" ? Number(value) : Number(value || 0);
 }

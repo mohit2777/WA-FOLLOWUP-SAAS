@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { normalizeConsultantPayload } from "@/lib/consultants";
+import {
+  getConsultantOperationsOverview,
+  normalizeConsultantPayload,
+} from "@/lib/consultants";
 import { prisma } from "@/lib/db";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
@@ -14,27 +17,8 @@ export async function GET() {
     return NextResponse.json({ error: "No workspace" }, { status: 404 });
   }
 
-  const consultants = await prisma.consultant.findMany({
-    where: { workspaceId: membership.workspaceId },
-    orderBy: [{ isActive: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
-    include: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-      _count: {
-        select: {
-          assignedLeads: true,
-          bookings: true,
-        },
-      },
-    },
-  });
-
-  return NextResponse.json({ consultants });
+  const overview = await getConsultantOperationsOverview(membership.workspaceId);
+  return NextResponse.json(overview);
 }
 
 export async function POST(req: NextRequest) {

@@ -1,7 +1,7 @@
 ﻿import { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/db";
-import { handleIncomingMessage } from "@/lib/services/pipeline";
+import { handleIncomingMessage } from "@/lib/services/whatsapp-agent";
 import { getSimulatorDeliveryReadiness } from "@/lib/test-simulator/whatsapp";
 // â”€â”€â”€ RUN FULL DEMO CONVERSATION â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const DEMO_SCENARIOS: Record<

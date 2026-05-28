@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, readFile, rm, writeFile } from "fs/promises";
 import os from "os";
 import path from "path";
 import {
@@ -92,4 +92,14 @@ export async function readBusinessAssetFile(fileUrl: string) {
   }
 
   return Buffer.from(await response.arrayBuffer());
+}
+
+export async function deleteLocalBusinessAssetFile(fileUrl: string) {
+  if (!isLocalBusinessAssetUrl(fileUrl)) {
+    return false;
+  }
+
+  const relativePath = fileUrl.slice(LOCAL_SCHEME.length);
+  await rm(resolveAbsolutePath(relativePath), { force: true });
+  return true;
 }

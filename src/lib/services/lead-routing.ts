@@ -5,6 +5,10 @@ import {
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
 import {
+  dispatchAutomationJobImmediately,
+  shouldDispatchAutomationJobNow,
+} from "@/lib/automation/dispatch";
+import {
   recordLeadTimelineEvent,
   refreshLeadMemory,
 } from "@/lib/automation/memory";
@@ -889,11 +893,13 @@ async function enqueueDeterministicRoutingJob(input: {
   });
 
   if (!existing) {
-    return enqueueAutomationJob(input);
+    const job = await enqueueAutomationJob(input);
+    await dispatchDueRoutingJob(job, input.type);
+    return job;
   }
 
   if (existing.status === "CANCELLED" || existing.status === "FAILED") {
-    return prisma.automationJob.update({
+    const job = await prisma.automationJob.update({
       where: { id: existing.id },
       data: {
         status: "PENDING",
@@ -906,9 +912,26 @@ async function enqueueDeterministicRoutingJob(input: {
         payload: input.payload,
       },
     });
+    await dispatchDueRoutingJob(job, input.type);
+    return job;
   }
 
+  await dispatchDueRoutingJob(existing, input.type);
   return existing;
+}
+
+async function dispatchDueRoutingJob(
+  job: Awaited<ReturnType<typeof enqueueAutomationJob>>,
+  type: AutomationJobType
+) {
+  if (!job || job.status !== "PENDING" || !shouldDispatchAutomationJobNow(job)) {
+    return;
+  }
+
+  await dispatchAutomationJobImmediately({
+    job,
+    source: `lead_routing_${type.toLowerCase()}_immediate`,
+  });
 }
 
 async function cancelPendingRoutingJobs(input: {

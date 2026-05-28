@@ -146,10 +146,10 @@ export function AgentArchitecturePanel() {
             <h3 className="font-semibold">AI Architecture</h3>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Control what each AI layer is allowed to see, do, and trigger. The
-            WhatsApp qualification and the Vapi layer now use real callable
-            tools, while the server still enforces persistence and channel
-            delivery.
+            Control what Priya may read or request, and what downstream
+            workflow the app may run after her turn. WhatsApp uses the direct
+            Priya live-tool path; durable state, routing, booking, calls, CRM,
+            and delivery remain app-owned.
           </p>
         </div>
         <button
@@ -240,8 +240,8 @@ export function AgentArchitecturePanel() {
       </ArchitectureSection>
 
       <ArchitectureSection
-        title="WhatsApp Chatbot"
-        description="Inbound WhatsApp qualification uses real tool calling. These toggles decide which callable tools and downstream actions are available."
+        title="WhatsApp Priya"
+        description="Inbound WhatsApp uses direct Priya live tools. The first switches expose Priya-visible tools; the downstream switches allow app-owned policy after Priya finalizes."
       >
         <ToggleRow
           label="Enable WhatsApp qualification layer"
@@ -258,8 +258,8 @@ export function AgentArchitecturePanel() {
           }
         />
         <ToggleRow
-          label="Allow knowledge-backed answers"
-          description="Lets the qualifier use retrieved business facts in its reasoning."
+          label="Allow Priya knowledge lookup"
+          description="Enables lookupKnowledge so Priya can read workspace TXT/CSV facts for factual questions."
           checked={form.whatsappQualification.allowKnowledgeBaseLookup}
           onChange={(checked) =>
             setForm((current) => ({
@@ -272,8 +272,8 @@ export function AgentArchitecturePanel() {
           }
         />
         <ToggleRow
-          label="Allow asset selection"
-          description="Lets the qualifier send one business image with its WhatsApp reply."
+          label="Allow Priya image requests"
+          description="Enables requestImageSend. The app validates the workspace image before WhatsApp delivery."
           checked={form.whatsappQualification.allowAssetSelection}
           onChange={(checked) =>
             setForm((current) => ({
@@ -286,8 +286,8 @@ export function AgentArchitecturePanel() {
           }
         />
         <ToggleRow
-          label="Allow auto-booking"
-          description="Lets the qualifier move directly into calendar booking when the lead is ready."
+          label="Allow app-owned booking policy"
+          description="Lets the app consider booking progression after Priya captures booking intent. Priya does not create final bookings herself."
           checked={form.whatsappQualification.allowAutoBooking}
           onChange={(checked) =>
             setForm((current) => ({
@@ -300,8 +300,8 @@ export function AgentArchitecturePanel() {
           }
         />
         <ToggleRow
-          label="Allow sequence enrollment"
-          description="Lets interested leads enter the follow-up sequence automatically."
+          label="Allow app-owned follow-up enrollment"
+          description="Lets the app enroll leads in follow-up policy after validated Priya output. Priya does not decide sequence enrollment."
           checked={form.whatsappQualification.allowSequenceEnrollment}
           onChange={(checked) =>
             setForm((current) => ({
@@ -315,7 +315,7 @@ export function AgentArchitecturePanel() {
         />
         <ToggleRow
           label="Allow human handoff"
-          description="Lets the system push uncertain or high-touch inbound cases into handoff mode."
+          description="Enables requestHumanHandoff. The app performs the AI-off handoff state transition and records the timeline."
           checked={form.whatsappQualification.allowHumanHandoff}
           onChange={(checked) =>
             setForm((current) => ({
@@ -328,8 +328,8 @@ export function AgentArchitecturePanel() {
           }
         />
         <ToggleRow
-          label="Allow CRM sync on qualified leads"
-          description="Lets qualified outcomes trigger CRM sync if CRM is configured."
+          label="Allow app-owned CRM sync on qualified leads"
+          description="Lets the app sync accepted qualified state to CRM when CRM is configured. Priya does not sync CRM."
           checked={form.whatsappQualification.allowCrmSyncOnQualified}
           onChange={(checked) =>
             setForm((current) => ({

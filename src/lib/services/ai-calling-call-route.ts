@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
-import { triggerAICall } from "@/lib/services/pipeline";
+import { triggerAICall } from "@/lib/services/vapi-calls";
 
 export async function handleAICallingCallPost(req: NextRequest) {
   const user = await getCurrentUser();

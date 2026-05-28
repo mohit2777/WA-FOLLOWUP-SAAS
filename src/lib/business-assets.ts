@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import {
   assertBusinessAssetStorageReady,
+  deleteLocalBusinessAssetFile,
   isLocalBusinessAssetUrl,
   saveBusinessAssetFile,
 } from "@/lib/business-asset-storage";
@@ -10,9 +11,9 @@ import {
   getSupabaseServiceClient,
 } from "@/lib/supabase-storage";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
-import { refreshLeadMemory } from "@/lib/automation/memory";
+import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import { createLogger } from "@/lib/logging";
-import { isMissingTableError } from "@/lib/prisma-errors";
+import { isMissingColumnError, isMissingTableError } from "@/lib/prisma-errors";
 import { isStrictProductionStorageMode } from "@/lib/storage-safety";
 import crypto from "crypto";
 import {
@@ -134,6 +135,7 @@ export async function listWorkspaceAssetCatalog(
         description: true,
         usageGuide: true,
         tags: true,
+        fileUrl: true,
         mimeType: true,
         publicToken: true,
       },
@@ -166,6 +168,138 @@ export async function listWorkspaceAssetCatalog(
   }
 }
 
+export async function listWorkspaceBusinessAssetsForDashboard(workspaceId: string) {
+  try {
+    const assets = await prisma.businessAsset.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: "desc" },
+    });
+    const usage = await summarizeAssetUsage(workspaceId, assets.map((asset) => asset.id));
+
+    return assets.map((asset) => ({
+      ...asset,
+      previewUrl: buildBusinessAssetPublicUrl(asset),
+      usage: usage.get(asset.id) || {
+        sendCount: 0,
+        lastUsedAt: null,
+        latestLeadId: null,
+        latestConversationId: null,
+      },
+    }));
+  } catch (error) {
+    if (isMissingTableError(error, "BusinessAsset")) {
+      logger.warn("listWorkspaceBusinessAssetsForDashboard.skippedMissingTable", {
+        workspaceId,
+      });
+      return [];
+    }
+
+    throw error;
+  }
+}
+
+export async function searchBusinessAssetsForOperations(input: {
+  workspaceId: string;
+  query: string;
+  limit?: number;
+}) {
+  const assets = await listWorkspaceAssetCatalog(input.workspaceId, {
+    query: input.query,
+    limit: input.limit || 8,
+  });
+
+  return assets.map((asset) => ({
+    ...asset,
+    previewUrl: buildBusinessAssetPublicUrl(asset),
+  }));
+}
+
+export async function updateBusinessAsset(input: {
+  workspaceId: string;
+  assetId: string;
+  title?: string | null;
+  description?: string | null;
+  usageGuide?: string | null;
+  tags?: string[];
+  isActive?: boolean;
+  replacementFile?: File | null;
+}) {
+  const existing = await prisma.businessAsset.findFirst({
+    where: { id: input.assetId, workspaceId: input.workspaceId },
+  });
+  if (!existing) {
+    throw new Error("Business asset not found");
+  }
+
+  const uploaded = input.replacementFile
+    ? await uploadBusinessAssetFile({
+        workspaceId: input.workspaceId,
+        file: input.replacementFile,
+      })
+    : null;
+
+  const asset = await prisma.businessAsset.update({
+    where: { id: input.assetId },
+    data: {
+      ...(typeof input.title === "string" ? { title: input.title } : {}),
+      ...(input.description !== undefined ? { description: input.description || null } : {}),
+      ...(input.usageGuide !== undefined ? { usageGuide: input.usageGuide || null } : {}),
+      ...(input.tags ? { tags: input.tags } : {}),
+      ...(typeof input.isActive === "boolean" ? { isActive: input.isActive } : {}),
+      ...(uploaded
+        ? {
+            fileUrl: uploaded.fileUrl,
+            fileName: uploaded.fileName,
+            fileSize: uploaded.fileSize,
+            mimeType: uploaded.mimeType,
+          }
+        : {}),
+    },
+  });
+
+  return {
+    ...asset,
+    previewUrl: buildBusinessAssetPublicUrl(asset),
+  };
+}
+
+export async function disableBusinessAsset(input: {
+  workspaceId: string;
+  assetId: string;
+}) {
+  return updateBusinessAsset({
+    workspaceId: input.workspaceId,
+    assetId: input.assetId,
+    isActive: false,
+  });
+}
+
+export async function deleteBusinessAsset(input: {
+  workspaceId: string;
+  assetId: string;
+}) {
+  const existing = await prisma.businessAsset.findFirst({
+    where: { id: input.assetId, workspaceId: input.workspaceId },
+  });
+  if (!existing) {
+    throw new Error("Business asset not found");
+  }
+
+  await prisma.businessAsset.delete({
+    where: { id: existing.id },
+  });
+
+  await deleteStoredBusinessAssetFile(existing.fileUrl).catch((error) => {
+    logger.warn("deleteBusinessAsset.fileCleanupFailed", {
+      workspaceId: input.workspaceId,
+      assetId: input.assetId,
+      error,
+    });
+  });
+
+  return { deleted: true, assetId: existing.id };
+}
+
 export async function getWorkspaceAssetCatalogItem(
   workspaceId: string,
   assetId: string
@@ -184,6 +318,7 @@ export async function getWorkspaceAssetCatalogItem(
         description: true,
         usageGuide: true,
         tags: true,
+        fileUrl: true,
         mimeType: true,
         publicToken: true,
       },
@@ -295,6 +430,21 @@ export function buildBusinessAssetPublicUrl(asset: {
   return `${getAppBaseUrl()}/api/assets/public/${asset.publicToken}`;
 }
 
+export function parseBusinessAssetTags(value: unknown) {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+
+  if (typeof value !== "string" || !value.trim()) {
+    return [];
+  }
+
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export async function sendBusinessAssetMessage(input: {
   workspaceId: string;
   leadId: string;
@@ -360,6 +510,38 @@ export async function sendBusinessAssetMessage(input: {
     },
   });
 
+  await markBusinessAssetUsed(input.workspaceId, asset.id).catch((error) => {
+    logger.warn("sendBusinessAssetMessage.usageUpdateFailed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      assetId: asset.id,
+      error,
+    });
+  });
+
+  await recordLeadTimelineEvent({
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    type: "OUTBOUND_MESSAGE",
+    source: "BUSINESS_ASSET",
+    summary: `Sent business image asset: ${asset.title}.`,
+    conversationId: input.conversationId || null,
+    details: {
+      assetId: asset.id,
+      assetTitle: asset.title,
+      caption: input.caption || null,
+      mediaType: "image",
+      sendMode: input.sendMode,
+    },
+  }).catch((error) => {
+    logger.warn("sendBusinessAssetMessage.timelineFailed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      assetId: asset.id,
+      error,
+    });
+  });
+
   if (input.conversationId) {
     await prisma.message.create({
       data: {
@@ -389,4 +571,116 @@ export async function sendBusinessAssetMessage(input: {
     externalMessageId,
     publicUrl,
   };
+}
+
+async function summarizeAssetUsage(workspaceId: string, assetIds: string[]) {
+  const usage = new Map<
+    string,
+    {
+      sendCount: number;
+      lastUsedAt: string | null;
+      latestLeadId: string | null;
+      latestConversationId: string | null;
+    }
+  >();
+
+  if (assetIds.length === 0) {
+    return usage;
+  }
+
+  for (const assetId of assetIds) {
+    usage.set(assetId, {
+      sendCount: 0,
+      lastUsedAt: null,
+      latestLeadId: null,
+      latestConversationId: null,
+    });
+  }
+
+  const outboundMessages = await prisma.outboundMessage.findMany({
+    where: { workspaceId },
+    select: {
+      leadId: true,
+      conversationId: true,
+      variableData: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+
+  for (const message of outboundMessages) {
+    const data =
+      message.variableData &&
+      typeof message.variableData === "object" &&
+      !Array.isArray(message.variableData)
+        ? (message.variableData as Record<string, unknown>)
+        : null;
+    const assetId = typeof data?.assetId === "string" ? data.assetId : "";
+    const entry = usage.get(assetId);
+    if (!entry) {
+      continue;
+    }
+
+    entry.sendCount += 1;
+    if (!entry.lastUsedAt) {
+      entry.lastUsedAt = message.createdAt.toISOString();
+      entry.latestLeadId = message.leadId;
+      entry.latestConversationId = message.conversationId || null;
+    }
+  }
+
+  return usage;
+}
+
+async function markBusinessAssetUsed(workspaceId: string, assetId: string) {
+  try {
+    await prisma.$executeRaw`
+      UPDATE "BusinessAsset"
+      SET "lastUsedAt" = NOW(), "updatedAt" = NOW()
+      WHERE id = ${assetId} AND "workspaceId" = ${workspaceId}
+    `;
+  } catch (error) {
+    if (!isMissingColumnError(error, "lastUsedAt")) {
+      throw error;
+    }
+  }
+}
+
+async function deleteStoredBusinessAssetFile(fileUrl: string) {
+  if (await deleteLocalBusinessAssetFile(fileUrl)) {
+    return;
+  }
+
+  if (!hasSupabaseStorageConfig()) {
+    return;
+  }
+
+  const storagePath = getSupabaseBusinessAssetPath(fileUrl);
+  if (!storagePath) {
+    return;
+  }
+
+  const { error } = await getSupabase()
+    .storage
+    .from("business-assets")
+    .remove([storagePath]);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+function getSupabaseBusinessAssetPath(fileUrl: string) {
+  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+  if (!baseUrl) {
+    return null;
+  }
+
+  const publicPrefix = `${baseUrl}/storage/v1/object/public/business-assets/`;
+  if (!fileUrl.startsWith(publicPrefix)) {
+    return null;
+  }
+
+  return decodeURIComponent(fileUrl.slice(publicPrefix.length));
 }

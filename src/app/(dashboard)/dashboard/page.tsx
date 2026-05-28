@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { LiveActivityCard } from "@/components/dashboard/live-activity-card";
+import { ReliabilityControlRoom } from "@/components/dashboard/reliability-control-room";
 import { readJsonResponse } from "@/lib/http";
 import { cn } from "@/lib/utils";
 
@@ -63,8 +64,39 @@ interface DashboardData {
       pending: number;
       failed: number;
     };
+    memory: {
+      total: number;
+      missing: number;
+      stale: number;
+      failures24h: number;
+      latestFailure: {
+        leadId: string;
+        source: string | null;
+        summary: string;
+        occurredAt: string;
+      } | null;
+    };
+    worker: {
+      mode: "inngest" | "cron";
+      status: "ready" | "fallback" | "not_ready";
+      inngestConfigured: boolean;
+      cronFallbackConfigured: boolean;
+      lastDispatch: WorkerTimestamp | null;
+      lastWorkerRun: WorkerTimestamp | null;
+      lastRecoverySweep: WorkerTimestamp | null;
+    };
   };
 }
+
+type WorkerTimestamp = {
+  at: string;
+  source: string | null;
+  provider?: string | null;
+  status?: string | null;
+  jobId?: string;
+  jobType?: string;
+  reason?: string | null;
+};
 
 type Tone = "neutral" | "good" | "info" | "warning" | "danger";
 
@@ -199,6 +231,8 @@ export default function DashboardPage() {
         <SystemPanel system={data.system} />
       </section>
 
+      <ReliabilityControlRoom />
+
       <LiveActivityCard />
 
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
@@ -278,7 +312,7 @@ function MetricTile({
 function SystemTile({ health }: { health: { tone: Tone; label: string; detail: string } }) {
   return (
     <Link
-      href="/dashboard/ai-traces"
+      href="#reliability-control-room"
       className={cn(
         "group rounded-lg border p-4 transition hover:border-primary/40",
         toneStyles[health.tone]
@@ -386,26 +420,6 @@ function SystemPanel({ system }: { system: DashboardData["system"] }) {
 
   const rows = [
     {
-      label: "Queue waiting",
-      value: system.queue.pending,
-      tone: system.queue.pending > 0 ? "info" : "good",
-    },
-    {
-      label: "Queue running",
-      value: system.queue.running,
-      tone: system.queue.running > 0 ? "info" : "neutral",
-    },
-    {
-      label: "Stale leases",
-      value: system.queue.staleLeases,
-      tone: system.queue.staleLeases > 0 ? "danger" : "good",
-    },
-    {
-      label: "Dead letters",
-      value: system.queue.deadLetter,
-      tone: system.queue.deadLetter > 0 ? "danger" : "good",
-    },
-    {
       label: "AI running",
       value: system.ai.running,
       tone: system.ai.running > 0 ? "info" : "neutral",
@@ -421,9 +435,19 @@ function SystemPanel({ system }: { system: DashboardData["system"] }) {
       tone: system.ai.recentTechnicalFallbacks > 0 ? "warning" : "good",
     },
     {
-      label: "Provider failures",
-      value: system.providerEvents.failed,
-      tone: system.providerEvents.failed > 0 ? "danger" : "good",
+      label: "Memory missing",
+      value: system.memory.missing,
+      tone: system.memory.missing > 0 ? "warning" : "good",
+    },
+    {
+      label: "Memory stale",
+      value: system.memory.stale,
+      tone: system.memory.stale > 0 ? "warning" : "good",
+    },
+    {
+      label: "Memory failures 24h",
+      value: system.memory.failures24h,
+      tone: system.memory.failures24h > 0 ? "danger" : "good",
     },
   ] satisfies Array<{ label: string; value: number; tone: Tone }>;
 
@@ -437,11 +461,36 @@ function SystemPanel({ system }: { system: DashboardData["system"] }) {
           </p>
         </div>
         <Link
-          href="/dashboard/ai-traces"
+          href="#reliability-control-room"
           className="inline-flex items-center gap-1 text-sm font-medium text-primary"
         >
-          Inspect <ArrowRight className="h-4 w-4" />
+          Recover <ArrowRight className="h-4 w-4" />
         </Link>
+      </div>
+      <div
+        className={cn(
+          "mt-5 rounded-md border p-3",
+          toneStyles[getWorkerTone(system.worker.status)]
+        )}
+      >
+        <div className="flex items-start gap-3">
+          <ServerCog className="mt-0.5 h-4 w-4 shrink-0" />
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-medium">
+              Worker mode: {formatWorkerMode(system.worker)}
+            </p>
+            <p className="text-xs opacity-80">
+              Last dispatch: {formatWorkerTimestamp(system.worker.lastDispatch)}
+            </p>
+            <p className="text-xs opacity-80">
+              Last worker run: {formatWorkerTimestamp(system.worker.lastWorkerRun)}
+            </p>
+            <p className="text-xs opacity-80">
+              Last recovery sweep:{" "}
+              {formatWorkerTimestamp(system.worker.lastRecoverySweep)}
+            </p>
+          </div>
+        </div>
       </div>
       <div className="mt-5 grid grid-cols-2 gap-2">
         {rows.map((row) => (
@@ -456,8 +505,51 @@ function SystemPanel({ system }: { system: DashboardData["system"] }) {
           </div>
         ))}
       </div>
+      {system.memory.latestFailure ? (
+        <Link
+          href={`/dashboard/leads/${system.memory.latestFailure.leadId}`}
+          className="mt-4 block rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 transition hover:bg-rose-100"
+        >
+          <span className="font-medium">Latest memory failure</span>
+          <span className="mt-1 block text-rose-800">
+            {system.memory.latestFailure.summary}
+          </span>
+          <span className="mt-1 block text-xs text-rose-700">
+            {formatDateTime(system.memory.latestFailure.occurredAt)}
+          </span>
+        </Link>
+      ) : null}
     </section>
   );
+}
+
+function getWorkerTone(
+  status: NonNullable<DashboardData["system"]>["worker"]["status"]
+): Tone {
+  if (status === "ready") return "good";
+  if (status === "fallback") return "warning";
+  return "danger";
+}
+
+function formatWorkerMode(worker: NonNullable<DashboardData["system"]>["worker"]) {
+  const mode = worker.mode === "inngest" ? "Inngest primary" : "Cron primary";
+  if (worker.status === "ready") {
+    return mode;
+  }
+  if (worker.status === "fallback") {
+    return `${mode}, cron fallback active`;
+  }
+  return `${mode}, not ready`;
+}
+
+function formatWorkerTimestamp(value: WorkerTimestamp | null) {
+  if (!value) {
+    return "not recorded yet";
+  }
+
+  const source = value.source ? ` via ${value.source}` : "";
+  const status = value.status ? ` (${formatStatus(value.status)})` : "";
+  return `${formatDateTime(value.at)}${source}${status}`;
 }
 
 function RecentLeadsPanel({ leads }: { leads: DashboardData["recentLeads"] }) {
@@ -636,6 +728,14 @@ function getSystemHealth(system: DashboardData["system"]) {
       tone: "danger" as const,
       label: "Needs attention",
       detail: "Queue or provider work has stalled.",
+    };
+  }
+
+  if (system.memory.failures24h > 0 || system.memory.stale > 0) {
+    return {
+      tone: "warning" as const,
+      label: "Memory review",
+      detail: "Some lead memory needs rebuild or recovery.",
     };
   }
 

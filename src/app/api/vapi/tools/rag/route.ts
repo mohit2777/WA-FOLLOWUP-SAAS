@@ -64,6 +64,11 @@ async function handlePreToolBody(input: {
     );
 
     return NextResponse.json({
+      answerable: matches.length > 0,
+      noMatchPolicy:
+        matches.length > 0
+          ? null
+          : "Do not invent facts. Acknowledge that the team will verify the detail.",
       matches,
       context: formatKnowledgeMatches(matches),
     });
@@ -90,6 +95,11 @@ async function handlePreToolBody(input: {
     );
 
     return NextResponse.json({
+      answerable: matches.length > 0,
+      noMatchPolicy:
+        matches.length > 0
+          ? null
+          : "Do not invent facts. Acknowledge that the team will verify the detail.",
       matches,
       context: formatKnowledgeMatches(matches),
     });
@@ -139,6 +149,11 @@ export async function POST(req: NextRequest) {
         : [];
 
       return {
+        answerable: matches.length > 0,
+        noMatchPolicy:
+          matches.length > 0
+            ? null
+            : "Do not invent facts. Acknowledge that the team will verify the detail.",
         matches,
         context: formatKnowledgeMatches(matches),
       };

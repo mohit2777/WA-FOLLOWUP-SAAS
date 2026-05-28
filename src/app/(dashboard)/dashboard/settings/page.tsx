@@ -175,9 +175,37 @@ type LLMToolTestResult = {
   error?: string;
 };
 
-type Tab = "workspace" | "whatsapp" | "architecture" | "calling" | "ai" | "crm";
+type ReadinessStatus = "ready" | "needs_action" | "disabled" | "info";
+
+type WorkspaceReadinessReport = {
+  generatedAt: string;
+  productionTrafficAllowed: boolean;
+  summary: {
+    ready: number;
+    needsAction: number;
+    disabled: number;
+    info: number;
+  };
+  checks: Array<{
+    key: string;
+    label: string;
+    status: ReadinessStatus;
+    message: string;
+    details?: Record<string, unknown>;
+  }>;
+};
+
+type Tab =
+  | "readiness"
+  | "workspace"
+  | "whatsapp"
+  | "architecture"
+  | "calling"
+  | "ai"
+  | "crm";
 
 const VALID_TABS: Tab[] = [
+  "readiness",
   "workspace",
   "whatsapp",
   "architecture",
@@ -188,7 +216,7 @@ const VALID_TABS: Tab[] = [
 
 export default function SettingsPage() {
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<Tab>("workspace");
+  const [activeTab, setActiveTab] = useState<Tab>("readiness");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [crmTesting, setCrmTesting] = useState(false);
@@ -225,6 +253,7 @@ export default function SettingsPage() {
   const [githubDeviceFlow, setGitHubDeviceFlow] =
     useState<GitHubDeviceFlowState | null>(null);
   const [chatModelOptions, setChatModelOptions] = useState<SelectOption[]>([]);
+  const [readiness, setReadiness] = useState<WorkspaceReadinessReport | null>(null);
 
   const [workspaceName, setWorkspaceName] = useState("");
   const [workspaceDescription, setWorkspaceDescription] = useState("");
@@ -400,11 +429,12 @@ export default function SettingsPage() {
     setLoading(true);
     setPageError("");
     try {
-      const [settingsResponse, crmResponse] = await Promise.all([
+      const [settingsResponse, crmResponse, readinessResponse] = await Promise.all([
         fetch("/api/settings"),
         fetch("/api/crm"),
+        fetch("/api/settings/readiness"),
       ]);
-      const [settings, crm] = await Promise.all([
+      const [settings, crm, readinessReport] = await Promise.all([
         readJsonResponse<SettingsResponse>(
           settingsResponse,
           "Failed to load settings",
@@ -413,9 +443,14 @@ export default function SettingsPage() {
           crmResponse,
           "Failed to load CRM settings",
         ),
+        readJsonResponse<WorkspaceReadinessReport>(
+          readinessResponse,
+          "Failed to load readiness report",
+        ),
       ]);
 
       setWorkspaceName(settings.name || "");
+      setReadiness(readinessReport);
       setWorkspaceDescription(settings.description || "");
       setWorkspaceId(settings.id || "");
       setBusinessProfile({
@@ -1053,6 +1088,15 @@ export default function SettingsPage() {
     }
   }
 
+  async function refreshReadinessReport() {
+    const response = await fetch("/api/settings/readiness");
+    const report = await readJsonResponse<WorkspaceReadinessReport>(
+      response,
+      "Failed to refresh readiness report",
+    );
+    setReadiness(report);
+  }
+
   async function saveSettingsSection(
     section: string,
     payload: Record<string, unknown>,
@@ -1077,6 +1121,7 @@ export default function SettingsPage() {
       } else {
         toast.success("Settings saved");
       }
+      await refreshReadinessReport();
       return result;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to save");
@@ -1104,6 +1149,7 @@ export default function SettingsPage() {
           current.hasAccessToken || Boolean(current.accessToken.trim()),
       }));
       toast.success("CRM settings saved");
+      await refreshReadinessReport();
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Failed to save CRM",
@@ -1373,6 +1419,64 @@ export default function SettingsPage() {
   );
   const crmCanTest = Boolean(
     crmForm.provider.trim() && (crmForm.apiKey.trim() || crmForm.hasApiKey),
+  );
+
+  const renderReadinessTab = () => (
+    <div className="space-y-5">
+      <div>
+        <h3 className="font-semibold">Production Readiness</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          One workspace-level gate for WhatsApp, Priya, workers, routing, knowledge,
+          assets, calling, storage, and CRM.
+        </p>
+      </div>
+
+      {!readiness ? (
+        <div className="rounded-2xl border bg-muted/30 p-5 text-sm text-muted-foreground">
+          Readiness report is loading.
+        </div>
+      ) : (
+        <>
+          <div
+            className={`rounded-2xl border p-5 ${
+              readiness.productionTrafficAllowed
+                ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+                : "border-amber-200 bg-amber-50 text-amber-950"
+            }`}
+          >
+            <p className="text-sm font-semibold">
+              {readiness.productionTrafficAllowed
+                ? "Production traffic allowed"
+                : "Production traffic needs attention"}
+            </p>
+            <p className="mt-1 text-sm">
+              {readiness.summary.ready} ready, {readiness.summary.needsAction} need action,
+              {" "}{readiness.summary.disabled} disabled.
+            </p>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            {readiness.checks.map((check) => (
+              <div key={check.key} className="rounded-2xl border bg-background p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold">{check.label}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {check.message}
+                    </p>
+                  </div>
+                  <ReadinessBadge status={check.status} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <p className="text-xs text-muted-foreground">
+            Last checked {formatDateTimeLabel(readiness.generatedAt)}.
+          </p>
+        </>
+      )}
+    </div>
   );
 
   const renderWorkspaceTab = () => (
@@ -2011,13 +2115,13 @@ export default function SettingsPage() {
           <div className="space-y-5">
             <div className="flex items-center gap-2">
               <Cpu className="h-5 w-5 text-primary" />
-              <h3 className="font-semibold">AI Agent Setup</h3>
+              <h3 className="font-semibold">Priya Provider And Prompt Layers</h3>
             </div>
             <p className="text-sm text-muted-foreground">
-              Set one instruction for live WhatsApp replies and one for
-              automated follow-ups. Business profile, lead context, memory,
-              knowledge-base matches, and tool rules are attached automatically
-              by the app.
+              Configure the model and the workspace-editable Priya layer. The
+              app automatically attaches lead context, compact memory,
+              knowledge matches, and the read-only app-bound tool/finalizer
+              contract.
             </p>
 
             {!aiReady ? (
@@ -2033,7 +2137,7 @@ export default function SettingsPage() {
                 <h4 className="text-sm font-semibold">LLM Power</h4>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Pick one provider, connect it here, and choose the exact
-                  backend model the WhatsApp chatbot and agent tools should use.
+                  backend model the direct Priya WhatsApp live-tool turn should use.
                 </p>
               </div>
               <div className="grid gap-4 md:grid-cols-2">
@@ -2113,7 +2217,7 @@ export default function SettingsPage() {
                   ) : (
                     <Wifi className="h-4 w-4" />
                   )}
-                  Test LLM + Tools
+                  Run Priya Dry Run
                 </button>
               </div>
 
@@ -2272,11 +2376,11 @@ export default function SettingsPage() {
             </div>
 
             <PromptEditorField
-              label="WhatsApp Agent Instructions"
+              label="Workspace-Editable Priya Layer"
               value={aiForm.chatSystemPrompt}
               rows={8}
               variableGroups={WHATSAPP_PROMPT_VARIABLE_GROUPS}
-              helperText="Used for live inbound WhatsApp replies. The app automatically adds business profile, lead context, memory, knowledge-base matches, and the tool contract."
+              helperText="Used for live inbound WhatsApp replies. Keep tone, identity, field collection, and business guidance here. The app-bound JSON/tool/finalizer contract is read-only and shown in Prompt Preview."
               onChange={(value) =>
                 setAiForm((current) => ({
                   ...current,
@@ -2284,6 +2388,20 @@ export default function SettingsPage() {
                 }))
               }
             />
+
+            <div className="rounded-2xl border bg-muted/30 p-4">
+              <p className="text-sm font-semibold">
+                Read-only app-bound Priya layer
+              </p>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                The app attaches the fixed tool and output contract at runtime:
+                lookupLeadContext, lookupKnowledge, requestImageSend,
+                requestHumanHandoff, then finalizePriyaWhatsAppTurn. View the
+                exact rendered layer in Prompt Preview. This layer is not
+                workspace-editable because it protects tenant isolation,
+                WhatsApp safety, and app-owned workflow decisions.
+              </p>
+            </div>
 
             <PromptEditorField
               label="Follow-up Writer Instructions"
@@ -2491,7 +2609,20 @@ export default function SettingsPage() {
         </button>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <StatusCard
+          label="Production Gate"
+          state={
+            readiness?.productionTrafficAllowed ? "ready" : "needs_attention"
+          }
+          detail={
+            readiness?.productionTrafficAllowed
+              ? "Core production checks are passing."
+              : readiness
+                ? `${readiness.summary.needsAction} readiness item(s) need action.`
+                : "Readiness is loading."
+          }
+        />
         <StatusCard
           label="Workspace Profile"
           state={workspaceReady ? "ready" : "needs_attention"}
@@ -2536,6 +2667,7 @@ export default function SettingsPage() {
 
       <div className="flex gap-2 border-b">
         {[
+          { id: "readiness", label: "Readiness" },
           { id: "workspace", label: "Workspace" },
           { id: "whatsapp", label: "WhatsApp" },
           { id: "architecture", label: "Architecture" },
@@ -2558,6 +2690,8 @@ export default function SettingsPage() {
       </div>
 
       <div className="rounded-2xl border bg-card p-6">
+        {activeTab === "readiness" && renderReadinessTab()}
+
         {activeTab === "workspace" && renderWorkspaceTab()}
 
         {activeTab === "whatsapp" && renderWhatsAppTab()}
@@ -2997,6 +3131,34 @@ function StatusCard({
         </span>
       </div>
     </div>
+  );
+}
+
+function ReadinessBadge({ status }: { status: ReadinessStatus }) {
+  const styles: Record<ReadinessStatus, string> = {
+    ready: "bg-emerald-500/10 text-emerald-700",
+    needs_action: "bg-amber-500/10 text-amber-700",
+    disabled: "bg-slate-500/10 text-slate-700",
+    info: "bg-sky-500/10 text-sky-700",
+  };
+  const label: Record<ReadinessStatus, string> = {
+    ready: "Ready",
+    needs_action: "Needs action",
+    disabled: "Disabled",
+    info: "Info",
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${styles[status]}`}
+    >
+      {status === "ready" ? (
+        <CheckCircle2 className="h-3.5 w-3.5" />
+      ) : (
+        <AlertTriangle className="h-3.5 w-3.5" />
+      )}
+      {label[status]}
+    </span>
   );
 }
 

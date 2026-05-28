@@ -1,0 +1,988 @@
+{
+  "findings": [
+    {
+      "file": "prisma/schema.prisma",
+      "line": 898,
+      "kind": "deprecation-comment",
+      "evidence": "// ─── AI CALLS (VAPI / LEGACY) ────────────────────────────────────────"
+    },
+    {
+      "file": "scripts/automation-worker.mjs",
+      "line": 19,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const baseUrl = (process.env.APP_URL || process.env.NEXTAUTH_URL || \"\").replace("
+    },
+    {
+      "file": "scripts/automation-worker.mjs",
+      "line": 23,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const cronSecret = process.env.CRON_SECRET;"
+    },
+    {
+      "file": "scripts/automation-worker.mjs",
+      "line": 26,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const concurrency = clampNumber(process.env.AUTOMATION_WORKER_CONCURRENCY, 20, 1, 64);"
+    },
+    {
+      "file": "scripts/automation-worker.mjs",
+      "line": 27,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const limit = clampNumber(process.env.AUTOMATION_JOB_BATCH_SIZE, 100, 1, 500);"
+    },
+    {
+      "file": "scripts/automation-worker.mjs",
+      "line": 28,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const pollMs = clampNumber(process.env.AUTOMATION_WORKER_POLL_MS, 150, 50, 10000);"
+    },
+    {
+      "file": "scripts/automation-worker.mjs",
+      "line": 29,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const idlePollMs = clampNumber(process.env.AUTOMATION_WORKER_IDLE_POLL_MS, 500, 100, 10000);"
+    },
+    {
+      "file": "scripts/automation-worker.mjs",
+      "line": 32,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.AUTOMATION_WORKER_MODE = \"true\";"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 130,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const email = readString(args.email, process.env.THINKBIG_DEMO_EMAIL) || DEFAULT_EMAIL;"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 132,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"login-id\"], process.env.THINKBIG_DEMO_LOGIN_ID) ||"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 135,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args.password, process.env.THINKBIG_DEMO_PASSWORD) || null;"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 139,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"workspace-name\"], process.env.THINKBIG_DEMO_WORKSPACE_NAME) ||"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 142,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"workspace-slug\"], process.env.THINKBIG_DEMO_WORKSPACE_SLUG) ||"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 146,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args.provider, process.env.THINKBIG_DEMO_LLM_PROVIDER) || \"GITHUB\""
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 149,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args.model, process.env.THINKBIG_DEMO_LLM_MODEL) ||"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 152,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"api-key\"], process.env.THINKBIG_DEMO_LLM_API_KEY) ||"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 156,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"whatsapp-access-token\"], process.env.THINKBIG_DEMO_WHATSAPP_ACCESS_TOKEN) &&"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 157,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"whatsapp-phone-number-id\"], process.env.THINKBIG_DEMO_WHATSAPP_PHONE_NUMBER_ID) &&"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 158,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"whatsapp-business-account-id\"], process.env.THINKBIG_DEMO_WHATSAPP_BUSINESS_ACCOUNT_ID) &&"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 159,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"whatsapp-verify-token\"], process.env.THINKBIG_DEMO_WHATSAPP_VERIFY_TOKEN)"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 163,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readBoolean(process.env.THINKBIG_DEMO_ACTIVATE_SEQUENCE, false)"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 377,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const vapiApiKey = readString(undefined, process.env.THINKBIG_DEMO_VAPI_API_KEY);"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 416,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.THINKBIG_DEMO_WHATSAPP_ACCESS_TOKEN"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 420,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.THINKBIG_DEMO_WHATSAPP_PHONE_NUMBER_ID"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 424,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.THINKBIG_DEMO_WHATSAPP_BUSINESS_ACCOUNT_ID"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 428,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.THINKBIG_DEMO_WHATSAPP_VERIFY_TOKEN"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 441,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"whatsapp-display-phone\"], process.env.THINKBIG_DEMO_WHATSAPP_DISPLAY_PHONE) ||"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 452,
+      "kind": "environment-or-feature-gated",
+      "evidence": "readString(args[\"whatsapp-display-phone\"], process.env.THINKBIG_DEMO_WHATSAPP_DISPLAY_PHONE) ||"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "line": 970,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (!process.env.DATABASE_URL) {"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 20,
+      "kind": "environment-or-feature-gated",
+      "evidence": "ENABLE_LOCAL_PIPELINE_TEST_AUTH_BYPASS: \"true\","
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 21,
+      "kind": "environment-or-feature-gated",
+      "evidence": "ENABLE_PRODUCTION_ADVANCED_SIMULATOR: \"false\","
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 51,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (!process.env.DATABASE_URL) {"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 52,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.DATABASE_URL = DEFAULT_DATABASE_URL;"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 54,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (!process.env.DIRECT_URL) {"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 55,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.DIRECT_URL = process.env.DATABASE_URL;"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 59,
+      "kind": "environment-or-feature-gated",
+      "evidence": "assertSafeDatabaseUrl(process.env.DATABASE_URL);"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 111,
+      "kind": "environment-or-feature-gated",
+      "evidence": "DATABASE_URL: process.env.DATABASE_URL,"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 112,
+      "kind": "environment-or-feature-gated",
+      "evidence": "DIRECT_URL: process.env.DIRECT_URL,"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 443,
+      "kind": "environment-or-feature-gated",
+      "evidence": "databaseUrl: redactDatabaseUrl(process.env.DATABASE_URL),"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 525,
+      "kind": "environment-or-feature-gated",
+      "evidence": "DATABASE_URL: process.env.DATABASE_URL,"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 526,
+      "kind": "environment-or-feature-gated",
+      "evidence": "DIRECT_URL: process.env.DIRECT_URL,"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 529,
+      "kind": "environment-or-feature-gated",
+      "evidence": "AUTH_SECRET: process.env.AUTH_SECRET,"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 530,
+      "kind": "environment-or-feature-gated",
+      "evidence": "NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET,"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 531,
+      "kind": "environment-or-feature-gated",
+      "evidence": "CRON_SECRET: process.env.CRON_SECRET,"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 532,
+      "kind": "environment-or-feature-gated",
+      "evidence": "VAPI_SERVER_SECRET: process.env.VAPI_SERVER_SECRET,"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 533,
+      "kind": "environment-or-feature-gated",
+      "evidence": "ENABLE_LOCAL_PIPELINE_TEST_AUTH_BYPASS: \"true\","
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "line": 658,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const allowNonStandard = process.env.PIPELINE_TEST_ALLOW_NONSTANDARD_DB === \"true\";"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 75,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const appUrl = normalizeOrigin(process.env.APP_URL);"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 76,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const nextAuthUrl = normalizeOrigin(process.env.NEXTAUTH_URL);"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 81,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.DATABASE_URL) ? \"pass\" : \"fail\","
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 82,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.DATABASE_URL)"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 89,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.DIRECT_URL) ? \"pass\" : \"fail\","
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 90,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.DIRECT_URL)"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 97,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.NEXTAUTH_SECRET) ? \"pass\" : \"fail\","
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 98,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.NEXTAUTH_SECRET)"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 116,
+      "kind": "environment-or-feature-gated",
+      "evidence": "appUrl: process.env.APP_URL || null,"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 117,
+      "kind": "environment-or-feature-gated",
+      "evidence": "nextAuthUrl: process.env.NEXTAUTH_URL || null,"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 123,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.CRON_SECRET) ? \"pass\" : \"fail\","
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 124,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.CRON_SECRET)"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 240,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.WHATSAPP_VERIFY_TOKEN) ? \"pass\" : \"fail\","
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 241,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.WHATSAPP_VERIFY_TOKEN)"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 267,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.VAPI_SERVER_SECRET) ? \"pass\" : \"fail\","
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "line": 268,
+      "kind": "environment-or-feature-gated",
+      "evidence": "hasValue(process.env.VAPI_SERVER_SECRET)"
+    },
+    {
+      "file": "src/app/api/cron/sequences/route.ts",
+      "line": 55,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NODE_ENV !== \"production\""
+    },
+    {
+      "file": "src/app/api/cron/sequences/route.ts",
+      "line": 60,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (secret !== process.env.CRON_SECRET) {"
+    },
+    {
+      "file": "src/app/api/cron/sequences/route.ts",
+      "line": 69,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.SEQUENCE_CRON_BATCH_SIZE || \"25\""
+    },
+    {
+      "file": "src/app/api/cron/sequences/route.ts",
+      "line": 73,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.WHATSAPP_TOKEN_RENEWAL_BATCH_SIZE || \"10\""
+    },
+    {
+      "file": "src/app/api/cron/sequences/route.ts",
+      "line": 380,
+      "kind": "deprecation-comment",
+      "evidence": "// --- Legacy free-text sending ---"
+    },
+    {
+      "file": "src/app/api/cron/sequences/route.ts",
+      "line": 797,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (bearerToken !== process.env.CRON_SECRET) {"
+    },
+    {
+      "file": "src/app/api/integrations/github/device/poll/route.ts",
+      "line": 40,
+      "kind": "environment-or-feature-gated",
+      "evidence": "secure: process.env.NODE_ENV === \"production\","
+    },
+    {
+      "file": "src/app/api/integrations/github/device/poll/route.ts",
+      "line": 56,
+      "kind": "environment-or-feature-gated",
+      "evidence": "secure: process.env.NODE_ENV === \"production\","
+    },
+    {
+      "file": "src/app/api/integrations/github/device/start/route.ts",
+      "line": 69,
+      "kind": "environment-or-feature-gated",
+      "evidence": "secure: process.env.NODE_ENV === \"production\","
+    },
+    {
+      "file": "src/app/api/settings/route.ts",
+      "line": 52,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.APP_URL ||"
+    },
+    {
+      "file": "src/app/api/settings/route.ts",
+      "line": 53,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXTAUTH_URL ||"
+    },
+    {
+      "file": "src/app/api/settings/route.ts",
+      "line": 639,
+      "kind": "environment-or-feature-gated",
+      "evidence": "serverSecret: process.env.VAPI_SERVER_SECRET,"
+    },
+    {
+      "file": "src/app/api/settings/route.ts",
+      "line": 850,
+      "kind": "environment-or-feature-gated",
+      "evidence": "serverSecret: process.env.VAPI_SERVER_SECRET,"
+    },
+    {
+      "file": "src/app/api/vapi/tools/finalize-call/route.ts",
+      "line": 30,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const expectedSecret = process.env.VAPI_SERVER_SECRET;"
+    },
+    {
+      "file": "src/app/api/webhooks/vapi/route.ts",
+      "line": 93,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (!verifyVapiRequest(getAuthHeader(req), process.env.VAPI_SERVER_SECRET)) {"
+    },
+    {
+      "file": "src/app/api/webhooks/whatsapp/route.ts",
+      "line": 287,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const appVerifyToken = process.env.WHATSAPP_VERIFY_TOKEN;"
+    },
+    {
+      "file": "src/lib/admin-user.ts",
+      "line": 10,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.ADMIN_LOGIN_ID ||"
+    },
+    {
+      "file": "src/lib/admin-user.ts",
+      "line": 11,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.ADMIN_USER_ID ||"
+    },
+    {
+      "file": "src/lib/admin-user.ts",
+      "line": 27,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return (process.env.ADMIN_PASSWORD || \"\").trim();"
+    },
+    {
+      "file": "src/lib/admin-user.ts",
+      "line": 31,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const explicit = (process.env.ADMIN_EMAIL || \"\").trim();"
+    },
+    {
+      "file": "src/lib/admin-user.ts",
+      "line": 40,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return (process.env.ADMIN_DISPLAY_NAME || \"LeadFlow Admin\").trim();"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 33,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.APP_URL ||"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 34,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXTAUTH_URL ||"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 380,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.AI_CALLING_TOOL_SECRET,"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 381,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.BOLNA_TOOL_SECRET,"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 382,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.BOLNA_WEBHOOK_SECRET,"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 383,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.VAPI_SERVER_SECRET,"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 393,
+      "kind": "environment-or-feature-gated",
+      "evidence": "? [process.env.BOLNA_WEBHOOK_SECRET, process.env.BOLNA_TOOL_SECRET]"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 394,
+      "kind": "environment-or-feature-gated",
+      "evidence": ": [process.env.VAPI_SERVER_SECRET];"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 398,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.AI_CALLING_WEBHOOK_SECRET,"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 399,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.AI_CALLING_TOOL_SECRET,"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 413,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NODE_ENV !== \"production\" &&"
+    },
+    {
+      "file": "src/lib/ai-calling.ts",
+      "line": 414,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.ALLOW_UNSIGNED_VAPI_WEBHOOKS === \"true\""
+    },
+    {
+      "file": "src/lib/ai/chat-agent.ts",
+      "line": 1088,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.GITHUB_COPILOT_TOOL_AGENT_TIMEOUT_MS ||"
+    },
+    {
+      "file": "src/lib/ai/chat-agent.ts",
+      "line": 1089,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.TOOL_AGENT_GITHUB_TIMEOUT_MS;"
+    },
+    {
+      "file": "src/lib/ai/priya-memory.ts",
+      "line": 56,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.PRIYA_MEMORY_SECRET ||"
+    },
+    {
+      "file": "src/lib/ai/priya-memory.ts",
+      "line": 57,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.ADMIN_CREDENTIALS_SECRET ||"
+    },
+    {
+      "file": "src/lib/ai/priya-memory.ts",
+      "line": 58,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXTAUTH_SECRET ||"
+    },
+    {
+      "file": "src/lib/automation/queue-kick.ts",
+      "line": 12,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.APP_URL || process.env.NEXTAUTH_URL || \"http://localhost:3000\";"
+    },
+    {
+      "file": "src/lib/automation/queue-kick.ts",
+      "line": 33,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const cronSecret = process.env.CRON_SECRET!.trim();"
+    },
+    {
+      "file": "src/lib/automation/queue-kick.ts",
+      "line": 40,
+      "kind": "environment-or-feature-gated",
+      "evidence": "input?.timeoutMs ?? Number(process.env.AUTOMATION_KICK_TIMEOUT_MS || \"45000\")"
+    },
+    {
+      "file": "src/lib/business-asset-storage.ts",
+      "line": 12,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (process.env.LOCAL_STORAGE_ROOT) {"
+    },
+    {
+      "file": "src/lib/business-asset-storage.ts",
+      "line": 13,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return path.join(process.env.LOCAL_STORAGE_ROOT, \"business-assets\");"
+    },
+    {
+      "file": "src/lib/business-asset-storage.ts",
+      "line": 16,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (process.env.VERCEL) {"
+    },
+    {
+      "file": "src/lib/business-asset-storage.ts",
+      "line": 63,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {"
+    },
+    {
+      "file": "src/lib/business-assets.ts",
+      "line": 33,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.APP_URL ||"
+    },
+    {
+      "file": "src/lib/business-assets.ts",
+      "line": 34,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXTAUTH_URL ||"
+    },
+    {
+      "file": "src/lib/business-assets.ts",
+      "line": 675,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\\/$/, \"\");"
+    },
+    {
+      "file": "src/lib/conversation-media.ts",
+      "line": 93,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (process.env.LOCAL_STORAGE_ROOT) {"
+    },
+    {
+      "file": "src/lib/conversation-media.ts",
+      "line": 94,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return path.join(process.env.LOCAL_STORAGE_ROOT, \"conversation-media\");"
+    },
+    {
+      "file": "src/lib/conversation-media.ts",
+      "line": 97,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (process.env.VERCEL) {"
+    },
+    {
+      "file": "src/lib/conversation-media.ts",
+      "line": 106,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.APP_URL ||"
+    },
+    {
+      "file": "src/lib/conversation-media.ts",
+      "line": 107,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXTAUTH_URL ||"
+    },
+    {
+      "file": "src/lib/conversation-media.ts",
+      "line": 114,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY"
+    },
+    {
+      "file": "src/lib/db.ts",
+      "line": 14,
+      "kind": "environment-or-feature-gated",
+      "evidence": "log: process.env.NODE_ENV === \"development\" ? [\"query\"] : [],"
+    },
+    {
+      "file": "src/lib/db.ts",
+      "line": 26,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (process.env.NODE_ENV !== \"production\") {"
+    },
+    {
+      "file": "src/lib/github-models-auth.ts",
+      "line": 159,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.GITHUB_TOKEN_ENCRYPTION_SECRET ||"
+    },
+    {
+      "file": "src/lib/github-models-auth.ts",
+      "line": 160,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.ADMIN_CREDENTIALS_SECRET ||"
+    },
+    {
+      "file": "src/lib/github-models-auth.ts",
+      "line": 161,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXTAUTH_SECRET;"
+    },
+    {
+      "file": "src/lib/inngest/client.ts",
+      "line": 4,
+      "kind": "environment-or-feature-gated",
+      "evidence": "id: process.env.INNGEST_APP_ID?.trim() || \"leadflow-ai\","
+    },
+    {
+      "file": "src/lib/inngest/client.ts",
+      "line": 5,
+      "kind": "environment-or-feature-gated",
+      "evidence": "eventKey: process.env.INNGEST_EVENT_KEY?.trim(),"
+    },
+    {
+      "file": "src/lib/inngest/functions/automation.ts",
+      "line": 101,
+      "kind": "environment-or-feature-gated",
+      "evidence": "cron: process.env.INNGEST_AUTOMATION_SWEEP_CRON || \"* * * * *\","
+    },
+    {
+      "file": "src/lib/knowledge-storage.ts",
+      "line": 12,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (process.env.LOCAL_STORAGE_ROOT) {"
+    },
+    {
+      "file": "src/lib/knowledge-storage.ts",
+      "line": 13,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return process.env.LOCAL_STORAGE_ROOT;"
+    },
+    {
+      "file": "src/lib/knowledge-storage.ts",
+      "line": 16,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (process.env.VERCEL) {"
+    },
+    {
+      "file": "src/lib/knowledge-storage.ts",
+      "line": 56,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY"
+    },
+    {
+      "file": "src/lib/logging.ts",
+      "line": 37,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const raw = (process.env.LOG_LEVEL || \"\").toLowerCase();"
+    },
+    {
+      "file": "src/lib/logging.ts",
+      "line": 42,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return process.env.NODE_ENV === \"production\" ? \"info\" : \"debug\";"
+    },
+    {
+      "file": "src/lib/logging.ts",
+      "line": 93,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.LOG_STACKS === \"false\""
+    },
+    {
+      "file": "src/lib/mock-mode.ts",
+      "line": 20,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return process.env.NODE_ENV !== \"production\";"
+    },
+    {
+      "file": "src/lib/services/vapi-calls.ts",
+      "line": 246,
+      "kind": "environment-or-feature-gated",
+      "evidence": "serverSecret: process.env.VAPI_SERVER_SECRET,"
+    },
+    {
+      "file": "src/lib/services/vapi-tool-handler.ts",
+      "line": 135,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const expectedSecret = process.env.VAPI_SERVER_SECRET;"
+    },
+    {
+      "file": "src/lib/storage-safety.ts",
+      "line": 2,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return Boolean(process.env.VERCEL);"
+    },
+    {
+      "file": "src/lib/storage-safety.ts",
+      "line": 7,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.REQUIRE_DURABLE_STORAGE === \"true\" ||"
+    },
+    {
+      "file": "src/lib/storage-safety.ts",
+      "line": 8,
+      "kind": "environment-or-feature-gated",
+      "evidence": "(process.env.NODE_ENV === \"production\" && isHostedEphemeralRuntime())"
+    },
+    {
+      "file": "src/lib/supabase-storage.ts",
+      "line": 66,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;"
+    },
+    {
+      "file": "src/lib/supabase-storage.ts",
+      "line": 67,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;"
+    },
+    {
+      "file": "src/lib/supabase-storage.ts",
+      "line": 82,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const cacheKey = `${process.env.NEXT_PUBLIC_SUPABASE_URL || \"unknown\"}:${bucketName}`;"
+    },
+    {
+      "file": "src/lib/test-simulator/auth.ts",
+      "line": 26,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return process.env.NODE_ENV === \"production\";"
+    },
+    {
+      "file": "src/lib/test-simulator/auth.ts",
+      "line": 34,
+      "kind": "environment-or-feature-gated",
+      "evidence": "return process.env.ENABLE_PRODUCTION_ADVANCED_SIMULATOR === \"true\";"
+    },
+    {
+      "file": "src/lib/test-simulator/auth.ts",
+      "line": 40,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.ENABLE_LOCAL_PIPELINE_TEST_AUTH_BYPASS === \"true\""
+    },
+    {
+      "file": "src/lib/test-simulator/sequence-smoke.ts",
+      "line": 280,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const cronSecret = process.env.CRON_SECRET || \"mock_cron_secret\";"
+    },
+    {
+      "file": "src/lib/test-simulator/sequence-smoke.ts",
+      "line": 281,
+      "kind": "environment-or-feature-gated",
+      "evidence": "if (!process.env.CRON_SECRET) {"
+    },
+    {
+      "file": "src/lib/test-simulator/sequence-smoke.ts",
+      "line": 282,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.CRON_SECRET = cronSecret;"
+    },
+    {
+      "file": "src/lib/vapi.ts",
+      "line": 410,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NODE_ENV !== \"production\" &&"
+    },
+    {
+      "file": "src/lib/vapi.ts",
+      "line": 411,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.ALLOW_UNSIGNED_VAPI_WEBHOOKS === \"true\""
+    },
+    {
+      "file": "src/lib/whatsapp-embedded.ts",
+      "line": 170,
+      "kind": "environment-or-feature-gated",
+      "evidence": "(process.env.APP_URL || process.env.NEXTAUTH_URL || \"http://localhost:3000\").replace(/\\/$/, \"\")"
+    },
+    {
+      "file": "src/lib/whatsapp-token-renewal.ts",
+      "line": 6,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const META_GRAPH_VERSION = process.env.META_GRAPH_VERSION || \"v21.0\";"
+    },
+    {
+      "file": "src/lib/whatsapp.ts",
+      "line": 347,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const configured = Number(process.env.WHATSAPP_API_TIMEOUT_MS || \"\");"
+    },
+    {
+      "file": "src/lib/workspace.ts",
+      "line": 14,
+      "kind": "environment-or-feature-gated",
+      "evidence": "secure: process.env.NODE_ENV === \"production\","
+    },
+    {
+      "file": "src/middleware.ts",
+      "line": 34,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const configuredOrigin = process.env.APP_URL || process.env.NEXTAUTH_URL;"
+    },
+    {
+      "file": "src/middleware.ts",
+      "line": 87,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const isDev = process.env.NODE_ENV !== \"production\";"
+    },
+    {
+      "file": "src/utils/supabase/client.ts",
+      "line": 3,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;"
+    },
+    {
+      "file": "src/utils/supabase/client.ts",
+      "line": 5,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||"
+    },
+    {
+      "file": "src/utils/supabase/client.ts",
+      "line": 6,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;"
+    },
+    {
+      "file": "src/utils/supabase/middleware.ts",
+      "line": 4,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;"
+    },
+    {
+      "file": "src/utils/supabase/middleware.ts",
+      "line": 6,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||"
+    },
+    {
+      "file": "src/utils/supabase/middleware.ts",
+      "line": 7,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;"
+    },
+    {
+      "file": "src/utils/supabase/server.ts",
+      "line": 4,
+      "kind": "environment-or-feature-gated",
+      "evidence": "const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;"
+    },
+    {
+      "file": "src/utils/supabase/server.ts",
+      "line": 6,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||"
+    },
+    {
+      "file": "src/utils/supabase/server.ts",
+      "line": 7,
+      "kind": "environment-or-feature-gated",
+      "evidence": "process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;"
+    }
+  ]
+}

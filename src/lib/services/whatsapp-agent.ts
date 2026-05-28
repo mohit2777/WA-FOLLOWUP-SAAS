@@ -59,17 +59,22 @@ import {
 import { redactSensitiveText } from "@/lib/redaction";
 import { buildAgentDecision } from "@/lib/ai/agent-decision";
 import { attributeFailure } from "@/lib/ai/trace-attribution";
-import type { SystemPromptLayer } from "@/lib/ai/prompting";
+import {
+  buildDirectPriyaLiveToolInstructionLayer,
+  buildDirectPriyaLiveToolPromptLayers,
+  buildDirectPriyaLiveToolSystemPrompt,
+} from "@/lib/ai/priya-live-tool-prompt";
+import {
+  priyaOutputToQualificationResult,
+  type PriyaWhatsAppAgentOutput,
+} from "@/lib/ai/priya-contract";
 import {
   buildCompactPriyaMemory,
   buildPriyaMemorySessionKeyFromEnv,
   formatPriyaMemoryForPrompt,
   summarizeCompactPriyaMemory,
 } from "@/lib/ai/priya-memory";
-import { buildRealEstateLeadUpdate } from "@/lib/real-estate/lead-update";
 import { buildStructuredQualificationFields } from "@/lib/real-estate/qualification-contract";
-import { bookLeadUsingCalendar, formatBookingReply, inferPreferredTimeWindow, extractPreferredDate, extractPreferredTime } from "./booking";
-import { syncLeadToCrm } from "./crm-sync";
 import {
   enqueueLeadRoutingEvaluationJob,
   evaluateAndApplyLeadRouting,
@@ -77,6 +82,11 @@ import {
 import {
   createPriyaWhatsAppLiveTools,
 } from "./priya-whatsapp-tools";
+import {
+  applyWhatsAppPostReplyAutomationDecision,
+  applyWhatsAppPostTurnLeadDecision,
+  type WhatsAppPostTurnDecision,
+} from "./whatsapp-post-turn-decision";
 
 const logger = createLogger({ component: "whatsappAgent" });
 const WHATSAPP_AGENT_SOFT_DEADLINE_MS = 52_000;
@@ -88,8 +98,13 @@ type WhatsAppConversationHistoryEntry = {
 };
 type WhatsAppRuntimeArchitecture = ReturnType<typeof getWorkspaceAgentArchitecture>;
 type WhatsAppClient = ReturnType<typeof createWhatsAppClient>;
-type WhatsAppAgentRun = Awaited<ReturnType<typeof runToolAgent<QualificationResult>>>;
-type WhatsAppToolResult = Record<string, any> | null;
+type WhatsAppAgentRun = {
+  provider: LLMProvider;
+  model: string;
+  finalText: string;
+  finalPayload: QualificationResult | PriyaWhatsAppAgentOutput;
+  executedTools: AgentToolExecutionRecord[];
+};
 type WhatsAppUnifiedContext = Awaited<ReturnType<typeof buildUnifiedContext>>;
 type WhatsAppResolvedRuntimeConfig = Awaited<ReturnType<typeof resolveChatConfig>>;
 type WhatsAppLatencyTrace = ReturnType<typeof createLatencyTrace>;
@@ -377,7 +392,7 @@ export async function handleIncomingMessage(data: {
       hasAssetSuggestion: Boolean(qualification.assetId),
     });
 
-    // Build the decision object â€” captures what the system brain decided
+    // Build the decision object that captures what the system brain decided.
     const agentDecision = buildAgentDecision({
       qualification,
       executedTools: agentRun.executedTools,
@@ -395,45 +410,18 @@ export async function handleIncomingMessage(data: {
       isReturningLead: agentDecision.memoryUsed.isReturningLead,
     });
 
-    let bookingResult = findToolResult(
-      agentRun.executedTools,
-      "bookCustomerAppointment"
-    );
     const handoffResult = findToolResult(
       agentRun.executedTools,
       "requestHumanHandoff"
     );
-    const sequenceResult = findToolResult(
-      agentRun.executedTools,
-      "enrollDefaultFollowUpSequence"
-    );
 
-    if (
-      !bookingResult?.success &&
-      !handoffResult?.success &&
-      shouldAutoBookFromQualification(qualification, architecture)
-    ) {
-      traceStage = "booking_auto_repair";
-      bookingResult = await repairMissingWhatsAppBookingToolResult({
-        workspaceId,
-        leadId,
-        contactName: data.contactName,
-        messageContent,
-        qualification,
-        agentRun,
-        traceId,
-        latencyTrace,
-      });
-    }
-
-    traceStage = "lead_update";
-    await persistWhatsAppLeadUpdateAfterAgentTurn({
+    traceStage = "app_post_turn_decision";
+    const postTurnDecision = await applyWhatsAppPostTurnLeadDecision({
       workspaceId,
       leadId,
       conversationId,
       messageContent,
       qualification,
-      bookingResult,
       handoffResult,
       architecture,
       lastCallOutcome: unifiedCtx.temporalContext.lastCallOutcome || null,
@@ -443,8 +431,6 @@ export async function handleIncomingMessage(data: {
 
     qualification = buildLeadFacingWhatsAppQualification({
       qualification,
-      bookingResult,
-      contactName: data.contactName,
       latestUserMessage: messageContent,
       knowledgeMatches: unifiedCtx.knowledgeMatches,
     });
@@ -474,22 +460,18 @@ export async function handleIncomingMessage(data: {
       });
     }
 
-    let finalAutomationStatus = mapQualificationToAutomationStatus(qualification);
+    let finalAutomationStatus = postTurnDecision.automation.status;
     try {
       traceStage = "automation_state";
       finalAutomationStatus = await latencyTrace.measure(
         "automation_state.post_reply",
         () =>
-          updateWhatsAppPostReplyAutomationState({
+          applyWhatsAppPostReplyAutomationDecision({
             workspaceId,
             leadId,
             conversationId,
-            qualification,
-            architecture,
-            handoffResult,
-            bookingResult,
-            sequenceResult,
-            executedTools: agentRun.executedTools,
+            decision: postTurnDecision,
+            latencyTrace,
           })
       );
 
@@ -511,7 +493,7 @@ export async function handleIncomingMessage(data: {
         POST_REPLY_ROUTING_TIMEOUT_MS
       );
       deterministicRoutingResult =
-        routingBudgetMs > 0
+        postTurnDecision.routing.shouldEvaluate && routingBudgetMs > 0
           ? await latencyTrace.measure("deterministic_routing", () =>
               runPostReplyTaskWithTimeout({
                 label: "deterministic_routing",
@@ -520,9 +502,9 @@ export async function handleIncomingMessage(data: {
                   evaluateAndApplyLeadRouting({
                     workspaceId,
                     leadId,
-                    trigger: "WHATSAPP_INBOUND",
+                    trigger: postTurnDecision.routing.trigger,
                     referenceTime: routingReferenceTime,
-                    reason: "post_whatsapp_agent_turn",
+                    reason: postTurnDecision.routing.reason,
                   }),
                 onFailure: (error) => ({
                   action: "routing_failed",
@@ -536,11 +518,16 @@ export async function handleIncomingMessage(data: {
                 logContext: { workspaceId, leadId, conversationId },
               })
             )
-          : {
-              action: "routing_deferred",
-              reason: "post_reply_budget_exhausted",
-              timeoutMs: 0,
-            };
+          : postTurnDecision.routing.shouldEvaluate
+            ? {
+                action: "routing_deferred",
+                reason: "post_reply_budget_exhausted",
+                timeoutMs: 0,
+              }
+            : {
+                action: "routing_skipped",
+                reason: postTurnDecision.routing.reason,
+              };
 
       deterministicRoutingResult = await enqueueRoutingRecoveryIfDeferred({
         workspaceId,
@@ -591,6 +578,7 @@ export async function handleIncomingMessage(data: {
       latency: latencyTrace.snapshot(),
       knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
       agentDecision,
+      postTurnDecision,
     });
 
     const latency = latencyTrace.snapshot();
@@ -1047,179 +1035,13 @@ async function executeWhatsAppAgentTurn(input: {
   };
 }
 
-async function repairMissingWhatsAppBookingToolResult(input: {
-  workspaceId: string;
-  leadId: string;
-  contactName?: string;
-  messageContent: string;
-  qualification: QualificationResult;
-  agentRun: WhatsAppAgentRun;
-  traceId?: string;
-  latencyTrace: WhatsAppLatencyTrace;
-}): Promise<WhatsAppToolResult> {
-  const autoBookingRecord = await input.latencyTrace.measure(
-    "booking_auto_repair",
-    () =>
-      createAutomaticBookingToolRecord({
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        contactName: input.contactName,
-        latestUserMessage: input.messageContent,
-        qualification: input.qualification,
-      })
-  );
-
-  input.agentRun.executedTools.push(autoBookingRecord);
-  if (input.traceId) {
-    await recordAgentTurnTraceToolProgress({
-      traceId: input.traceId,
-      executedTools: input.agentRun.executedTools,
-    });
-  }
-
-  return findToolResult(input.agentRun.executedTools, "bookCustomerAppointment");
-}
-
-async function persistWhatsAppLeadUpdateAfterAgentTurn(input: {
-  workspaceId: string;
-  leadId: string;
-  conversationId: string;
-  messageContent: string;
-  qualification: QualificationResult;
-  bookingResult: WhatsAppToolResult;
-  handoffResult: WhatsAppToolResult;
-  architecture: WhatsAppRuntimeArchitecture;
-  lastCallOutcome: string | null;
-  executedTools: AgentToolExecutionRecord[];
-  latencyTrace: WhatsAppLatencyTrace;
-}) {
-  const existingLeadForUpdate = await input.latencyTrace.measure(
-    "lead_update.load_existing",
-    () =>
-      prisma.lead.findFirst({
-        where: { id: input.leadId, workspaceId: input.workspaceId },
-        select: { metadata: true },
-      })
-  );
-  const realEstateLeadUpdate = buildRealEstateLeadUpdate({
-    existingMetadata: existingLeadForUpdate?.metadata,
-    qualification: input.qualification,
-    latestMessage: input.messageContent,
-    nowIso: new Date().toISOString(),
-    hasFutureBooking: Boolean(input.bookingResult?.success),
-    lastCallOutcome: input.lastCallOutcome,
-    automationStatus: input.handoffResult?.success ? "HANDOFF_REQUIRED" : null,
-  });
-  const updateData: Record<string, any> = {
-    score: realEstateLeadUpdate.score,
-    metadata: realEstateLeadUpdate.metadata,
-  };
-
-  if (input.qualification.extractedInfo.name) {
-    updateData.name = input.qualification.extractedInfo.name;
-  }
-  if (input.qualification.extractedInfo.email) {
-    updateData.email = input.qualification.extractedInfo.email;
-  }
-  if (input.qualification.extractedInfo.company) {
-    updateData.company = input.qualification.extractedInfo.company;
-  }
-
-  if (input.bookingResult?.success) {
-    updateData.status = "BOOKED";
-  } else {
-    switch (input.qualification.status) {
-      case "QUALIFIED":
-        updateData.status = "QUALIFIED";
-        break;
-      case "INTERESTED":
-        updateData.status = "INTERESTED";
-        break;
-      case "NOT_INTERESTED":
-        updateData.status = "NOT_INTERESTED";
-        break;
-      default:
-        updateData.status = "QUALIFYING";
-    }
-  }
-
-  await input.latencyTrace.measure("lead_update.persist", () =>
-    prisma.lead.update({ where: { id: input.leadId }, data: updateData })
-  );
-  logger.info("handleIncomingMessage.leadUpdated", {
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    updatedStatus: updateData.status || null,
-    updatedFields: Object.keys(updateData),
-    realEstateApplied: realEstateLeadUpdate.realEstateApplied,
-    realEstateScoreBand: realEstateLeadUpdate.realEstateScoreBand,
-    realEstateNextAction:
-      realEstateLeadUpdate.realEstateNextAction?.action || null,
-    executedToolNames: input.executedTools.map((tool) => tool.name),
-  });
-
-  if (updateData.status) {
-    const qualificationForTimeline = input.qualification;
-    await input.latencyTrace.measure("lead_update.timeline", () =>
-      recordLeadTimelineEvent({
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        type: "LEAD_STATUS_UPDATED",
-        source: "WHATSAPP_AI",
-        summary: `Lead status updated to ${String(updateData.status).toLowerCase()} after inbound WhatsApp processing.`,
-        conversationId: input.conversationId,
-        details: {
-          score: realEstateLeadUpdate.score,
-          nextAction: qualificationForTimeline.nextAction,
-          extractedInfo: qualificationForTimeline.extractedInfo,
-          realEstate: realEstateLeadUpdate.realEstateApplied
-            ? {
-                profile: realEstateLeadUpdate.realEstateProfile,
-                band: realEstateLeadUpdate.realEstateScoreBand,
-                reasons: realEstateLeadUpdate.realEstateScoreReasons,
-                nextAction: realEstateLeadUpdate.realEstateNextAction,
-              }
-            : null,
-          executedToolNames: input.executedTools.map((tool) => tool.name),
-        },
-      })
-    );
-  }
-
-  if (
-    input.qualification.status === "QUALIFIED" &&
-    input.architecture.whatsappQualification.allowCrmSyncOnQualified
-  ) {
-    logger.info("handleIncomingMessage.crmSyncQueued", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      trigger: "qualified",
-    });
-    syncLeadToCrm({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      trigger: "qualified",
-    }).catch((e) =>
-      logger.error("handleIncomingMessage.crmSyncFailed", e, {
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        trigger: "qualified",
-      })
-    );
-  }
-}
-
 function buildLeadFacingWhatsAppQualification(input: {
   qualification: QualificationResult;
-  bookingResult: WhatsAppToolResult;
-  contactName?: string;
   latestUserMessage: string;
   knowledgeMatches: WhatsAppUnifiedContext["knowledgeMatches"];
 }): QualificationResult {
   const leadFacingReply = buildLeadFacingReply({
     qualification: input.qualification,
-    bookingResult: input.bookingResult,
-    contactName: input.contactName,
     latestUserMessage: input.latestUserMessage,
     knowledgeMatches: input.knowledgeMatches,
   });
@@ -1424,6 +1246,7 @@ function schedulePostReplyMaintenance(input: {
   latency: LatencyTraceSnapshot;
   knowledgeMatchCount: number;
   agentDecision: unknown;
+  postTurnDecision: WhatsAppPostTurnDecision;
 }) {
   void refreshLeadMemory({
     workspaceId: input.workspaceId,
@@ -1613,140 +1436,6 @@ async function sendAndPersistWhatsAppReply(input: {
   }
 }
 
-async function updateWhatsAppPostReplyAutomationState(input: {
-  workspaceId: string;
-  leadId: string;
-  conversationId: string;
-  qualification: QualificationResult;
-  architecture: WhatsAppRuntimeArchitecture;
-  handoffResult: WhatsAppToolResult;
-  bookingResult: WhatsAppToolResult;
-  sequenceResult: WhatsAppToolResult;
-  executedTools: AgentToolExecutionRecord[];
-}): Promise<string> {
-  if (input.handoffResult?.success) {
-    const finalAutomationStatus = "HANDOFF_REQUIRED";
-    await touchLeadAutomationState({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      status: finalAutomationStatus,
-      patch: {
-        lastOutboundAt: new Date(),
-        handoffReason: input.handoffResult.handoffReason || "LOW_CONFIDENCE",
-        lastAiDecision: input.qualification,
-      },
-    });
-    logger.info("handleIncomingMessage.automationStateUpdated", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      automationStatus: finalAutomationStatus,
-      reason: "handoff_tool",
-    });
-    return finalAutomationStatus;
-  }
-
-  if (input.bookingResult?.success) {
-    const finalAutomationStatus = "COMPLETED";
-    await touchLeadAutomationState({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      status: finalAutomationStatus,
-      patch: {
-        lastOutboundAt: new Date(),
-        lastAiDecision: input.qualification,
-      },
-    });
-    logger.info("handleIncomingMessage.automationStateUpdated", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      automationStatus: finalAutomationStatus,
-      reason: "booking_tool",
-    });
-    return finalAutomationStatus;
-  }
-
-  if (input.sequenceResult?.success) {
-    const finalAutomationStatus = "ACTIVE";
-    await touchLeadAutomationState({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      status: finalAutomationStatus,
-      patch: {
-        lastOutboundAt: new Date(),
-        activeSequenceId: input.sequenceResult.sequenceId || null,
-        activeEnrollmentId: input.sequenceResult.enrollmentId || null,
-        lastAiDecision: input.qualification,
-      },
-    });
-    logger.info("handleIncomingMessage.automationStateUpdated", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      automationStatus: finalAutomationStatus,
-      reason: "sequence_tool",
-      sequenceId: input.sequenceResult.sequenceId || null,
-      enrollmentId: input.sequenceResult.enrollmentId || null,
-    });
-    return finalAutomationStatus;
-  }
-
-  if (input.qualification.nextAction === "BOOK_CALL") {
-    const finalAutomationStatus = input.architecture.whatsappQualification
-      .allowHumanHandoff
-      ? "HANDOFF_REQUIRED"
-      : "ACTIVE";
-    await touchLeadAutomationState({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      status: finalAutomationStatus,
-      patch: {
-        lastOutboundAt: new Date(),
-        handoffReason: input.architecture.whatsappQualification.allowHumanHandoff
-          ? "HIGH_VALUE_LEAD"
-          : null,
-        lastAiDecision: input.qualification,
-      },
-    });
-    logger.info("handleIncomingMessage.automationStateUpdated", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      automationStatus: finalAutomationStatus,
-      reason: "booking_requested_without_tool",
-    });
-    logger.warn("handleIncomingMessage.bookingRequestedWithoutBookingTool", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      toolNames: input.executedTools.map((tool) => tool.name),
-    });
-    return finalAutomationStatus;
-  }
-
-  const finalAutomationStatus = mapQualificationToAutomationStatus(
-    input.qualification
-  );
-  await touchLeadAutomationState({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    status: finalAutomationStatus,
-    patch: {
-      lastOutboundAt: new Date(),
-      lastAiDecision: input.qualification,
-    },
-  });
-  logger.info("handleIncomingMessage.automationStateUpdated", {
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    conversationId: input.conversationId,
-    automationStatus: finalAutomationStatus,
-    reason: "qualification_mapping",
-  });
-  return finalAutomationStatus;
-}
-
 async function recordSuccessfulWhatsAppTurnTrace(input: {
   traceId?: string;
   workspaceId: string;
@@ -1768,6 +1457,7 @@ async function recordSuccessfulWhatsAppTurnTrace(input: {
   latency: LatencyTraceSnapshot;
   knowledgeMatchCount: number;
   agentDecision: unknown;
+  postTurnDecision: WhatsAppPostTurnDecision;
 }) {
   if (!input.traceId) {
     return;
@@ -1794,6 +1484,7 @@ async function recordSuccessfulWhatsAppTurnTrace(input: {
       executedToolNames: input.agentRun.executedTools.map((tool) => tool.name),
       knowledgeMatchCount: input.knowledgeMatchCount,
       decision: input.agentDecision,
+      appPostTurnDecision: input.postTurnDecision,
     },
   }).catch((error) => {
     logger.warn("handleIncomingMessage.successTraceUpdateFailed", {
@@ -1886,7 +1577,7 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     architecture: input.architecture,
     compactMemory: priyaCompactMemory,
   });
-  const liveToolAgentRun = await runToolAgent<QualificationResult>({
+  const liveToolAgentRun = await runToolAgent<PriyaWhatsAppAgentOutput>({
     provider: input.runtimeAiConfig.provider,
     apiKey: input.runtimeAiConfig.apiKey,
     model: input.runtimeAiConfig.model,
@@ -1900,7 +1591,7 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     toolChoice: "auto",
     parallelToolCalls: false,
     fallbackFinalizer: (plainText) =>
-      buildFallbackQualificationResult(plainText || input.messageContent),
+      buildFallbackPriyaOutput(plainText || input.messageContent),
     onToolExecuted: input.traceId
       ? async (_record, executedTools) => {
           await input.latencyTrace?.measure("trace_tool_progress", () =>
@@ -1913,7 +1604,9 @@ async function runDirectWhatsAppAdvisorQualification(input: {
       : undefined,
   });
   assertPriyaLiveTurnFinalized(liveToolAgentRun.executedTools);
-  const qualification = liveToolAgentRun.finalPayload;
+  const qualification = priyaOutputToQualificationResult(
+    liveToolAgentRun.finalPayload
+  );
 
   logger.info("handleIncomingMessage.directAdvisorQualificationCompleted", {
     workspaceId: input.workspaceId,
@@ -1934,44 +1627,27 @@ async function runDirectWhatsAppAdvisorQualification(input: {
   } satisfies QualificationResult;
 }
 
-function buildDirectPriyaLiveToolSystemPrompt(basePrompt: string) {
-  return [
-    basePrompt,
-    "",
-    buildDirectPriyaLiveToolInstructionLayer(),
-  ].join("\n");
-}
-
-function buildDirectPriyaLiveToolInstructionLayer() {
-  return [
-    "LIVE PRIYA TOOL MODE:",
-    "- You may execute only these app-owned tools: lookupLeadContext, lookupKnowledge, requestImageSend, requestHumanHandoff.",
-    "- Use tools yourself when the latest lead message needs memory, factual workspace knowledge, an image, or human handoff.",
-    "- Do not put pending side effects only in final toolRequests. If a supported tool is needed, call it before finalizing.",
-    "- Do not use tools for durable lead status, durable score, AI calls, bookings, consultant assignment, sequence enrollment, CRM sync, or workflow routing.",
-    "- Always finish by calling finalizePriyaWhatsAppTurn exactly once with the simplified Priya JSON fields.",
-    "- The app will send only the final reply field to WhatsApp and will validate every tool result.",
-  ].join("\n");
-}
-
-function buildDirectPriyaLiveToolPromptLayers(input: {
-  workspacePrompt: string;
-  appInstructionPrompt: string;
-}): SystemPromptLayer[] {
-  return [
-    {
-      id: "workspace-priya-whatsapp",
-      title: "Workspace Priya WhatsApp Layer",
-      kind: "base_prompt",
-      content: input.workspacePrompt,
+function buildFallbackPriyaOutput(message: string): PriyaWhatsAppAgentOutput {
+  return {
+    reply:
+      message.trim() ||
+      "Thanks, I have noted that. Could you share one more detail so I can guide you properly?",
+    collectedData: {
+      budget: null,
+      timeline: null,
+      location: null,
+      propertyType: null,
+      purpose: null,
+      loanApproval: null,
+      otherPreferences: [],
     },
-    {
-      id: "app-bound-priya-live-tools",
-      title: "App-Bound Priya Tool Contract",
-      kind: "strict_rules",
-      content: input.appInstructionPrompt,
-    },
-  ];
+    leadSummary: "Priya fallback output created because the model did not finalize.",
+    scoreSignal: null,
+    statusSignal: "UNKNOWN",
+    handoffRequested: false,
+    confidence: 0,
+    toolRequests: [],
+  };
 }
 
 function assertPriyaLiveTurnFinalized(
@@ -2829,32 +2505,6 @@ function shouldPrefetchKnowledgeForInboundMessage(messageContent: string) {
   ].some((needle) => message.includes(needle));
 }
 
-function buildFallbackQualificationResult(
-  plainText: string
-): QualificationResult {
-  const parsed = parseQualificationJsonFromText(plainText);
-  const response =
-    redactSensitiveText(
-      parsed?.suggestedResponse ||
-        buildReplyForParsedQualification(parsed) ||
-        plainText.trim()
-    ) ||
-    "Thanks for your message. Could you share a little more so I can help properly?";
-
-  return {
-    score: parsed?.score ?? 50,
-    status: parsed?.status || "NEEDS_MORE_INFO",
-    reasoning:
-      parsed?.reasoning ||
-      "Priya live tool agent returned plain text without structured finalization.",
-    extractedInfo: parsed?.extractedInfo || {},
-    nextAction: parsed?.nextAction || "ASK_MORE",
-    suggestedResponse: response,
-    assetId: parsed?.assetId || null,
-    assetCaption: parsed?.assetCaption || null,
-  };
-}
-
 function selectWhatsAppAgentConversationHistory(
   history: Array<{ role: "user" | "assistant" | "system"; content: string }>
 ) {
@@ -2906,19 +2556,6 @@ function readQualificationAssetCaption(qualification: QualificationResult) {
   }).assetCaption;
 
   return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function mapQualificationToAutomationStatus(
-  qualification: QualificationResult
-) {
-  if (
-    qualification.status === "NOT_INTERESTED" ||
-    qualification.nextAction === "DISQUALIFY"
-  ) {
-    return "STOPPED";
-  }
-
-  return "ACTIVE";
 }
 
 function parseQualificationJsonFromText(text: string) {
@@ -3158,114 +2795,8 @@ function normalizeQualificationExtractedInfo(value: unknown) {
   return extractedInfo;
 }
 
-function shouldAutoBookFromQualification(
-  qualification: QualificationResult,
-  architecture: Awaited<ReturnType<typeof getWorkspaceAgentArchitecture>>
-) {
-  return (
-    architecture.whatsappQualification.allowAutoBooking &&
-    qualification.nextAction === "BOOK_CALL" &&
-    (qualification.status === "QUALIFIED" ||
-      qualification.status === "INTERESTED" ||
-      qualification.score >= 70)
-  );
-}
-
-async function createAutomaticBookingToolRecord(input: {
-  workspaceId: string;
-  leadId: string;
-  contactName?: string;
-  latestUserMessage: string;
-  qualification: QualificationResult;
-}): Promise<AgentToolExecutionRecord> {
-  const startedAt = Date.now();
-  const bookingArgs = buildBookingArgumentsFromQualification(input);
-  try {
-    const bookingResult = await bookLeadUsingCalendar({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      attendeeName: bookingArgs.attendeeName,
-      attendeeEmail: bookingArgs.attendeeEmail,
-      preferredDate: bookingArgs.preferredDate,
-      preferredTimeWindow: bookingArgs.preferredTimeWindow,
-      preferredTime: bookingArgs.preferredTime,
-      notes: bookingArgs.notes,
-      source: "WHATSAPP",
-    });
-
-    return {
-      name: "bookCustomerAppointment",
-      arguments: bookingArgs,
-      result: {
-        success: bookingResult.success,
-        alreadyBooked: bookingResult.alreadyBooked || false,
-        autoRepaired: true,
-        booking: bookingResult.booking
-          ? {
-              id: bookingResult.booking.id,
-              startTime: bookingResult.booking.startTime,
-              endTime: bookingResult.booking.endTime,
-              meetingLink: bookingResult.booking.meetingLink,
-            }
-          : null,
-        message:
-          bookingResult.success && bookingResult.booking
-            ? `Booked for ${bookingResult.booking.startTime.toISOString()}.`
-            : bookingResult.reason || "Booking could not be completed.",
-      },
-      executedAt: new Date().toISOString(),
-      durationMs: Date.now() - startedAt,
-    };
-  } catch (error) {
-    logger.error("handleIncomingMessage.autoBookingRepairFailed", error, {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-    });
-    return {
-      name: "bookCustomerAppointment",
-      arguments: bookingArgs,
-      result: {
-        success: false,
-        autoRepaired: true,
-        error: error instanceof Error ? error.message : String(error),
-      },
-      executedAt: new Date().toISOString(),
-      durationMs: Date.now() - startedAt,
-    };
-  }
-}
-
-function buildBookingArgumentsFromQualification(input: {
-  contactName?: string;
-  latestUserMessage: string;
-  qualification: QualificationResult;
-}) {
-  const timeline = input.qualification.extractedInfo.timeline || "";
-  const combined = `${timeline}\n${input.latestUserMessage}`;
-  const attendeeName =
-    input.qualification.extractedInfo.name || input.contactName || undefined;
-  const attendeeEmail = input.qualification.extractedInfo.email || undefined;
-
-  return {
-    preferredDate: extractPreferredDate(combined) || undefined,
-    preferredTimeWindow: inferPreferredTimeWindow(combined),
-    preferredTime: extractPreferredTime(combined) || undefined,
-    attendeeName,
-    attendeeEmail,
-    notes: [
-      "Auto-created after the WhatsApp agent identified booking intent but did not call the booking tool.",
-      input.qualification.reasoning,
-      input.latestUserMessage ? `Latest message: ${input.latestUserMessage}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  };
-}
-
 function buildLeadFacingReply(input: {
   qualification: QualificationResult;
-  bookingResult: Record<string, any> | null;
-  contactName?: string;
   latestUserMessage?: string;
   knowledgeMatches?: Array<{
     title?: string | null;
@@ -3277,13 +2808,6 @@ function buildLeadFacingReply(input: {
     typeof input.qualification.suggestedResponse === "string"
       ? input.qualification.suggestedResponse.trim()
       : "";
-
-  if (input.bookingResult?.success) {
-    return ensureLeadFacingReply(
-      formatBookingReply(input.bookingResult, input.contactName),
-      input
-    );
-  }
 
   if (isInternalJsonPayload(rawReply)) {
     const parsedFromRawReply = parseQualificationJsonFromText(rawReply);

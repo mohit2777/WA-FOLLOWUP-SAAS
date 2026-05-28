@@ -2,13 +2,229 @@
 
 Purpose: read this file before planning or changing this repo. It stores the working conversation summary, current product direction, open decisions, and user preferences.
 
-Last updated: 2026-05-26
+Last updated: 2026-05-28
 
 ## Current Situation
 
 The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownership, WhatsApp webhook intake, database jobs, Priya WhatsApp agent, Vapi/Bolna calling, tools, lead routing, bookings, and dashboard visibility.
 
 The current weakness is architectural confusion around the chatbot and calling system. WhatsApp agent logic, tool-agent logic, direct JSON qualification, deterministic routing, voice tools, and provider callbacks all overlap in ownership.
+
+## 2026-05-28 Production Release Operations
+
+Completed:
+
+- Pulled Vercel production environment into a temporary local file, used it for migration and audit work, and deleted the temporary file after use.
+- Applied pending Prisma migration `20260527223000_knowledge_asset_operations` to the Supabase production database.
+- Hardened and applied the pending Supabase `email_queue` migration.
+- Added and applied a follow-up Supabase migration to revoke default PostgreSQL public function execution on the email queue functions.
+- Verified Prisma migration status, Supabase migration history, RLS, table privileges, and function privileges.
+- Audited Vercel production env presence and deployment state.
+
+Release push status:
+
+- Git and GitHub CLI authentication were restored after the migration/env audit, so the release can be pushed to `origin/main`.
+
+## 2026-05-28 Dead Code Audit
+
+A read-only dead-code and duplicate-code audit has been generated in `docs/dead-code-audit/`.
+
+Important results:
+
+- Phase 0 scanned 450 repository-owned files and parsed 363 code files.
+- Phase 1 analyzed 2,938 symbols and found 14 dead-symbol candidates.
+- Phase 2 found 25 raw exact duplicate candidates and no high-confidence large near-duplicates.
+- Phase 3 found 164 environment/feature/deprecation/unreachable review findings.
+- Phase 4 found 4 unused import findings.
+- Phase 5 classified 83 items: 7 green safe candidates and 76 yellow review-required items.
+- Phase 6 wrote the final removal report at `docs/dead-code-audit/06-final-removal-report.md`.
+
+The initial audit was a plan, not approval to remove code.
+
+Approved safe cleanup later performed on 2026-05-28:
+
+- Removed the 4 unused import findings from the settings route, chat-agent, sequence service, and full-customer-journey simulator.
+- Removed the 3 green private stale symbol findings from consultant routing and WhatsApp agent fallback code.
+- Regenerated the audit report. Current report shows 0 unused imports and no green safe deletion order.
+- Remaining 11 dead-symbol candidates are review-required calendar/WhatsApp client methods.
+- Remaining 25 duplicate-code findings are review-required and were not consolidated in this pass.
+
+Latest cleanup after the reliability work:
+
+- Automation health now uses the Reliability Control Room recovery read model instead of a duplicate dead-letter summary helper.
+- Dashboard activity no longer describes retired WhatsApp tool names.
+- WhatsApp decision diagnostics now reason from active Priya tool names and app-owned booking intent.
+- The generic mock tool-agent no longer contains the stale duplicate fallback branch that referenced old WhatsApp reply/finalize tools.
+- Voice calling still legitimately uses `lookupKnowledgeBase`, `lookupInteractionMemory`, and `bookCustomerAppointment`; those were not removed because they are part of the calling tool contract, not the WhatsApp Priya contract.
+
+Latest user rule added on 2026-05-27:
+
+- When working through high-risk affected areas, proceed after the user has authorized the risk, but keep the work scoped and do not duplicate code.
+- Build the affected-area map before changing runtime behavior.
+- Upgrade all callers/contracts inside the touched path instead of leaving old and new owners beside each other.
+- Remove obsolete code from the touched scope after the replacement works.
+- Store the rule and the previous high-risk tracking instruction in repo memory so future sessions follow it.
+
+## Phase 7 AI Calling State Machine
+
+Implemented on 2026-05-27.
+
+What changed:
+
+- `src/lib/services/ai-call-outcome-policy.ts` is now the provider-neutral voice outcome owner for final call outcome, durable lead status, automation state, booking finality, handoff, timeline, memory refresh, and routing.
+- Vapi and Bolna final webhook processors now normalize provider data and call `applyVoiceCallOutcome` instead of owning lead status, booking, timeline, memory, and routing directly.
+- `finalizeAiCallOutcome` now uses the same app-owned policy as provider webhooks.
+- `updateLeadStatus` now records a lead-status observation only; it does not directly update durable lead status.
+- Voice booking creation from provider tools or provider final analysis now requires a concrete `preferredDate`. Provider text alone cannot manufacture an arbitrary fallback booking.
+- No-answer outcomes now stay normalized as no-answer call status so retry policy can act on the call result without turning the lead into a terminal state.
+
+Affected areas:
+
+- Voice tool operations.
+- Vapi event processing.
+- Bolna event processing.
+- Call logs and call metadata.
+- Lead status updates.
+- Lead automation state.
+- Lead timeline events.
+- Memory refresh after calls.
+- Deterministic routing after calls.
+- AI calling tool schemas and prompt rules.
+- AI calling contract tests and no-answer routing simulation tests.
+
+What remains:
+
+- The full call lifecycle dashboard is still thin; operators can inspect provider events and jobs through Control Room, but Lead Detail does not yet show a rich normalized call state timeline.
+- Vapi and Bolna still have provider-specific extraction adapters before the shared policy. That is acceptable; durable app state is no longer split between those adapters.
+
+Validation:
+
+- Focused AI-calling/routing tests passed.
+- Full test suite, lint, TypeScript, Next production build, and diff whitespace check passed.
+- `npm run build` still stops at Prisma generation because the Windows Prisma query-engine DLL is locked locally.
+
+## Phase 8 Booking And Calendar Operations
+
+Implemented on 2026-05-27.
+
+What changed:
+
+- `src/lib/services/booking.ts` now owns manual booking creation, booking status changes, reschedule, calendar sync visibility, lead-status correction, timeline writes, memory refresh, routing effects, and booked CRM sync.
+- `POST /api/bookings` creates manual bookings through the booking service.
+- `PATCH /api/bookings/[id]` handles `status` and `reschedule` actions through the booking service.
+- The Bookings dashboard can create manual bookings, mark confirmed/cancelled/completed/no-show, reschedule, show consultant owner, show source, show event ID, and distinguish local-only bookings from external calendar bookings.
+- Lead Detail now has a booking operation entry point and shows local-only/calendar-backed state per booking.
+- Consultant Desk now shows only active confirmed next booking state and includes local/calendar mode.
+- Booking operation audit actions were added.
+
+Affected areas:
+
+- Booking service.
+- Booking list and action APIs.
+- Bookings dashboard.
+- Lead Detail booking tab.
+- Consultant Desk.
+- Audit action vocabulary.
+- Booking operation tests.
+
+What remains:
+
+- Calendar clients still do not have a native update-event method. Reschedule uses create-new-event plus best-effort cancellation of the old event. If old event cancellation fails, the booking is marked as needing calendar review.
+- Settings calendar readiness and calendar reconnect/retry are still part of the later settings readiness slice.
+- Consultant performance metrics are still part of the consultant routing/performance slice.
+
+Validation so far:
+
+- `node --test test/booking-operations.test.cjs`
+- `npx tsc --noEmit --pretty false`
+- Focused WhatsApp/dashboard cleanup tests passed with the booking operation test.
+- Full `npm test`, lint, TypeScript, Next production build, and diff whitespace check passed.
+- `npm run build` still stops at Prisma generation because the Windows Prisma query-engine DLL is locked locally.
+
+## Phase 9 Consultant Routing And Performance
+
+Implemented on 2026-05-27.
+
+What changed:
+
+- `src/lib/consultants.ts` now owns consultant routing policy display, consultant capacity metadata, handoff claim/accept/resolve actions, assignment reason details, performance metrics, and fairness reporting.
+- Automatic assignment still uses the existing least-loaded active consultant rule; this was not changed because the docs explicitly said not to replace it until a new policy is tested.
+- Consultant capacity is stored in consultant metadata and shown to operators, but not enforced by automatic routing yet.
+- `GET /api/consultants` now returns an operations overview instead of only a basic list.
+- `POST /api/consultants/handoffs/[leadId]` lets the linked consultant claim unassigned handoffs, accept assigned handoffs, and resolve open handoffs.
+- Consultants page now shows routing policy, fairness, capacity, active workload, handoff workload, bookings, no-shows, and conversion rate.
+- Consultant Desk now shows handoff SLA, overdue work, and action buttons for handoff claim/accept/resolve.
+- Lead Detail now shows assignment and handoff routing history from durable timeline events.
+- Manual consultant assignment/unassignment and consultant profile updates now write audit actions.
+
+Affected areas:
+
+- Consultant service and routing selection.
+- Consultant list and update APIs.
+- Consultant handoff API.
+- Consultant Desk.
+- Consultants admin page.
+- Lead Detail assignment panel.
+- Lead detail API timeline include.
+- Audit action vocabulary.
+- Consultant routing/performance contract test.
+
+What remains:
+
+- Capacity is visible but not enforced by automatic routing.
+- Working-hours enforcement still needs a real policy/schema slice.
+- Handoff is still represented through lead automation state and timeline events, not a first-class handoff table.
+- Escalation and date-range performance analytics remain future work.
+
+Validation so far:
+
+- `node --test test/consultant-routing-performance.test.cjs`
+- `npx tsc --noEmit --pretty false`
+- `npm run lint`
+- `npm test`
+- `npx next build`
+- `git diff --check` passed with CRLF warnings only.
+- `npm run build` remains subject to the known local Prisma query-engine DLL lock during `prisma generate`.
+
+## Phases 10-12 Knowledge, Assets, Readiness, And Cleanup
+
+Implemented on 2026-05-27.
+
+What changed:
+
+- Knowledge operations now have one service owner: `src/lib/services/knowledge.ts`.
+- Knowledge documents can be searched from the dashboard, edited, disabled, reprocessed, and deleted.
+- Knowledge retrieval now uses active ready documents, returns document/chunk source IDs, records search/match timestamps, and tells Priya/voice tools when no reliable source matched.
+- Business asset operations now have one service owner: `src/lib/business-assets.ts`.
+- Assets can be searched, edited, replaced, disabled, deleted, and tracked with send count plus last used time.
+- Asset sends now update `lastUsedAt` and write a `BUSINESS_ASSET` timeline event.
+- Settings now has a Readiness tab backed by `src/lib/settings-readiness.ts` and `GET /api/settings/readiness`.
+- The old `src/lib/services/pipeline.ts` facade was deleted; active callers import the real service owner directly.
+
+Affected areas:
+
+- Knowledge service, RAG lookup, Priya tools, voice RAG route, knowledge APIs, Knowledge Base page.
+- Business asset service, asset storage cleanup, asset APIs, Assets page, outbound asset send timeline.
+- Settings readiness service/API/page.
+- Automation process, WhatsApp webhook, sequence cron, Vapi booking/call routes, and simulators that used the old pipeline facade.
+- Audit action vocabulary and focused contract tests.
+
+What remains:
+
+- Knowledge is still keyword search, not semantic retrieval.
+- AI traces do not yet show every per-answer knowledge source as a first-class trace section.
+- Settings readiness reports state but does not block traffic yet.
+- Asset governance still needs approval/freshness/project grouping if the catalog grows.
+
+Validation so far:
+
+- `node --test test/knowledge-assets-operations.test.cjs test/settings-readiness-gate.test.cjs test/final-cleanup-review.test.cjs test/whatsapp-production-queue-pipeline.test.cjs`
+- `npx tsc --noEmit --pretty false`
+- `npm run lint`
+- `npm test`
+- `npx next build`
+- `git diff --check`
+- `npm run build` passed after stopping the local Next dev server processes that were holding Prisma's Windows query-engine DLL.
 
 Recent source-code audit created:
 
@@ -192,6 +408,300 @@ Implementation started:
 - New user preference recorded in `AGENTS.md`: when replacing behavior, completely cut the old flow and rewrite the scoped section cleanly. Do not isolate the old flow as a fallback unless the user explicitly approves that exception.
 - User flagged that the Settings > AI "Test LLM + Tools" result was misleading because it used placeholder-style fake memory/knowledge tools. The test path has been changed to a production-style dry run: create a temporary workspace-owned lead/conversation/messages/memory, load real unified context, run the configured provider through Priya's live tools, validate tool order, return the dry-run reply, and delete the temporary lead afterward. It does not send a WhatsApp message.
 - Today's stated goal is to make the WhatsApp chat agent run like a real production-grade system. The working plan is now `docs/14-production-chat-agent-plan.md`. Today's work should follow that plan instead of adding unrelated features.
+
+## Docs-First Architecture Reset Direction
+
+The user is considering restarting from docs because the app feels messy and unclear.
+
+Current recommendation:
+
+- Do not delete or restart code blindly.
+- First document the real current system from source code.
+- Then write the target production architecture in natural language.
+- Then refactor only the parts that violate the accepted architecture.
+
+New current-state baseline:
+
+- `docs/v3-production-architecture/00-current-app-inventory.md`
+
+New target operating model:
+
+- `docs/v3-production-architecture/01-product-operating-model.md`
+
+Important findings from this inventory:
+
+- The dashboard already exposes Control Room, Inbox, Leads, My Leads, Consultants, Bookings, Analytics, Knowledge, Assets, Agents, AI Traces, Prompt Preview, and Settings.
+- The app already has real records for workspace, leads, conversations, messages, outbound messages, memory, timeline, jobs, provider events, traces, consultants, bookings, call logs, knowledge, assets, CRM, billing, and audit logs.
+- Human handoff is a real operational state: it disables AI, updates automation state, cancels routing, records timeline, refreshes memory, and enables manual inbox reply.
+- Consultant assignment already uses a simple least-loaded active-consultant strategy, but consultant performance tracking is not production-grade yet.
+- Prompt Preview and Agent Transparency still contain stale WhatsApp agent language from the older tool-agent contract.
+- Settings architecture toggles still imply older WhatsApp ownership for auto-booking, sequence enrollment, and CRM sync; target docs must separate app-owned policy from Priya-visible tools.
+- AI calling is functional in shape but still needs one provider-neutral call outcome state machine.
+- Knowledge currently supports raw text, CSV, and TXT only; assets currently support images only.
+- The next docs should define product operating model, dashboard/roles, settings, lead lifecycle, WhatsApp agent contract, unified memory, AI calling, bookings, consultant routing/performance, knowledge/assets, reliability, and cutover plan.
+
+Operating model decisions now recorded:
+
+- The product should be treated as a workspace-isolated lead-conversion operating system.
+- Priya remains one WhatsApp conversation agent, not the workflow owner.
+- The app owns routing, durable status/score, calls, bookings, consultant assignment, CRM, retry, and recovery.
+- Dashboard pages must become operating surfaces: Control Room, Inbox, Leads, My Leads, Consultants, Bookings, Analytics, Knowledge, Assets, AI Traces, Prompt Preview, and Settings must each expose the current state, ownership, and recovery path for their domain.
+- The recommended next doc is `docs/v3-production-architecture/02-dashboard-and-roles.md`.
+
+Dashboard and role contract now created:
+
+- `docs/v3-production-architecture/02-dashboard-and-roles.md`
+
+Important decisions from the dashboard/roles doc:
+
+- The dashboard should be treated as an operating console, not a reporting-only area.
+- The current app already has most major pages: Control Room, Inbox, Leads, My Leads, Consultants, Bookings, Analytics, Sequences, Knowledge, Assets, Agents, AI Traces, Prompt Preview, API Keys, Notifications, Admin, Test Simulator, and Settings.
+- The role model needs to distinguish workspace roles from the business consultant role.
+- Consultant should become a first-class production role with assigned queue, handoff work, booking ownership, and performance visibility.
+- Control Room should add recovery actions, not just health indicators.
+- Inbox and Lead Detail should show the latest Priya decision package, handoff reason, ownership, and failure state.
+- Prompt Preview and Agents must be cleaned up so they describe direct Priya live tools and app-owned workflow, not older overlapping tool-agent language.
+- Bookings, routing, notifications, and analytics need stronger production ownership and recovery behavior.
+- The recommended next doc is `docs/v3-production-architecture/03-settings-and-configuration.md`.
+
+Settings and configuration contract now created:
+
+- `docs/v3-production-architecture/03-settings-and-configuration.md`
+
+Important decisions from the settings/configuration doc:
+
+- Settings should be treated as the production readiness gate for each workspace.
+- The current Settings page already has real surfaces for workspace profile, WhatsApp, architecture toggles, AI calling, AI prompts, CRM, Meta discovery, embedded signup, token renewal, GitHub device login, live model fetch, and production-style Priya dry run.
+- Production readiness should be one report, not scattered local checks.
+- Workspace-editable settings should contain business language, tone, fields to collect, escalation, prohibited claims, supported languages, and timezone.
+- App-locked settings should contain Priya JSON contract, tool schemas, finalizer rule, webhook verification, retry policy, tenant isolation, routing state, and durable workflow behavior.
+- WhatsApp readiness should eventually prove inbound challenge, signature verification, outbound send, delivery callback, token health, phone-to-workspace mapping, and template readiness.
+- AI readiness should require provider credentials, model selection, live model availability when possible, production Priya dry run, required tool calls, and visible two-part prompt layers.
+- Architecture toggles must be rewritten so they control app-owned capability policy, not Priya-owned workflow authority.
+- AI calling settings should prove provider trigger credentials, webhook/tool setup, required labels, and final call outcome path.
+- CRM settings should stay app-owned and need field mapping, sync logs, retry, and per-lead dry-run visibility later.
+- Routing, consultant readiness, calendar readiness, knowledge readiness, asset readiness, API key scopes, and actionable notifications must become part of the production readiness picture.
+- The v3 architecture sequence now continues through `docs/v3-production-architecture/12-build-cutover-plan.md`.
+
+Remaining v3 production architecture docs now created:
+
+- `docs/v3-production-architecture/04-lead-conversation-and-handoff.md`
+- `docs/v3-production-architecture/05-whatsapp-agent-contract.md`
+- `docs/v3-production-architecture/06-unified-memory.md`
+- `docs/v3-production-architecture/07-ai-calling.md`
+- `docs/v3-production-architecture/08-bookings-and-calendar.md`
+- `docs/v3-production-architecture/09-consultant-routing-and-performance.md`
+- `docs/v3-production-architecture/10-knowledge-and-assets.md`
+- `docs/v3-production-architecture/11-reliability-and-observability.md`
+- `docs/v3-production-architecture/12-build-cutover-plan.md`
+
+Important decisions from the remaining v3 docs:
+
+- Lead conversation and handoff: inbound WhatsApp should store the event, update the lead/conversation, queue Priya, send a reply through app-owned outbound logic, and let app-owned policy decide durable lead state, follow-up, handoff, call, booking, and routing.
+- WhatsApp agent contract: Priya is one WhatsApp conversation agent with bounded live tools. She replies, extracts facts, gives advisory status/score signals, requests handoff/image where needed, and finalizes through the app-bound JSON contract.
+- Unified memory: memory is not one thing. Prompt memory, durable lead memory, messages, timeline, bookings, calls, and traces have different jobs. Priya receives compact read-only session memory keyed by workspace plus phone digest.
+- AI calling: Vapi and Bolna should feed one provider-neutral call outcome policy. Voice output should become observations first; the app decides durable lead state and booking state.
+- Bookings and calendar: bookings must become operational records with ownership, status, reschedule/cancel/complete/no-show behavior, timeline events, and calendar-sync visibility.
+- Consultant routing and performance: current routing is simple least-loaded active assignment. Production needs capacity, handoff claim/accept/resolution, assignment reason, SLA, and consultant performance metrics.
+- Knowledge and assets: current knowledge is raw text/CSV/TXT keyword search and assets are workspace-owned images. Production needs content operations, traceability, source attribution, search tests, asset usage, and disable/delete behavior before advanced search work.
+- Reliability and observability: the app already has a serious database queue, leases, retries, dead letters, provider-event dedupe, Inngest, cron, and traces. The broken part is split dispatch ownership and weak operator recovery.
+- Build cutover: do not restart blindly. Keep the real production primitives, clean dashboard truth first, then cut old WhatsApp agent language, unify Priya contract, define app-owned post-turn decisions, productize memory, choose one worker path, and then handle calling, bookings, routing, knowledge/assets, and cleanup.
+
+Recommended next implementation slice:
+
+- Phase 1 from `docs/v3-production-architecture/12-build-cutover-plan.md`: dashboard truth cleanup for Priya, Prompt Preview, Settings AI labels, and Architecture wording.
+- No runtime refactor should start until the user accepts that phase.
+
+## Phase 1 Dashboard Truth Cleanup
+
+Implemented on 2026-05-27.
+
+What changed:
+
+- Dashboard-facing WhatsApp agent language now describes direct Priya live tools instead of the older broad WhatsApp tool-agent contract.
+- Prompt Preview now exposes the two Priya prompt layers: workspace-editable business guidance and read-only app-bound tool/finalizer instructions.
+- Settings > AI now presents Priya provider configuration, workspace-editable Priya guidance, and a read-only app-bound Priya layer.
+- Settings architecture wording now separates Priya-visible tools from app-owned workflow policy.
+- AI trace/activity labels now mark old WhatsApp tool names as legacy and use current Priya tool names for the active path.
+- A shared prompt helper now keeps runtime Priya live-tool instructions and Prompt Preview aligned.
+- Added focused tests for the dashboard truth cleanup.
+
+Files changed:
+
+- `src/lib/ai/priya-live-tool-prompt.ts`
+- `src/lib/services/whatsapp-agent.ts`
+- `src/lib/agent-transparency.ts`
+- `src/app/(dashboard)/dashboard/agents/page.tsx`
+- `src/app/api/prompt-preview/route.ts`
+- `src/app/(dashboard)/dashboard/prompt-preview/page.tsx`
+- `src/app/(dashboard)/dashboard/settings/page.tsx`
+- `src/components/settings/agent-architecture-panel.tsx`
+- `src/app/api/dashboard/activity/route.ts`
+- `test/dashboard-truth-cleanup.test.cjs`
+- `test/ai-runtime-test-button.test.cjs`
+
+Validation:
+
+- `node --test test/dashboard-truth-cleanup.test.cjs test/ai-runtime-test-button.test.cjs test/whatsapp-agent-production-contract.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `git diff --check` passed for the Phase 1 changed code files with line-ending warnings only.
+
+Historical next move at that time:
+
+- Review the updated dashboard surfaces in browser if visual confirmation is needed.
+- Then start Phase 2 from `docs/v3-production-architecture/12-build-cutover-plan.md`: remove or clearly quarantine remaining legacy WhatsApp agent surfaces outside the normal runtime and continue aligning the code to the Priya/app-owned boundary.
+
+## Phase 2 Priya Contract Cleanup
+
+Implemented on 2026-05-27.
+
+What changed:
+
+- Deleted the retired WhatsApp tool-agent source files:
+  - `src/lib/ai/chat-agent-tools.ts`
+  - `src/lib/ai/compose-agent-prompt.ts`
+- `finalizePriyaWhatsAppTurn` now returns the simplified Priya contract directly instead of returning the older `QualificationResult` shape.
+- `src/lib/services/whatsapp-agent.ts` now adapts Priya output into `QualificationResult` only at the downstream boundary needed by existing lead persistence, reply send, routing, and fast-path helpers.
+- `src/lib/ai/chat-agent.ts` no longer creates fake old-tool success by internally calling `replyToLead` and `finalizeConversationTurn`.
+- `src/lib/ai/runtime-validation.ts` now tests the production dry run against `PriyaWhatsAppAgentOutput`.
+- Prompt and test wording now use the active Priya tool contract: `lookupLeadContext`, `lookupKnowledge`, `requestImageSend`, `requestHumanHandoff`, and `finalizePriyaWhatsAppTurn`.
+
+What this means:
+
+- The active WhatsApp model-backed path has one Priya finalizer contract.
+- Old broad WhatsApp tool-agent code is no longer left beside the new path as a fallback.
+- The app still uses the existing downstream qualification pipeline until Phase 3 replaces scattered post-Priya decisions with one app-owned decision step.
+
+Validation:
+
+- `node --test test/agent-identity-prompt.test.cjs test/dashboard-truth-cleanup.test.cjs test/ai-runtime-test-button.test.cjs test/whatsapp-agent-production-contract.test.cjs test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-fast-path.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `git diff --check` passed with line-ending warnings only.
+
+Historical next move at that time:
+
+- Phase 3 is now implemented. Do not return to the old WhatsApp auto-booking repair model.
+
+## Phase 3 App-Owned Post-Turn Decision Layer
+
+Implemented on 2026-05-27.
+
+What changed:
+
+- Added `src/lib/services/whatsapp-post-turn-decision.ts` as the single app-owned decision step after Priya finalizes a WhatsApp turn.
+- `src/lib/services/whatsapp-agent.ts` now asks the decision layer to normalize durable lead status, durable score, handoff state, booking intent policy handoff, routing/follow-up/call consideration, CRM sync trigger, automation state, timeline, and trace diagnostics.
+- Removed the hidden WhatsApp auto-booking repair path that created synthetic `bookCustomerAppointment` tool records after Priya.
+- Removed the old scattered WhatsApp lead update helper and the old post-reply automation mapper from the active WhatsApp runtime.
+
+What this means:
+
+- Priya remains the conversation agent: reply, collected facts, summary, advisory status/score, confidence, and bounded tools.
+- The app now owns the operational result after Priya: database status, score, handoff, booking policy handoff, routing, follow-up, AI call consideration, CRM, and automation state.
+- A lead can move to `BOOKED` from this path only when a future confirmed booking already exists. Booking intent alone becomes `BOOKING_POLICY_PENDING` for app-owned routing/booking policy, not a synthetic booking.
+
+Validation:
+
+- `node --test test/agent-identity-prompt.test.cjs test/dashboard-truth-cleanup.test.cjs test/ai-runtime-test-button.test.cjs test/whatsapp-agent-production-contract.test.cjs test/priya-contract-memory.test.cjs test/whatsapp-direct-advisor.test.cjs test/whatsapp-fast-path.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+
+Historical next move at that time:
+
+- This was superseded by the later production cuts for voice booked finality and call-result dispatch.
+
+## Voice Outcome And Dispatch Production Cut
+
+Implemented on 2026-05-27.
+
+What changed:
+
+- Added a shared voice outcome policy so `BOOKED` requires an actual future confirmed booking record.
+- Changed `finalizeAiCallOutcome` so provider booking claims without a booking record become interested/active, not booked.
+- Rewrote the Vapi lead-status route so it uses the shared AI-calling operation instead of a separate writer.
+- Removed booked from provider-facing `updateLeadStatus` schemas and dashboard guidance.
+- Tightened Vapi/Bolna provider callback processors so booking failure does not leave final booked state behind.
+- Added immediate dispatch for Vapi/Bolna call-result jobs after webhook enqueue.
+
+What this means:
+
+- Voice agents can ask for booking or report a booked outcome, but the app decides whether booked is real.
+- Vapi/Bolna call-result latency should no longer depend only on scheduled sweep when worker dispatch is configured.
+
+Validation:
+
+- `node --test test/ai-calling-contract.test.cjs test/ai-call-webhook-dispatch.test.cjs` passed.
+- `npm test` passed after fixing the time-drifted future-booking guard test date.
+- `npx tsc --noEmit --pretty false` passed.
+
+Current work rule:
+
+- Continue as one production-readiness queue. Do not frame the remaining work as "next phase" to the user.
+
+## Unified Memory Operator View
+
+Completed for the Phase 4 dashboard scope on 2026-05-27.
+
+What changed:
+
+- Added one dashboard memory read model that wraps the existing interaction memory loader.
+- Lead Detail and Conversation Detail now receive `memoryView`.
+- Lead Detail shows Priya memory as an operator surface.
+- Conversation Detail shows a compact handoff-oriented memory panel beside the thread.
+- AI Trace Detail now has a first-class "Memory Used By Priya" section using the compact memory diagnostics already stored during a turn.
+- Lead Detail and Conversation Detail now provide operator rebuild actions for light and full memory refresh.
+- Memory rebuild attempts write audit logs and lead timeline events.
+- Background memory refresh failures now write timeline failure events.
+- Control Room shows memory missing, stale, and failure counters plus a link to the latest failed lead.
+
+What this means:
+
+- Memory is now inspectable without changing who owns memory.
+- Memory is now recoverable from the dashboard for one lead.
+- Priya still reads compact memory and cannot write durable memory directly.
+- The app still writes durable memory after meaningful events through existing memory refresh paths.
+- The session key shown to operators is the hashed workspace-plus-phone key, not the raw phone number.
+
+Current rule added by the user:
+
+- When a phase or production path is touched, complete that scoped path to production-grade before moving on. Do not leave a touched feature half-wired.
+- When a risk is visible inside the current phase or production path, correct it in the same slice instead of only documenting it.
+
+## Phase 5 Worker Dispatch Cutover
+
+Completed for dispatch ownership on 2026-05-27.
+
+What changed:
+
+- Inngest is now the default primary automation dispatch path.
+- Cron-primary mode now requires `AUTOMATION_DISPATCH_PROVIDER=cron`.
+- WhatsApp, Vapi, Bolna, and due deterministic routing jobs use `src/lib/automation/dispatch.ts` after creating a durable database job.
+- Future `runAt` jobs are not immediately dispatched, so scheduled follow-ups and AI calls wait until due.
+- Dispatch attempts and worker processing runs are recorded on automation job payload metadata.
+- Dashboard and automation health APIs expose worker mode, readiness, last dispatch, last worker run, and last recovery sweep when recent job metadata exists.
+
+What this means:
+
+- Urgent jobs no longer have route-specific worker ownership.
+- Database jobs remain the source of truth.
+- Cron POST remains fallback/recovery, not the hidden default.
+- The remaining reliability work is operator actionability: retry/cancel dead letters, provider-event replay, empty-sweep heartbeat proof, and per-lead incident view.
+
+## Phase 6 Reliability Control Room
+
+Completed for operator actionability on 2026-05-27.
+
+What changed:
+
+- Added an admin-only recovery read model for queue state by job type, oldest due pending jobs, dead letters, provider events, worker timestamps, and reply P95.
+- Added Control Room recovery actions for retrying failed/dead-letter jobs, cancelling safe queued/failed/dead-letter jobs, and replaying provider events.
+- Retry reuses the existing deduped automation job and dispatches through the shared worker boundary.
+- Cancel refuses active leases so it does not race a running worker.
+- Provider replay first reuses a linked automation job. If no linked job exists, only Vapi/Bolna can create one static deduped replay job; WhatsApp replay without a linked job is blocked as unsafe.
+- Recovery actions write audit records and lead timeline records where a lead is known.
+
+What remains:
+
+- Empty sweep heartbeat proof still needs a durable heartbeat table or equivalent runtime signal.
+- Per-lead incident view is still deeper than the Control Room list and remains future work.
 
 ## Current Worktree Warning
 

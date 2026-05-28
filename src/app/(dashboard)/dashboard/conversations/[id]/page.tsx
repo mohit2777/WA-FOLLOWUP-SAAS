@@ -38,6 +38,9 @@ import {
   X,
 } from "lucide-react";
 import { readJsonResponse } from "@/lib/http";
+import LeadMemoryPanel from "@/components/memory/lead-memory-panel";
+import type { LeadMemoryDashboardView } from "@/lib/lead-memory-dashboard-view";
+import type { LeadMemoryRefreshMode } from "@/lib/lead-memory-health";
 
 const MAX_MEDIA_FILES = 5;
 const MB = 1024 * 1024;
@@ -130,6 +133,7 @@ interface ConversationData {
     messages: Message[];
   };
   callLogs: CallLog[];
+  memoryView?: LeadMemoryDashboardView | null;
 }
 
 export default function ConversationThreadPage() {
@@ -151,6 +155,8 @@ export default function ConversationThreadPage() {
     null
   );
   const [error, setError] = useState("");
+  const [memoryRebuildingMode, setMemoryRebuildingMode] =
+    useState<LeadMemoryRefreshMode | null>(null);
 
   const fetchConversation = useCallback(
     async ({ background = false }: { background?: boolean } = {}) => {
@@ -472,6 +478,42 @@ export default function ConversationThreadPage() {
           ? statusError.message
           : "Failed to update status"
       );
+    }
+  }
+
+  async function rebuildLeadMemory(mode: LeadMemoryRefreshMode) {
+    if (!data || memoryRebuildingMode) return;
+
+    setMemoryRebuildingMode(mode);
+    try {
+      const res = await fetch(
+        `/api/leads/${data.conversation.lead.id}/memory/rebuild`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode }),
+        }
+      );
+      const result = await res.json();
+      if (result.memoryView) {
+        setData((current) =>
+          current ? { ...current, memoryView: result.memoryView } : current
+        );
+      }
+      if (!res.ok) {
+        throw new Error(result.error || "Failed to rebuild lead memory");
+      }
+      toast.success(
+        mode === "full" ? "Full memory rebuild completed" : "Memory rebuilt"
+      );
+    } catch (rebuildError) {
+      toast.error(
+        rebuildError instanceof Error
+          ? rebuildError.message
+          : "Failed to rebuild lead memory"
+      );
+    } finally {
+      setMemoryRebuildingMode(null);
     }
   }
 
@@ -989,6 +1031,13 @@ export default function ConversationThreadPage() {
             </p>
           </div>
         </div>
+
+        <LeadMemoryPanel
+          memory={data.memoryView}
+          compact
+          onRebuild={(mode) => void rebuildLeadMemory(mode)}
+          rebuildingMode={memoryRebuildingMode}
+        />
 
         <div>
           <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">

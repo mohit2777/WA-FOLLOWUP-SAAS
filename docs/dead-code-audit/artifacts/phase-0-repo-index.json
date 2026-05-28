@@ -1,0 +1,4909 @@
+{
+  "ignoredDirs": [
+    ".git",
+    ".gitnexus",
+    ".next",
+    ".temp",
+    ".tmp",
+    ".turbo",
+    ".vercel",
+    "coverage",
+    "dist",
+    "node_modules",
+    "tmp"
+  ],
+  "files": [
+    {
+      "path": ".claude/skills/gitnexus/gitnexus-cli/SKILL.md",
+      "lineCount": 84,
+      "byteCount": 3680,
+      "lastModified": "2026-05-24T08:43:24.764Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": ".claude/skills/gitnexus/gitnexus-debugging/SKILL.md",
+      "lineCount": 90,
+      "byteCount": 3164,
+      "lastModified": "2026-05-24T08:43:24.740Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": ".claude/skills/gitnexus/gitnexus-exploring/SKILL.md",
+      "lineCount": 79,
+      "byteCount": 3037,
+      "lastModified": "2026-05-24T08:43:24.733Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": ".claude/skills/gitnexus/gitnexus-guide/SKILL.md",
+      "lineCount": 65,
+      "byteCount": 3480,
+      "lastModified": "2026-05-24T08:43:24.758Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": ".claude/skills/gitnexus/gitnexus-impact-analysis/SKILL.md",
+      "lineCount": 98,
+      "byteCount": 2919,
+      "lastModified": "2026-05-24T08:43:24.745Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": ".claude/skills/gitnexus/gitnexus-refactoring/SKILL.md",
+      "lineCount": 122,
+      "byteCount": 4107,
+      "lastModified": "2026-05-24T08:43:24.752Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": ".env.calling-secrets.local",
+      "lineCount": 0,
+      "byteCount": 640,
+      "lastModified": "2026-05-24T08:20:41.533Z",
+      "language": "local",
+      "isCode": false
+    },
+    {
+      "path": ".env.example",
+      "lineCount": 0,
+      "byteCount": 8272,
+      "lastModified": "2026-05-22T02:02:57.833Z",
+      "language": "example",
+      "isCode": false
+    },
+    {
+      "path": ".github/workflows/sequence-cron.yml",
+      "lineCount": 42,
+      "byteCount": 1105,
+      "lastModified": "2026-05-18T07:16:19.349Z",
+      "language": "yaml",
+      "isCode": false
+    },
+    {
+      "path": ".gitignore",
+      "lineCount": 0,
+      "byteCount": 380,
+      "lastModified": "2026-05-22T15:21:11.439Z",
+      "language": "unknown",
+      "isCode": false
+    },
+    {
+      "path": ".vercelignore",
+      "lineCount": 0,
+      "byteCount": 173,
+      "lastModified": "2026-05-18T12:01:46.895Z",
+      "language": "unknown",
+      "isCode": false
+    },
+    {
+      "path": ".vscode/tasks.json",
+      "lineCount": 15,
+      "byteCount": 205,
+      "lastModified": "2026-05-18T07:16:19.365Z",
+      "language": "json",
+      "isCode": false
+    },
+    {
+      "path": "agents.md",
+      "lineCount": 302,
+      "byteCount": 10092,
+      "lastModified": "2026-05-27T13:40:20.647Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "architectural_decisions.md",
+      "lineCount": 1899,
+      "byteCount": 90254,
+      "lastModified": "2026-05-28T02:32:16.793Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "ARCHITECTURE.md",
+      "lineCount": 43,
+      "byteCount": 4145,
+      "lastModified": "2026-05-27T17:20:58.060Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "CHANGELOG.md",
+      "lineCount": 744,
+      "byteCount": 37794,
+      "lastModified": "2026-05-28T02:32:16.777Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "CLAUDE.md",
+      "lineCount": 29,
+      "byteCount": 1745,
+      "lastModified": "2026-05-27T17:22:40.270Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "CONTEXT.md",
+      "lineCount": 145,
+      "byteCount": 20945,
+      "lastModified": "2026-05-28T02:32:16.777Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "DECISIONS.md",
+      "lineCount": 33,
+      "byteCount": 3620,
+      "lastModified": "2026-05-27T17:21:11.741Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "discussion.md",
+      "lineCount": 696,
+      "byteCount": 41387,
+      "lastModified": "2026-05-28T02:24:45.406Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docker-compose.pipeline-test.yml",
+      "lineCount": 17,
+      "byteCount": 445,
+      "lastModified": "2026-05-22T15:04:40.480Z",
+      "language": "yaml",
+      "isCode": false
+    },
+    {
+      "path": "docs/11-current-system-plain-language-walkthrough.md",
+      "lineCount": 1303,
+      "byteCount": 44526,
+      "lastModified": "2026-05-26T07:26:15.547Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/12-source-code-ai-agent-calling-tool-audit.md",
+      "lineCount": 1106,
+      "byteCount": 33491,
+      "lastModified": "2026-05-27T13:39:52.132Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/13-n8n-style-agent-tools-memory-deep-dive.md",
+      "lineCount": 771,
+      "byteCount": 19488,
+      "lastModified": "2026-05-26T10:29:32.026Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/14-production-chat-agent-plan.md",
+      "lineCount": 538,
+      "byteCount": 15514,
+      "lastModified": "2026-05-26T11:26:05.107Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/00-current-app-inventory.md",
+      "lineCount": 1166,
+      "byteCount": 35410,
+      "lastModified": "2026-05-26T13:23:06.961Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/01-product-operating-model.md",
+      "lineCount": 1221,
+      "byteCount": 31669,
+      "lastModified": "2026-05-26T13:35:08.546Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/02-dashboard-and-roles.md",
+      "lineCount": 1623,
+      "byteCount": 35824,
+      "lastModified": "2026-05-26T14:46:37.837Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/03-settings-and-configuration.md",
+      "lineCount": 1276,
+      "byteCount": 34255,
+      "lastModified": "2026-05-27T17:20:17.152Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/04-lead-conversation-and-handoff.md",
+      "lineCount": 657,
+      "byteCount": 16986,
+      "lastModified": "2026-05-26T15:42:40.816Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/05-whatsapp-agent-contract.md",
+      "lineCount": 852,
+      "byteCount": 23369,
+      "lastModified": "2026-05-27T03:14:39.772Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/06-unified-memory.md",
+      "lineCount": 699,
+      "byteCount": 19161,
+      "lastModified": "2026-05-27T07:47:06.469Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/07-ai-calling.md",
+      "lineCount": 812,
+      "byteCount": 22218,
+      "lastModified": "2026-05-27T13:39:05.253Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/08-bookings-and-calendar.md",
+      "lineCount": 627,
+      "byteCount": 17672,
+      "lastModified": "2026-05-27T15:17:12.228Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/09-consultant-routing-and-performance.md",
+      "lineCount": 549,
+      "byteCount": 18639,
+      "lastModified": "2026-05-27T16:23:25.249Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/10-knowledge-and-assets.md",
+      "lineCount": 577,
+      "byteCount": 17654,
+      "lastModified": "2026-05-27T17:22:51.749Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/11-reliability-and-observability.md",
+      "lineCount": 699,
+      "byteCount": 23116,
+      "lastModified": "2026-05-27T12:03:51.324Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "docs/v3-production-architecture/12-build-cutover-plan.md",
+      "lineCount": 902,
+      "byteCount": 31713,
+      "lastModified": "2026-05-27T17:20:44.387Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "eslint.config.mjs",
+      "lineCount": 18,
+      "byteCount": 432,
+      "lastModified": "2026-05-18T14:02:22.649Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "next-env.d.ts",
+      "lineCount": 7,
+      "byteCount": 268,
+      "lastModified": "2026-05-18T13:49:25.433Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "next.config.js",
+      "lineCount": 54,
+      "byteCount": 1220,
+      "lastModified": "2026-05-19T09:47:22.353Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "package-lock.json",
+      "lineCount": 11967,
+      "byteCount": 450298,
+      "lastModified": "2026-05-24T11:27:27.620Z",
+      "language": "json",
+      "isCode": false
+    },
+    {
+      "path": "package.json",
+      "lineCount": 97,
+      "byteCount": 3279,
+      "lastModified": "2026-05-24T11:27:27.443Z",
+      "language": "package-json",
+      "isCode": false
+    },
+    {
+      "path": "postcss.config.js",
+      "lineCount": 7,
+      "byteCount": 89,
+      "lastModified": "2026-05-18T07:16:19.602Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "prisma/migrations/20260427091419_production_ready_baseline/migration.sql",
+      "lineCount": 984,
+      "byteCount": 34117,
+      "lastModified": "2026-05-18T07:16:19.602Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260428123000_store_admin_visible_credentials/migration.sql",
+      "lineCount": 3,
+      "byteCount": 78,
+      "lastModified": "2026-05-18T07:16:19.602Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260429130000_add_lead_memory_timeline/migration.sql",
+      "lineCount": 76,
+      "byteCount": 2852,
+      "lastModified": "2026-05-18T07:16:19.602Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260429153000_add_business_assets/migration.sql",
+      "lineCount": 29,
+      "byteCount": 1163,
+      "lastModified": "2026-05-18T07:16:19.602Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260429193000_add_scale_indexes/migration.sql",
+      "lineCount": 21,
+      "byteCount": 854,
+      "lastModified": "2026-05-18T07:16:19.602Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260430093000_embedding_provider_config/migration.sql",
+      "lineCount": 14,
+      "byteCount": 427,
+      "lastModified": "2026-05-18T07:16:19.602Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260501094500_add_github_openrouter_llm_providers/migration.sql",
+      "lineCount": 3,
+      "byteCount": 124,
+      "lastModified": "2026-05-18T07:16:19.602Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260501103000_add_github_embedding_provider/migration.sql",
+      "lineCount": 2,
+      "byteCount": 66,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260501121500_add_github_models_dashboard_auth/migration.sql",
+      "lineCount": 7,
+      "byteCount": 282,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260502034500_add_gemini_embedding_provider_and_new_defaults/migration.sql",
+      "lineCount": 10,
+      "byteCount": 321,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260503103000_add_agent_turn_traces/migration.sql",
+      "lineCount": 60,
+      "byteCount": 2503,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260503154500_limit_embedding_providers_to_openai_openrouter/migration.sql",
+      "lineCount": 26,
+      "byteCount": 761,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260503173000_add_github_models_provider_split/migration.sql",
+      "lineCount": 2,
+      "byteCount": 67,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260504091500_remove_qualification_criteria_from_ai_config/migration.sql",
+      "lineCount": 3,
+      "byteCount": 72,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260504100000_clear_admin_visible_passwords/migration.sql",
+      "lineCount": 4,
+      "byteCount": 99,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260504123000_add_follow_up_template_agent_learning/migration.sql",
+      "lineCount": 37,
+      "byteCount": 1647,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260504124500_add_groq_llm_provider/migration.sql",
+      "lineCount": 2,
+      "byteCount": 58,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260505103000_add_whatsapp_token_renewal/migration.sql",
+      "lineCount": 40,
+      "byteCount": 1468,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260518172000_add_bolna_ai_calling/migration.sql",
+      "lineCount": 14,
+      "byteCount": 607,
+      "lastModified": "2026-05-18T11:35:42.828Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260520041000_add_consultant_assignments/migration.sql",
+      "lineCount": 53,
+      "byteCount": 1928,
+      "lastModified": "2026-05-20T03:29:17.138Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260520093000_add_cancelled_automation_job_status/migration.sql",
+      "lineCount": 2,
+      "byteCount": 70,
+      "lastModified": "2026-05-20T08:14:21.501Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260522103000_harden_workspace_ingestion_integrity/migration.sql",
+      "lineCount": 242,
+      "byteCount": 11816,
+      "lastModified": "2026-05-22T01:42:06.000Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260522183000_remove_embeddings_from_knowledge/migration.sql",
+      "lineCount": 13,
+      "byteCount": 344,
+      "lastModified": "2026-05-22T08:10:08.147Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260523124500_add_apply_lead_routing_job/migration.sql",
+      "lineCount": 2,
+      "byteCount": 77,
+      "lastModified": "2026-05-23T13:06:02.101Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260523153000_restrict_knowledge_sources_to_text_csv/migration.sql",
+      "lineCount": 21,
+      "byteCount": 519,
+      "lastModified": "2026-05-23T14:14:23.400Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260524123000_add_nvidia_llm_provider/migration.sql",
+      "lineCount": 2,
+      "byteCount": 59,
+      "lastModified": "2026-05-24T05:20:32.120Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/20260527223000_knowledge_asset_operations/migration.sql",
+      "lineCount": 18,
+      "byteCount": 641,
+      "lastModified": "2026-05-27T16:47:47.363Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "prisma/migrations/migration_lock.toml",
+      "lineCount": 0,
+      "byteCount": 128,
+      "lastModified": "2026-05-18T07:16:19.618Z",
+      "language": "toml",
+      "isCode": false
+    },
+    {
+      "path": "prisma/schema.prisma",
+      "lineCount": 1240,
+      "byteCount": 37898,
+      "lastModified": "2026-05-27T16:47:36.030Z",
+      "language": "prisma",
+      "isCode": false
+    },
+    {
+      "path": "README.md",
+      "lineCount": 156,
+      "byteCount": 4885,
+      "lastModified": "2026-05-22T08:21:22.199Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "scripts/automation-worker.mjs",
+      "lineCount": 155,
+      "byteCount": 4563,
+      "lastModified": "2026-05-18T07:16:19.634Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "scripts/list-users.js",
+      "lineCount": 13,
+      "byteCount": 339,
+      "lastModified": "2026-05-18T07:16:19.634Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "scripts/run-tests.js",
+      "lineCount": 26,
+      "byteCount": 596,
+      "lastModified": "2026-05-22T15:08:13.598Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "scripts/seed-test.js",
+      "lineCount": 85,
+      "byteCount": 2087,
+      "lastModified": "2026-05-18T07:16:19.634Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "scripts/seed-thinkbig-demo.js",
+      "lineCount": 1158,
+      "byteCount": 33687,
+      "lastModified": "2026-05-22T08:19:24.832Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "scripts/set-super-admin.js",
+      "lineCount": 15,
+      "byteCount": 434,
+      "lastModified": "2026-05-18T07:16:19.634Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "scripts/simulate-demo.ts",
+      "lineCount": 206,
+      "byteCount": 7263,
+      "lastModified": "2026-05-18T07:16:19.634Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "scripts/test-pipelines.mjs",
+      "lineCount": 814,
+      "byteCount": 23423,
+      "lastModified": "2026-05-22T15:18:45.987Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(admin)/admin/AdminShell.tsx",
+      "lineCount": 231,
+      "byteCount": 9312,
+      "lastModified": "2026-05-20T09:04:18.930Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(admin)/admin/customers/[id]/page.tsx",
+      "lineCount": 556,
+      "byteCount": 18454,
+      "lastModified": "2026-05-22T02:23:27.571Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(admin)/admin/customers/page.tsx",
+      "lineCount": 479,
+      "byteCount": 15795,
+      "lastModified": "2026-05-20T09:07:54.478Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(admin)/admin/expenditure/page.tsx",
+      "lineCount": 300,
+      "byteCount": 10051,
+      "lastModified": "2026-05-22T02:23:27.572Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(admin)/admin/layout.tsx",
+      "lineCount": 47,
+      "byteCount": 1096,
+      "lastModified": "2026-05-20T09:03:38.513Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(admin)/admin/loading.tsx",
+      "lineCount": 8,
+      "byteCount": 223,
+      "lastModified": "2026-05-18T07:16:19.649Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(admin)/admin/overview/overview.module.css",
+      "lineCount": 818,
+      "byteCount": 16106,
+      "lastModified": "2026-05-19T02:30:51.028Z",
+      "language": "style",
+      "isCode": false
+    },
+    {
+      "path": "src/app/(admin)/admin/overview/page.tsx",
+      "lineCount": 996,
+      "byteCount": 28473,
+      "lastModified": "2026-05-19T02:37:16.550Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(admin)/admin/page.tsx",
+      "lineCount": 35,
+      "byteCount": 824,
+      "lastModified": "2026-05-18T07:16:19.649Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(auth)/invite/[token]/page.tsx",
+      "lineCount": 193,
+      "byteCount": 7003,
+      "lastModified": "2026-05-18T07:16:19.655Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(auth)/verify-email/page.tsx",
+      "lineCount": 158,
+      "byteCount": 5799,
+      "lastModified": "2026-05-18T07:16:19.657Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/admin/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.659Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/admin/page.tsx",
+      "lineCount": 268,
+      "byteCount": 9662,
+      "lastModified": "2026-05-18T07:16:19.660Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/agents/[agentId]/page.tsx",
+      "lineCount": 26,
+      "byteCount": 545,
+      "lastModified": "2026-05-18T13:54:58.466Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/agents/page.tsx",
+      "lineCount": 113,
+      "byteCount": 4751,
+      "lastModified": "2026-05-27T01:56:03.112Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/ai-traces/[traceId]/page.tsx",
+      "lineCount": 12,
+      "byteCount": 279,
+      "lastModified": "2026-05-18T13:54:58.469Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/ai-traces/page.tsx",
+      "lineCount": 6,
+      "byteCount": 151,
+      "lastModified": "2026-05-18T07:16:19.666Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/analytics/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.666Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/analytics/page.tsx",
+      "lineCount": 325,
+      "byteCount": 13925,
+      "lastModified": "2026-05-18T07:16:19.667Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/api-keys/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.668Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/api-keys/page.tsx",
+      "lineCount": 288,
+      "byteCount": 10402,
+      "lastModified": "2026-05-18T07:16:19.669Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/assets/page.tsx",
+      "lineCount": 557,
+      "byteCount": 19364,
+      "lastModified": "2026-05-27T17:18:36.996Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/billing/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.671Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/bookings/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.673Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/bookings/page.tsx",
+      "lineCount": 808,
+      "byteCount": 26185,
+      "lastModified": "2026-05-27T14:54:15.214Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/consultant/page.tsx",
+      "lineCount": 743,
+      "byteCount": 24363,
+      "lastModified": "2026-05-27T16:13:26.666Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/consultants/page.tsx",
+      "lineCount": 547,
+      "byteCount": 18543,
+      "lastModified": "2026-05-27T16:21:41.863Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/conversations/[id]/page.tsx",
+      "lineCount": 1197,
+      "byteCount": 41584,
+      "lastModified": "2026-05-27T07:39:16.958Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/conversations/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.677Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/conversations/page.tsx",
+      "lineCount": 490,
+      "byteCount": 17828,
+      "lastModified": "2026-05-18T07:16:19.678Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/knowledge-base/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.680Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/knowledge-base/page.tsx",
+      "lineCount": 810,
+      "byteCount": 30203,
+      "lastModified": "2026-05-27T17:16:29.778Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/leads/[id]/page.tsx",
+      "lineCount": 1196,
+      "byteCount": 44396,
+      "lastModified": "2026-05-27T16:12:27.479Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/leads/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.682Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/leads/page.tsx",
+      "lineCount": 408,
+      "byteCount": 15962,
+      "lastModified": "2026-05-22T01:49:12.167Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.684Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/notifications/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.685Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/notifications/page.tsx",
+      "lineCount": 209,
+      "byteCount": 7343,
+      "lastModified": "2026-05-18T07:16:19.687Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/page.tsx",
+      "lineCount": 798,
+      "byteCount": 24364,
+      "lastModified": "2026-05-27T11:35:59.913Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/prompt-preview/page.tsx",
+      "lineCount": 347,
+      "byteCount": 10874,
+      "lastModified": "2026-05-27T01:55:05.607Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/sequences/[id]/page.tsx",
+      "lineCount": 1485,
+      "byteCount": 51406,
+      "lastModified": "2026-05-22T16:44:48.885Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/sequences/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.692Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/sequences/page.tsx",
+      "lineCount": 479,
+      "byteCount": 17994,
+      "lastModified": "2026-05-22T15:36:51.015Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/settings/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.694Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/settings/page.tsx",
+      "lineCount": 3313,
+      "byteCount": 113924,
+      "lastModified": "2026-05-27T17:07:01.071Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/team/loading.tsx",
+      "lineCount": 6,
+      "byteCount": 138,
+      "lastModified": "2026-05-18T07:16:19.697Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/dashboard/test/page.tsx",
+      "lineCount": 991,
+      "byteCount": 35446,
+      "lastModified": "2026-05-22T12:11:51.536Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/(dashboard)/layout.tsx",
+      "lineCount": 24,
+      "byteCount": 623,
+      "lastModified": "2026-05-18T07:16:19.699Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/account/route.ts",
+      "lineCount": 119,
+      "byteCount": 3844,
+      "lastModified": "2026-05-18T07:16:19.701Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/customers/[id]/config/route.ts",
+      "lineCount": 174,
+      "byteCount": 6070,
+      "lastModified": "2026-05-22T08:06:30.791Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/customers/[id]/impersonate/route.ts",
+      "lineCount": 62,
+      "byteCount": 1803,
+      "lastModified": "2026-05-22T02:23:27.575Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/customers/[id]/members/[memberId]/route.ts",
+      "lineCount": 272,
+      "byteCount": 8059,
+      "lastModified": "2026-05-18T13:55:22.071Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/customers/[id]/members/route.ts",
+      "lineCount": 200,
+      "byteCount": 5460,
+      "lastModified": "2026-05-18T13:55:22.071Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/customers/[id]/route.ts",
+      "lineCount": 169,
+      "byteCount": 4427,
+      "lastModified": "2026-05-22T02:23:27.575Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/customers/route.ts",
+      "lineCount": 101,
+      "byteCount": 2889,
+      "lastModified": "2026-05-18T07:16:19.710Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/expenditure/route.ts",
+      "lineCount": 327,
+      "byteCount": 10061,
+      "lastModified": "2026-05-18T07:16:19.712Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/metrics/route.ts",
+      "lineCount": 58,
+      "byteCount": 1518,
+      "lastModified": "2026-05-18T07:16:19.713Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/admin/system-health/route.ts",
+      "lineCount": 304,
+      "byteCount": 9187,
+      "lastModified": "2026-05-18T08:36:57.260Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/agents/[agentId]/route.ts",
+      "lineCount": 62,
+      "byteCount": 1690,
+      "lastModified": "2026-05-18T13:54:58.472Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-calling/calls/route.ts",
+      "lineCount": 2,
+      "byteCount": 88,
+      "lastModified": "2026-05-22T03:47:28.035Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-calling/tools/book/route.ts",
+      "lineCount": 4,
+      "byteCount": 127,
+      "lastModified": "2026-05-22T03:47:48.228Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-calling/tools/finalize-call/route.ts",
+      "lineCount": 4,
+      "byteCount": 136,
+      "lastModified": "2026-05-22T03:47:48.229Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-calling/tools/handoff/route.ts",
+      "lineCount": 4,
+      "byteCount": 130,
+      "lastModified": "2026-05-22T03:47:48.230Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-calling/tools/interaction-memory/route.ts",
+      "lineCount": 4,
+      "byteCount": 141,
+      "lastModified": "2026-05-22T03:47:48.231Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-calling/tools/lead-status/route.ts",
+      "lineCount": 4,
+      "byteCount": 134,
+      "lastModified": "2026-05-22T03:47:48.232Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-calling/tools/rag/route.ts",
+      "lineCount": 4,
+      "byteCount": 126,
+      "lastModified": "2026-05-22T03:47:48.232Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-traces/[traceId]/route.ts",
+      "lineCount": 41,
+      "byteCount": 1081,
+      "lastModified": "2026-05-18T13:54:58.474Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/ai-traces/route.ts",
+      "lineCount": 33,
+      "byteCount": 1023,
+      "lastModified": "2026-05-18T07:16:19.718Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/analytics/route.ts",
+      "lineCount": 168,
+      "byteCount": 5489,
+      "lastModified": "2026-05-18T07:16:19.720Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/api-keys/route.ts",
+      "lineCount": 169,
+      "byteCount": 5887,
+      "lastModified": "2026-05-22T02:23:27.576Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/assets/[id]/route.ts",
+      "lineCount": 171,
+      "byteCount": 5170,
+      "lastModified": "2026-05-27T17:18:22.064Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/assets/public/[token]/route.ts",
+      "lineCount": 63,
+      "byteCount": 1761,
+      "lastModified": "2026-05-18T13:54:58.476Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/assets/route.ts",
+      "lineCount": 146,
+      "byteCount": 4345,
+      "lastModified": "2026-05-27T16:54:46.003Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/assets/test/route.ts",
+      "lineCount": 55,
+      "byteCount": 1624,
+      "lastModified": "2026-05-27T16:55:32.919Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/audit-logs/route.ts",
+      "lineCount": 57,
+      "byteCount": 2012,
+      "lastModified": "2026-05-18T07:16:19.726Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/auth/[...nextauth]/route.ts",
+      "lineCount": 3,
+      "byteCount": 80,
+      "lastModified": "2026-05-18T07:16:19.728Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/auth/register/route.ts",
+      "lineCount": 9,
+      "byteCount": 239,
+      "lastModified": "2026-05-18T07:16:19.729Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/auth/resend-verification/route.ts",
+      "lineCount": 57,
+      "byteCount": 1892,
+      "lastModified": "2026-05-18T07:16:19.730Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/auth/verify-email/route.ts",
+      "lineCount": 56,
+      "byteCount": 1585,
+      "lastModified": "2026-05-19T09:47:09.172Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/automation/health/route.ts",
+      "lineCount": 106,
+      "byteCount": 3506,
+      "lastModified": "2026-05-27T11:42:03.922Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/automation/jobs/[jobId]/cancel/route.ts",
+      "lineCount": 57,
+      "byteCount": 1574,
+      "lastModified": "2026-05-27T11:11:55.246Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/automation/jobs/[jobId]/retry/route.ts",
+      "lineCount": 48,
+      "byteCount": 1310,
+      "lastModified": "2026-05-27T11:11:55.246Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/automation/provider-events/[eventId]/replay/route.ts",
+      "lineCount": 43,
+      "byteCount": 1207,
+      "lastModified": "2026-05-27T11:11:55.246Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/automation/recovery/_utils.ts",
+      "lineCount": 52,
+      "byteCount": 1391,
+      "lastModified": "2026-05-27T11:09:30.086Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/automation/recovery/route.ts",
+      "lineCount": 24,
+      "byteCount": 699,
+      "lastModified": "2026-05-27T11:11:55.246Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/billing/route.ts",
+      "lineCount": 32,
+      "byteCount": 789,
+      "lastModified": "2026-05-18T07:16:19.735Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/bookings/[id]/route.ts",
+      "lineCount": 146,
+      "byteCount": 3911,
+      "lastModified": "2026-05-27T15:28:51.481Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/bookings/route.ts",
+      "lineCount": 146,
+      "byteCount": 4032,
+      "lastModified": "2026-05-27T15:28:51.479Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/consultants/[id]/route.ts",
+      "lineCount": 127,
+      "byteCount": 3844,
+      "lastModified": "2026-05-27T16:19:20.570Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/consultants/handoffs/[leadId]/route.ts",
+      "lineCount": 92,
+      "byteCount": 2592,
+      "lastModified": "2026-05-27T16:03:46.711Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/consultants/me/route.ts",
+      "lineCount": 202,
+      "byteCount": 5518,
+      "lastModified": "2026-05-27T16:04:36.932Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/consultants/route.ts",
+      "lineCount": 96,
+      "byteCount": 2754,
+      "lastModified": "2026-05-27T16:03:04.768Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/conversations/[id]/route.ts",
+      "lineCount": 640,
+      "byteCount": 19038,
+      "lastModified": "2026-05-27T07:20:16.668Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/conversations/media/[...path]/route.ts",
+      "lineCount": 48,
+      "byteCount": 1795,
+      "lastModified": "2026-05-18T13:56:10.439Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/conversations/route.ts",
+      "lineCount": 138,
+      "byteCount": 4033,
+      "lastModified": "2026-05-18T07:16:19.741Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/crm/route.ts",
+      "lineCount": 145,
+      "byteCount": 4863,
+      "lastModified": "2026-05-18T07:16:19.742Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/crm/sync/route.ts",
+      "lineCount": 126,
+      "byteCount": 4191,
+      "lastModified": "2026-05-22T02:23:27.576Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/cron/sequences/route.ts",
+      "lineCount": 841,
+      "byteCount": 35059,
+      "lastModified": "2026-05-27T17:11:20.498Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/dashboard/activity/route.ts",
+      "lineCount": 583,
+      "byteCount": 18489,
+      "lastModified": "2026-05-27T11:42:33.366Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/dashboard/route.ts",
+      "lineCount": 192,
+      "byteCount": 6148,
+      "lastModified": "2026-05-27T09:56:58.195Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/inngest/route.ts",
+      "lineCount": 12,
+      "byteCount": 293,
+      "lastModified": "2026-05-24T10:07:23.604Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/integrations/ai/metadata/route.ts",
+      "lineCount": 209,
+      "byteCount": 5575,
+      "lastModified": "2026-05-24T05:19:51.385Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/integrations/ai/test/route.ts",
+      "lineCount": 147,
+      "byteCount": 4091,
+      "lastModified": "2026-05-26T10:39:21.334Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/integrations/github/device/poll/route.ts",
+      "lineCount": 181,
+      "byteCount": 4599,
+      "lastModified": "2026-05-18T07:16:19.753Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/integrations/github/device/start/route.ts",
+      "lineCount": 87,
+      "byteCount": 2425,
+      "lastModified": "2026-05-18T07:16:19.754Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/integrations/github/disconnect/route.ts",
+      "lineCount": 45,
+      "byteCount": 1225,
+      "lastModified": "2026-05-18T07:16:19.755Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/integrations/github/token/route.ts",
+      "lineCount": 64,
+      "byteCount": 1799,
+      "lastModified": "2026-05-18T07:16:19.756Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/integrations/vapi/metadata/route.ts",
+      "lineCount": 294,
+      "byteCount": 8183,
+      "lastModified": "2026-05-18T07:16:19.756Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/integrations/whatsapp/metadata/route.ts",
+      "lineCount": 153,
+      "byteCount": 4273,
+      "lastModified": "2026-05-18T07:16:19.756Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/invite/[token]/route.ts",
+      "lineCount": 120,
+      "byteCount": 3846,
+      "lastModified": "2026-05-18T13:56:10.448Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/knowledge-base/documents/[documentId]/route.ts",
+      "lineCount": 151,
+      "byteCount": 4304,
+      "lastModified": "2026-05-27T16:54:05.576Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/knowledge-base/route.ts",
+      "lineCount": 77,
+      "byteCount": 2732,
+      "lastModified": "2026-05-27T16:53:28.856Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/knowledge-base/test/route.ts",
+      "lineCount": 60,
+      "byteCount": 1731,
+      "lastModified": "2026-05-27T16:54:20.430Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/knowledge-base/upload/route.ts",
+      "lineCount": 492,
+      "byteCount": 16531,
+      "lastModified": "2026-05-27T16:53:40.231Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/leads/[id]/memory/rebuild/route.ts",
+      "lineCount": 159,
+      "byteCount": 4071,
+      "lastModified": "2026-05-27T07:41:10.670Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/leads/[id]/route.ts",
+      "lineCount": 214,
+      "byteCount": 6326,
+      "lastModified": "2026-05-27T16:19:20.570Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/leads/export/route.ts",
+      "lineCount": 352,
+      "byteCount": 11302,
+      "lastModified": "2026-05-22T01:45:46.989Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/leads/route.ts",
+      "lineCount": 205,
+      "byteCount": 6309,
+      "lastModified": "2026-05-22T01:44:44.758Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/notifications/route.ts",
+      "lineCount": 87,
+      "byteCount": 2515,
+      "lastModified": "2026-05-22T02:23:27.577Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/prompt-preview/route.ts",
+      "lineCount": 222,
+      "byteCount": 7103,
+      "lastModified": "2026-05-27T01:54:45.085Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/sequences/[id]/route.ts",
+      "lineCount": 203,
+      "byteCount": 6405,
+      "lastModified": "2026-05-18T13:56:42.051Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/sequences/route.ts",
+      "lineCount": 137,
+      "byteCount": 4499,
+      "lastModified": "2026-05-22T02:23:27.578Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/settings/readiness/route.ts",
+      "lineCount": 24,
+      "byteCount": 801,
+      "lastModified": "2026-05-27T17:03:54.287Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/settings/route.ts",
+      "lineCount": 917,
+      "byteCount": 29904,
+      "lastModified": "2026-05-28T02:21:18.172Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/stripe/checkout/route.ts",
+      "lineCount": 13,
+      "byteCount": 416,
+      "lastModified": "2026-05-18T07:16:19.771Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/stripe/portal/route.ts",
+      "lineCount": 13,
+      "byteCount": 386,
+      "lastModified": "2026-05-18T07:16:19.771Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/stripe/webhook/route.ts",
+      "lineCount": 9,
+      "byteCount": 228,
+      "lastModified": "2026-05-18T07:16:19.771Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/team/[memberId]/route.ts",
+      "lineCount": 31,
+      "byteCount": 986,
+      "lastModified": "2026-05-22T02:23:27.579Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/team/invitations/[inviteId]/route.ts",
+      "lineCount": 17,
+      "byteCount": 556,
+      "lastModified": "2026-05-22T02:23:27.580Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/team/route.ts",
+      "lineCount": 49,
+      "byteCount": 1684,
+      "lastModified": "2026-05-18T07:16:19.771Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/templates/route.ts",
+      "lineCount": 184,
+      "byteCount": 6283,
+      "lastModified": "2026-05-22T16:43:43.987Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/test/simulate/route.ts",
+      "lineCount": 70,
+      "byteCount": 2084,
+      "lastModified": "2026-05-22T03:57:32.863Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/vapi/browser-assistant/route.ts",
+      "lineCount": 46,
+      "byteCount": 1386,
+      "lastModified": "2026-05-18T07:16:19.787Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/vapi/calls/route.ts",
+      "lineCount": 2,
+      "byteCount": 88,
+      "lastModified": "2026-05-22T03:47:28.035Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/vapi/tools/book/route.ts",
+      "lineCount": 96,
+      "byteCount": 3059,
+      "lastModified": "2026-05-27T17:11:20.498Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/vapi/tools/finalize-call/route.ts",
+      "lineCount": 94,
+      "byteCount": 2687,
+      "lastModified": "2026-05-19T09:46:02.085Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/vapi/tools/handoff/route.ts",
+      "lineCount": 130,
+      "byteCount": 3660,
+      "lastModified": "2026-05-22T03:33:22.453Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/vapi/tools/interaction-memory/route.ts",
+      "lineCount": 81,
+      "byteCount": 2264,
+      "lastModified": "2026-05-22T03:33:39.418Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/vapi/tools/lead-status/route.ts",
+      "lineCount": 54,
+      "byteCount": 2041,
+      "lastModified": "2026-05-27T03:47:44.565Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/vapi/tools/rag/route.ts",
+      "lineCount": 164,
+      "byteCount": 5148,
+      "lastModified": "2026-05-27T16:49:23.548Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/webhooks/bolna/route.ts",
+      "lineCount": 208,
+      "byteCount": 5651,
+      "lastModified": "2026-05-27T03:50:32.708Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/webhooks/vapi/route.ts",
+      "lineCount": 221,
+      "byteCount": 6141,
+      "lastModified": "2026-05-27T03:50:32.707Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/webhooks/whatsapp/route.ts",
+      "lineCount": 864,
+      "byteCount": 28371,
+      "lastModified": "2026-05-27T17:11:20.498Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/whatsapp/embedded-signup/route.ts",
+      "lineCount": 76,
+      "byteCount": 2360,
+      "lastModified": "2026-05-18T08:37:52.879Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/workspaces/route.ts",
+      "lineCount": 83,
+      "byteCount": 2624,
+      "lastModified": "2026-05-22T02:23:27.579Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/api/workspaces/switch/route.ts",
+      "lineCount": 32,
+      "byteCount": 967,
+      "lastModified": "2026-05-18T13:51:15.856Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/app/error.tsx",
+      "lineCount": 42,
+      "byteCount": 1275,
+      "lastModified": "2026-05-18T07:16:19.803Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/globals.css",
+      "lineCount": 387,
+      "byteCount": 10452,
+      "lastModified": "2026-05-20T09:11:42.953Z",
+      "language": "style",
+      "isCode": false
+    },
+    {
+      "path": "src/app/layout.tsx",
+      "lineCount": 25,
+      "byteCount": 602,
+      "lastModified": "2026-05-20T09:02:22.174Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/not-found.tsx",
+      "lineCount": 30,
+      "byteCount": 1074,
+      "lastModified": "2026-05-18T07:16:19.803Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/page.tsx",
+      "lineCount": 23,
+      "byteCount": 626,
+      "lastModified": "2026-05-18T07:16:19.803Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/privacy/page.tsx",
+      "lineCount": 97,
+      "byteCount": 5218,
+      "lastModified": "2026-05-18T07:16:19.819Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/app/terms/page.tsx",
+      "lineCount": 90,
+      "byteCount": 4672,
+      "lastModified": "2026-05-18T07:16:19.819Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/admin/customer-access-manager.tsx",
+      "lineCount": 585,
+      "byteCount": 21298,
+      "lastModified": "2026-05-18T07:16:19.819Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/agents/agent-blueprint-node.tsx",
+      "lineCount": 102,
+      "byteCount": 3218,
+      "lastModified": "2026-05-18T07:16:19.819Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/agents/agent-transparency-client.tsx",
+      "lineCount": 969,
+      "byteCount": 34261,
+      "lastModified": "2026-05-18T07:16:19.819Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/ai-traces/trace-detail-client.tsx",
+      "lineCount": 771,
+      "byteCount": 28474,
+      "lastModified": "2026-05-27T07:19:42.035Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/ai-traces/trace-list-client.tsx",
+      "lineCount": 296,
+      "byteCount": 11945,
+      "lastModified": "2026-05-18T07:16:19.819Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/auth/portal-login-card.tsx",
+      "lineCount": 150,
+      "byteCount": 4307,
+      "lastModified": "2026-05-20T09:11:00.166Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/dashboard/dashboard-shell.tsx",
+      "lineCount": 246,
+      "byteCount": 9864,
+      "lastModified": "2026-05-20T09:05:00.310Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/dashboard/live-activity-card.tsx",
+      "lineCount": 373,
+      "byteCount": 11737,
+      "lastModified": "2026-05-18T07:16:19.819Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/dashboard/reliability-control-room.tsx",
+      "lineCount": 686,
+      "byteCount": 21246,
+      "lastModified": "2026-05-27T11:35:38.101Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/memory/lead-memory-panel.tsx",
+      "lineCount": 338,
+      "byteCount": 12174,
+      "lastModified": "2026-05-27T07:38:21.446Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/real-estate/lead-profile-summary.tsx",
+      "lineCount": 225,
+      "byteCount": 6739,
+      "lastModified": "2026-05-18T11:01:06.561Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/sequences/nodes/AICallNode.tsx",
+      "lineCount": 37,
+      "byteCount": 1201,
+      "lastModified": "2026-05-18T07:16:19.819Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/sequences/nodes/EndNode.tsx",
+      "lineCount": 34,
+      "byteCount": 1044,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/sequences/nodes/ScheduledMessageNode.tsx",
+      "lineCount": 51,
+      "byteCount": 1639,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/sequences/nodes/SendMessageNode.tsx",
+      "lineCount": 77,
+      "byteCount": 2710,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/sequences/nodes/TriggerNode.tsx",
+      "lineCount": 30,
+      "byteCount": 946,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/sequences/nodes/WaitNode.tsx",
+      "lineCount": 47,
+      "byteCount": 1573,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/settings/agent-architecture-panel.tsx",
+      "lineCount": 572,
+      "byteCount": 19464,
+      "lastModified": "2026-05-27T01:55:27.077Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/settings/ai-calling-settings-panel.tsx",
+      "lineCount": 957,
+      "byteCount": 29982,
+      "lastModified": "2026-05-27T03:47:27.095Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/settings/prompt-editor-field.tsx",
+      "lineCount": 128,
+      "byteCount": 3816,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/ui/skeleton.tsx",
+      "lineCount": 61,
+      "byteCount": 1898,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/components/workspace-switcher.tsx",
+      "lineCount": 118,
+      "byteCount": 3930,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "tsx",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/admin-user.ts",
+      "lineCount": 68,
+      "byteCount": 1707,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/admin.ts",
+      "lineCount": 22,
+      "byteCount": 639,
+      "lastModified": "2026-05-18T07:16:19.835Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/admin/customer-config-sections.ts",
+      "lineCount": 360,
+      "byteCount": 11029,
+      "lastModified": "2026-05-24T05:19:15.737Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/agent-transparency.ts",
+      "lineCount": 852,
+      "byteCount": 28459,
+      "lastModified": "2026-05-27T03:47:27.095Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai-calling-tool-route.ts",
+      "lineCount": 13,
+      "byteCount": 319,
+      "lastModified": "2026-05-22T03:47:48.227Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai-calling-tools.ts",
+      "lineCount": 58,
+      "byteCount": 1527,
+      "lastModified": "2026-05-22T03:49:46.981Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai-calling.ts",
+      "lineCount": 472,
+      "byteCount": 15016,
+      "lastModified": "2026-05-27T13:32:10.394Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/agent-decision.ts",
+      "lineCount": 217,
+      "byteCount": 7612,
+      "lastModified": "2026-05-27T11:56:55.342Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/chat-agent-types.ts",
+      "lineCount": 57,
+      "byteCount": 1584,
+      "lastModified": "2026-05-18T07:16:19.851Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/chat-agent.ts",
+      "lineCount": 1474,
+      "byteCount": 46050,
+      "lastModified": "2026-05-28T02:21:18.178Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/context.ts",
+      "lineCount": 561,
+      "byteCount": 17461,
+      "lastModified": "2026-05-22T08:02:01.227Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/follow-up-template-agent.ts",
+      "lineCount": 814,
+      "byteCount": 27325,
+      "lastModified": "2026-05-18T07:16:19.851Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/follow-up.ts",
+      "lineCount": 132,
+      "byteCount": 4774,
+      "lastModified": "2026-05-18T07:16:19.860Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/github-runtime.ts",
+      "lineCount": 432,
+      "byteCount": 12638,
+      "lastModified": "2026-05-22T08:16:29.458Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/llm.ts",
+      "lineCount": 891,
+      "byteCount": 26167,
+      "lastModified": "2026-05-24T05:18:51.256Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/memory-prompt.ts",
+      "lineCount": 120,
+      "byteCount": 3456,
+      "lastModified": "2026-05-22T11:53:59.309Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/model-defaults.ts",
+      "lineCount": 158,
+      "byteCount": 4523,
+      "lastModified": "2026-05-24T05:18:29.209Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/priya-contract.ts",
+      "lineCount": 335,
+      "byteCount": 11265,
+      "lastModified": "2026-05-26T09:51:48.883Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/priya-live-tool-prompt.ts",
+      "lineCount": 47,
+      "byteCount": 1866,
+      "lastModified": "2026-05-27T02:30:37.879Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/priya-memory.ts",
+      "lineCount": 177,
+      "byteCount": 5747,
+      "lastModified": "2026-05-26T10:05:13.110Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/prompting.ts",
+      "lineCount": 430,
+      "byteCount": 16348,
+      "lastModified": "2026-05-27T02:27:52.897Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/qualify.ts",
+      "lineCount": 389,
+      "byteCount": 14041,
+      "lastModified": "2026-05-27T02:27:42.372Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/rag.ts",
+      "lineCount": 595,
+      "byteCount": 15094,
+      "lastModified": "2026-05-27T16:48:56.780Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/runtime-config.ts",
+      "lineCount": 420,
+      "byteCount": 12239,
+      "lastModified": "2026-05-24T05:19:08.201Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/runtime-validation.ts",
+      "lineCount": 511,
+      "byteCount": 15291,
+      "lastModified": "2026-05-27T02:22:42.508Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/summarize.ts",
+      "lineCount": 46,
+      "byteCount": 1795,
+      "lastModified": "2026-05-18T07:16:19.868Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/temperature.ts",
+      "lineCount": 98,
+      "byteCount": 2731,
+      "lastModified": "2026-05-18T07:16:19.869Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/trace-attribution.ts",
+      "lineCount": 126,
+      "byteCount": 3982,
+      "lastModified": "2026-05-27T15:19:02.101Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/turn-trace.ts",
+      "lineCount": 577,
+      "byteCount": 17953,
+      "lastModified": "2026-05-18T07:16:19.871Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/whatsapp-direct-advisor.ts",
+      "lineCount": 166,
+      "byteCount": 7482,
+      "lastModified": "2026-05-26T10:27:29.534Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/whatsapp-fast-path.ts",
+      "lineCount": 66,
+      "byteCount": 2277,
+      "lastModified": "2026-05-22T13:32:28.547Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/ai/whatsapp-property-intent.ts",
+      "lineCount": 88,
+      "byteCount": 2638,
+      "lastModified": "2026-05-18T07:16:19.871Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/api-key-auth.ts",
+      "lineCount": 44,
+      "byteCount": 1030,
+      "lastModified": "2026-05-20T03:32:48.234Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/audit.ts",
+      "lineCount": 95,
+      "byteCount": 2435,
+      "lastModified": "2026-05-27T17:18:08.691Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/auth.config.ts",
+      "lineCount": 35,
+      "byteCount": 753,
+      "lastModified": "2026-05-19T09:58:42.271Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/auth.ts",
+      "lineCount": 151,
+      "byteCount": 4955,
+      "lastModified": "2026-05-18T07:16:19.874Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/dispatch.ts",
+      "lineCount": 367,
+      "byteCount": 10905,
+      "lastModified": "2026-05-27T10:07:57.091Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/jobs.ts",
+      "lineCount": 962,
+      "byteCount": 27626,
+      "lastModified": "2026-05-27T12:12:45.135Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/memory.ts",
+      "lineCount": 765,
+      "byteCount": 21952,
+      "lastModified": "2026-05-27T07:40:44.113Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/outbound.ts",
+      "lineCount": 192,
+      "byteCount": 6034,
+      "lastModified": "2026-05-18T07:16:19.874Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/process.ts",
+      "lineCount": 229,
+      "byteCount": 7065,
+      "lastModified": "2026-05-27T17:11:07.348Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/queue-kick.ts",
+      "lineCount": 86,
+      "byteCount": 2298,
+      "lastModified": "2026-05-27T09:42:10.708Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/README.md",
+      "lineCount": 24,
+      "byteCount": 1682,
+      "lastModified": "2026-05-27T11:23:52.237Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "src/lib/automation/recovery.ts",
+      "lineCount": 1238,
+      "byteCount": 33145,
+      "lastModified": "2026-05-27T11:19:38.632Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/runner.ts",
+      "lineCount": 311,
+      "byteCount": 9064,
+      "lastModified": "2026-05-27T09:50:10.001Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/runtime-status.ts",
+      "lineCount": 173,
+      "byteCount": 4863,
+      "lastModified": "2026-05-27T10:05:41.390Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/whatsapp-queue-policy.ts",
+      "lineCount": 99,
+      "byteCount": 2385,
+      "lastModified": "2026-05-27T09:43:29.171Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/automation/worker-policy.ts",
+      "lineCount": 91,
+      "byteCount": 2459,
+      "lastModified": "2026-05-18T07:16:19.874Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/bolna-events.ts",
+      "lineCount": 349,
+      "byteCount": 10068,
+      "lastModified": "2026-05-27T12:40:55.317Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/business-asset-storage.ts",
+      "lineCount": 106,
+      "byteCount": 3136,
+      "lastModified": "2026-05-27T17:18:08.688Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/business-assets.ts",
+      "lineCount": 687,
+      "byteCount": 17784,
+      "lastModified": "2026-05-27T17:18:08.690Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/calendar.ts",
+      "lineCount": 353,
+      "byteCount": 10601,
+      "lastModified": "2026-05-18T08:39:29.515Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/consultants.ts",
+      "lineCount": 1004,
+      "byteCount": 29346,
+      "lastModified": "2026-05-28T02:21:18.183Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/conversation-media.ts",
+      "lineCount": 263,
+      "byteCount": 7953,
+      "lastModified": "2026-05-18T07:16:19.874Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/conversations.ts",
+      "lineCount": 59,
+      "byteCount": 1378,
+      "lastModified": "2026-05-22T01:42:18.896Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/crm.ts",
+      "lineCount": 370,
+      "byteCount": 12613,
+      "lastModified": "2026-05-18T07:16:19.874Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/dashboard-bootstrap.ts",
+      "lineCount": 70,
+      "byteCount": 1886,
+      "lastModified": "2026-05-18T13:51:15.854Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/database-url.ts",
+      "lineCount": 104,
+      "byteCount": 2954,
+      "lastModified": "2026-05-21T03:49:19.876Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/db.ts",
+      "lineCount": 29,
+      "byteCount": 794,
+      "lastModified": "2026-05-21T03:48:32.198Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/email.ts",
+      "lineCount": 54,
+      "byteCount": 1255,
+      "lastModified": "2026-05-18T08:44:09.608Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/github-models-auth.ts",
+      "lineCount": 477,
+      "byteCount": 13050,
+      "lastModified": "2026-05-18T07:16:19.874Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/github-models-connection.ts",
+      "lineCount": 117,
+      "byteCount": 3541,
+      "lastModified": "2026-05-22T08:15:16.853Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/http.ts",
+      "lineCount": 44,
+      "byteCount": 976,
+      "lastModified": "2026-05-18T07:16:19.890Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/inngest/client.ts",
+      "lineCount": 7,
+      "byteCount": 187,
+      "lastModified": "2026-05-24T10:07:23.602Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/inngest/events.ts",
+      "lineCount": 47,
+      "byteCount": 1194,
+      "lastModified": "2026-05-24T10:10:51.800Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/inngest/functions/automation.ts",
+      "lineCount": 129,
+      "byteCount": 3395,
+      "lastModified": "2026-05-24T11:30:32.903Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/integration-metadata.ts",
+      "lineCount": 971,
+      "byteCount": 27765,
+      "lastModified": "2026-05-24T05:20:02.766Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/knowledge-base/upload-limits.ts",
+      "lineCount": 5,
+      "byteCount": 207,
+      "lastModified": "2026-05-22T08:01:18.227Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/knowledge-storage.ts",
+      "lineCount": 103,
+      "byteCount": 2930,
+      "lastModified": "2026-05-18T07:16:19.890Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/latency-trace.ts",
+      "lineCount": 59,
+      "byteCount": 1597,
+      "lastModified": "2026-05-23T07:45:25.911Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/lead-interaction-memory.ts",
+      "lineCount": 715,
+      "byteCount": 21449,
+      "lastModified": "2026-05-27T07:16:20.288Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/lead-memory-dashboard-view.ts",
+      "lineCount": 245,
+      "byteCount": 7430,
+      "lastModified": "2026-05-27T07:41:34.314Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/lead-memory-health.ts",
+      "lineCount": 28,
+      "byteCount": 897,
+      "lastModified": "2026-05-27T07:33:57.765Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/leads/intake.ts",
+      "lineCount": 468,
+      "byteCount": 13449,
+      "lastModified": "2026-05-22T01:49:55.115Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/logging.ts",
+      "lineCount": 266,
+      "byteCount": 6233,
+      "lastModified": "2026-05-18T07:16:19.890Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/mock-mode.ts",
+      "lineCount": 26,
+      "byteCount": 648,
+      "lastModified": "2026-05-18T07:16:19.890Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/notifications.ts",
+      "lineCount": 102,
+      "byteCount": 2261,
+      "lastModified": "2026-05-18T07:16:19.890Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/permissions.ts",
+      "lineCount": 34,
+      "byteCount": 844,
+      "lastModified": "2026-05-18T07:16:19.890Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/prisma-errors.ts",
+      "lineCount": 72,
+      "byteCount": 1950,
+      "lastModified": "2026-05-27T17:12:50.100Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/production-schema-repair.ts",
+      "lineCount": 91,
+      "byteCount": 3064,
+      "lastModified": "2026-05-18T07:16:19.902Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/prompt-config.ts",
+      "lineCount": 128,
+      "byteCount": 4146,
+      "lastModified": "2026-05-24T05:18:38.484Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/prompt-template.ts",
+      "lineCount": 62,
+      "byteCount": 2012,
+      "lastModified": "2026-05-18T07:16:19.903Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/rate-limit.ts",
+      "lineCount": 190,
+      "byteCount": 4710,
+      "lastModified": "2026-05-19T09:42:57.201Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/lead-update.ts",
+      "lineCount": 177,
+      "byteCount": 5451,
+      "lastModified": "2026-05-22T11:57:11.411Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/next-action.ts",
+      "lineCount": 125,
+      "byteCount": 2929,
+      "lastModified": "2026-05-22T11:53:37.679Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/profile.ts",
+      "lineCount": 215,
+      "byteCount": 5614,
+      "lastModified": "2026-05-22T11:53:30.325Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/qualification-contract.ts",
+      "lineCount": 429,
+      "byteCount": 12502,
+      "lastModified": "2026-05-22T12:00:26.525Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/scoring.ts",
+      "lineCount": 120,
+      "byteCount": 3092,
+      "lastModified": "2026-05-18T10:23:47.253Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/sequence-templates.ts",
+      "lineCount": 310,
+      "byteCount": 8751,
+      "lastModified": "2026-05-22T15:35:14.566Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/signals.ts",
+      "lineCount": 50,
+      "byteCount": 852,
+      "lastModified": "2026-05-18T11:02:14.217Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/templates/follow-up-prompt.md",
+      "lineCount": 34,
+      "byteCount": 1432,
+      "lastModified": "2026-05-18T10:28:52.512Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "src/lib/real-estate/templates/vapi-system-prompt.md",
+      "lineCount": 31,
+      "byteCount": 1767,
+      "lastModified": "2026-05-18T10:28:39.608Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "src/lib/real-estate/templates/whatsapp-system-prompt.md",
+      "lineCount": 60,
+      "byteCount": 3377,
+      "lastModified": "2026-05-24T13:03:19.132Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "src/lib/real-estate/templates/workspace-business-profile.md",
+      "lineCount": 33,
+      "byteCount": 1776,
+      "lastModified": "2026-05-18T10:28:05.608Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "src/lib/real-estate/types.ts",
+      "lineCount": 81,
+      "byteCount": 2043,
+      "lastModified": "2026-05-18T10:22:50.629Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/real-estate/workspace-template.ts",
+      "lineCount": 100,
+      "byteCount": 3319,
+      "lastModified": "2026-05-18T10:27:49.634Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/redaction.ts",
+      "lineCount": 19,
+      "byteCount": 733,
+      "lastModified": "2026-05-18T07:16:19.904Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/request-security.ts",
+      "lineCount": 38,
+      "byteCount": 842,
+      "lastModified": "2026-05-19T09:42:51.571Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/sequences/server-validation.ts",
+      "lineCount": 221,
+      "byteCount": 7263,
+      "lastModified": "2026-05-23T13:27:45.004Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/sequences/validation.ts",
+      "lineCount": 502,
+      "byteCount": 13299,
+      "lastModified": "2026-05-18T07:16:19.908Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/ai-call-outcome-policy.ts",
+      "lineCount": 723,
+      "byteCount": 20416,
+      "lastModified": "2026-05-27T13:26:31.212Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/ai-calling-call-route.ts",
+      "lineCount": 70,
+      "byteCount": 1922,
+      "lastModified": "2026-05-27T17:11:20.502Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/ai-calling-tool-operations.ts",
+      "lineCount": 523,
+      "byteCount": 15378,
+      "lastModified": "2026-05-27T16:49:13.555Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/booking.ts",
+      "lineCount": 1233,
+      "byteCount": 35217,
+      "lastModified": "2026-05-27T15:28:51.484Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/crm-sync.ts",
+      "lineCount": 125,
+      "byteCount": 3633,
+      "lastModified": "2026-05-20T08:08:08.167Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/knowledge.ts",
+      "lineCount": 528,
+      "byteCount": 15961,
+      "lastModified": "2026-05-27T17:01:26.705Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/lead-routing.ts",
+      "lineCount": 1389,
+      "byteCount": 38824,
+      "lastModified": "2026-05-27T10:07:29.394Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/priya-whatsapp-tools.ts",
+      "lineCount": 704,
+      "byteCount": 20985,
+      "lastModified": "2026-05-27T16:49:05.754Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/sequences.ts",
+      "lineCount": 1343,
+      "byteCount": 45340,
+      "lastModified": "2026-05-28T02:21:18.178Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/vapi-calls.ts",
+      "lineCount": 563,
+      "byteCount": 15622,
+      "lastModified": "2026-05-22T08:02:27.702Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/vapi-tool-handler.ts",
+      "lineCount": 321,
+      "byteCount": 8205,
+      "lastModified": "2026-05-22T03:46:36.811Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/whatsapp-agent.ts",
+      "lineCount": 2935,
+      "byteCount": 92031,
+      "lastModified": "2026-05-28T02:21:18.215Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/services/whatsapp-post-turn-decision.ts",
+      "lineCount": 585,
+      "byteCount": 17623,
+      "lastModified": "2026-05-27T03:11:01.151Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/session.ts",
+      "lineCount": 87,
+      "byteCount": 2381,
+      "lastModified": "2026-05-18T13:51:15.853Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/settings-readiness.ts",
+      "lineCount": 337,
+      "byteCount": 11143,
+      "lastModified": "2026-05-27T17:03:44.075Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/storage-safety.ts",
+      "lineCount": 15,
+      "byteCount": 593,
+      "lastModified": "2026-05-18T07:16:19.919Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/stripe.ts",
+      "lineCount": 98,
+      "byteCount": 2426,
+      "lastModified": "2026-05-18T07:16:19.920Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/supabase-storage.ts",
+      "lineCount": 213,
+      "byteCount": 5919,
+      "lastModified": "2026-05-22T08:20:20.991Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/test-simulator/auth.ts",
+      "lineCount": 149,
+      "byteCount": 3697,
+      "lastModified": "2026-05-22T15:04:30.180Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/test-simulator/demo-conversation.ts",
+      "lineCount": 222,
+      "byteCount": 7271,
+      "lastModified": "2026-05-27T17:11:41.576Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/test-simulator/fixtures.ts",
+      "lineCount": 684,
+      "byteCount": 20373,
+      "lastModified": "2026-05-22T08:14:12.429Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/test-simulator/full-customer-journey.ts",
+      "lineCount": 347,
+      "byteCount": 9956,
+      "lastModified": "2026-05-28T02:21:18.178Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/test-simulator/inspection.ts",
+      "lineCount": 221,
+      "byteCount": 6285,
+      "lastModified": "2026-05-22T03:57:32.862Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/test-simulator/sequence-smoke.ts",
+      "lineCount": 300,
+      "byteCount": 8786,
+      "lastModified": "2026-05-27T17:11:29.870Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/test-simulator/vapi.ts",
+      "lineCount": 129,
+      "byteCount": 4437,
+      "lastModified": "2026-05-22T03:57:32.847Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/test-simulator/whatsapp.ts",
+      "lineCount": 216,
+      "byteCount": 6691,
+      "lastModified": "2026-05-27T17:11:29.864Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/tokens.ts",
+      "lineCount": 63,
+      "byteCount": 1699,
+      "lastModified": "2026-05-18T07:16:19.922Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/upload-validation.ts",
+      "lineCount": 131,
+      "byteCount": 3345,
+      "lastModified": "2026-05-22T08:26:25.236Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/user-credentials.ts",
+      "lineCount": 60,
+      "byteCount": 1592,
+      "lastModified": "2026-05-18T07:16:19.924Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/utils.ts",
+      "lineCount": 32,
+      "byteCount": 855,
+      "lastModified": "2026-05-18T07:16:19.925Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/vapi-events.ts",
+      "lineCount": 532,
+      "byteCount": 14917,
+      "lastModified": "2026-05-27T12:42:54.485Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/vapi-phone.ts",
+      "lineCount": 19,
+      "byteCount": 578,
+      "lastModified": "2026-05-18T07:16:19.927Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/vapi-placeholders.ts",
+      "lineCount": 332,
+      "byteCount": 9507,
+      "lastModified": "2026-05-20T03:35:42.174Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/vapi-simulator-auth.ts",
+      "lineCount": 20,
+      "byteCount": 535,
+      "lastModified": "2026-05-18T07:16:19.929Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/vapi-tooling.ts",
+      "lineCount": 178,
+      "byteCount": 4411,
+      "lastModified": "2026-05-18T07:16:19.930Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/vapi.ts",
+      "lineCount": 1142,
+      "byteCount": 37260,
+      "lastModified": "2026-05-27T13:32:35.176Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/voice-tool-security.ts",
+      "lineCount": 39,
+      "byteCount": 821,
+      "lastModified": "2026-05-19T09:43:09.730Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/whatsapp-embedded.ts",
+      "lineCount": 200,
+      "byteCount": 6005,
+      "lastModified": "2026-05-18T08:37:41.656Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/whatsapp-inbound.ts",
+      "lineCount": 420,
+      "byteCount": 13098,
+      "lastModified": "2026-05-18T07:16:19.932Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/whatsapp-templates.ts",
+      "lineCount": 994,
+      "byteCount": 34404,
+      "lastModified": "2026-05-20T08:08:08.167Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/whatsapp-token-renewal.ts",
+      "lineCount": 547,
+      "byteCount": 15095,
+      "lastModified": "2026-05-18T08:36:57.260Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/whatsapp.ts",
+      "lineCount": 372,
+      "byteCount": 9881,
+      "lastModified": "2026-05-18T07:16:19.934Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/workspace-admin.ts",
+      "lineCount": 46,
+      "byteCount": 2714,
+      "lastModified": "2026-05-18T07:16:19.935Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/workspace-profile.ts",
+      "lineCount": 457,
+      "byteCount": 14839,
+      "lastModified": "2026-05-18T07:16:19.936Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/lib/workspace.ts",
+      "lineCount": 20,
+      "byteCount": 620,
+      "lastModified": "2026-05-18T13:51:15.851Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/middleware.ts",
+      "lineCount": 150,
+      "byteCount": 4475,
+      "lastModified": "2026-05-24T12:04:21.163Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/utils/supabase/client.ts",
+      "lineCount": 13,
+      "byteCount": 341,
+      "lastModified": "2026-05-18T07:16:19.940Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/utils/supabase/middleware.ts",
+      "lineCount": 40,
+      "byteCount": 1115,
+      "lastModified": "2026-05-18T07:16:19.941Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "src/utils/supabase/server.ts",
+      "lineCount": 32,
+      "byteCount": 941,
+      "lastModified": "2026-05-18T07:16:19.942Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "supabase/migrations/001_email_queue.sql",
+      "lineCount": 55,
+      "byteCount": 1868,
+      "lastModified": "2026-05-18T07:16:19.947Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "supabase/reset-schema.sql",
+      "lineCount": 1604,
+      "byteCount": 62301,
+      "lastModified": "2026-05-24T05:20:23.116Z",
+      "language": "sql",
+      "isCode": false
+    },
+    {
+      "path": "tailwind.config.ts",
+      "lineCount": 65,
+      "byteCount": 1977,
+      "lastModified": "2026-05-18T07:16:19.949Z",
+      "language": "typescript",
+      "isCode": true
+    },
+    {
+      "path": "test/agent-identity-prompt.test.cjs",
+      "lineCount": 28,
+      "byteCount": 1014,
+      "lastModified": "2026-05-27T02:26:02.707Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/ai-call-webhook-dispatch.test.cjs",
+      "lineCount": 244,
+      "byteCount": 6163,
+      "lastModified": "2026-05-27T03:52:09.088Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/ai-calling-contract.test.cjs",
+      "lineCount": 181,
+      "byteCount": 6785,
+      "lastModified": "2026-05-27T13:29:57.650Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/ai-runtime-test-button.test.cjs",
+      "lineCount": 48,
+      "byteCount": 2161,
+      "lastModified": "2026-05-27T12:00:05.797Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/automation-worker-policy.test.cjs",
+      "lineCount": 94,
+      "byteCount": 2479,
+      "lastModified": "2026-05-18T07:16:19.950Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/batch-e-hardening.test.cjs",
+      "lineCount": 246,
+      "byteCount": 6500,
+      "lastModified": "2026-05-27T17:24:10.125Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/booking-operations.test.cjs",
+      "lineCount": 74,
+      "byteCount": 3349,
+      "lastModified": "2026-05-27T15:11:54.457Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/consultant-routing-performance.test.cjs",
+      "lineCount": 76,
+      "byteCount": 3492,
+      "lastModified": "2026-05-27T16:19:34.177Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/dashboard-truth-cleanup.test.cjs",
+      "lineCount": 89,
+      "byteCount": 3720,
+      "lastModified": "2026-05-27T11:59:03.996Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/database-url.test.cjs",
+      "lineCount": 73,
+      "byteCount": 2246,
+      "lastModified": "2026-05-21T03:48:50.084Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/final-cleanup-review.test.cjs",
+      "lineCount": 63,
+      "byteCount": 2239,
+      "lastModified": "2026-05-27T17:15:38.272Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/inngest-automation-functions.test.cjs",
+      "lineCount": 22,
+      "byteCount": 944,
+      "lastModified": "2026-05-24T11:30:42.998Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/knowledge-assets-operations.test.cjs",
+      "lineCount": 141,
+      "byteCount": 6337,
+      "lastModified": "2026-05-27T17:18:50.502Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/latency-trace.test.cjs",
+      "lineCount": 58,
+      "byteCount": 1477,
+      "lastModified": "2026-05-23T07:48:32.601Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/lead-routing-policy.test.cjs",
+      "lineCount": 40,
+      "byteCount": 1458,
+      "lastModified": "2026-05-23T12:21:06.341Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/lead-routing-simulation.test.cjs",
+      "lineCount": 749,
+      "byteCount": 22406,
+      "lastModified": "2026-05-27T10:22:43.573Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/nvidia-provider.test.cjs",
+      "lineCount": 48,
+      "byteCount": 1946,
+      "lastModified": "2026-05-24T05:21:05.364Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/priya-contract-memory.test.cjs",
+      "lineCount": 187,
+      "byteCount": 5991,
+      "lastModified": "2026-05-26T10:05:34.200Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/real-estate-profile.test.cjs",
+      "lineCount": 347,
+      "byteCount": 10241,
+      "lastModified": "2026-05-22T11:55:33.944Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/real-estate-sequence-templates.test.cjs",
+      "lineCount": 112,
+      "byteCount": 3039,
+      "lastModified": "2026-05-22T15:40:12.124Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/reliability-control-room.test.cjs",
+      "lineCount": 396,
+      "byteCount": 11746,
+      "lastModified": "2026-05-27T11:58:41.131Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/settings-readiness-gate.test.cjs",
+      "lineCount": 53,
+      "byteCount": 2202,
+      "lastModified": "2026-05-27T17:15:38.256Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/unified-memory-dashboard-view.test.cjs",
+      "lineCount": 195,
+      "byteCount": 6876,
+      "lastModified": "2026-05-27T07:42:55.672Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/vapi-phone.test.cjs",
+      "lineCount": 41,
+      "byteCount": 1384,
+      "lastModified": "2026-05-18T07:16:19.950Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/vapi-simulator-auth.test.cjs",
+      "lineCount": 59,
+      "byteCount": 1577,
+      "lastModified": "2026-05-18T07:16:19.950Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/whatsapp-agent-production-contract.test.cjs",
+      "lineCount": 244,
+      "byteCount": 11661,
+      "lastModified": "2026-05-27T11:59:37.511Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/whatsapp-direct-advisor.test.cjs",
+      "lineCount": 108,
+      "byteCount": 3419,
+      "lastModified": "2026-05-26T10:26:59.461Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/whatsapp-fast-path.test.cjs",
+      "lineCount": 75,
+      "byteCount": 2181,
+      "lastModified": "2026-05-22T13:31:58.838Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/whatsapp-production-queue-pipeline.test.cjs",
+      "lineCount": 630,
+      "byteCount": 18109,
+      "lastModified": "2026-05-27T17:11:59.743Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/whatsapp-property-intent.test.cjs",
+      "lineCount": 54,
+      "byteCount": 1581,
+      "lastModified": "2026-05-18T07:16:19.950Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/whatsapp-queue-policy.test.cjs",
+      "lineCount": 197,
+      "byteCount": 5056,
+      "lastModified": "2026-05-27T10:00:31.047Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/worker-dispatch-cutover.test.cjs",
+      "lineCount": 61,
+      "byteCount": 2723,
+      "lastModified": "2026-05-27T11:58:22.424Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "test/workspace-admin-delete.test.cjs",
+      "lineCount": 54,
+      "byteCount": 1733,
+      "lastModified": "2026-05-18T07:16:19.950Z",
+      "language": "javascript",
+      "isCode": true
+    },
+    {
+      "path": "tsconfig.json",
+      "lineCount": 24,
+      "byteCount": 588,
+      "lastModified": "2026-05-18T13:51:24.860Z",
+      "language": "json",
+      "isCode": false
+    },
+    {
+      "path": "versions_and_updates/changelog.md",
+      "lineCount": 655,
+      "byteCount": 44831,
+      "lastModified": "2026-05-22T08:37:50.663Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "versions_and_updates/integration_roadmap.md",
+      "lineCount": 372,
+      "byteCount": 15395,
+      "lastModified": "2026-05-18T08:44:09.608Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "versions_and_updates/low_cost_autonomy_roadmap.md",
+      "lineCount": 643,
+      "byteCount": 16648,
+      "lastModified": "2026-05-18T07:16:19.959Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "versions_and_updates/production_readiness_fixes.md",
+      "lineCount": 100,
+      "byteCount": 5558,
+      "lastModified": "2026-05-18T08:45:28.615Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "versions_and_updates/super_admin_dashboard.md",
+      "lineCount": 67,
+      "byteCount": 3197,
+      "lastModified": "2026-05-18T07:16:19.960Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "versions_and_updates/vapi_orchestration_prototype.md",
+      "lineCount": 137,
+      "byteCount": 4298,
+      "lastModified": "2026-05-18T07:16:19.960Z",
+      "language": "markdown",
+      "isCode": false
+    },
+    {
+      "path": "WHATSAPP-CHAT-AGENT-DIAGNOSIS.md",
+      "lineCount": 642,
+      "byteCount": 25484,
+      "lastModified": "2026-05-24T09:11:15.396Z",
+      "language": "markdown",
+      "isCode": false
+    }
+  ],
+  "entrypoints": [
+    {
+      "file": "eslint.config.mjs",
+      "reason": "framework/tooling configuration entrypoint"
+    },
+    {
+      "file": "next-env.d.ts",
+      "reason": "framework/tooling configuration entrypoint"
+    },
+    {
+      "file": "next.config.js",
+      "reason": "framework/tooling configuration entrypoint"
+    },
+    {
+      "file": "package.json",
+      "reason": "framework/tooling configuration entrypoint"
+    },
+    {
+      "file": "postcss.config.js",
+      "reason": "framework/tooling configuration entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260427091419_production_ready_baseline/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260428123000_store_admin_visible_credentials/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260429130000_add_lead_memory_timeline/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260429153000_add_business_assets/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260429193000_add_scale_indexes/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260430093000_embedding_provider_config/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260501094500_add_github_openrouter_llm_providers/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260501103000_add_github_embedding_provider/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260501121500_add_github_models_dashboard_auth/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260502034500_add_gemini_embedding_provider_and_new_defaults/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260503103000_add_agent_turn_traces/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260503154500_limit_embedding_providers_to_openai_openrouter/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260503173000_add_github_models_provider_split/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260504091500_remove_qualification_criteria_from_ai_config/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260504100000_clear_admin_visible_passwords/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260504123000_add_follow_up_template_agent_learning/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260504124500_add_groq_llm_provider/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260505103000_add_whatsapp_token_renewal/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260518172000_add_bolna_ai_calling/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260520041000_add_consultant_assignments/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260520093000_add_cancelled_automation_job_status/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260522103000_harden_workspace_ingestion_integrity/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260522183000_remove_embeddings_from_knowledge/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260523124500_add_apply_lead_routing_job/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260523153000_restrict_knowledge_sources_to_text_csv/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260524123000_add_nvidia_llm_provider/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/20260527223000_knowledge_asset_operations/migration.sql",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/migrations/migration_lock.toml",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "prisma/schema.prisma",
+      "reason": "Prisma schema/migration/seed implicit entrypoint"
+    },
+    {
+      "file": "scripts/automation-worker.mjs",
+      "reason": "package script entrypoint"
+    },
+    {
+      "file": "scripts/seed-thinkbig-demo.js",
+      "reason": "package script entrypoint"
+    },
+    {
+      "file": "scripts/test-pipelines.mjs",
+      "reason": "package script entrypoint"
+    },
+    {
+      "file": "src/app/(admin)/admin/customers/[id]/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(admin)/admin/customers/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(admin)/admin/expenditure/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(admin)/admin/layout.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(admin)/admin/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(admin)/admin/overview/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(admin)/admin/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(auth)/invite/[token]/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(auth)/verify-email/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/admin/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/admin/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/agents/[agentId]/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/agents/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/ai-traces/[traceId]/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/ai-traces/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/analytics/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/analytics/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/api-keys/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/api-keys/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/assets/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/billing/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/bookings/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/bookings/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/consultant/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/consultants/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/conversations/[id]/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/conversations/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/conversations/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/knowledge-base/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/knowledge-base/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/leads/[id]/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/leads/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/leads/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/notifications/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/notifications/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/prompt-preview/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/sequences/[id]/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/sequences/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/sequences/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/settings/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/settings/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/team/loading.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/dashboard/test/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/(dashboard)/layout.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/account/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/customers/[id]/config/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/customers/[id]/impersonate/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/customers/[id]/members/[memberId]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/customers/[id]/members/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/customers/[id]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/customers/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/expenditure/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/metrics/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/admin/system-health/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/agents/[agentId]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-calling/calls/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-calling/tools/book/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-calling/tools/finalize-call/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-calling/tools/handoff/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-calling/tools/interaction-memory/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-calling/tools/lead-status/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-calling/tools/rag/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-traces/[traceId]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/ai-traces/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/analytics/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/api-keys/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/assets/[id]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/assets/public/[token]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/assets/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/assets/test/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/audit-logs/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/auth/[...nextauth]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/auth/register/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/auth/resend-verification/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/auth/verify-email/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/automation/health/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/automation/jobs/[jobId]/cancel/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/automation/jobs/[jobId]/retry/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/automation/provider-events/[eventId]/replay/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/automation/recovery/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/billing/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/bookings/[id]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/bookings/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/consultants/[id]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/consultants/handoffs/[leadId]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/consultants/me/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/consultants/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/conversations/[id]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/conversations/media/[...path]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/conversations/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/crm/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/crm/sync/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/cron/sequences/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/dashboard/activity/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/dashboard/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/inngest/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/integrations/ai/metadata/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/integrations/ai/test/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/integrations/github/device/poll/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/integrations/github/device/start/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/integrations/github/disconnect/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/integrations/github/token/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/integrations/vapi/metadata/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/integrations/whatsapp/metadata/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/invite/[token]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/knowledge-base/documents/[documentId]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/knowledge-base/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/knowledge-base/test/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/knowledge-base/upload/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/leads/[id]/memory/rebuild/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/leads/[id]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/leads/export/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/leads/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/notifications/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/prompt-preview/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/sequences/[id]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/sequences/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/settings/readiness/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/settings/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/stripe/checkout/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/stripe/portal/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/stripe/webhook/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/team/[memberId]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/team/invitations/[inviteId]/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/team/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/templates/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/test/simulate/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/vapi/browser-assistant/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/vapi/calls/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/vapi/tools/book/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/vapi/tools/finalize-call/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/vapi/tools/handoff/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/vapi/tools/interaction-memory/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/vapi/tools/lead-status/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/vapi/tools/rag/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/webhooks/bolna/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/webhooks/vapi/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/webhooks/whatsapp/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/whatsapp/embedded-signup/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/workspaces/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/api/workspaces/switch/route.ts",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/error.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/layout.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/not-found.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/privacy/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/app/terms/page.tsx",
+      "reason": "Next.js app route/page/layout entrypoint"
+    },
+    {
+      "file": "src/middleware.ts",
+      "reason": "framework/tooling configuration entrypoint"
+    },
+    {
+      "file": "tailwind.config.ts",
+      "reason": "framework/tooling configuration entrypoint"
+    },
+    {
+      "file": "test/agent-identity-prompt.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/ai-call-webhook-dispatch.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/ai-calling-contract.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/ai-runtime-test-button.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/automation-worker-policy.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/batch-e-hardening.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/booking-operations.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/consultant-routing-performance.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/dashboard-truth-cleanup.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/database-url.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/final-cleanup-review.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/inngest-automation-functions.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/knowledge-assets-operations.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/latency-trace.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/lead-routing-policy.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/lead-routing-simulation.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/nvidia-provider.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/priya-contract-memory.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/real-estate-profile.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/real-estate-sequence-templates.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/reliability-control-room.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/settings-readiness-gate.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/unified-memory-dashboard-view.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/vapi-phone.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/vapi-simulator-auth.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/whatsapp-agent-production-contract.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/whatsapp-direct-advisor.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/whatsapp-fast-path.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/whatsapp-production-queue-pipeline.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/whatsapp-property-intent.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/whatsapp-queue-policy.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/worker-dispatch-cutover.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "test/workspace-admin-delete.test.cjs",
+      "reason": "test runner entrypoint"
+    },
+    {
+      "file": "tsconfig.json",
+      "reason": "framework/tooling configuration entrypoint"
+    }
+  ],
+  "orphanFiles": [
+    {
+      "file": ".claude/skills/gitnexus/gitnexus-cli/SKILL.md",
+      "language": "markdown",
+      "lines": 84,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".claude/skills/gitnexus/gitnexus-debugging/SKILL.md",
+      "language": "markdown",
+      "lines": 90,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".claude/skills/gitnexus/gitnexus-exploring/SKILL.md",
+      "language": "markdown",
+      "lines": 79,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".claude/skills/gitnexus/gitnexus-guide/SKILL.md",
+      "language": "markdown",
+      "lines": 65,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".claude/skills/gitnexus/gitnexus-impact-analysis/SKILL.md",
+      "language": "markdown",
+      "lines": 98,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".claude/skills/gitnexus/gitnexus-refactoring/SKILL.md",
+      "language": "markdown",
+      "lines": 122,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".env.calling-secrets.local",
+      "language": "local",
+      "lines": 0,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".env.example",
+      "language": "example",
+      "lines": 0,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".github/workflows/sequence-cron.yml",
+      "language": "yaml",
+      "lines": 42,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".gitignore",
+      "language": "unknown",
+      "lines": 0,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".vercelignore",
+      "language": "unknown",
+      "lines": 0,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": ".vscode/tasks.json",
+      "language": "json",
+      "lines": 15,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "agents.md",
+      "language": "markdown",
+      "lines": 302,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "architectural_decisions.md",
+      "language": "markdown",
+      "lines": 1899,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "ARCHITECTURE.md",
+      "language": "markdown",
+      "lines": 43,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "CHANGELOG.md",
+      "language": "markdown",
+      "lines": 744,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "CLAUDE.md",
+      "language": "markdown",
+      "lines": 29,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "CONTEXT.md",
+      "language": "markdown",
+      "lines": 145,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "DECISIONS.md",
+      "language": "markdown",
+      "lines": 33,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "discussion.md",
+      "language": "markdown",
+      "lines": 696,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docker-compose.pipeline-test.yml",
+      "language": "yaml",
+      "lines": 17,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/11-current-system-plain-language-walkthrough.md",
+      "language": "markdown",
+      "lines": 1303,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/12-source-code-ai-agent-calling-tool-audit.md",
+      "language": "markdown",
+      "lines": 1106,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/13-n8n-style-agent-tools-memory-deep-dive.md",
+      "language": "markdown",
+      "lines": 771,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/14-production-chat-agent-plan.md",
+      "language": "markdown",
+      "lines": 538,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/00-current-app-inventory.md",
+      "language": "markdown",
+      "lines": 1166,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/01-product-operating-model.md",
+      "language": "markdown",
+      "lines": 1221,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/02-dashboard-and-roles.md",
+      "language": "markdown",
+      "lines": 1623,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/03-settings-and-configuration.md",
+      "language": "markdown",
+      "lines": 1276,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/04-lead-conversation-and-handoff.md",
+      "language": "markdown",
+      "lines": 657,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/05-whatsapp-agent-contract.md",
+      "language": "markdown",
+      "lines": 852,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/06-unified-memory.md",
+      "language": "markdown",
+      "lines": 699,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/07-ai-calling.md",
+      "language": "markdown",
+      "lines": 812,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/08-bookings-and-calendar.md",
+      "language": "markdown",
+      "lines": 627,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/09-consultant-routing-and-performance.md",
+      "language": "markdown",
+      "lines": 549,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/10-knowledge-and-assets.md",
+      "language": "markdown",
+      "lines": 577,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/11-reliability-and-observability.md",
+      "language": "markdown",
+      "lines": 699,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "docs/v3-production-architecture/12-build-cutover-plan.md",
+      "language": "markdown",
+      "lines": 902,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "package-lock.json",
+      "language": "json",
+      "lines": 11967,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "README.md",
+      "language": "markdown",
+      "lines": 156,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "scripts/list-users.js",
+      "language": "javascript",
+      "lines": 13,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "scripts/run-tests.js",
+      "language": "javascript",
+      "lines": 26,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "scripts/seed-test.js",
+      "language": "javascript",
+      "lines": 85,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "scripts/set-super-admin.js",
+      "language": "javascript",
+      "lines": 15,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "scripts/simulate-demo.ts",
+      "language": "typescript",
+      "lines": 206,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/lib/ai/memory-prompt.ts",
+      "language": "typescript",
+      "lines": 120,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/lib/automation/README.md",
+      "language": "markdown",
+      "lines": 24,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/lib/notifications.ts",
+      "language": "typescript",
+      "lines": 102,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/lib/real-estate/templates/follow-up-prompt.md",
+      "language": "markdown",
+      "lines": 34,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/lib/real-estate/templates/vapi-system-prompt.md",
+      "language": "markdown",
+      "lines": 31,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/lib/real-estate/templates/whatsapp-system-prompt.md",
+      "language": "markdown",
+      "lines": 60,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/lib/real-estate/templates/workspace-business-profile.md",
+      "language": "markdown",
+      "lines": 33,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/lib/real-estate/workspace-template.ts",
+      "language": "typescript",
+      "lines": 100,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/utils/supabase/client.ts",
+      "language": "typescript",
+      "lines": 13,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/utils/supabase/middleware.ts",
+      "language": "typescript",
+      "lines": 40,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "src/utils/supabase/server.ts",
+      "language": "typescript",
+      "lines": 32,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "supabase/migrations/001_email_queue.sql",
+      "language": "sql",
+      "lines": 55,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "supabase/reset-schema.sql",
+      "language": "sql",
+      "lines": 1604,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "versions_and_updates/changelog.md",
+      "language": "markdown",
+      "lines": 655,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "versions_and_updates/integration_roadmap.md",
+      "language": "markdown",
+      "lines": 372,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "versions_and_updates/low_cost_autonomy_roadmap.md",
+      "language": "markdown",
+      "lines": 643,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "versions_and_updates/production_readiness_fixes.md",
+      "language": "markdown",
+      "lines": 100,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "versions_and_updates/super_admin_dashboard.md",
+      "language": "markdown",
+      "lines": 67,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "versions_and_updates/vapi_orchestration_prototype.md",
+      "language": "markdown",
+      "lines": 137,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    },
+    {
+      "file": "WHATSAPP-CHAT-AGENT-DIAGNOSIS.md",
+      "language": "markdown",
+      "lines": 642,
+      "reason": "Zero inbound imports and not an identified entrypoint."
+    }
+  ],
+  "moduleSystem": {
+    "packageType": "commonjs-default package with Next/TypeScript ESM source transpilation",
+    "tsModule": "esnext",
+    "tsModuleResolution": "bundler",
+    "importStyles": {
+      "esmImports": 296,
+      "commonJsRequire": 39,
+      "dynamicImports": 2
+    }
+  }
+}

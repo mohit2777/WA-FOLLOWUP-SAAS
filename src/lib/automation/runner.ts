@@ -5,6 +5,7 @@ import {
   leaseAutomationJobsByIds,
   leaseDueAutomationJobs,
   leaseNextDueAutomationJobForLead,
+  recordAutomationJobWorkerRun,
   recoverExpiredAutomationLeases,
 } from "@/lib/automation/jobs";
 import type { AutomationJob } from "@prisma/client";
@@ -13,11 +14,10 @@ import { createLogger } from "@/lib/logging";
 import {
   getAutomationCandidateScanLimit,
   getAutomationJobBatchSize,
-  getAutomationKickLimit,
   getAutomationLeadDrainLimit,
   getAutomationWorkerConcurrency,
 } from "@/lib/automation/worker-policy";
-import { hasAutomationQueueDispatchSecret } from "@/lib/automation/whatsapp-queue-policy";
+export { kickAutomationQueueProcessing } from "@/lib/automation/queue-kick";
 
 const logger = createLogger({ component: "automationRunner" });
 
@@ -116,6 +116,11 @@ async function processSingleAutomationJobWithDrain(
 async function processSingleAutomationJob(job: AutomationJob, source: string) {
   try {
     await processAutomationJob(job);
+    await recordAutomationJobWorkerRun({
+      jobId: job.id,
+      source,
+      status: "SUCCEEDED",
+    });
     await completeAutomationJob(job.id);
     return true;
   } catch (error) {
@@ -125,6 +130,12 @@ async function processSingleAutomationJob(job: AutomationJob, source: string) {
       jobType: job.type,
       workspaceId: job.workspaceId,
       leadId: job.leadId,
+    });
+    await recordAutomationJobWorkerRun({
+      jobId: job.id,
+      source,
+      status: "FAILED",
+      errorMessage: error instanceof Error ? error.message : String(error),
     });
     await failAutomationJob(job, error);
     return false;
@@ -203,12 +214,6 @@ function normalizeWorkerConcurrency(value?: number) {
 
 function getLeadDrainLimit() {
   return getAutomationLeadDrainLimit();
-}
-
-function getAppBaseUrl() {
-  const baseUrl =
-    process.env.APP_URL || process.env.NEXTAUTH_URL || "http://localhost:3000";
-  return baseUrl.replace(/\/$/, "");
 }
 
 export async function processDueAutomationJobsBatch(input?: {
@@ -302,72 +307,4 @@ export async function processAutomationJobsByIds(input: {
     leasedCount: leasedJobs.length,
     processed,
   };
-}
-
-export async function kickAutomationQueueProcessing(input?: {
-  limit?: number;
-  concurrency?: number;
-  source?: string;
-  timeoutMs?: number;
-}) {
-  if (!hasAutomationQueueDispatchSecret()) {
-    const error = new Error(
-      "CRON_SECRET is required to kick automation queue processing."
-    );
-    logger.error("kickAutomationQueueProcessing.misconfigured", error, {
-      reason: "missing_cron_secret",
-      source: input?.source || "unspecified",
-    });
-    throw error;
-  }
-  const cronSecret = process.env.CRON_SECRET!.trim();
-
-  const url = `${getAppBaseUrl()}/api/cron/sequences`;
-  const source = input?.source || "unspecified";
-  const timeoutMs = Math.max(
-    5000,
-    Math.min(60000, input?.timeoutMs ?? Number(process.env.AUTOMATION_KICK_TIMEOUT_MS || "45000"))
-  );
-
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${cronSecret}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        automationOnly: true,
-        limit: getAutomationKickLimit(input?.limit),
-        concurrency: input?.concurrency ?? getAutomationWorkerConcurrency(),
-        source,
-      }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      logger.warn("kickAutomationQueueProcessing.failed", {
-        source,
-        status: response.status,
-        body: body.slice(0, 280),
-      });
-      return false;
-    }
-
-    logger.debug("kickAutomationQueueProcessing.requested", {
-      source,
-      url,
-      timeoutMs,
-    });
-
-    return true;
-  } catch (error) {
-    logger.warn("kickAutomationQueueProcessing.error", {
-      source,
-      error,
-    });
-    return false;
-  }
 }

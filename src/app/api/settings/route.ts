@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { ensureWhatsAppTokenRenewalSchema } from "@/lib/production-schema-repair";
-import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
 import { checkAndRenewWhatsAppAccessToken } from "@/lib/whatsapp-token-renewal";
 import {

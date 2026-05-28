@@ -1,9 +1,8 @@
 import { prisma } from "@/lib/db";
-import type { QualificationResult } from "@/lib/ai/qualify";
 import type { PriyaCompactMemory } from "@/lib/ai/priya-memory";
 import {
   normalizePriyaWhatsAppAgentOutput,
-  priyaOutputToQualificationResult,
+  type PriyaWhatsAppAgentOutput,
   type PriyaToolRequest,
 } from "@/lib/ai/priya-contract";
 import type {
@@ -32,12 +31,11 @@ type PriyaToolExecutionContext = {
   leadId: string;
   conversationId: string;
   latestUserMessage: string;
-  qualification: QualificationResult;
   architecture: WorkspaceAgentArchitecture;
   compactMemory: PriyaCompactMemory;
 };
 
-type PriyaLiveToolContext = Omit<PriyaToolExecutionContext, "qualification">;
+type PriyaLiveToolContext = PriyaToolExecutionContext;
 
 type PriyaLiveToolState = {
   stagedAssetId: string | null;
@@ -47,7 +45,7 @@ type PriyaLiveToolState = {
 
 export function createPriyaWhatsAppLiveTools(
   input: PriyaLiveToolContext
-): AgentToolDefinition<QualificationResult>[] {
+): AgentToolDefinition<PriyaWhatsAppAgentOutput>[] {
   const state: PriyaLiveToolState = {
     stagedAssetId: null,
     stagedAssetCaption: null,
@@ -72,10 +70,7 @@ export function createPriyaWhatsAppLiveTools(
       execute: async (args) => {
         const request = buildToolRequest("LOOKUP_LEAD_CONTEXT", args);
         return {
-          result: executeLeadContextLookup(
-            withQualification(input, request),
-            request
-          ).result,
+          result: executeLeadContextLookup(input, request).result,
         };
       },
     },
@@ -97,9 +92,7 @@ export function createPriyaWhatsAppLiveTools(
       execute: async (args) => {
         const request = buildToolRequest("LOOKUP_KNOWLEDGE", args);
         return {
-          result: (
-            await executeKnowledgeLookup(withQualification(input, request), request)
-          ).result,
+          result: (await executeKnowledgeLookup(input, request)).result,
         };
       },
     },
@@ -129,11 +122,7 @@ export function createPriyaWhatsAppLiveTools(
       },
       execute: async (args) => {
         const request = buildToolRequest("SEND_IMAGE", args);
-        const result = await executeImageRequest(
-          withQualification(input, request),
-          request,
-          buildEmptyQualification(input.latestUserMessage)
-        );
+        const result = await executeImageRequest(input, request);
         const imageResult = result.executedTools
           .map((tool) => tool.result)
           .find(
@@ -141,9 +130,9 @@ export function createPriyaWhatsAppLiveTools(
               Boolean(value && typeof value === "object" && "accepted" in value)
           );
 
-        if (result.qualification.assetId) {
-          state.stagedAssetId = result.qualification.assetId;
-          state.stagedAssetCaption = result.qualification.assetCaption || null;
+        if (result.stagedAssetId) {
+          state.stagedAssetId = result.stagedAssetId;
+          state.stagedAssetCaption = result.stagedAssetCaption;
         }
 
         return {
@@ -180,7 +169,7 @@ export function createPriyaWhatsAppLiveTools(
           query: readArg(args, "note"),
         });
         const record = await executeHumanHandoffRequest(
-          withQualification(input, request),
+          input,
           request
         );
         const result =
@@ -263,8 +252,8 @@ export function createPriyaWhatsAppLiveTools(
           ...args,
           handoffRequested:
             Boolean(args.handoffRequested) || state.handoffRequested,
+          toolRequests: buildFinalToolRequests(args.toolRequests, state),
         });
-        const qualification = priyaOutputToQualificationResult(output);
         return {
           result: {
             accepted: true,
@@ -272,15 +261,7 @@ export function createPriyaWhatsAppLiveTools(
             handoffRequested: output.handoffRequested,
           },
           stop: true,
-          finalPayload: {
-            ...qualification,
-            assetId: state.stagedAssetId || qualification.assetId || null,
-            assetCaption:
-              state.stagedAssetCaption || qualification.assetCaption || null,
-            priyaToolRequests: [],
-            priyaHandoffRequested: output.handoffRequested,
-            priyaConfidence: output.confidence,
-          },
+          finalPayload: output,
         };
       },
     },
@@ -313,16 +294,6 @@ function executeLeadContextLookup(
   };
 }
 
-function withQualification(
-  input: PriyaLiveToolContext,
-  request: PriyaToolRequest
-): PriyaToolExecutionContext {
-  return {
-    ...input,
-    qualification: buildEmptyQualification(input.latestUserMessage),
-  };
-}
-
 function buildToolRequest(
   type: PriyaToolRequest["type"],
   args: Record<string, unknown>
@@ -330,25 +301,79 @@ function buildToolRequest(
   return {
     type,
     query: readArg(args, "query"),
-    imageUrl: null,
+    imageUrl: readArg(args, "imageUrl"),
     assetId: readArg(args, "assetId"),
     caption: readArg(args, "caption"),
     reason: readArg(args, "reason"),
   };
 }
 
-function buildEmptyQualification(message: string): QualificationResult {
+function buildFinalToolRequests(
+  value: unknown,
+  state: PriyaLiveToolState
+): PriyaToolRequest[] {
+  const rawRequests = Array.isArray(value) ? value : value ? [value] : [];
+  const requests = rawRequests
+    .map(normalizeFinalToolRequest)
+    .filter((request): request is PriyaToolRequest => Boolean(request));
+
+  if (
+    state.stagedAssetId &&
+    !requests.some(
+      (request) =>
+        request.type === "SEND_IMAGE" && request.assetId === state.stagedAssetId
+    )
+  ) {
+    requests.push({
+      type: "SEND_IMAGE",
+      query: null,
+      imageUrl: null,
+      assetId: state.stagedAssetId,
+      caption: state.stagedAssetCaption,
+      reason: "Workspace image asset staged through requestImageSend.",
+    });
+  }
+
+  if (
+    state.handoffRequested &&
+    !requests.some((request) => request.type === "HUMAN_HANDOFF")
+  ) {
+    requests.push({
+      type: "HUMAN_HANDOFF",
+      query: null,
+      imageUrl: null,
+      assetId: null,
+      caption: null,
+      reason: "Human handoff was accepted through requestHumanHandoff.",
+    });
+  }
+
+  return requests;
+}
+
+function normalizeFinalToolRequest(value: unknown): PriyaToolRequest | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+  const type = String(record.type || "").trim().toUpperCase();
+  if (
+    type !== "LOOKUP_LEAD_CONTEXT" &&
+    type !== "LOOKUP_KNOWLEDGE" &&
+    type !== "SEND_IMAGE" &&
+    type !== "HUMAN_HANDOFF"
+  ) {
+    return null;
+  }
+
   return {
-    score: 50,
-    status: "NEEDS_MORE_INFO",
-    reasoning: "Temporary Priya live-tool context.",
-    extractedInfo: {
-      needs: message ? [message] : [],
-    },
-    nextAction: "ASK_MORE",
-    suggestedResponse: "",
-    assetId: null,
-    assetCaption: null,
+    type,
+    query: readArg(record, "query"),
+    imageUrl: readArg(record, "imageUrl"),
+    assetId: readArg(record, "assetId"),
+    caption: readArg(record, "caption"),
+    reason: readArg(record, "reason"),
   };
 }
 
@@ -377,11 +402,19 @@ async function executeKnowledgeLookup(
       result: {
         success: true,
         answerable: matches.length > 0,
+        noMatchPolicy:
+          matches.length > 0
+            ? null
+            : "Do not invent facts. Tell the lead you will check and ask one safe next question or request human handoff if needed.",
         matches: matches.map((match) => ({
+          documentId: match.documentId,
+          chunkId: match.chunkId,
+          chunkIndex: match.chunkIndex,
           title: match.title,
           label: match.label,
           guide: match.guide,
           sourceType: match.sourceType,
+          fileName: match.fileName,
           similarity: match.similarity,
           contentPreview: match.content.replace(/\s+/g, " ").slice(0, 360),
         })),
@@ -414,10 +447,10 @@ async function executeKnowledgeLookup(
 
 async function executeImageRequest(
   input: PriyaToolExecutionContext,
-  request: PriyaToolRequest,
-  qualification: QualificationResult
+  request: PriyaToolRequest
 ): Promise<{
-  qualification: QualificationResult;
+  stagedAssetId: string | null;
+  stagedAssetCaption: string | null;
   executedTools: AgentToolExecutionRecord[];
 }> {
   const startedAt = Date.now();
@@ -428,7 +461,8 @@ async function executeImageRequest(
     !input.architecture.whatsappQualification.allowAssetSelection
   ) {
     return {
-      qualification,
+      stagedAssetId: null,
+      stagedAssetCaption: null,
       executedTools: [
         {
           name: "requestImageSend",
@@ -486,7 +520,8 @@ async function executeImageRequest(
 
   if (!selectedAsset) {
     return {
-      qualification,
+      stagedAssetId: null,
+      stagedAssetCaption: null,
       executedTools: [
         listRecord,
         {
@@ -510,15 +545,11 @@ async function executeImageRequest(
     };
   }
 
-  const caption = request.caption || qualification.assetCaption || null;
-  const updatedQualification = {
-    ...qualification,
-    assetId: selectedAsset.id,
-    assetCaption: caption,
-  };
+  const caption = request.caption || null;
 
   return {
-    qualification: updatedQualification,
+    stagedAssetId: selectedAsset.id,
+    stagedAssetCaption: caption,
     executedTools: [
       listRecord,
       {
@@ -580,7 +611,7 @@ async function executeHumanHandoffRequest(
     patch: {
       handoffReason: reason,
       replyRequired: false,
-      lastAiConfidence: input.qualification.priyaConfidence ?? null,
+      lastAiConfidence: null,
       lastAiDecision: {
         source: "priya_contract",
         tool: "requestHumanHandoff",

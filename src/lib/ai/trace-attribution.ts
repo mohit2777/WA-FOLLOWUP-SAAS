@@ -1,5 +1,5 @@
 /**
- * Trace Attribution — maps error stages and messages to human-readable
+ * Trace Attribution - maps error stages and messages to human-readable
  * failure categories for the dashboard trace viewer.
  *
  * Categories: memory | prompt | queue | provider | tool | model
@@ -44,12 +44,12 @@ export function attributeFailure(
     return "queue";
   }
 
-  // Runtime resolution failures — provider is down or misconfigured
+  // Runtime resolution failures - provider is down or misconfigured
   if (stage === "resolve_runtime" || stage === "load_workspace_config") {
     return "provider";
   }
 
-  // Agent execution failures — need further disambiguation
+  // Agent execution failures - need further disambiguation
   if (stage === "agent_execution") {
     if (message.includes("timeout") || message.includes("timed out")) {
       return "provider";
@@ -57,8 +57,13 @@ export function attributeFailure(
     if (
       message.includes("tool") ||
       message.includes("function") ||
-      message.includes("bookCustomerAppointment") ||
-      message.includes("lookupKnowledgeBase")
+      message.includes("bookcustomerappointment") ||
+      message.includes("lookupknowledgebase") ||
+      message.includes("lookupleadcontext") ||
+      message.includes("lookupknowledge") ||
+      message.includes("requestimagesend") ||
+      message.includes("requesthumanhandoff") ||
+      message.includes("finalizepriyawhatsappturn")
     ) {
       return "tool";
     }
@@ -73,16 +78,15 @@ export function attributeFailure(
     return "model";
   }
 
-  // Booking/CRM/send failures — these are tool-level issues
+  // Booking/CRM/send failures - these are tool-level issues
   if (
-    stage === "booking_auto_repair" ||
     stage === "crm_sync" ||
     stage.includes("booking")
   ) {
     return "tool";
   }
 
-  // WhatsApp reply send failures — external provider
+  // WhatsApp reply send failures - external provider
   if (
     stage === "whatsapp_reply_send" ||
     stage.includes("whatsapp") ||

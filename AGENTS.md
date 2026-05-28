@@ -2,7 +2,7 @@
 
 Purpose: read this file before working in this repo. It defines how to use repo memory files, how to reason about architecture, and which tools to use for safer actions.
 
-Last updated: 2026-05-26
+Last updated: 2026-05-27
 
 ## Required First Read
 
@@ -207,11 +207,7 @@ Avoid giving WhatsApp agent direct tools for:
 
 Use `rg` or `rg --files` first for source search.
 
-Use GitNexus when available for code graph exploration and impact analysis before runtime edits:
-
-- query concepts and flows before changing unfamiliar code
-- inspect callers/callees for high-risk symbols
-- detect changed impact after implementation
+Do not use GitNexus in this repo unless the user explicitly re-enables it. The user asked to avoid GitNexus and rely on source inspection, `rg`, tests, and direct impact mapping.
 
 Use `apply_patch` for manual file edits.
 
@@ -244,6 +240,53 @@ Expected behavior:
 - If deleting the old path is risky because callers are unclear, stop and map the callers first instead of stacking another patch on top.
 
 This does not mean broad refactors are allowed by default. It means when a requested change replaces behavior, the replacement should be clean and complete inside the scoped area, not an accumulation of old plus new logic.
+
+## Complete What You Touch
+
+When you start a phase or touch a production path, finish the scoped path to a production-grade state before moving on.
+
+Expected behavior:
+
+- Do not leave a touched feature half-wired with only UI, only API, or only docs.
+- If you add an operator action, include the backend action, UI state, failure visibility, audit/timeline trail where relevant, tests, and memory docs.
+- If production-grade completion is blocked, stop, state the blocker, and record the residual risk in `CONTEXT.md` and `architectural_decisions.md`.
+- Avoid "we will handle it later" for work you already changed unless the remaining piece is explicitly outside the selected scope.
+
+## Correct Known Risks In Scope
+
+When a risk is visible inside the phase or production path currently being touched, correct it in the same slice instead of only documenting it.
+
+Expected behavior:
+
+- Do not knowingly ship a touched flow with a preventable duplicate-owner, hidden-failure, or stale-dashboard risk.
+- If correcting the risk would expand beyond the selected scope, state the boundary clearly before proceeding.
+- If the risk is outside the selected scope, record it in `CONTEXT.md` and `architectural_decisions.md` with the reason it was not changed.
+
+## Tidy The Touched Scope
+
+After implementing a replacement, do a cleanup pass in the same touched scope before final validation.
+
+Expected behavior:
+
+- Remove obsolete code, duplicate UI, stale labels, dead imports, old branches, and redundant helper paths that the new implementation has replaced.
+- Keep one clear owner for each behavior.
+- Do not keep the old path "just in case" unless the user explicitly accepts that risk.
+- Do not delete uncertain code blindly. Trace references first; if the owner is unclear, stop and map it instead of guessing.
+- The cleanup is scoped. Do not use this rule as permission for broad unrelated refactors.
+
+## High-Risk Scoped Work Without Duplication
+
+When the user approves proceeding through a high-risk area, proceed, but do not create duplicate affected paths.
+
+Expected behavior:
+
+- Build the affected-area map first: callers, downstream services, database state, provider boundaries, dashboard surfaces, tests, and docs.
+- Keep the work scoped to the selected production path, but update all callers and contracts inside that path.
+- Do not duplicate code to support the new path if the old path is being replaced.
+- Remove obsolete provider-specific branches, stale labels, old writers, and dead helpers from the touched scope after the replacement works.
+- If a shared helper avoids duplication inside the touched scope, create or reuse that helper instead of copying logic into each provider adapter.
+- Record the affected areas, behavior change, risk accepted, validation, and remaining risk in `discussion.md`, `architectural_decisions.md`, `CHANGELOG.md`, and `CONTEXT.md`.
+- If the risk is outside the selected scope, leave it alone but record why it was not changed.
 
 ## After Editing
 

@@ -16,7 +16,6 @@ import {
   executeWithOptionalTemperature,
 } from "@/lib/ai/temperature";
 import type {
-  AgentConversationMessage,
   AgentToolDefinition,
   AgentToolExecutionRecord,
   ToolAgentRunInput,
@@ -658,97 +657,6 @@ async function runMockToolAgent<TFinalPayload>(
         ?.content || ""
     ),
   });
-  const mockExecutedTools: AgentToolExecutionRecord[] = [];
-  const mockLatestUserMessage =
-    [...input.conversationHistory]
-      .reverse()
-      .find((message) => message.role === "user")
-      ?.content || "";
-  let mockFallbackText = mockLatestUserMessage
-    ? `Thanks for the message. I'm checking the right details for "${mockLatestUserMessage}" and will help from there.`
-    : "Thanks for the message. I'm here and ready to help.";
-  let mockReasoning = "Mock tool agent fallback response.";
-
-  const mockKbTool = input.tools.find(
-    (tool) => tool.name === "lookupKnowledgeBase"
-  );
-  if (mockKbTool && looksLikeKnowledgeQuestion(mockLatestUserMessage)) {
-    const mockExecution = await executeTool(
-      input.tools,
-      "lookupKnowledgeBase",
-      { query: mockLatestUserMessage, maxResults: 3 },
-      mockExecutedTools,
-      input.onToolExecuted
-    );
-    const mockContext =
-      safeObject(mockExecution.result).context &&
-      typeof safeObject(mockExecution.result).context === "string"
-        ? String(safeObject(mockExecution.result).context)
-        : "";
-
-    if (mockContext.trim()) {
-      mockFallbackText = `${summarizeKnowledgeContext(
-        mockContext
-      )} If you'd like, I can narrow this down further based on your budget or preferred location.`;
-      mockReasoning =
-        "Mock tool agent answered the user's factual question from the knowledge base.";
-    }
-  }
-
-  const mockReplyTool = input.tools.find((tool) => tool.name === "replyToLead");
-  const mockFinalizeTool = input.tools.find(
-    (tool) => tool.name === "finalizeConversationTurn"
-  );
-  if (mockReplyTool && mockFinalizeTool) {
-    await executeTool(
-      input.tools,
-      "replyToLead",
-      {
-        message: mockFallbackText,
-        assetId: null,
-      },
-      mockExecutedTools,
-      input.onToolExecuted
-    );
-
-    const mockFinalExecution = await executeTool(
-      input.tools,
-      "finalizeConversationTurn",
-      {
-        score: 50,
-        status: "NEEDS_MORE_INFO",
-        reasoning: mockReasoning,
-        extractedInfo: {},
-        nextAction: "ASK_MORE",
-      },
-      mockExecutedTools,
-      input.onToolExecuted
-    );
-
-    if (mockFinalExecution.stop) {
-      const mockFinalPayload = requireFinalPayload(
-        mockFinalExecution.finalPayload,
-        "finalizeConversationTurn"
-      );
-      logger.info("runToolAgent.finalized", {
-        provider: input.provider,
-        model: input.model,
-        protocol: "mock",
-        terminalToolName: "finalizeConversationTurn",
-        executedToolCount: mockExecutedTools.length,
-        finalTextPreview: previewText(
-          extractSuggestedResponse(mockFinalPayload) || mockFallbackText
-        ),
-      });
-      return buildFinalAgentResult(
-        input,
-        mockExecutedTools,
-        mockFinalPayload,
-        extractSuggestedResponse(mockFinalPayload) || mockFallbackText
-      );
-    }
-  }
-
   const executedTools: AgentToolExecutionRecord[] = [];
   const latestUserMessage =
     [...input.conversationHistory]
@@ -756,8 +664,8 @@ async function runMockToolAgent<TFinalPayload>(
       .find((message) => message.role === "user")
       ?.content || "";
   let fallbackText = latestUserMessage
-    ? `Thanks for the message. I’m checking the right details for "${latestUserMessage}" and will help from there.`
-    : "Thanks for the message. I’m here and ready to help.";
+    ? `Thanks for the message. I'm checking the right details for "${latestUserMessage}" and will help from there.`
+    : "Thanks for the message. I'm here and ready to help.";
 
   const kbTool = input.tools.find((tool) => tool.name === "lookupKnowledgeBase");
   if (kbTool && looksLikeKnowledgeQuestion(latestUserMessage)) {
@@ -890,15 +798,6 @@ async function buildFallbackAgentResult<TFinalPayload>(
     safePlainText ||
       "Thanks for your message. Could you share a little more so I can help properly?"
   );
-  const toolBackedResult = await tryBuildToolBackedFallbackResult(
-    input,
-    executedTools,
-    finalPayload
-  );
-
-  if (toolBackedResult) {
-    return toolBackedResult;
-  }
 
   return buildFinalAgentResult(
     input,
@@ -906,128 +805,6 @@ async function buildFallbackAgentResult<TFinalPayload>(
     finalPayload,
     extractSuggestedResponse(finalPayload) || safePlainText
   );
-}
-
-async function tryBuildToolBackedFallbackResult<TFinalPayload>(
-  input: ToolAgentRunInput<TFinalPayload>,
-  executedTools: AgentToolExecutionRecord[],
-  fallbackPayload: TFinalPayload
-) {
-  const toolNames = input.tools.map((tool) => tool.name);
-  if (
-    !toolNames.includes("replyToLead") ||
-    !toolNames.includes("finalizeConversationTurn")
-  ) {
-    return null;
-  }
-
-  const fallbackReply =
-    redactSensitiveText(extractSuggestedResponse(fallbackPayload) || "") ||
-    "Thanks for your message. Could you share a little more so I can help properly?";
-
-  const replyExecution = await executeTool(
-    input.tools,
-    "replyToLead",
-    {
-      message: fallbackReply,
-      assetId: readNullableStringField(fallbackPayload, "assetId"),
-      assetCaption: readNullableStringField(fallbackPayload, "assetCaption"),
-    },
-    executedTools,
-    input.onToolExecuted
-  );
-  const replyAccepted =
-    replyExecution.result &&
-    typeof replyExecution.result === "object" &&
-    (replyExecution.result as Record<string, unknown>).accepted === true;
-
-  if (!replyAccepted) {
-    logger.warn("runToolAgent.toolBackedFallbackReplyRejected", {
-      provider: input.provider,
-      model: input.model,
-      replyResult: replyExecution.result,
-    });
-    return null;
-  }
-
-  const finalizeExecution = await executeTool(
-    input.tools,
-    "finalizeConversationTurn",
-    buildFinalizeArgumentsFromPayload(fallbackPayload),
-    executedTools,
-    input.onToolExecuted
-  );
-
-  if (!finalizeExecution.stop) {
-    logger.warn("runToolAgent.toolBackedFallbackFinalizeRejected", {
-      provider: input.provider,
-      model: input.model,
-      finalizeResult: finalizeExecution.result,
-    });
-    return null;
-  }
-
-  const finalPayload = requireFinalPayload(
-    finalizeExecution.finalPayload,
-    "finalizeConversationTurn"
-  );
-
-  logger.info("runToolAgent.toolBackedFallbackFinalized", {
-    provider: input.provider,
-    model: input.model,
-    executedToolCount: executedTools.length,
-    finalTextPreview: previewText(
-      extractSuggestedResponse(finalPayload) || fallbackReply
-    ),
-  });
-
-  return buildFinalAgentResult(
-    input,
-    executedTools,
-    finalPayload,
-    extractSuggestedResponse(finalPayload) || fallbackReply
-  );
-}
-
-function buildFinalizeArgumentsFromPayload(payload: unknown) {
-  const record =
-    payload && typeof payload === "object"
-      ? (payload as Record<string, unknown>)
-      : {};
-
-  return {
-    score: normalizeFallbackNumber(record.score, 50),
-    status: normalizeFallbackString(record.status, "NEEDS_MORE_INFO"),
-    reasoning: normalizeFallbackString(
-      record.reasoning,
-      "Tool-backed fallback finalization after the model did not call tools."
-    ),
-    extractedInfo:
-      record.extractedInfo &&
-      typeof record.extractedInfo === "object" &&
-      !Array.isArray(record.extractedInfo)
-        ? (record.extractedInfo as Record<string, unknown>)
-        : {},
-    nextAction: normalizeFallbackString(record.nextAction, "ASK_MORE"),
-  };
-}
-
-function normalizeFallbackString(value: unknown, fallback: string) {
-  return typeof value === "string" && value.trim() ? value.trim() : fallback;
-}
-
-function normalizeFallbackNumber(value: unknown, fallback: number) {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : fallback;
-}
-
-function readNullableStringField(value: unknown, key: string) {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const field = (value as Record<string, unknown>)[key];
-  return typeof field === "string" && field.trim() ? field.trim() : null;
 }
 
 function buildFinalAgentResult<TFinalPayload>(
@@ -1045,13 +822,7 @@ function buildFinalAgentResult<TFinalPayload>(
   return {
     provider: input.provider,
     model: input.model,
-    finalText:
-      finalText ||
-      (finalPayload &&
-      typeof finalPayload === "object" &&
-      "suggestedResponse" in (finalPayload as Record<string, unknown>)
-        ? String((finalPayload as Record<string, unknown>).suggestedResponse || "")
-        : ""),
+    finalText: finalText || extractSuggestedResponse(finalPayload),
     finalPayload,
     executedTools,
   };
@@ -1072,24 +843,21 @@ function buildToolRepairNotice<TFinalPayload>(
   tools: AgentToolDefinition<TFinalPayload>[]
 ) {
   const toolNames = tools.map((tool) => tool.name);
-  const hasReplyTool = toolNames.includes("replyToLead");
-  const hasFinalizeTool = toolNames.includes("finalizeConversationTurn");
+  const terminalTool =
+    toolNames.find((name) => name === "finalizePriyaWhatsAppTurn") ||
+    toolNames.find((name) => /^finalize/i.test(name)) ||
+    null;
 
   return [
     "SYSTEM REPAIR NOTICE:",
     "Your last response did not use tools, so the turn is not complete.",
     "Continue by using the available tools instead of answering in plain text.",
-    hasReplyTool
-      ? "- You must call replyToLead with the exact lead-facing WhatsApp reply."
+    toolNames.length > 0
+      ? `- Available tools: ${toolNames.join(", ")}.`
       : "",
-    hasFinalizeTool
-      ? "- You must then call finalizeConversationTurn to finish the turn."
-      : "",
-    toolNames.includes("lookupKnowledgeBase")
-      ? "- If the lead asked a factual question, use lookupKnowledgeBase before replying."
-      : "",
-    hasReplyTool && hasFinalizeTool
-      ? "- For a simple greeting or unclear message, call replyToLead with a warm acknowledgement and one helpful qualifying question, then finalizeConversationTurn with status NEEDS_MORE_INFO and nextAction ASK_MORE."
+    terminalTool ? `- If ready, finish by calling ${terminalTool}.` : "",
+    toolNames.includes("finalizePriyaWhatsAppTurn")
+      ? "- For Priya WhatsApp turns, finalize with the exact lead-facing reply and the simplified Priya JSON fields."
       : "",
     "- Do not explain the tool rules to the lead.",
   ]
@@ -1546,7 +1314,13 @@ function extractSuggestedResponse(payload: unknown) {
     return "";
   }
 
-  const suggestedResponse = (payload as Record<string, unknown>).suggestedResponse;
+  const record = payload as Record<string, unknown>;
+  const reply = record.reply;
+  if (typeof reply === "string" && reply.trim()) {
+    return reply;
+  }
+
+  const suggestedResponse = record.suggestedResponse;
   return typeof suggestedResponse === "string" ? suggestedResponse : "";
 }
 

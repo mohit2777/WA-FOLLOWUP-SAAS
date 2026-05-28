@@ -164,6 +164,11 @@ function loadKnowledgeHarness(documentWorkspaceId) {
         if (id === "@/lib/knowledge-storage") {
           return { readKnowledgeBaseFile: async () => Buffer.from("") };
         }
+        if (id === "@/lib/prisma-errors") {
+          return {
+            isMissingColumnError: () => false,
+          };
+        }
         if (id === "@/lib/logging") {
           return {
             createLogger: () => ({

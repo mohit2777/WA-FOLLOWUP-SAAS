@@ -1,0 +1,764 @@
+{
+  "items": [
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "GoogleCalendarClient.getAvailableSlots",
+      "type": "method",
+      "lines": "53-124",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "GoogleCalendarClient.createBooking",
+      "type": "method",
+      "lines": "126-157",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "GoogleCalendarClient.cancelBooking",
+      "type": "method",
+      "lines": "159-164",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "OutlookCalendarClient.getAvailableSlots",
+      "type": "method",
+      "lines": "192-248",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "OutlookCalendarClient.createBooking",
+      "type": "method",
+      "lines": "250-288",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "OutlookCalendarClient.cancelBooking",
+      "type": "method",
+      "lines": "290-292",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "MockCalendarClient.getAvailableSlots",
+      "type": "method",
+      "lines": "296-310",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "MockCalendarClient.createBooking",
+      "type": "method",
+      "lines": "312-319",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/calendar.ts",
+      "name": "MockCalendarClient.cancelBooking",
+      "type": "method",
+      "lines": "321-323",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/whatsapp.ts",
+      "name": "WhatsAppClient.verifyWebhookSignature",
+      "type": "method",
+      "lines": "292-312",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "dead-symbol",
+      "file": "src/lib/whatsapp.ts",
+      "name": "WhatsAppClient.parseWebhook",
+      "type": "method",
+      "lines": "314-343",
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Methods can be invoked through object shape or framework callbacks."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".claude/skills/gitnexus/gitnexus-cli/SKILL.md",
+      "name": "SKILL.md",
+      "type": "markdown",
+      "lines": 84,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".claude/skills/gitnexus/gitnexus-debugging/SKILL.md",
+      "name": "SKILL.md",
+      "type": "markdown",
+      "lines": 90,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".claude/skills/gitnexus/gitnexus-exploring/SKILL.md",
+      "name": "SKILL.md",
+      "type": "markdown",
+      "lines": 79,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".claude/skills/gitnexus/gitnexus-guide/SKILL.md",
+      "name": "SKILL.md",
+      "type": "markdown",
+      "lines": 65,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".claude/skills/gitnexus/gitnexus-impact-analysis/SKILL.md",
+      "name": "SKILL.md",
+      "type": "markdown",
+      "lines": 98,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".claude/skills/gitnexus/gitnexus-refactoring/SKILL.md",
+      "name": "SKILL.md",
+      "type": "markdown",
+      "lines": 122,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".env.calling-secrets.local",
+      "name": ".env.calling-secrets.local",
+      "type": "local",
+      "lines": 0,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".env.example",
+      "name": ".env.example",
+      "type": "example",
+      "lines": 0,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".github/workflows/sequence-cron.yml",
+      "name": "sequence-cron.yml",
+      "type": "yaml",
+      "lines": 42,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".gitignore",
+      "name": ".gitignore",
+      "type": "unknown",
+      "lines": 0,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".vercelignore",
+      "name": ".vercelignore",
+      "type": "unknown",
+      "lines": 0,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": ".vscode/tasks.json",
+      "name": "tasks.json",
+      "type": "json",
+      "lines": 15,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "agents.md",
+      "name": "agents.md",
+      "type": "markdown",
+      "lines": 302,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "architectural_decisions.md",
+      "name": "architectural_decisions.md",
+      "type": "markdown",
+      "lines": 1899,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "ARCHITECTURE.md",
+      "name": "ARCHITECTURE.md",
+      "type": "markdown",
+      "lines": 43,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "CHANGELOG.md",
+      "name": "CHANGELOG.md",
+      "type": "markdown",
+      "lines": 744,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "CLAUDE.md",
+      "name": "CLAUDE.md",
+      "type": "markdown",
+      "lines": 29,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "CONTEXT.md",
+      "name": "CONTEXT.md",
+      "type": "markdown",
+      "lines": 145,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "DECISIONS.md",
+      "name": "DECISIONS.md",
+      "type": "markdown",
+      "lines": 33,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "discussion.md",
+      "name": "discussion.md",
+      "type": "markdown",
+      "lines": 696,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docker-compose.pipeline-test.yml",
+      "name": "docker-compose.pipeline-test.yml",
+      "type": "yaml",
+      "lines": 17,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/11-current-system-plain-language-walkthrough.md",
+      "name": "11-current-system-plain-language-walkthrough.md",
+      "type": "markdown",
+      "lines": 1303,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/12-source-code-ai-agent-calling-tool-audit.md",
+      "name": "12-source-code-ai-agent-calling-tool-audit.md",
+      "type": "markdown",
+      "lines": 1106,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/13-n8n-style-agent-tools-memory-deep-dive.md",
+      "name": "13-n8n-style-agent-tools-memory-deep-dive.md",
+      "type": "markdown",
+      "lines": 771,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/14-production-chat-agent-plan.md",
+      "name": "14-production-chat-agent-plan.md",
+      "type": "markdown",
+      "lines": 538,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/00-current-app-inventory.md",
+      "name": "00-current-app-inventory.md",
+      "type": "markdown",
+      "lines": 1166,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/01-product-operating-model.md",
+      "name": "01-product-operating-model.md",
+      "type": "markdown",
+      "lines": 1221,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/02-dashboard-and-roles.md",
+      "name": "02-dashboard-and-roles.md",
+      "type": "markdown",
+      "lines": 1623,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/03-settings-and-configuration.md",
+      "name": "03-settings-and-configuration.md",
+      "type": "markdown",
+      "lines": 1276,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/04-lead-conversation-and-handoff.md",
+      "name": "04-lead-conversation-and-handoff.md",
+      "type": "markdown",
+      "lines": 657,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/05-whatsapp-agent-contract.md",
+      "name": "05-whatsapp-agent-contract.md",
+      "type": "markdown",
+      "lines": 852,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/06-unified-memory.md",
+      "name": "06-unified-memory.md",
+      "type": "markdown",
+      "lines": 699,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/07-ai-calling.md",
+      "name": "07-ai-calling.md",
+      "type": "markdown",
+      "lines": 812,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/08-bookings-and-calendar.md",
+      "name": "08-bookings-and-calendar.md",
+      "type": "markdown",
+      "lines": 627,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/09-consultant-routing-and-performance.md",
+      "name": "09-consultant-routing-and-performance.md",
+      "type": "markdown",
+      "lines": 549,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/10-knowledge-and-assets.md",
+      "name": "10-knowledge-and-assets.md",
+      "type": "markdown",
+      "lines": 577,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/11-reliability-and-observability.md",
+      "name": "11-reliability-and-observability.md",
+      "type": "markdown",
+      "lines": 699,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "docs/v3-production-architecture/12-build-cutover-plan.md",
+      "name": "12-build-cutover-plan.md",
+      "type": "markdown",
+      "lines": 902,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "package-lock.json",
+      "name": "package-lock.json",
+      "type": "json",
+      "lines": 11967,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "README.md",
+      "name": "README.md",
+      "type": "markdown",
+      "lines": 156,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "scripts/list-users.js",
+      "name": "list-users.js",
+      "type": "javascript",
+      "lines": 13,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "scripts/run-tests.js",
+      "name": "run-tests.js",
+      "type": "javascript",
+      "lines": 26,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "scripts/seed-test.js",
+      "name": "seed-test.js",
+      "type": "javascript",
+      "lines": 85,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "scripts/set-super-admin.js",
+      "name": "set-super-admin.js",
+      "type": "javascript",
+      "lines": 15,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "scripts/simulate-demo.ts",
+      "name": "simulate-demo.ts",
+      "type": "typescript",
+      "lines": 206,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/lib/ai/memory-prompt.ts",
+      "name": "memory-prompt.ts",
+      "type": "typescript",
+      "lines": 120,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/lib/automation/README.md",
+      "name": "README.md",
+      "type": "markdown",
+      "lines": 24,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/lib/notifications.ts",
+      "name": "notifications.ts",
+      "type": "typescript",
+      "lines": 102,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/lib/real-estate/templates/follow-up-prompt.md",
+      "name": "follow-up-prompt.md",
+      "type": "markdown",
+      "lines": 34,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/lib/real-estate/templates/vapi-system-prompt.md",
+      "name": "vapi-system-prompt.md",
+      "type": "markdown",
+      "lines": 31,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/lib/real-estate/templates/whatsapp-system-prompt.md",
+      "name": "whatsapp-system-prompt.md",
+      "type": "markdown",
+      "lines": 60,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/lib/real-estate/templates/workspace-business-profile.md",
+      "name": "workspace-business-profile.md",
+      "type": "markdown",
+      "lines": 33,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/lib/real-estate/workspace-template.ts",
+      "name": "workspace-template.ts",
+      "type": "typescript",
+      "lines": 100,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/utils/supabase/client.ts",
+      "name": "client.ts",
+      "type": "typescript",
+      "lines": 13,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/utils/supabase/middleware.ts",
+      "name": "middleware.ts",
+      "type": "typescript",
+      "lines": 40,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "src/utils/supabase/server.ts",
+      "name": "server.ts",
+      "type": "typescript",
+      "lines": 32,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import; needs human confirmation before file deletion."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "supabase/migrations/001_email_queue.sql",
+      "name": "001_email_queue.sql",
+      "type": "sql",
+      "lines": 55,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "supabase/reset-schema.sql",
+      "name": "reset-schema.sql",
+      "type": "sql",
+      "lines": 1604,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "versions_and_updates/changelog.md",
+      "name": "changelog.md",
+      "type": "markdown",
+      "lines": 655,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "versions_and_updates/integration_roadmap.md",
+      "name": "integration_roadmap.md",
+      "type": "markdown",
+      "lines": 372,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "versions_and_updates/low_cost_autonomy_roadmap.md",
+      "name": "low_cost_autonomy_roadmap.md",
+      "type": "markdown",
+      "lines": 643,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "versions_and_updates/production_readiness_fixes.md",
+      "name": "production_readiness_fixes.md",
+      "type": "markdown",
+      "lines": 100,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "versions_and_updates/super_admin_dashboard.md",
+      "name": "super_admin_dashboard.md",
+      "type": "markdown",
+      "lines": 67,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "versions_and_updates/vapi_orchestration_prototype.md",
+      "name": "vapi_orchestration_prototype.md",
+      "type": "markdown",
+      "lines": 137,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    },
+    {
+      "kind": "orphan-file",
+      "file": "WHATSAPP-CHAT-AGENT-DIAGNOSIS.md",
+      "name": "WHATSAPP-CHAT-AGENT-DIAGNOSIS.md",
+      "type": "markdown",
+      "lines": 642,
+      "risk": "YELLOW",
+      "label": "Review required",
+      "reason": "Zero inbound import, but file type/path may be invoked outside static imports."
+    }
+  ]
+}

@@ -64,6 +64,21 @@ function loadLeadRoutingHarness(seed = {}) {
         },
       };
     }
+    if (id === "@/lib/automation/dispatch") {
+      return {
+        shouldDispatchAutomationJobNow: (job) =>
+          job?.status === "PENDING" && job.runAt.getTime() <= Date.now(),
+        dispatchAutomationJobImmediately: async (input) => {
+          state.dispatches.push(input);
+          return {
+            provider: "inngest",
+            dispatched: true,
+            fallbackUsed: false,
+            reason: null,
+          };
+        },
+      };
+    }
     if (id === "@/lib/automation/memory") {
       return {
         recordLeadTimelineEvent: async (event) => {
@@ -240,6 +255,7 @@ function createState(seed) {
     bookings: seed.bookings ? [...seed.bookings] : [],
     callLogs: seed.callLogs ? [...seed.callLogs] : [],
     jobs: seed.jobs ? [...seed.jobs] : [],
+    dispatches: [],
     outboundMessages: [],
     sentMessages: [],
     timeline: [],
@@ -694,7 +710,7 @@ test("scheduled forced call is blocked when a future booking already exists", as
         workspaceId: WORKSPACE_ID,
         leadId: LEAD_ID,
         status: "CONFIRMED",
-        startTime: new Date("2026-05-25T10:00:00.000Z"),
+        startTime: new Date("2026-06-25T10:00:00.000Z"),
       },
     ],
   });

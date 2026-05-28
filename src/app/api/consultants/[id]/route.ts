@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 
+import { createAuditLog } from "@/lib/audit";
 import { normalizeConsultantPayload } from "@/lib/consultants";
 import { prisma } from "@/lib/db";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
@@ -69,20 +71,56 @@ export async function PATCH(
     }
   }
 
+  const updateData: Prisma.ConsultantUncheckedUpdateInput = {
+    ...(payload.name ? { name: payload.name } : {}),
+    ...(has("email") ? { email: payload.email } : {}),
+    ...(has("phone") ? { phone: payload.phone } : {}),
+    ...(has("title") ? { title: payload.title } : {}),
+    ...(has("bio") ? { bio: payload.bio } : {}),
+    ...(has("userId") ? { userId: payload.userId } : {}),
+    ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
+    ...(payload.sortOrder !== undefined ? { sortOrder: payload.sortOrder } : {}),
+    ...(payload.metadata !== undefined
+      ? { metadata: mergeConsultantMetadata(existing.metadata, payload.metadata) }
+      : {}),
+  };
+
   const consultant = await prisma.consultant.update({
     where: { id },
-    data: {
-      ...(payload.name ? { name: payload.name } : {}),
-      ...(has("email") ? { email: payload.email } : {}),
-      ...(has("phone") ? { phone: payload.phone } : {}),
-      ...(has("title") ? { title: payload.title } : {}),
-      ...(has("bio") ? { bio: payload.bio } : {}),
-      ...(has("userId") ? { userId: payload.userId } : {}),
-      ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
-      ...(payload.sortOrder !== undefined ? { sortOrder: payload.sortOrder } : {}),
-      ...(payload.metadata !== undefined ? { metadata: payload.metadata } : {}),
-    },
+    data: updateData,
+  });
+
+  await createAuditLog({
+    workspaceId: membership.workspaceId,
+    userId: user.id!,
+    action: "consultant.update",
+    resource: "consultant",
+    resourceId: id,
+    details: JSON.stringify({
+      changedFields: Object.keys(updateData),
+    }),
   });
 
   return NextResponse.json({ consultant });
+}
+
+function mergeConsultantMetadata(
+  existing: unknown,
+  update: Record<string, unknown>
+) {
+  const current = asRecord(existing);
+  return {
+    ...current,
+    ...update,
+    routingCapacity: {
+      ...asRecord(current.routingCapacity),
+      ...asRecord(update.routingCapacity),
+    },
+  } as Prisma.InputJsonObject;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }

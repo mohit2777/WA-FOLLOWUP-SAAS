@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-05-26
+Last updated: 2026-05-27
 
 Canonical current walkthrough:
 
@@ -21,6 +21,22 @@ Current target model:
 7. App validates every live tool side effect: lead-context lookup, knowledge lookup, workspace image staging, or human handoff.
 8. App sends WhatsApp reply or media through Meta.
 9. App computes durable lead status, score, routing, follow-up, AI call timing, booking progression, consultant assignment, and CRM sync.
-10. Dashboard exposes state, traces, failures, and recovery points.
+10. Important due jobs dispatch through the shared automation dispatch layer, with Inngest as the default primary worker and cron POST only as fallback/recovery.
+11. Dashboard exposes state, traces, failures, worker mode, dispatch timestamps, worker run timestamps, recovery sweep visibility, and recovery points.
+12. Operators can inspect and rebuild one lead's memory; memory failures are surfaced through timeline records and Control Room health.
+13. Admins can recover stuck automation work from Control Room by retrying deduped failed/dead-letter jobs, cancelling safe queued jobs, and replaying provider events through the durable job queue.
+14. Vapi, Bolna, and live voice tool finalization feed one provider-neutral voice outcome policy. That policy owns final call outcome, durable lead status, booking finality, handoff, timeline, memory refresh, and routing.
+15. Booking operations flow through `src/lib/services/booking.ts`. Dashboard/API routes may create, confirm, cancel, complete, no-show, or reschedule bookings only by delegating to that service so lead status, timeline, memory, routing, calendar visibility, and CRM sync stay consistent.
+16. Consultant routing and handoff operations flow through `src/lib/consultants.ts`. The automatic policy remains least-loaded active consultant, while the dashboard now exposes routing policy, capacity metadata, handoff claim/accept/resolve actions, assignment history, fairness, and consultant performance.
+17. Knowledge operations flow through `src/lib/services/knowledge.ts`. Dashboard/API routes may list, test-search, update, reprocess, disable, or delete documents only by delegating to that service.
+18. Business asset operations flow through `src/lib/business-assets.ts`. Dashboard/API routes may list, test-search, update, replace, disable, delete, and send assets only through that service so workspace ownership, storage, usage tracking, timeline, outbound messages, and memory stay consistent.
+19. Settings readiness flows through `src/lib/settings-readiness.ts`. Settings reads one workspace readiness report and does not duplicate readiness calculations across dashboard components.
+
+Current cleanup rule:
+
+- The recovery read model is the single source for Control Room and automation health queue/dead-letter/latency visibility. Do not reintroduce parallel dead-letter summary helpers or retired WhatsApp tool labels.
+- Voice provider adapters may parse provider payloads, but they must not own final lead workflow state. Do not reintroduce provider-specific lead-status, booking-finality, timeline, memory, or routing writers in `vapi-events.ts` or `bolna-events.ts`.
+- Consultant routes and pages should not write handoff lifecycle state directly. Handoff claim, accept, resolve, routing metrics, and capacity interpretation belong in `src/lib/consultants.ts`.
+- Do not reintroduce `src/lib/services/pipeline.ts` as a catch-all facade. Import the real owner service directly.
 
 Do not let the chatbot agent become the workflow owner.

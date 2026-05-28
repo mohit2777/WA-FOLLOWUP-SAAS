@@ -19,7 +19,6 @@ import {
 import { sendBusinessAssetMessage } from "@/lib/business-assets";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
-import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import { composeChannelSystemPrompt } from "@/lib/ai/prompting";
 import {
   getWorkspaceAgentArchitecture,

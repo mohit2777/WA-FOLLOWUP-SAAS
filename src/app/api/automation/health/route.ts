@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
-import { getDeadLetterSummary } from "@/lib/automation/jobs";
+import { getReliabilityControlRoom } from "@/lib/automation/recovery";
 import {
   getAutomationCandidateScanLimit,
   getAutomationJobBatchSize,
   getAutomationLeadDrainLimit,
   getAutomationWorkerConcurrency,
   getAutomationWorkerPollMs,
-  getWhatsAppReplySlaMs,
 } from "@/lib/automation/worker-policy";
 import { prisma } from "@/lib/db";
 
@@ -25,23 +24,17 @@ export async function GET() {
 
   const workspaceId = membership.workspaceId;
 
-  const replySlaMs = getWhatsAppReplySlaMs();
   const workerConcurrency = getAutomationWorkerConcurrency();
   const jobBatchSize = getAutomationJobBatchSize();
   const candidateScanLimit = getAutomationCandidateScanLimit(jobBatchSize);
 
   const [
-    deadLetterSummary,
-    leasedCount,
+    recovery,
     recentCompletedCount,
     runningTraceCount,
-    recentCompletedTraces,
   ] =
     await Promise.all([
-      getDeadLetterSummary(workspaceId),
-      prisma.automationJob.count({
-        where: { workspaceId, status: "LEASED" },
-      }),
+      getReliabilityControlRoom(workspaceId),
       prisma.automationJob.count({
         where: {
           workspaceId,
@@ -54,62 +47,59 @@ export async function GET() {
       prisma.agentTurnTrace.count({
         where: { workspaceId, status: "RUNNING" },
       }),
-      prisma.agentTurnTrace.findMany({
-        where: {
-          workspaceId,
-          status: "SUCCEEDED",
-          startedAt: { not: null },
-          completedAt: {
-            gte: new Date(Date.now() - 60 * 60 * 1000),
-          },
-        },
-        select: { startedAt: true, completedAt: true },
-        orderBy: { completedAt: "desc" },
-        take: 100,
-      }),
     ]);
-  const replyDurationsMs = recentCompletedTraces
-    .map((trace) =>
-      trace.startedAt && trace.completedAt
-        ? trace.completedAt.getTime() - trace.startedAt.getTime()
-        : null
-    )
-    .filter((duration): duration is number => duration !== null && duration >= 0)
-    .sort((left, right) => left - right);
-  const p95ReplyMs =
-    replyDurationsMs.length > 0
-      ? replyDurationsMs[Math.ceil(replyDurationsMs.length * 0.95) - 1]
-      : null;
-  const hasDeadLetters = deadLetterSummary.totalDeadLetters > 0;
-  const isReplySlaDegraded = p95ReplyMs !== null && p95ReplyMs > replySlaMs;
+  const hasDeadLetters = recovery.queue.totals.deadLetter > 0;
+  const isReplySlaDegraded = recovery.latency.slaStatus === "degraded";
+  const deadLettersByType = Object.fromEntries(
+    recovery.queue.byType
+      .filter((row) => row.deadLetter > 0)
+      .map((row) => [row.type, row.deadLetter])
+  );
 
   return NextResponse.json({
     status: hasDeadLetters || isReplySlaDegraded ? "degraded" : "healthy",
     workspaceId,
     worker: {
-      activeSlots: leasedCount,
+      mode: recovery.worker.mode,
+      status: recovery.worker.status,
+      inngestConfigured: recovery.worker.inngestConfigured,
+      cronFallbackConfigured: recovery.worker.cronFallbackConfigured,
+      lastDispatch: recovery.worker.lastDispatch,
+      lastWorkerRun: recovery.worker.lastWorkerRun,
+      lastRecoverySweep: recovery.worker.lastRecoverySweep,
+      activeSlots: recovery.queue.totals.leased,
       runningAgentTurns: runningTraceCount,
       configuredSlots: workerConcurrency,
       jobBatchSize,
       candidateScanLimit,
       leadDrainLimit: getAutomationLeadDrainLimit(),
       pollMs: getAutomationWorkerPollMs(),
-      replySlaMs,
+      replySlaMs: recovery.latency.replySlaMs,
     },
     queue: {
-      pending: deadLetterSummary.pendingJobCount,
-      leased: leasedCount,
+      pending: recovery.queue.totals.pending,
+      leased: recovery.queue.totals.leased,
       completedLastHour: recentCompletedCount,
-      deadLetters: deadLetterSummary.totalDeadLetters,
-      deadLettersByType: deadLetterSummary.deadLettersByType,
-      oldestPendingAgeMinutes: deadLetterSummary.oldestPendingAgeMinutes,
+      deadLetters: recovery.queue.totals.deadLetter,
+      deadLettersByType,
+      oldestPendingAgeMinutes:
+        recovery.queue.oldestDuePending?.oldestPendingAgeMinutes ?? null,
     },
     latency: {
-      sampleSize: replyDurationsMs.length,
-      p95ReplyMs,
+      sampleSize: recovery.latency.sampleSize,
+      p95ReplyMs: recovery.latency.p95ReplyMs,
       slaStatus: isReplySlaDegraded ? "degraded" : "ok",
     },
-    recentFailures: deadLetterSummary.recentDeadLetters,
+    recentFailures: recovery.deadLetters.slice(0, 5).map((job) => ({
+      id: job.id,
+      type: job.type,
+      leadId: job.lead?.id || null,
+      lastError: job.lastError,
+      attempts: job.attempts,
+      maxAttempts: job.maxAttempts,
+      updatedAt: job.updatedAt,
+      createdAt: job.createdAt,
+    })),
     timestamp: new Date().toISOString(),
   });
 }

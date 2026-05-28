@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 
-import { bookLeadUsingCalendar } from "@/lib/services/pipeline";
+import { bookLeadUsingCalendar } from "@/lib/services/booking";
 import { handleVapiToolRequest } from "@/lib/services/vapi-tool-handler";
 import { getWorkspaceAgentArchitectureForLead } from "@/lib/voice-tool-security";
 

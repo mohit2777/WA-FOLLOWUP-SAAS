@@ -9,13 +9,11 @@ import {
 import { markAgentTurnTraceRunning } from "@/lib/ai/turn-trace";
 import { createLogger } from "@/lib/logging";
 import { refreshLeadMemory } from "@/lib/automation/memory";
-import {
-  bookLeadUsingCalendar,
-  executeSequenceNode,
-  handleIncomingMessage,
-  syncLeadToCrm,
-  triggerAICall,
-} from "@/lib/services/pipeline";
+import { handleIncomingMessage } from "@/lib/services/whatsapp-agent";
+import { bookLeadUsingCalendar } from "@/lib/services/booking";
+import { executeSequenceNode } from "@/lib/services/sequences";
+import { syncLeadToCrm } from "@/lib/services/crm-sync";
+import { triggerAICall } from "@/lib/services/vapi-calls";
 import { processBolnaServerMessage } from "@/lib/bolna-events";
 import { processVapiServerMessage } from "@/lib/vapi-events";
 import { syncTemplateStatus } from "@/lib/whatsapp-templates";

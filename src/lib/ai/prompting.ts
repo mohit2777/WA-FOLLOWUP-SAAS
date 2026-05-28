@@ -334,24 +334,24 @@ function buildCapabilitySection(
         `- WhatsApp qualification layer enabled: ${yesNo(
           architecture.whatsappQualification.enabled
         )}`,
-        `- lookupKnowledgeBase tool available: ${yesNo(
+        `- Priya lookupKnowledge tool available: ${yesNo(
           architecture.whatsappQualification.allowKnowledgeBaseLookup
         )}`,
-        `- listBusinessAssets tool available: ${yesNo(
+        `- Priya requestImageSend tool available: ${yesNo(
           architecture.whatsappQualification.allowAssetSelection
         )}`,
-        `- bookCustomerAppointment tool available: ${yesNo(
+        `- App-owned booking policy enabled: ${yesNo(
           architecture.whatsappQualification.allowAutoBooking
         )}`,
-        `- enrollDefaultFollowUpSequence tool available: ${yesNo(
+        `- App-owned follow-up policy enabled: ${yesNo(
           architecture.whatsappQualification.allowSequenceEnrollment
         )}`,
-        `- requestHumanHandoff tool available: ${yesNo(
+        `- Priya requestHumanHandoff tool available: ${yesNo(
           architecture.whatsappQualification.allowHumanHandoff
         )}`,
-        "- replyToLead tool is always required to stage the exact WhatsApp reply.",
-        "- finalizeConversationTurn tool is always required to finish each WhatsApp reply after replyToLead.",
-        `- May trigger CRM sync on qualified leads: ${yesNo(
+        "- Priya must finish each live WhatsApp turn with finalizePriyaWhatsAppTurn.",
+        "- The app sends only Priya's final reply and owns durable status, score, routing, booking, calls, follow-up, and CRM.",
+        `- App-owned CRM sync policy enabled for qualified leads: ${yesNo(
           architecture.whatsappQualification.allowCrmSyncOnQualified
         )}`,
       ].join("\n");

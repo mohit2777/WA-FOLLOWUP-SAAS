@@ -1,4 +1,5 @@
 export type WhatsAppQueuePolicyEnv = Record<string, string | undefined>;
+export type AutomationDispatchProvider = "inngest" | "cron";
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const FALSE_VALUES = new Set(["0", "false", "no", "off"]);
@@ -63,10 +64,13 @@ export function hasAutomationQueueDispatchSecret(
 
 export function getAutomationDispatchProvider(
   env: WhatsAppQueuePolicyEnv = process.env
-) {
-  return env.AUTOMATION_DISPATCH_PROVIDER?.trim().toLowerCase() === "inngest"
-    ? "inngest"
-    : "cron";
+): AutomationDispatchProvider {
+  const configured = env.AUTOMATION_DISPATCH_PROVIDER?.trim().toLowerCase();
+  if (configured === "cron") {
+    return "cron";
+  }
+
+  return "inngest";
 }
 
 export function getInlineWhatsAppJobLimit(

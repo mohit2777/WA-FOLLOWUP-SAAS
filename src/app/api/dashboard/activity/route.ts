@@ -432,12 +432,12 @@ function describeTool(tool: AgentToolExecutionRecord, lead: LeadSnapshot) {
 
 function toolDisplayName(toolName: string) {
   const labels: Record<string, string> = {
-    lookupKnowledgeBase: "RAG tool",
-    replyToLead: "reply tool",
-    finalizeConversationTurn: "finalize tool",
+    lookupLeadContext: "Priya memory lookup",
+    lookupKnowledge: "Priya knowledge lookup",
+    requestImageSend: "Priya image request",
+    finalizePriyaWhatsAppTurn: "Priya finalizer",
     bookCustomerAppointment: "booking tool",
     requestHumanHandoff: "handoff tool",
-    enrollDefaultFollowUpSequence: "follow-up sequence tool",
     listBusinessAssets: "asset lookup tool",
     inspectAvailableTemplates: "template inventory tool",
     useExistingTemplate: "approved template selection tool",
@@ -454,17 +454,21 @@ function toolDescription(toolName: string, result: Record<string, unknown> | nul
     return null;
   }
 
-  if (toolName === "lookupKnowledgeBase") {
+  if (toolName === "lookupKnowledge") {
     const matches = Array.isArray(result.matches) ? result.matches.length : null;
     return matches === null
       ? "Knowledge base lookup completed."
       : `Knowledge base lookup returned ${matches} match(es).`;
   }
 
-  if (toolName === "replyToLead") {
-    return result.message && typeof result.message === "string"
-      ? previewText(result.message, 180)
-      : "Reply draft accepted by the agent runtime.";
+  if (toolName === "lookupLeadContext") {
+    const recentCount =
+      typeof result.recentMessageCount === "number"
+        ? result.recentMessageCount
+        : null;
+    return recentCount === null
+      ? "Priya memory lookup completed."
+      : `Priya memory lookup loaded ${recentCount} recent message(s).`;
   }
 
   if (toolName === "bookCustomerAppointment") {
@@ -473,13 +477,21 @@ function toolDescription(toolName: string, result: Record<string, unknown> | nul
       : "Booking tool completed.";
   }
 
-  if (toolName === "finalizeConversationTurn") {
-    const status = typeof result.status === "string" ? result.status : null;
-    const nextAction =
-      typeof result.nextAction === "string" ? result.nextAction : null;
-    return [status ? `status: ${status}` : null, nextAction ? `next: ${nextAction}` : null]
-      .filter(Boolean)
-      .join(" | ");
+  if (toolName === "finalizePriyaWhatsAppTurn") {
+    return result.accepted === true
+      ? "Priya finalized the WhatsApp turn for app validation."
+      : "Priya finalizer returned a non-accepted result.";
+  }
+
+  if (toolName === "requestImageSend") {
+    if (result.accepted === false) {
+      return typeof result.reason === "string"
+        ? result.reason
+        : "Priya image request was rejected by app validation.";
+    }
+    return typeof result.assetTitle === "string"
+      ? `Workspace image validated: ${result.assetTitle}`
+      : "Workspace image request validated.";
   }
 
   if (toolName === "inspectAvailableTemplates") {

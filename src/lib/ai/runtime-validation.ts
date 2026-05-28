@@ -5,12 +5,12 @@ import {
   formatContextForPrompt,
 } from "@/lib/ai/context";
 import type { LLMProvider } from "@/lib/ai/llm";
-import type { QualificationResult } from "@/lib/ai/qualify";
 import {
   buildCompactPriyaMemory,
   buildPriyaMemorySessionKeyFromEnv,
   formatPriyaMemoryForPrompt,
 } from "@/lib/ai/priya-memory";
+import type { PriyaWhatsAppAgentOutput } from "@/lib/ai/priya-contract";
 import { createPriyaWhatsAppLiveTools } from "@/lib/services/priya-whatsapp-tools";
 import {
   getWorkspaceAgentArchitecture,
@@ -142,7 +142,7 @@ export async function runWhatsAppAgentProductionDryRun(input: {
     });
 
     const agentStartedAt = Date.now();
-    const agentRun = await runToolAgent<QualificationResult>({
+    const agentRun = await runToolAgent<PriyaWhatsAppAgentOutput>({
       provider: input.provider,
       apiKey: input.apiKey,
       model: input.model,
@@ -158,16 +158,8 @@ export async function runWhatsAppAgentProductionDryRun(input: {
       temperature: 0,
       toolChoice: "required",
       parallelToolCalls: false,
-      fallbackFinalizer: (plainText) => ({
-        score: 0,
-        status: "NEEDS_MORE_INFO",
-        reasoning:
-          "Production dry-run fallback was used because the provider did not call the Priya finalizer tool.",
-        extractedInfo: {},
-        nextAction: "ASK_MORE",
-        suggestedResponse: String(plainText || "").slice(0, 220),
-        assetId: null,
-      }),
+      fallbackFinalizer: (plainText) =>
+        buildFallbackPriyaDryRunOutput(String(plainText || "")),
     });
 
     const executedToolNames = agentRun.executedTools.map((tool) => tool.name);
@@ -214,6 +206,30 @@ export async function runWhatsAppAgentProductionDryRun(input: {
       await cleanupDiagnosticLead(leadId).catch(() => {});
     }
   }
+}
+
+function buildFallbackPriyaDryRunOutput(reply: string): PriyaWhatsAppAgentOutput {
+  return {
+    reply:
+      reply.trim() ||
+      "Thanks, I have noted that. Could you share one more detail so I can guide you properly?",
+    collectedData: {
+      budget: null,
+      timeline: null,
+      location: null,
+      propertyType: null,
+      purpose: null,
+      loanApproval: null,
+      otherPreferences: [],
+    },
+    leadSummary:
+      "Production dry-run fallback was used because the provider did not call the Priya finalizer tool.",
+    scoreSignal: null,
+    statusSignal: "UNKNOWN",
+    handoffRequested: false,
+    confidence: 0,
+    toolRequests: [],
+  };
 }
 
 function buildProductionDryRunSystemPrompt(input: {

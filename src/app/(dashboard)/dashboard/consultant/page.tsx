@@ -30,6 +30,9 @@ type ConsultantLead = {
     title: string;
     startTime: string;
     status: string;
+    source: string;
+    calendarEventId: string | null;
+    metadata: Record<string, unknown> | null;
   }>;
   callLogs: Array<{
     id: string;
@@ -49,6 +52,7 @@ type ConsultantLead = {
     status: string;
     handoffReason: string | null;
     nextActionAt: string | null;
+    metadata: Record<string, unknown> | null;
     updatedAt: string;
   } | null;
   qualificationIntelligence: QualificationIntelligence;
@@ -88,6 +92,9 @@ type ConsultantPayload = {
       startTime: string;
       endTime: string;
       status: string;
+      source: string;
+      calendarEventId: string | null;
+      metadata: Record<string, unknown> | null;
       lead: {
         id: string;
         name: string | null;
@@ -95,8 +102,34 @@ type ConsultantPayload = {
         whatsappPhone: string;
       };
     }>;
+    performance: {
+      assignedLeads: number;
+      activeLeads: number;
+      handoffsReceived: number;
+      handoffsAccepted: number;
+      handoffsResolved: number;
+      averageTimeToFirstActionMinutes: number | null;
+      bookingsCreated: number;
+      completedBookings: number;
+      noShowBookings: number;
+      convertedLeads: number;
+      conversionRate: number;
+      missedOrOverdueLeads: number;
+    } | null;
+    routingLoad: {
+      activeLeadCount: number;
+      openHandoffCount: number;
+      overdueHandoffCount: number;
+      staleActiveLeadCount: number;
+      assignedTodayCount: number;
+      upcomingBookingCount: number;
+      capacityState: string;
+    } | null;
   } | null;
   unassignedHandoffs: ConsultantLead[];
+  routingPolicy: {
+    handoffSlaHours: number;
+  };
   role: string;
 };
 
@@ -134,6 +167,7 @@ export default function ConsultantDeskPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingLeadId, setSavingLeadId] = useState<string | null>(null);
+  const [handoffActionLeadId, setHandoffActionLeadId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const loadDesk = useCallback(async ({ background = false } = {}) => {
@@ -190,6 +224,32 @@ export default function ConsultantDeskPage() {
     }
   }
 
+  async function updateHandoff(leadId: string, action: "claim" | "accept" | "resolve") {
+    setHandoffActionLeadId(leadId);
+    try {
+      const response = await fetch(`/api/consultants/handoffs/${leadId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      await readJsonResponse(response, "Failed to update handoff");
+      toast.success(
+        action === "resolve"
+          ? "Handoff resolved"
+          : action === "accept"
+            ? "Handoff accepted"
+            : "Handoff claimed"
+      );
+      await loadDesk({ background: true });
+    } catch (saveError) {
+      toast.error(
+        saveError instanceof Error ? saveError.message : "Failed to update handoff"
+      );
+    } finally {
+      setHandoffActionLeadId(null);
+    }
+  }
+
   if (loading) {
     return <div className="h-96 animate-pulse rounded-xl bg-card" />;
   }
@@ -236,7 +296,7 @@ export default function ConsultantDeskPage() {
           <h1 className="text-2xl font-bold">My Leads</h1>
           <p className="text-sm text-muted-foreground">
             {consultant.name}
-            {consultant.title ? ` · ${consultant.title}` : ""}
+            {consultant.title ? ` - ${consultant.title}` : ""}
           </p>
         </div>
         <button
@@ -254,16 +314,37 @@ export default function ConsultantDeskPage() {
       </div>
 
       <div className="grid gap-3 md:grid-cols-4">
-        <StatCard label="Assigned leads" value={consultant.assignedLeads.length} />
-        <StatCard label="Upcoming bookings" value={consultant.bookings.length} />
         <StatCard
-          label="Qualified"
-          value={
-            consultant.assignedLeads.filter((lead) => lead.status === "QUALIFIED")
-              .length
-          }
+          label="Active leads"
+          value={consultant.performance?.activeLeads ?? consultant.assignedLeads.length}
         />
-        <StatCard label="Handoff alerts" value={unassignedHandoffs.length} />
+        <StatCard
+          label="Open handoffs"
+          value={consultant.routingLoad?.openHandoffCount ?? 0}
+        />
+        <StatCard
+          label="Bookings"
+          value={consultant.performance?.bookingsCreated ?? consultant.bookings.length}
+        />
+        <StatCard
+          label="Conversion"
+          value={`${consultant.performance?.conversionRate ?? 0}%`}
+        />
+      </div>
+
+      <div className="rounded-xl border bg-card p-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-medium">Handoff SLA</p>
+            <p className="text-muted-foreground">
+              Respond within {payload?.routingPolicy.handoffSlaHours || 2} hours.
+              Overdue or stale leads appear in your workload counters.
+            </p>
+          </div>
+          <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium">
+            {consultant.performance?.missedOrOverdueLeads ?? 0} overdue
+          </span>
+        </div>
       </div>
 
       {unassignedHandoffs.length > 0 ? (
@@ -286,7 +367,12 @@ export default function ConsultantDeskPage() {
 
           <div className="mt-4 grid gap-3 lg:grid-cols-2">
             {unassignedHandoffs.slice(0, 6).map((lead) => (
-              <HandoffAlert key={lead.id} lead={lead} />
+              <HandoffAlert
+                key={lead.id}
+                lead={lead}
+                saving={handoffActionLeadId === lead.id}
+                onClaim={() => void updateHandoff(lead.id, "claim")}
+              />
             ))}
           </div>
         </section>
@@ -351,20 +437,45 @@ export default function ConsultantDeskPage() {
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => void markQualified(lead.id)}
-                      disabled={
-                        savingLeadId === lead.id || lead.status === "QUALIFIED"
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {savingLeadId === lead.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-4 w-4" />
-                      )}
-                      Mark qualified
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      {lead.automationState?.status === "HANDOFF_REQUIRED" ? (
+                        <button
+                          onClick={() =>
+                            void updateHandoff(
+                              lead.id,
+                              isHandoffAccepted(lead.automationState)
+                                ? "resolve"
+                                : "accept"
+                            )
+                          }
+                          disabled={handoffActionLeadId === lead.id}
+                          className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {handoffActionLeadId === lead.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <UserCheck className="h-4 w-4" />
+                          )}
+                          {isHandoffAccepted(lead.automationState)
+                            ? "Resolve handoff"
+                            : "Accept handoff"}
+                        </button>
+                      ) : null}
+                      <button
+                        onClick={() => void markQualified(lead.id)}
+                        disabled={
+                          savingLeadId === lead.id || lead.status === "QUALIFIED"
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {savingLeadId === lead.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4" />
+                        )}
+                        Mark qualified
+                      </button>
+                    </div>
                   </div>
 
                   <PriyaBrief
@@ -383,7 +494,7 @@ export default function ConsultantDeskPage() {
                       label="Latest AI Call"
                       value={
                         latestCall
-                          ? `${latestCall.status}${latestCall.outcome ? ` · ${latestCall.outcome}` : ""}`
+                          ? `${latestCall.status}${latestCall.outcome ? ` - ${latestCall.outcome}` : ""}`
                           : "No call yet"
                       }
                     />
@@ -391,11 +502,7 @@ export default function ConsultantDeskPage() {
                       icon={CalendarCheck}
                       label="Next booking"
                       value={
-                        lead.bookings[0]
-                          ? `${lead.bookings[0].title} · ${new Date(
-                              lead.bookings[0].startTime
-                            ).toLocaleString()}`
-                          : "No booking"
+                        formatConsultantBookingValue(lead.bookings)
                       }
                     />
                   </div>
@@ -409,7 +516,15 @@ export default function ConsultantDeskPage() {
   );
 }
 
-function HandoffAlert({ lead }: { lead: ConsultantLead }) {
+function HandoffAlert({
+  lead,
+  saving,
+  onClaim,
+}: {
+  lead: ConsultantLead;
+  saving: boolean;
+  onClaim: () => void;
+}) {
   const intelligence = lead.qualificationIntelligence;
   const leadName = lead.name || lead.whatsappName || lead.whatsappPhone;
   const nextAction =
@@ -436,12 +551,26 @@ function HandoffAlert({ lead }: { lead: ConsultantLead }) {
         </span>
       </div>
       <p className="mt-3 line-clamp-2 text-sm">{nextAction}</p>
-      <Link
-        href={`/dashboard/leads/${lead.id}`}
-        className="mt-3 inline-flex text-sm font-medium text-amber-700 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200"
-      >
-        Open lead
-      </Link>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          onClick={onClaim}
+          disabled={saving}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+        >
+          {saving ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <UserCheck className="h-4 w-4" />
+          )}
+          Claim handoff
+        </button>
+        <Link
+          href={`/dashboard/leads/${lead.id}`}
+          className="inline-flex items-center rounded-lg border px-3 py-2 text-sm font-medium hover:bg-accent"
+        >
+          Open lead
+        </Link>
+      </div>
     </div>
   );
 }
@@ -533,19 +662,63 @@ function BriefField({ label, value }: { label: string; value: string }) {
   );
 }
 
+function formatConsultantBookingValue(bookings: ConsultantLead["bookings"]) {
+  const nextBooking = bookings.find(
+    (booking) =>
+      booking.status === "CONFIRMED" &&
+      new Date(booking.startTime).getTime() >= Date.now()
+  );
+  if (!nextBooking) {
+    return "No active booking";
+  }
+
+  const metadata = nextBooking.metadata || {};
+  const syncStatus =
+    typeof metadata.calendarSyncStatus === "string"
+      ? metadata.calendarSyncStatus
+      : nextBooking.calendarEventId
+        ? "SYNCED"
+        : "LOCAL_ONLY";
+  const mode = nextBooking.calendarEventId
+    ? typeof metadata.calendarProvider === "string"
+      ? `${metadata.calendarProvider} calendar`
+      : "External calendar"
+    : "Local only";
+  const syncWarning = syncStatus.startsWith("FAILED")
+    ? " - calendar sync failed"
+    : syncStatus === "SYNCED_WITH_OLD_EVENT_CANCEL_FAILED"
+      ? " - calendar needs review"
+      : "";
+
+  return `${nextBooking.title} - ${new Date(
+    nextBooking.startTime
+  ).toLocaleString()} - ${mode}${syncWarning}`;
+}
+
 function formatDataPointList(keys: RealEstateDataPointKey[]) {
   return keys.length > 0
     ? keys.map((key) => dataPointLabels[key]).join(", ")
     : "None";
 }
 
-function StatCard({ label, value }: { label: string; value: number }) {
+function StatCard({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-2xl border bg-card p-4">
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className="mt-2 text-2xl font-semibold">{value}</p>
     </div>
   );
+}
+
+function isHandoffAccepted(
+  automationState: ConsultantLead["automationState"]
+) {
+  const metadata = automationState?.metadata;
+  const handoff =
+    metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? (metadata.handoff as Record<string, unknown> | undefined)
+      : undefined;
+  return handoff?.status === "ACCEPTED";
 }
 
 function MiniPanel({

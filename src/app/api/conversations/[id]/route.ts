@@ -14,6 +14,7 @@ import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import { createLogger } from "@/lib/logging";
+import { getLeadMemoryDashboardView } from "@/lib/lead-memory-dashboard-view";
 import { cancelDeterministicRoutingJobsForLead } from "@/lib/services/lead-routing";
 
 const logger = createLogger({ component: "conversationApi" });
@@ -210,7 +211,7 @@ export async function GET(
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
     }
 
-    const [messagesDesc, callLogs] = await Promise.all([
+    const [messagesDesc, callLogs, memoryView] = await Promise.all([
       prisma.message.findMany({
         where: { conversationId: conversation.id },
         orderBy: { createdAt: "desc" },
@@ -238,6 +239,18 @@ export async function GET(
           endedAt: true,
         },
       }),
+      getLeadMemoryDashboardView({
+        workspaceId: conversation.workspaceId,
+        leadId: conversation.leadId,
+        conversationId: conversation.id,
+      }).catch((error) => {
+        logger.warn("conversationApi.memoryViewSkipped", {
+          conversationId: conversation.id,
+          leadId: conversation.leadId,
+          error,
+        });
+        return null;
+      }),
     ]);
 
     return NextResponse.json({
@@ -248,6 +261,7 @@ export async function GET(
         hasMoreMessages: messagesDesc.length >= messageLimit,
       },
       callLogs,
+      memoryView,
     });
   } catch (error) {
     return jsonError(error, "Failed to load conversation");

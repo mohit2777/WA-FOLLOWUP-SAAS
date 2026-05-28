@@ -153,8 +153,8 @@ test("automation queue dispatch requires CRON_SECRET", () => {
   );
 });
 
-test("automation dispatch provider defaults to cron unless Inngest is explicit", () => {
-  assert.equal(policy.getAutomationDispatchProvider({}), "cron");
+test("automation dispatch provider defaults to Inngest unless cron is explicit", () => {
+  assert.equal(policy.getAutomationDispatchProvider({}), "inngest");
   assert.equal(
     policy.getAutomationDispatchProvider({ AUTOMATION_DISPATCH_PROVIDER: "cron" }),
     "cron"

@@ -6,20 +6,12 @@ import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import {
   buildBusinessAssetPublicUrl,
   generateBusinessAssetPublicToken,
+  listWorkspaceBusinessAssetsForDashboard,
+  parseBusinessAssetTags,
   uploadBusinessAssetFile,
 } from "@/lib/business-assets";
+import { createAuditLog } from "@/lib/audit";
 import { isMissingTableError } from "@/lib/prisma-errors";
-
-function parseTags(value: FormDataEntryValue | null) {
-  if (typeof value !== "string" || !value.trim()) {
-    return [];
-  }
-
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -36,17 +28,10 @@ export async function GET() {
   }
 
   try {
-    const assets = await prisma.businessAsset.findMany({
-      where: { workspaceId: membership.workspaceId },
-      orderBy: { createdAt: "desc" },
-    });
-
-    return NextResponse.json(
-      assets.map((asset) => ({
-        ...asset,
-        previewUrl: buildBusinessAssetPublicUrl(asset),
-      }))
+    const assets = await listWorkspaceBusinessAssetsForDashboard(
+      membership.workspaceId
     );
+    return NextResponse.json(assets);
   } catch (error) {
     if (isMissingTableError(error, "BusinessAsset")) {
       return NextResponse.json(
@@ -81,7 +66,7 @@ export async function POST(req: NextRequest) {
   const title = String(formData.get("title") || "").trim();
   const description = String(formData.get("description") || "").trim();
   const usageGuide = String(formData.get("usageGuide") || "").trim();
-  const tags = parseTags(formData.get("tags"));
+  const tags = parseBusinessAssetTags(formData.get("tags"));
 
   if (!title) {
     return NextResponse.json({ error: "Title is required" }, { status: 400 });
@@ -111,6 +96,15 @@ export async function POST(req: NextRequest) {
         publicToken: generateBusinessAssetPublicToken(),
         tags,
       },
+    });
+
+    await createAuditLog({
+      workspaceId: membership.workspaceId,
+      userId: user.id!,
+      action: "business_asset.create",
+      resource: "business_asset",
+      resourceId: asset.id,
+      details: JSON.stringify({ title: asset.title, tags: asset.tags }),
     });
 
     return NextResponse.json(
