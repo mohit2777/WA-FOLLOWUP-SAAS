@@ -12,12 +12,14 @@ Changed:
 - Changed WhatsApp reply context loading so normal turns do not prefetch knowledge or rich interaction memory before Priya.
 - Added dynamic Priya live-tool selection per turn: memory lookup, knowledge lookup, image request, and handoff are exposed only when the latest message needs them and workspace settings allow them.
 - Kept `finalizePriyaWhatsAppTurn` always available and used a smaller tool-round budget for finalizer-only turns.
+- After live WhatsApp evidence, removed the forced finalizer-only tool call. No-tool turns now use Priya JSON-only chat completion; turns with memory, knowledge, image, or handoff needs still use the compact live-tool menu.
 
 Result:
 
 - Ordinary WhatsApp replies now avoid unnecessary database memory search, knowledge retrieval, and extra model tool choices.
 - Business, image, memory, and human-handoff requests still have the relevant live tool available.
 - The old broad prefetch path was removed instead of leaving a parallel fallback.
+- A plain greeting no longer depends on NVIDIA tool-call behavior just to produce Priya's JSON.
 - The change is pushed to `main`, deployed on Vercel production, and deployed on the Linux backend worker stack.
 
 Validation:

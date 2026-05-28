@@ -8,6 +8,10 @@ Decision status:
 
 - Implemented, locally validated, pushed to `main`, deployed to Vercel production, and deployed to the Linux backend.
 
+Update:
+
+- 2026-05-28 22:00 IST: live WhatsApp evidence showed a plain `Hello` turn reached the Linux worker, but NVIDIA timed out on a forced finalizer-only tool call. The fix is to remove the finalizer-only tool call from normal no-tool turns. Priya now uses JSON-only chat completion for no-tool turns, while memory, knowledge, image, and handoff turns still expose a compact n8n-style tool menu for Priya to decide whether to call.
+
 Decision:
 
 - Keep one normal WhatsApp model path: direct Priya live tools plus finalizer.
@@ -15,6 +19,7 @@ Decision:
 - Load only the recent conversation window needed for the turn, then let Priya call a bounded tool only when the latest message actually needs it.
 - Always expose the finalizer, but expose lead memory lookup, knowledge lookup, image request, and human handoff tools only for matching turn intent and workspace permissions.
 - When only the finalizer is available, force the model to finalize directly with a smaller tool-round budget.
+- Revised after live evidence: when no operational tool is needed, do not call the tool-agent runtime at all. Ask Priya for the same app-bound JSON through normal chat completion. Use live tools only when there is at least one operational tool available.
 
 Affected path:
 

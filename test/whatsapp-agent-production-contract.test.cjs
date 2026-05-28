@@ -274,8 +274,12 @@ test("direct Priya executes bounded live tools instead of post-output tool reque
 
   assert.match(whatsappSource, /createPriyaWhatsAppLiveTools/);
   assert.match(whatsappSource, /runToolAgent<PriyaWhatsAppAgentOutput>/);
+  assert.match(whatsappSource, /chatCompletion/);
+  assert.match(whatsappSource, /buildDirectPriyaJsonOnlySystemPrompt/);
+  assert.match(whatsappSource, /parsePriyaJsonOnlyCompletion/);
   assert.match(whatsappSource, /priyaOutputToQualificationResult/);
-  assert.match(whatsappSource, /toolChoice: liveToolNames\.length === 1/);
+  assert.match(whatsappSource, /needsLiveTools/);
+  assert.match(whatsappSource, /toolChoice: "auto"/);
   assert.match(whatsappSource, /parallelToolCalls: false/);
   assert.match(whatsappSource, /finalizePriyaWhatsAppTurn/);
   assert.match(whatsappSource, /assertPriyaLiveTurnFinalized/);
