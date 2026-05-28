@@ -14,6 +14,7 @@ import {
 import { createLogger } from "@/lib/logging";
 import { refreshLeadMemory } from "@/lib/automation/memory";
 import { handleIncomingMessage } from "@/lib/services/whatsapp-agent";
+import { processWhatsAppPostReplyMaintenanceJob } from "@/lib/services/whatsapp-post-reply-maintenance";
 import { bookLeadUsingCalendar } from "@/lib/services/booking";
 import { executeSequenceNode } from "@/lib/services/sequences";
 import { syncLeadToCrm } from "@/lib/services/crm-sync";
@@ -159,6 +160,29 @@ export async function processAutomationJob(job: AutomationJob) {
               },
             });
           }
+          throw error;
+        }
+        break;
+      }
+
+      case "PROCESS_WHATSAPP_POST_REPLY": {
+        const traceId =
+          typeof payload.traceId === "string" ? payload.traceId : null;
+        try {
+          result = await processWhatsAppPostReplyMaintenanceJob(payload);
+        } catch (error) {
+          await recordAutomationTraceProgress({
+            traceId,
+            jobId: job.id,
+            stage: "post_reply_maintenance_failed",
+            status: "failed",
+            message:
+              "WhatsApp post-reply maintenance failed; the job will retry without sending another WhatsApp reply.",
+            details: {
+              jobId: job.id,
+              error: error instanceof Error ? error.message : String(error),
+            },
+          });
           throw error;
         }
         break;

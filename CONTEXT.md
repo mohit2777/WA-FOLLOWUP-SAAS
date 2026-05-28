@@ -4,6 +4,11 @@ Last updated: 2026-05-28
 
 Current focus:
 
+- Latest runtime cleanup: WhatsApp post-reply maintenance is now durable queue work. `PROCESS_INBOUND_MESSAGE` sends the Meta reply and queues `PROCESS_WHATSAPP_POST_REPLY`; the new maintenance job owns app post-turn lead decisions, automation state, deterministic routing recovery, memory refresh, and final trace success without sending another WhatsApp message.
+- Production Prisma migration `20260528193000_add_whatsapp_post_reply_job` has been applied.
+- The old synchronous post-reply maintenance block, stale fallback timeline helpers, and false WhatsApp fallback flags were removed from `src/lib/services/whatsapp-agent.ts`.
+- Dashboard activity now labels `PROCESS_INBOUND_MESSAGE` as WhatsApp reply work and `PROCESS_WHATSAPP_POST_REPLY` as WhatsApp post-reply maintenance.
+- Latest validation after this cleanup passed: Prisma generate, TypeScript, focused WhatsApp/worker contract tests, lint, full test suite, package build, and diff whitespace check.
 - Current runtime slice: Inngest has been removed from active code. WhatsApp/Vapi/Bolna/due-routing jobs now dispatch through the app-owned `/api/automation/worker` endpoint after they are stored as database automation jobs.
 - WhatsApp chatbot replies now claim `OutboundMessage.dedupeKey` before calling Meta, keyed by workspace ID plus inbound WhatsApp message ID, so worker retries do not double-send the same Priya reply.
 - Production database migrations have been applied. Prisma production migrations `20260527223000_knowledge_asset_operations` and `20260528164500_add_outbound_message_dedupe_key` are applied, and `npx prisma migrate status` reports the database schema is up to date. Supabase CLI migrations `001` and `20260528024650` are also applied and aligned.

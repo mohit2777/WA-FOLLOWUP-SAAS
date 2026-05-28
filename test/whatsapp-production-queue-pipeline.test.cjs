@@ -412,6 +412,15 @@ function loadAutomationProcess(state) {
       };
     }
 
+    if (id === "@/lib/services/whatsapp-post-reply-maintenance") {
+      return {
+        processWhatsAppPostReplyMaintenanceJob: async (payload) => ({
+          processed: true,
+          payload,
+        }),
+      };
+    }
+
     if (id === "@/lib/services/crm-sync") {
       return {
         syncLeadToCrm: async () => undefined,

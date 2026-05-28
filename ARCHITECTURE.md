@@ -20,7 +20,7 @@ Current target model:
 6. Priya receives the session memory before replying, can execute bounded live tools when needed, then finalizes a small structured result: reply, collected data, summary, score/status signal, confidence, and handoff signal.
 7. App validates every live tool side effect: lead-context lookup, knowledge lookup, workspace image staging, or human handoff.
 8. App claims an outbound reply idempotency record keyed by workspace plus inbound WhatsApp message ID, then sends WhatsApp reply or media through Meta.
-9. App computes durable lead status, score, routing, follow-up, AI call timing, booking progression, consultant assignment, and CRM sync.
+9. App queues `PROCESS_WHATSAPP_POST_REPLY` after the reply; that job computes durable lead status, score, routing, follow-up, AI call timing, booking progression, consultant assignment, CRM sync, memory refresh, and final trace success without sending another WhatsApp reply.
 10. Important due jobs dispatch through the shared automation dispatch layer into the app-owned worker endpoint. Cron remains for scheduled sequence work and recovery sweep.
 11. Dashboard exposes state, traces, failures, worker mode, dispatch timestamps, worker run timestamps, recovery sweep visibility, and recovery points.
 12. Operators can inspect and rebuild one lead's memory; memory failures are surfaced through timeline records and Control Room health.
@@ -39,5 +39,6 @@ Current cleanup rule:
 - Consultant routes and pages should not write handoff lifecycle state directly. Handoff claim, accept, resolve, routing metrics, and capacity interpretation belong in `src/lib/consultants.ts`.
 - Do not reintroduce `src/lib/services/pipeline.ts` as a catch-all facade. Import the real owner service directly.
 - Do not reintroduce Inngest dispatch or a second normal worker path. Webhook-created jobs should go through `dispatch.ts` into `/api/automation/worker`, and duplicate external sends must be blocked before calling providers.
+- Do not put post-reply lead maintenance back inside `handleIncomingMessage`. The inbound job sends/queues only; `src/lib/services/whatsapp-post-reply-maintenance.ts` owns post-reply app workflow.
 
 Do not let the chatbot agent become the workflow owner.

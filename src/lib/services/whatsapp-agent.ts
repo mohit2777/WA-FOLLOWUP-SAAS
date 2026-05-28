@@ -41,7 +41,6 @@ import {
   failOutboundMessageDispatch,
 } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
-import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import {
   buildTraceRuntimeContextSnapshot,
   buildTraceToolCatalog,
@@ -82,21 +81,13 @@ import {
 } from "@/lib/ai/priya-memory";
 import { buildStructuredQualificationFields } from "@/lib/real-estate/qualification-contract";
 import {
-  enqueueLeadRoutingEvaluationJob,
-  evaluateAndApplyLeadRouting,
-} from "./lead-routing";
-import {
   createPriyaWhatsAppLiveTools,
 } from "./priya-whatsapp-tools";
 import {
-  applyWhatsAppPostReplyAutomationDecision,
-  applyWhatsAppPostTurnLeadDecision,
-  type WhatsAppPostTurnDecision,
-} from "./whatsapp-post-turn-decision";
+  enqueueWhatsAppPostReplyMaintenanceJob,
+} from "./whatsapp-post-reply-maintenance";
 
 const logger = createLogger({ component: "whatsappAgent" });
-const WHATSAPP_AGENT_SOFT_DEADLINE_MS = 52_000;
-const POST_REPLY_ROUTING_TIMEOUT_MS = 4_000;
 const TRACE_PROGRESS_BLOCKING_TIMEOUT_MS = 200;
 const TRACE_PREPARED_BLOCKING_TIMEOUT_MS = 400;
 
@@ -128,14 +119,10 @@ type WhatsAppBusinessProfile = ReturnType<typeof getWorkspaceBusinessProfile>;
 type WhatsAppAgentExecutionResult = {
   qualification: QualificationResult;
   agentRun: WhatsAppAgentRun;
-  usedTechnicalFallback: boolean;
-  usedDirectAiFallback: boolean;
   usedDirectAdvisorPath: boolean;
   usedFastPathReply: boolean;
   usedDeterministicMemoryPath: boolean;
   usedDeterministicAssetPath: boolean;
-  agentExecutionErrorMessage: string | null;
-  directFallbackErrorMessage: string | null;
 };
 type WhatsAppAgentTurnContext = {
   unifiedCtx: WhatsAppUnifiedContext;
@@ -176,11 +163,9 @@ export async function handleIncomingMessage(data: {
     contactPhone,
     messageLength: messageContent.length,
   });
-  const startedAt = Date.now();
   const latencyTrace = createLatencyTrace();
 
   let traceStage = "load_workspace_config";
-  let deterministicRoutingResult: unknown = null;
   try {
     await recordWhatsAppTurnProgress({
       traceId,
@@ -492,14 +477,10 @@ export async function handleIncomingMessage(data: {
     let {
       qualification,
       agentRun,
-      usedTechnicalFallback,
-      usedDirectAiFallback,
       usedDirectAdvisorPath,
       usedFastPathReply,
       usedDeterministicMemoryPath,
       usedDeterministicAssetPath,
-      agentExecutionErrorMessage,
-      directFallbackErrorMessage,
     } = agentExecution;
 
     logger.info("handleIncomingMessage.agentCompleted", {
@@ -568,11 +549,6 @@ export async function handleIncomingMessage(data: {
       },
     });
 
-    const handoffResult = findToolResult(
-      agentRun.executedTools,
-      "requestHumanHandoff"
-    );
-
     qualification = buildLeadFacingWhatsAppQualification({
       qualification,
       latestUserMessage: messageContent,
@@ -621,186 +597,34 @@ export async function handleIncomingMessage(data: {
       });
     }
 
-    let postTurnDecision: WhatsAppPostTurnDecision | null = null;
-    let finalAutomationStatus = "POST_REPLY_PENDING";
-    deterministicRoutingResult = {
-      action: "post_reply_not_started",
-      reason: "reply_sent_before_maintenance",
-    };
-    try {
-      traceStage = "app_post_turn_decision";
-      const appliedPostTurnDecision = await applyWhatsAppPostTurnLeadDecision({
-        workspaceId,
-        leadId,
-        conversationId,
-        messageContent,
-        qualification,
-        handoffResult,
-        architecture,
-        lastCallOutcome: unifiedCtx.temporalContext.lastCallOutcome || null,
-        executedTools: agentRun.executedTools,
-        latencyTrace,
-      });
-      postTurnDecision = appliedPostTurnDecision;
-      finalAutomationStatus = appliedPostTurnDecision.automation.status;
-      await recordWhatsAppTurnProgress({
-        traceId,
-        workspaceId,
-        leadId,
-        conversationId,
-        stage: "app_post_turn_decision",
-        status: "completed",
-        message: "The app applied durable lead and automation decisions after the reply was sent.",
-        details: {
-          automationStatus: appliedPostTurnDecision.automation.status,
-          routingTrigger: appliedPostTurnDecision.routing.trigger,
-          shouldEvaluateRouting: appliedPostTurnDecision.routing.shouldEvaluate,
-          routingReason: appliedPostTurnDecision.routing.reason,
-        },
-      });
-
-      traceStage = "automation_state";
-      finalAutomationStatus = await latencyTrace.measure(
-        "automation_state.post_reply",
-        () =>
-          applyWhatsAppPostReplyAutomationDecision({
-            workspaceId,
-            leadId,
-            conversationId,
-            decision: appliedPostTurnDecision,
-            latencyTrace,
-          })
-      );
-
-      await recordWhatsAppFallbackTimelineNotes({
-        workspaceId,
-        leadId,
-        conversationId,
-        runtimeAiConfig,
-        usedTechnicalFallback,
-        usedDirectAiFallback,
-        agentExecutionErrorMessage,
-        directFallbackErrorMessage,
-      });
-
-      traceStage = "deterministic_routing";
-      const routingReferenceTime = new Date();
-      const routingBudgetMs = getRemainingPostReplyBudget(
-        startedAt,
-        POST_REPLY_ROUTING_TIMEOUT_MS
-      );
-      deterministicRoutingResult =
-        appliedPostTurnDecision.routing.shouldEvaluate && routingBudgetMs > 0
-          ? await latencyTrace.measure("deterministic_routing", () =>
-              runPostReplyTaskWithTimeout({
-                label: "deterministic_routing",
-                timeoutMs: routingBudgetMs,
-                run: () =>
-                  evaluateAndApplyLeadRouting({
-                    workspaceId,
-                    leadId,
-                    trigger: appliedPostTurnDecision.routing.trigger,
-                    referenceTime: routingReferenceTime,
-                    reason: appliedPostTurnDecision.routing.reason,
-                  }),
-                onFailure: (error) => ({
-                  action: "routing_failed",
-                  error: error instanceof Error ? error.message : String(error),
-                }),
-                onTimeout: () => ({
-                  action: "routing_deferred",
-                  reason: "post_reply_budget_exhausted",
-                  timeoutMs: routingBudgetMs,
-                }),
-                logContext: { workspaceId, leadId, conversationId },
-              })
-            )
-          : appliedPostTurnDecision.routing.shouldEvaluate
-            ? {
-                action: "routing_deferred",
-                reason: "post_reply_budget_exhausted",
-                timeoutMs: 0,
-              }
-            : {
-                action: "routing_skipped",
-                reason: appliedPostTurnDecision.routing.reason,
-              };
-
-      deterministicRoutingResult = await enqueueRoutingRecoveryIfDeferred({
-        workspaceId,
-        leadId,
-        conversationId,
-        referenceTime: routingReferenceTime,
-        routingResult: deterministicRoutingResult,
-      });
-      await recordWhatsAppTurnProgress({
-        traceId,
-        workspaceId,
-        leadId,
-        conversationId,
-        stage: "post_reply_automation",
-        status: "completed",
-        message: "Post-reply automation state and routing decision finished.",
-        details: {
-          finalAutomationStatus,
-          deterministicRoutingResult,
-        },
-      });
-    } catch (postReplyError) {
-      deterministicRoutingResult = {
-        action: "post_reply_failed_after_whatsapp_send",
-        stage: traceStage,
-        error:
-          postReplyError instanceof Error
-            ? postReplyError.message
-            : String(postReplyError),
-      };
-      logger.error(
-        "handleIncomingMessage.postReplyFailedAfterWhatsAppSend",
-        postReplyError,
-        {
+    traceStage = "post_reply_maintenance_enqueue";
+    const postReplyMaintenanceJob = replyDispatch.skippedDuplicate
+      ? null
+      : await enqueueWhatsAppPostReplyMaintenanceJob({
           workspaceId,
           leadId,
           conversationId,
-          traceStage,
-        }
-      );
-      await recordWhatsAppTurnProgress({
-        traceId,
-        workspaceId,
-        leadId,
-        conversationId,
-        stage: traceStage,
-        status: "failed",
-        message:
-          "A post-reply action failed after the WhatsApp reply was already sent.",
-        details: deterministicRoutingResult as Record<string, unknown>,
-      });
-    }
-
-    schedulePostReplyMaintenance({
-      workspaceId,
-      leadId,
-      conversationId,
-      traceId,
-      inboundMessageType,
-      aiProcessingMode,
-      agentRun,
-      qualification,
-      usedDirectAiFallback,
-      usedTechnicalFallback,
-      agentExecutionErrorMessage,
-      directFallbackErrorMessage,
-      usedFastPathReply,
-      usedDeterministicMemoryPath,
-      usedDeterministicAssetPath,
-      finalAutomationStatus,
-      deterministicRoutingResult,
-      latency: latencyTrace.snapshot(),
-      knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
-      agentDecision,
-      postTurnDecision,
-    });
+          messageContent,
+          traceId,
+          inboundExternalMessageId: data.inboundExternalMessageId || null,
+          outboundDedupeKey: replyDispatch.dedupeKey,
+          inboundMessageType: inboundMessageType || null,
+          aiProcessingMode: aiProcessingMode || null,
+          agentRun: {
+            provider: agentRun.provider,
+            model: agentRun.model,
+            finalText: agentRun.finalText,
+            executedTools: agentRun.executedTools,
+          },
+          qualification,
+          agentDecision,
+          replyLatency: latencyTrace.snapshot(),
+          knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+          lastCallOutcome: unifiedCtx.temporalContext.lastCallOutcome || null,
+          usedFastPathReply,
+          usedDeterministicMemoryPath,
+          usedDeterministicAssetPath,
+        });
     await recordWhatsAppTurnProgress({
       traceId,
       workspaceId,
@@ -808,10 +632,12 @@ export async function handleIncomingMessage(data: {
       conversationId,
       stage: "post_reply_maintenance",
       status: "deferred",
-      message: "Memory refresh and final trace success update were scheduled after the reply.",
+      message:
+        "Durable lead maintenance was queued after the WhatsApp reply; this job will not send another WhatsApp message.",
       details: {
-        finalAutomationStatus,
-        deterministicRoutingResult,
+        maintenanceJobId: postReplyMaintenanceJob?.id || null,
+        skippedBecauseDuplicateReply: replyDispatch.skippedDuplicate,
+        outboundDedupeKey: replyDispatch.dedupeKey,
       },
     });
 
@@ -825,8 +651,7 @@ export async function handleIncomingMessage(data: {
       usedDeterministicMemoryPath,
       usedDeterministicAssetPath,
       usedDirectAdvisorPath,
-      usedDirectAiFallback,
-      usedTechnicalFallback,
+      postReplyMaintenanceJobId: postReplyMaintenanceJob?.id || null,
     });
     timer.success({
       status: qualification.status,
@@ -836,11 +661,14 @@ export async function handleIncomingMessage(data: {
       usedDeterministicMemoryPath,
       usedDeterministicAssetPath,
       usedDirectAdvisorPath,
-      usedDirectAiFallback,
-      usedTechnicalFallback,
+      postReplyMaintenanceJobId: postReplyMaintenanceJob?.id || null,
       latency,
     });
-    return { qualification, executedTools: agentRun.executedTools };
+    return {
+      qualification,
+      executedTools: agentRun.executedTools,
+      postReplyMaintenanceJobId: postReplyMaintenanceJob?.id || null,
+    };
   } catch (error) {
     await recordWhatsAppTurnProgress({
       traceId,
@@ -1133,14 +961,10 @@ async function executeWhatsAppAgentTurn(input: {
 }): Promise<WhatsAppAgentExecutionResult> {
   let qualification: QualificationResult | null = null;
   let agentRun: WhatsAppAgentRun | null = null;
-  let usedTechnicalFallback = false;
-  let usedDirectAiFallback = false;
   let usedDirectAdvisorPath = false;
   let usedFastPathReply = false;
   let usedDeterministicMemoryPath = false;
   let usedDeterministicAssetPath = false;
-  let agentExecutionErrorMessage: string | null = null;
-  let directFallbackErrorMessage: string | null = null;
 
   const {
     deterministicMemoryTurn,
@@ -1264,8 +1088,6 @@ async function executeWhatsAppAgentTurn(input: {
         conversationMessageCount: input.conversationHistory.length,
       });
     } catch (error) {
-      agentExecutionErrorMessage =
-        error instanceof Error ? error.message : String(error);
       logger.error("handleIncomingMessage.directPriyaLiveToolPathFailed", error, {
         workspaceId: input.workspaceId,
         leadId: input.leadId,
@@ -1285,14 +1107,10 @@ async function executeWhatsAppAgentTurn(input: {
   return {
     qualification,
     agentRun,
-    usedTechnicalFallback,
-    usedDirectAiFallback,
     usedDirectAdvisorPath,
     usedFastPathReply,
     usedDeterministicMemoryPath,
     usedDeterministicAssetPath,
-    agentExecutionErrorMessage,
-    directFallbackErrorMessage,
   };
 }
 
@@ -1325,212 +1143,6 @@ function buildLeadFacingWhatsAppQualification(input: {
       ? null
       : input.qualification.assetId,
   };
-}
-
-async function recordWhatsAppFallbackTimelineNotes(input: {
-  workspaceId: string;
-  leadId: string;
-  conversationId: string;
-  runtimeAiConfig: WhatsAppResolvedRuntimeConfig;
-  usedTechnicalFallback: boolean;
-  usedDirectAiFallback: boolean;
-  agentExecutionErrorMessage: string | null;
-  directFallbackErrorMessage: string | null;
-}) {
-  if (input.usedTechnicalFallback) {
-    await recordLeadTimelineEvent({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      type: "NOTE_ADDED",
-      source: "WHATSAPP_AI",
-      summary:
-        "WhatsApp AI used a technical fallback reply because the agent or a required tool failed.",
-      conversationId: input.conversationId,
-      details: {
-        provider: input.runtimeAiConfig.provider,
-        model: input.runtimeAiConfig.model,
-        agentExecutionErrorMessage: input.agentExecutionErrorMessage,
-        directFallbackErrorMessage: input.directFallbackErrorMessage,
-      },
-    }).catch((error) => {
-      logger.warn("handleIncomingMessage.technicalFallbackTimelineFailed", {
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        conversationId: input.conversationId,
-        error,
-      });
-    });
-  }
-
-  if (input.usedDirectAiFallback) {
-    await recordLeadTimelineEvent({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      type: "NOTE_ADDED",
-      source: "WHATSAPP_AI",
-      summary:
-        "WhatsApp AI used a direct non-tool fallback because the tool-calling path failed.",
-      conversationId: input.conversationId,
-      details: {
-        provider: input.runtimeAiConfig.provider,
-        model: input.runtimeAiConfig.model,
-      },
-    }).catch((error) => {
-      logger.warn("handleIncomingMessage.directFallbackTimelineFailed", {
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        conversationId: input.conversationId,
-        error,
-      });
-    });
-  }
-}
-
-function getRemainingPostReplyBudget(startedAt: number, maxMs: number) {
-  const remainingMs = WHATSAPP_AGENT_SOFT_DEADLINE_MS - (Date.now() - startedAt);
-  return Math.max(0, Math.min(maxMs, remainingMs));
-}
-
-async function runPostReplyTaskWithTimeout<T>(input: {
-  label: string;
-  timeoutMs: number;
-  run: () => Promise<T>;
-  onFailure: (error: unknown) => T;
-  onTimeout: () => T;
-  logContext: Record<string, unknown>;
-}): Promise<T> {
-  let timeout: ReturnType<typeof setTimeout> | null = null;
-  const work = input.run();
-  const timeoutPromise = new Promise<T>((resolve) => {
-    timeout = setTimeout(() => {
-      logger.warn("handleIncomingMessage.postReplyTaskTimedOut", {
-        task: input.label,
-        timeoutMs: input.timeoutMs,
-        ...input.logContext,
-      });
-      resolve(input.onTimeout());
-    }, input.timeoutMs);
-  });
-
-  try {
-    return await Promise.race([work, timeoutPromise]);
-  } catch (error) {
-    logger.error("handleIncomingMessage.postReplyTaskFailed", error, {
-      task: input.label,
-      ...input.logContext,
-    });
-    return input.onFailure(error);
-  } finally {
-    if (timeout) {
-      clearTimeout(timeout);
-    }
-  }
-}
-
-async function enqueueRoutingRecoveryIfDeferred(input: {
-  workspaceId: string;
-  leadId: string;
-  conversationId: string;
-  referenceTime: Date;
-  routingResult: unknown;
-}) {
-  if (!isPostReplyRoutingDeferred(input.routingResult)) {
-    return input.routingResult;
-  }
-
-  let job: Awaited<ReturnType<typeof enqueueLeadRoutingEvaluationJob>> | null = null;
-  try {
-    job = await enqueueLeadRoutingEvaluationJob({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      trigger: "WHATSAPP_INBOUND",
-      referenceTime: input.referenceTime,
-      reason: "post_reply_routing_timeout_recovery",
-    });
-  } catch (error) {
-    logger.error("handleIncomingMessage.routingRecoveryQueueFailed", error, {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      referenceTime: input.referenceTime.toISOString(),
-    });
-
-    return {
-      ...input.routingResult,
-      recoveryQueued: false,
-      recoveryQueueError: error instanceof Error ? error.message : String(error),
-    };
-  }
-
-  logger.warn("handleIncomingMessage.routingRecoveryQueued", {
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    conversationId: input.conversationId,
-    jobId: job?.id || null,
-    referenceTime: input.referenceTime.toISOString(),
-  });
-
-  return {
-    ...input.routingResult,
-    recoveryQueued: true,
-    recoveryJobId: job?.id || null,
-  };
-}
-
-function isPostReplyRoutingDeferred(value: unknown): value is Record<string, unknown> {
-  return (
-    Boolean(value) &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    (value as Record<string, unknown>).action === "routing_deferred"
-  );
-}
-
-function schedulePostReplyMaintenance(input: {
-  traceId?: string;
-  workspaceId: string;
-  leadId: string;
-  conversationId: string;
-  inboundMessageType?: string;
-  aiProcessingMode?: string;
-  agentRun: WhatsAppAgentRun;
-  qualification: QualificationResult;
-  usedDirectAiFallback: boolean;
-  usedTechnicalFallback: boolean;
-  agentExecutionErrorMessage: string | null;
-  directFallbackErrorMessage: string | null;
-  usedFastPathReply: boolean;
-  usedDeterministicMemoryPath: boolean;
-  usedDeterministicAssetPath: boolean;
-  finalAutomationStatus: string;
-  deterministicRoutingResult: unknown;
-  latency: LatencyTraceSnapshot;
-  knowledgeMatchCount: number;
-  agentDecision: unknown;
-  postTurnDecision: WhatsAppPostTurnDecision | null;
-}) {
-  void refreshLeadMemory({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    mode: "light",
-  }).catch((error) => {
-    logger.warn("handleIncomingMessage.memoryRefreshFailedAfterReply", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      error,
-    });
-  });
-
-  void recordSuccessfulWhatsAppTurnTrace(input).catch((error) => {
-    logger.warn("handleIncomingMessage.successTraceDeferredUpdateFailed", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      traceId: input.traceId || null,
-      error,
-    });
-  });
 }
 
 async function sendAndPersistWhatsAppReply(input: {
@@ -1800,67 +1412,6 @@ async function sendAndPersistWhatsAppReply(input: {
       }`
     );
   }
-}
-
-async function recordSuccessfulWhatsAppTurnTrace(input: {
-  traceId?: string;
-  workspaceId: string;
-  leadId: string;
-  conversationId: string;
-  inboundMessageType?: string;
-  aiProcessingMode?: string;
-  agentRun: WhatsAppAgentRun;
-  qualification: QualificationResult;
-  usedDirectAiFallback: boolean;
-  usedTechnicalFallback: boolean;
-  agentExecutionErrorMessage: string | null;
-  directFallbackErrorMessage: string | null;
-  usedFastPathReply: boolean;
-  usedDeterministicMemoryPath: boolean;
-  usedDeterministicAssetPath: boolean;
-  finalAutomationStatus: string;
-  deterministicRoutingResult: unknown;
-  latency: LatencyTraceSnapshot;
-  knowledgeMatchCount: number;
-  agentDecision: unknown;
-  postTurnDecision: WhatsAppPostTurnDecision | null;
-}) {
-  if (!input.traceId) {
-    return;
-  }
-
-  await recordAgentTurnTraceSucceeded({
-    traceId: input.traceId,
-    executedTools: input.agentRun.executedTools,
-    finalPayload: input.qualification as unknown as Record<string, unknown>,
-    finalReplyText: input.qualification.suggestedResponse,
-    usedDirectAiFallback: input.usedDirectAiFallback,
-    usedTechnicalFallback: input.usedTechnicalFallback,
-    diagnostics: {
-      inboundMessageType: input.inboundMessageType || null,
-      aiProcessingMode: input.aiProcessingMode || null,
-      agentExecutionErrorMessage: input.agentExecutionErrorMessage,
-      directFallbackErrorMessage: input.directFallbackErrorMessage,
-      usedFastPathReply: input.usedFastPathReply,
-      usedDeterministicMemoryPath: input.usedDeterministicMemoryPath,
-      usedDeterministicAssetPath: input.usedDeterministicAssetPath,
-      finalAutomationStatus: input.finalAutomationStatus,
-      deterministicRoutingResult: input.deterministicRoutingResult,
-      latency: input.latency,
-      executedToolNames: input.agentRun.executedTools.map((tool) => tool.name),
-      knowledgeMatchCount: input.knowledgeMatchCount,
-      decision: input.agentDecision,
-      appPostTurnDecision: input.postTurnDecision,
-    },
-  }).catch((error) => {
-    logger.warn("handleIncomingMessage.successTraceUpdateFailed", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      traceId: input.traceId,
-      error,
-    });
-  });
 }
 
 async function recordFailedWhatsAppTurnTrace(input: {
@@ -3188,21 +2739,6 @@ function sumConversationChars(
   history: Array<{ content: string }>
 ) {
   return history.reduce((sum, message) => sum + message.content.length, 0);
-}
-
-function findToolResult(
-  executedTools: Array<{ name: string; result: unknown }>,
-  toolName: string
-) {
-  const match = [...executedTools]
-    .reverse()
-    .find((tool) => tool.name === toolName);
-
-  if (!match || !match.result || typeof match.result !== "object") {
-    return null;
-  }
-
-  return match.result as Record<string, any>;
 }
 
 function readQualificationAssetCaption(qualification: QualificationResult) {

@@ -763,3 +763,26 @@ What changed:
 Rule to remember:
 
 - For WhatsApp, the lead-facing reply is the critical path. Anything not required to safely send or dedupe the reply belongs after the send or in a durable follow-up job.
+
+## WhatsApp Post-Reply Maintenance Queue - 2026-05-28
+
+Implemented after the first latency repair showed that delivered replies could still remain inside a leased inbound job while post-reply maintenance kept running.
+
+What changed:
+
+- Added `PROCESS_WHATSAPP_POST_REPLY` as a durable automation job.
+- Moved post-turn lead decision, automation-state update, deterministic routing, routing recovery, memory refresh, and final trace success into `src/lib/services/whatsapp-post-reply-maintenance.ts`.
+- Cut the old inline post-reply maintenance block from `src/lib/services/whatsapp-agent.ts`.
+- Removed stale WhatsApp fallback timeline helpers and old false fallback flags from the active WhatsApp reply path.
+- Fixed dashboard activity naming so WhatsApp jobs are no longer shown as "AI call" work.
+
+Why:
+
+- A WhatsApp reply job should not keep running business maintenance after Meta send.
+- If lead maintenance fails, the app should retry that maintenance, not retry the already-delivered WhatsApp reply.
+- This matches the user rule: remove the clunky old path instead of patching another timeout onto it.
+
+Validation:
+
+- Local TypeScript, lint, focused WhatsApp/worker tests, full tests, production build, and diff check passed.
+- Production Prisma migration for the new enum value was applied.

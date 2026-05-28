@@ -919,6 +919,8 @@ function buildDeadLetterSummary(jobType: string, errorMessage: string): string {
   switch (jobType) {
     case "PROCESS_INBOUND_MESSAGE":
       return `Queued WhatsApp AI processing failed after all retry attempts and needs operator attention. Error: ${truncatedError}`;
+    case "PROCESS_WHATSAPP_POST_REPLY":
+      return `WhatsApp post-reply lead maintenance failed after all retry attempts. The reply was already sent; lead state, routing, or memory may need review. Error: ${truncatedError}`;
     case "START_VAPI_CALL":
     case "START_AI_CALL":
       return `Scheduled AI voice call failed after all retry attempts. The call was not completed. Error: ${truncatedError}`;
@@ -941,6 +943,7 @@ function buildDeadLetterSummary(jobType: string, errorMessage: string): string {
 function buildDeadLetterSource(jobType: string): string {
   switch (jobType) {
     case "PROCESS_INBOUND_MESSAGE":
+    case "PROCESS_WHATSAPP_POST_REPLY":
       return "WHATSAPP_AI_QUEUE";
     case "START_VAPI_CALL":
     case "START_AI_CALL":

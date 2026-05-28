@@ -9,6 +9,7 @@ function read(relativePath) {
 
 test("WhatsApp runtime records latency spans around the critical reply path", () => {
   const source = read("src/lib/services/whatsapp-agent.ts");
+  const postReplySource = read("src/lib/services/whatsapp-post-reply-maintenance.ts");
 
   assert.match(source, /createLatencyTrace\(\)/);
   assert.match(source, /"build_context\.initial"/);
@@ -16,7 +17,7 @@ test("WhatsApp runtime records latency spans around the critical reply path", ()
   assert.doesNotMatch(source, /"agent_execution\.tool_agent"/);
   assert.doesNotMatch(source, /"agent_execution\.direct_fallback"/);
   assert.match(source, /"whatsapp_reply_send"/);
-  assert.match(source, /"deterministic_routing"/);
+  assert.match(postReplySource, /"deterministic_routing"/);
   assert.match(source, /handleIncomingMessage\.latencyTrace/);
   assert.match(source, /latency: latencyTrace\.snapshot\(\)/);
 });
@@ -45,6 +46,8 @@ test("WhatsApp runtime writes durable trace progress breadcrumbs", () => {
   assert.match(whatsappSource, /priya_tool_executed/);
   assert.match(whatsappSource, /whatsapp_reply_send/);
   assert.match(whatsappSource, /post_reply_maintenance/);
+  assert.match(whatsappSource, /enqueueWhatsAppPostReplyMaintenanceJob/);
+  assert.match(whatsappSource, /post_reply_maintenance_enqueue/);
 
   assert.match(traceDetail, /Execution Progress/);
   assert.match(traceDetail, /readTraceProgress/);
@@ -123,16 +126,24 @@ test("WhatsApp lead replies strip embedded qualification JSON before send", () =
 
 test("post-send persistence and routing failures do not retry a delivered WhatsApp reply", () => {
   const source = read("src/lib/services/whatsapp-agent.ts");
+  const postReplySource = read("src/lib/services/whatsapp-post-reply-maintenance.ts");
+  const processSource = read("src/lib/automation/process.ts");
+  const schemaSource = read("prisma/schema.prisma");
 
-  assert.match(source, /postReplyFailedAfterWhatsAppSend/);
   assert.match(source, /textReplyPersistenceFailedAfterSend/);
   assert.match(source, /assetConfirmationPersistenceFailedAfterSend/);
-  assert.match(source, /reply_sent_before_maintenance/);
   assert.match(
     source,
-    /The app applied durable lead and automation decisions after the reply was sent\./
+    /Durable lead maintenance was queued after the WhatsApp reply/
   );
-  assert.match(source, /applyWhatsAppPostReplyAutomationDecision/);
+  assert.match(source, /PROCESS_WHATSAPP_POST_REPLY|enqueueWhatsAppPostReplyMaintenanceJob/);
+  assert.doesNotMatch(source, /postReplyFailedAfterWhatsAppSend/);
+  assert.doesNotMatch(source, /applyWhatsAppPostReplyAutomationDecision/);
+  assert.doesNotMatch(source, /applyWhatsAppPostTurnLeadDecision/);
+  assert.match(postReplySource, /applyWhatsAppPostReplyAutomationDecision/);
+  assert.match(postReplySource, /applyWhatsAppPostTurnLeadDecision/);
+  assert.match(processSource, /case "PROCESS_WHATSAPP_POST_REPLY"/);
+  assert.match(schemaSource, /PROCESS_WHATSAPP_POST_REPLY/);
 });
 
 test("WhatsApp chatbot replies are idempotent per inbound Meta message", () => {
@@ -153,12 +164,14 @@ test("WhatsApp chatbot replies are idempotent per inbound Meta message", () => {
 test("post-Priya workflow decisions are app-owned without synthetic WhatsApp booking repair", () => {
   const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
   const decisionSource = read("src/lib/services/whatsapp-post-turn-decision.ts");
+  const postReplySource = read("src/lib/services/whatsapp-post-reply-maintenance.ts");
 
-  assert.match(whatsappSource, /applyWhatsAppPostTurnLeadDecision/);
-  assert.match(whatsappSource, /applyWhatsAppPostReplyAutomationDecision/);
-  assert.match(whatsappSource, /"app_post_turn_decision"/);
-  assert.match(whatsappSource, /appPostTurnDecision: input\.postTurnDecision/);
-  assert.match(whatsappSource, /reason: appliedPostTurnDecision\.routing\.reason/);
+  assert.match(whatsappSource, /enqueueWhatsAppPostReplyMaintenanceJob/);
+  assert.doesNotMatch(whatsappSource, /applyWhatsAppPostTurnLeadDecision/);
+  assert.doesNotMatch(whatsappSource, /applyWhatsAppPostReplyAutomationDecision/);
+  assert.match(postReplySource, /"app_post_turn_decision"/);
+  assert.match(postReplySource, /appPostTurnDecision: input\.postTurnDecision/);
+  assert.match(postReplySource, /reason: postTurnDecision\.routing\.reason/);
 
   assert.match(decisionSource, /whatsapp_app_post_turn_decision/);
   assert.match(decisionSource, /buildRealEstateLeadUpdate/);
@@ -210,14 +223,18 @@ test("inbound automation marks provider events failed before retrying unrecovere
 
 test("post-reply routing timeout recovery is durable through automation jobs", () => {
   const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+  const postReplySource = read("src/lib/services/whatsapp-post-reply-maintenance.ts");
   const processSource = read("src/lib/automation/process.ts");
   const schemaSource = read("prisma/schema.prisma");
 
-  assert.match(whatsappSource, /enqueueRoutingRecoveryIfDeferred/);
-  assert.match(whatsappSource, /routingRecoveryQueued/);
+  assert.match(whatsappSource, /enqueueWhatsAppPostReplyMaintenanceJob/);
+  assert.match(postReplySource, /enqueueRoutingRecoveryIfDeferred/);
+  assert.match(postReplySource, /routingRecoveryQueued/);
+  assert.match(processSource, /case "PROCESS_WHATSAPP_POST_REPLY"/);
   assert.match(processSource, /case "APPLY_LEAD_ROUTING"/);
   assert.match(processSource, /processLeadRoutingEvaluationJob\(payload\)/);
   assert.match(schemaSource, /APPLY_LEAD_ROUTING/);
+  assert.match(schemaSource, /PROCESS_WHATSAPP_POST_REPLY/);
 });
 
 test("direct Priya executes bounded live tools instead of post-output tool requests", () => {

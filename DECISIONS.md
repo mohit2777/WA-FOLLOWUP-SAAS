@@ -16,6 +16,7 @@ Current accepted decisions:
 - Unified memory is app-owned, inspectable, and recoverable: operators can rebuild one lead's memory in light or full mode, while failures are surfaced through timeline records and Control Room health.
 - Worker dispatch is app-worker-primary. Database automation jobs remain the source of truth; `/api/automation/worker` leases exact queued jobs; cron is reserved for scheduled sequence work and recovery sweep.
 - WhatsApp chatbot replies must claim an outbound dedupe record before calling Meta, using workspace ID plus inbound WhatsApp message ID.
+- WhatsApp post-reply lead maintenance must run through `PROCESS_WHATSAPP_POST_REPLY`, not inside the inbound reply job. Maintenance can retry; the WhatsApp reply must not be sent again.
 - Reliability recovery must reuse the durable queue. Admin retry resets the existing deduped job to pending, cancel refuses active leases, and provider replay reuses a linked job or creates one static deduped Vapi/Bolna replay job.
 - Control Room recovery is the canonical automation health read model. Avoid parallel dead-letter summary paths and avoid retired WhatsApp tool names in active dashboard/diagnostic code.
 - AI calling final state is app-owned. Vapi callbacks, Bolna callbacks, and live voice finalization must feed `applyVoiceCallOutcome`; provider adapters must not directly own final lead status, booking finality, timeline, memory refresh, or routing.

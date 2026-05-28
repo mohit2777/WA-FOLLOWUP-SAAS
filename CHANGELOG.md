@@ -16,6 +16,33 @@ Recent documentation changes:
 
 Historical note: the initial documentation updates in this reset did not change runtime code.
 
+## 2026-05-28 - WhatsApp Post-Reply Maintenance Queue
+
+Changed:
+
+- Added automation job type `PROCESS_WHATSAPP_POST_REPLY` and applied production migration `20260528193000_add_whatsapp_post_reply_job`.
+- Added `src/lib/services/whatsapp-post-reply-maintenance.ts` as the owner for post-reply lead state, automation state, routing recovery, memory refresh, and final trace success.
+- Removed the old synchronous post-reply lead-maintenance block from `src/lib/services/whatsapp-agent.ts`.
+- Removed stale WhatsApp fallback timeline helpers and unused false fallback flags from the active WhatsApp reply path.
+- Updated automation processing, dead-letter labels, dashboard activity labels, and WhatsApp contract tests for the new post-reply job.
+
+Result:
+
+- `PROCESS_INBOUND_MESSAGE` sends and persists the WhatsApp reply, queues durable maintenance, then completes without re-sending on maintenance failure.
+- Post-reply failures retry through the durable queue and emit a trace breadcrumb without creating duplicate WhatsApp replies.
+- Dashboard activity now labels WhatsApp reply work as WhatsApp work instead of "AI call".
+
+Validation:
+
+- `npx prisma generate`
+- `npx tsc --noEmit --pretty false`
+- Focused WhatsApp/worker contract tests
+- `npm run lint`
+- `npm test`
+- `npm run build`
+- `git diff --check`
+- Production Prisma migration applied successfully.
+
 ## 2026-05-28 - Production WhatsApp Latency Repair
 
 Changed:

@@ -366,14 +366,7 @@ function describeJob(
   lead: LeadSnapshot
 ): Pick<DashboardActivityItem, "severity" | "title"> {
   const label = leadLabel(lead);
-  const task =
-    type === "PROCESS_INBOUND_MESSAGE"
-      ? "AI call"
-      : type
-          .toLowerCase()
-          .split("_")
-          .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-          .join(" ");
+  const task = describeAutomationJobType(type);
 
   if (status === "PENDING") {
     return { severity: "info", title: `${task} triggered for ${label}` };
@@ -388,6 +381,21 @@ function describeJob(
     return { severity: "info", title: `${task} cancelled for ${label}` };
   }
   return { severity: "error", title: `${task} errored for ${label}` };
+}
+
+function describeAutomationJobType(type: string) {
+  if (type === "PROCESS_INBOUND_MESSAGE") {
+    return "WhatsApp reply";
+  }
+  if (type === "PROCESS_WHATSAPP_POST_REPLY") {
+    return "WhatsApp post-reply maintenance";
+  }
+
+  return type
+    .toLowerCase()
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 function describeTrace(

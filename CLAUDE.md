@@ -21,6 +21,7 @@ Current architecture direction:
 - Memory should be app-owned, workspace-scoped, inspectable, and recoverable from dashboard operator actions.
 - Automation dispatch is app-worker-primary: database jobs are source of truth, `/api/automation/worker` leases exact queued job IDs, and cron remains for scheduled sequence work plus recovery sweep.
 - WhatsApp chatbot replies must be idempotent per workspace plus inbound WhatsApp message ID before calling Meta.
+- WhatsApp post-reply lead maintenance runs as `PROCESS_WHATSAPP_POST_REPLY`; do not put durable lead/routing/memory/trace success work back into the inbound reply job.
 - Automation recovery should stay admin-only and queue-owned: retry existing jobs, cancel only safe jobs, and replay provider events through deduped jobs.
 - AI calling final state should stay app-owned: Vapi callbacks, Bolna callbacks, and live voice finalization feed one shared outcome policy; provider status tools are observations only.
 - Knowledge operations should stay service-owned in `src/lib/services/knowledge.ts`.

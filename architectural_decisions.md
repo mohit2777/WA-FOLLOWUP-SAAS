@@ -2,6 +2,68 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 14:31 IST - WhatsApp Post-Reply Maintenance Queue
+
+Decision status:
+
+- Implemented and production migration applied.
+
+Decision:
+
+- Cut post-reply lead maintenance out of `PROCESS_INBOUND_MESSAGE`.
+- Add `PROCESS_WHATSAPP_POST_REPLY` as the durable owner for lead state, automation state, deterministic routing, routing recovery, memory refresh, and final trace success after a WhatsApp reply is sent.
+- Keep the inbound reply job responsible only for stale-guard, Priya, outbound dedupe, Meta send, local reply persistence, and queueing the maintenance job.
+- Do not restore Inngest or create a second reply-sending path.
+
+Previous state:
+
+- `handleIncomingMessage` sent the WhatsApp reply, then still awaited app post-turn decision, automation state, routing, fallback timeline notes, memory refresh scheduling, and trace success.
+- When maintenance exceeded the function window, the lead could receive the reply while the original inbound automation job stayed leased/running and later retried.
+- Old false fallback flags and fallback timeline helpers remained in the active WhatsApp service even though the old fallback paths had been removed.
+
+New state:
+
+- `src/lib/services/whatsapp-agent.ts` sends and persists the reply, then enqueues `PROCESS_WHATSAPP_POST_REPLY`.
+- `src/lib/services/whatsapp-post-reply-maintenance.ts` owns post-turn lead decision, automation state, deterministic routing, routing recovery job creation, light memory refresh, and final trace success.
+- `src/lib/automation/process.ts` processes the new job type and records a failed trace breadcrumb if maintenance fails.
+- `src/lib/automation/jobs.ts` classifies post-reply dead letters as WhatsApp AI queue failures that do not imply another reply should be sent.
+- Dashboard activity labels now distinguish WhatsApp reply work from WhatsApp post-reply maintenance.
+
+Files changed:
+
+- `prisma/schema.prisma`
+- `prisma/migrations/20260528193000_add_whatsapp_post_reply_job/migration.sql`
+- `src/lib/services/whatsapp-agent.ts`
+- `src/lib/services/whatsapp-post-reply-maintenance.ts`
+- `src/lib/automation/process.ts`
+- `src/lib/automation/jobs.ts`
+- `src/app/api/dashboard/activity/route.ts`
+- `test/whatsapp-agent-production-contract.test.cjs`
+- `test/whatsapp-production-queue-pipeline.test.cjs`
+
+Runtime impact:
+
+- High WhatsApp reliability impact.
+- The lead-facing reply path is shorter and no longer owns post-reply business maintenance.
+- A maintenance failure retries maintenance only; it does not retry the already-sent WhatsApp reply.
+- The app worker may still drain due follow-up jobs for the same lead after the inbound reply job completes, but the inbound reply job can now be marked succeeded before post-reply maintenance runs.
+
+Risk:
+
+- A crash after Meta send but before the post-reply job is enqueued can still require operator recovery. The remaining mitigation is the outbound dedupe guard preventing duplicate reply sends.
+- The new enum migration must exist before deployed code can enqueue the new job type.
+
+Validation:
+
+- `npx prisma generate`
+- `npx tsc --noEmit --pretty false`
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/worker-dispatch-cutover.test.cjs`
+- `npm run lint`
+- `npm test`
+- `npm run build`
+- `git diff --check`
+- Production Prisma migration `20260528193000_add_whatsapp_post_reply_job` applied successfully.
+
 ## 2026-05-28 10:23 IST - App-Owned Worker Cutover And WhatsApp Reply Idempotency
 
 Decision:
