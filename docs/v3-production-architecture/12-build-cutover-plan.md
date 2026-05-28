@@ -4,6 +4,8 @@ Date: 2026-05-26
 Timezone: Asia/Kolkata
 Status: Implementation sequence for the production architecture reset
 
+Update 2026-05-28: Phase 5 worker ownership was revised during implementation. The active code uses the app-owned `/api/automation/worker` endpoint instead of Inngest, and WhatsApp chatbot replies are idempotent through `OutboundMessage.dedupeKey`.
+
 This document converts the v3 architecture docs into a build order.
 
 It does not change runtime code. It defines what to keep, what to remove, what to rewrite first, and what must be verified before each next phase.

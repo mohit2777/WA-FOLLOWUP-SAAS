@@ -144,33 +144,23 @@ test("inline queue limits stay bounded when explicitly enabled", () => {
   );
 });
 
-test("automation queue dispatch requires CRON_SECRET", () => {
+test("automation queue dispatch requires a worker or cron secret", () => {
   assert.equal(policy.hasAutomationQueueDispatchSecret({}), false);
   assert.equal(policy.hasAutomationQueueDispatchSecret({ CRON_SECRET: " " }), false);
   assert.equal(
     policy.hasAutomationQueueDispatchSecret({ CRON_SECRET: "secret" }),
     true
   );
+  assert.equal(
+    policy.hasAutomationQueueDispatchSecret({
+      AUTOMATION_WORKER_SECRET: "worker-secret",
+    }),
+    true
+  );
 });
 
-test("automation dispatch provider defaults to Inngest unless cron is explicit", () => {
-  assert.equal(policy.getAutomationDispatchProvider({}), "inngest");
-  assert.equal(
-    policy.getAutomationDispatchProvider({ AUTOMATION_DISPATCH_PROVIDER: "cron" }),
-    "cron"
-  );
-  assert.equal(
-    policy.getAutomationDispatchProvider({
-      AUTOMATION_DISPATCH_PROVIDER: "inngest",
-    }),
-    "inngest"
-  );
-  assert.equal(
-    policy.getAutomationDispatchProvider({
-      AUTOMATION_DISPATCH_PROVIDER: " INNGEST ",
-    }),
-    "inngest"
-  );
+test("automation dispatch provider is the app-owned worker", () => {
+  assert.equal(policy.getAutomationDispatchProvider({}), "app_worker");
 });
 
 test("inline worker concurrency stays bounded when explicitly enabled", () => {

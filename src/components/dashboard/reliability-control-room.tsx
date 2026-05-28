@@ -20,8 +20,8 @@ type RecoveryResponse = {
 type RecoveryView = {
   generatedAt: string;
   worker: {
-    mode: "inngest" | "cron";
-    status: "ready" | "fallback" | "not_ready";
+    mode: "app_worker";
+    status: "ready" | "not_ready";
     lastDispatch: WorkerTimestamp | null;
     lastWorkerRun: WorkerTimestamp | null;
     lastRecoverySweep: WorkerTimestamp | null;
@@ -641,9 +641,8 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 function formatWorkerMode(worker: RecoveryView["worker"]) {
-  const mode = worker.mode === "inngest" ? "Inngest primary" : "Cron primary";
+  const mode = "App worker";
   if (worker.status === "ready") return mode;
-  if (worker.status === "fallback") return `${mode}, fallback`;
   return `${mode}, not ready`;
 }
 

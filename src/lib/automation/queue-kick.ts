@@ -3,7 +3,10 @@ import {
   getAutomationKickLimit,
   getAutomationWorkerConcurrency,
 } from "@/lib/automation/worker-policy";
-import { hasAutomationQueueDispatchSecret } from "@/lib/automation/whatsapp-queue-policy";
+import {
+  getAutomationQueueDispatchSecret,
+  hasAutomationQueueDispatchSecret,
+} from "@/lib/automation/whatsapp-queue-policy";
 
 const logger = createLogger({ component: "automationQueueKick" });
 
@@ -14,6 +17,7 @@ function getAppBaseUrl() {
 }
 
 export async function kickAutomationQueueProcessing(input?: {
+  jobIds?: string[];
   limit?: number;
   concurrency?: number;
   source?: string;
@@ -21,7 +25,7 @@ export async function kickAutomationQueueProcessing(input?: {
 }) {
   if (!hasAutomationQueueDispatchSecret()) {
     const error = new Error(
-      "CRON_SECRET is required to kick automation queue processing."
+      "AUTOMATION_WORKER_SECRET or CRON_SECRET is required to kick automation queue processing."
     );
     logger.error("kickAutomationQueueProcessing.misconfigured", error, {
       reason: "missing_cron_secret",
@@ -30,8 +34,12 @@ export async function kickAutomationQueueProcessing(input?: {
     throw error;
   }
 
-  const cronSecret = process.env.CRON_SECRET!.trim();
-  const url = `${getAppBaseUrl()}/api/cron/sequences`;
+  const workerSecret = getAutomationQueueDispatchSecret();
+  if (!workerSecret) {
+    return false;
+  }
+
+  const url = `${getAppBaseUrl()}/api/automation/worker`;
   const source = input?.source || "unspecified";
   const timeoutMs = Math.max(
     5000,
@@ -45,11 +53,11 @@ export async function kickAutomationQueueProcessing(input?: {
     const response = await fetch(url, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${cronSecret}`,
+        Authorization: `Bearer ${workerSecret}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        automationOnly: true,
+        jobIds: input?.jobIds || [],
         limit: getAutomationKickLimit(input?.limit),
         concurrency: input?.concurrency ?? getAutomationWorkerConcurrency(),
         source,

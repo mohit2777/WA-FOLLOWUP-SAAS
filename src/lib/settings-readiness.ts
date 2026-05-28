@@ -133,13 +133,11 @@ export async function getWorkspaceReadinessReport(
   pushCheck(checks, {
     key: "worker_runtime",
     label: "Worker runtime",
-    status: worker.status === "ready" || worker.status === "fallback" ? "ready" : "needs_action",
+    status: worker.status === "ready" ? "ready" : "needs_action",
     message:
       worker.status === "ready"
         ? `Automation worker is ready in ${worker.mode} mode.`
-        : worker.status === "fallback"
-          ? "Primary worker is not configured, but cron fallback is available."
-          : "Automation worker is not ready. Configure Inngest or secured cron fallback.",
+        : "Automation worker is not ready. Configure AUTOMATION_WORKER_SECRET or CRON_SECRET.",
     details: {
       mode: worker.mode,
       status: worker.status,

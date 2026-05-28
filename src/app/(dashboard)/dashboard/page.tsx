@@ -77,9 +77,9 @@ interface DashboardData {
       } | null;
     };
     worker: {
-      mode: "inngest" | "cron";
-      status: "ready" | "fallback" | "not_ready";
-      inngestConfigured: boolean;
+      mode: "app_worker";
+      status: "ready" | "not_ready";
+      appWorkerConfigured: boolean;
       cronFallbackConfigured: boolean;
       lastDispatch: WorkerTimestamp | null;
       lastWorkerRun: WorkerTimestamp | null;
@@ -527,17 +527,13 @@ function getWorkerTone(
   status: NonNullable<DashboardData["system"]>["worker"]["status"]
 ): Tone {
   if (status === "ready") return "good";
-  if (status === "fallback") return "warning";
   return "danger";
 }
 
 function formatWorkerMode(worker: NonNullable<DashboardData["system"]>["worker"]) {
-  const mode = worker.mode === "inngest" ? "Inngest primary" : "Cron primary";
+  const mode = "App worker";
   if (worker.status === "ready") {
     return mode;
-  }
-  if (worker.status === "fallback") {
-    return `${mode}, cron fallback active`;
   }
   return `${mode}, not ready`;
 }

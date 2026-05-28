@@ -450,6 +450,7 @@ model OutboundMessage {
   provider          String
   channel           String
   externalMessageId String?        @unique
+  dedupeKey         String?        @unique
   templateId        String?
   templateName      String?
   sendMode          String

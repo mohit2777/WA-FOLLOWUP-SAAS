@@ -35,7 +35,13 @@ import {
   getLeadInteractionMemory,
   type LeadInteractionMemory,
 } from "@/lib/lead-interaction-memory";
-import { createOutboundMessageRecord } from "@/lib/automation/outbound";
+import {
+  buildOutboundDedupeKey,
+  claimOutboundMessageDispatch,
+  completeOutboundMessageDispatch,
+  createOutboundMessageRecord,
+  failOutboundMessageDispatch,
+} from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { recordLeadTimelineEvent, refreshLeadMemory } from "@/lib/automation/memory";
 import {
@@ -100,6 +106,11 @@ type WhatsAppConversationHistoryEntry = {
 };
 type WhatsAppRuntimeArchitecture = ReturnType<typeof getWorkspaceAgentArchitecture>;
 type WhatsAppClient = ReturnType<typeof createWhatsAppClient>;
+type WhatsAppReplyDispatchResult = {
+  waClient: WhatsAppClient;
+  skippedDuplicate: boolean;
+  dedupeKey: string | null;
+};
 type WhatsAppAgentRun = {
   provider: LLMProvider;
   model: string;
@@ -197,13 +208,14 @@ export async function handleIncomingMessage(data: {
         })
     );
     if (staleInboundTurn.skip) {
+      const skipReason = staleInboundTurn.reason;
       if (traceId) {
         await recordAgentTurnTraceSucceeded({
           traceId,
           executedTools: [],
           finalPayload: {
             skipped: true,
-            reason: "superseded_by_newer_inbound_message",
+            reason: skipReason,
             latestInboundExternalMessageId:
               staleInboundTurn.latestInboundExternalMessageId,
             latestInboundPreview: staleInboundTurn.latestInboundPreview,
@@ -214,7 +226,9 @@ export async function handleIncomingMessage(data: {
           diagnostics: {
             inboundMessageType: inboundMessageType || null,
             aiProcessingMode: aiProcessingMode || null,
-            staleInboundTurn: true,
+            staleInboundTurn: skipReason === "superseded_by_newer_inbound_message",
+            alreadyAnsweredInboundTurn:
+              skipReason === "already_answered_inbound_message",
             latestInboundExternalMessageId:
               staleInboundTurn.latestInboundExternalMessageId,
             latency: latencyTrace.snapshot(),
@@ -235,17 +249,18 @@ export async function handleIncomingMessage(data: {
         leadId,
         conversationId,
         inboundExternalMessageId: data.inboundExternalMessageId || null,
+        reason: skipReason,
         latestInboundExternalMessageId:
           staleInboundTurn.latestInboundExternalMessageId,
       });
       timer.success({
         skipped: true,
-        reason: "superseded_by_newer_inbound_message",
+        reason: skipReason,
         latency: latencyTrace.snapshot(),
       });
       return {
         skipped: true,
-        reason: "superseded_by_newer_inbound_message",
+        reason: skipReason,
       };
     }
     await recordWhatsAppTurnProgress({
@@ -594,7 +609,7 @@ export async function handleIncomingMessage(data: {
     });
 
     traceStage = "whatsapp_reply_send";
-    const waClient = await latencyTrace.measure("whatsapp_reply_send", () =>
+    const replyDispatch = await latencyTrace.measure("whatsapp_reply_send", () =>
       sendAndPersistWhatsAppReply({
         workspaceId,
         leadId,
@@ -603,8 +618,10 @@ export async function handleIncomingMessage(data: {
         qualification,
         waConfig,
         architecture,
+        inboundExternalMessageId: data.inboundExternalMessageId,
       })
     );
+    const waClient = replyDispatch.waClient;
     await recordWhatsAppTurnProgress({
       traceId,
       workspaceId,
@@ -616,6 +633,8 @@ export async function handleIncomingMessage(data: {
       details: {
         replyLength: qualification.suggestedResponse.length,
         assetId: qualification.assetId || null,
+        skippedDuplicate: replyDispatch.skippedDuplicate,
+        outboundDedupeKey: replyDispatch.dedupeKey,
       },
     });
 
@@ -1502,17 +1521,65 @@ async function sendAndPersistWhatsAppReply(input: {
   qualification: QualificationResult;
   waConfig: { accessToken: string; phoneNumberId: string };
   architecture: WhatsAppRuntimeArchitecture;
-}): Promise<WhatsAppClient> {
+  inboundExternalMessageId?: string | null;
+}): Promise<WhatsAppReplyDispatchResult> {
   const waClient = createWhatsAppClient(
     input.waConfig.accessToken,
     input.waConfig.phoneNumberId
   );
+  const outboundDedupeKey = input.inboundExternalMessageId
+    ? buildOutboundDedupeKey({
+        workspaceId: input.workspaceId,
+        externalTriggerId: input.inboundExternalMessageId,
+        purpose: "whatsapp_chatbot_reply",
+      })
+    : null;
+  const sendMode =
+    input.qualification.assetId &&
+    input.architecture.whatsappQualification.allowAssetSelection
+      ? "chatbot_asset_confirmation"
+      : "chatbot_free_text";
+  const claim = outboundDedupeKey
+    ? await claimOutboundMessageDispatch({
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        dedupeKey: outboundDedupeKey,
+        sendMode,
+        content: input.qualification.suggestedResponse,
+        variableData: {
+          source: "whatsapp_chatbot_reply",
+          inboundExternalMessageId: input.inboundExternalMessageId || null,
+          assetId: input.qualification.assetId || null,
+        },
+      })
+    : null;
+
+  if (claim && !claim.claimed) {
+    logger.warn("handleIncomingMessage.replyDispatchSkippedByDedupe", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      inboundExternalMessageId: input.inboundExternalMessageId || null,
+      outboundDedupeKey,
+      reason: claim.reason,
+      existingStatus: claim.outboundMessage.status,
+      existingExternalMessageId: claim.outboundMessage.externalMessageId || null,
+    });
+    return {
+      waClient,
+      skippedDuplicate: true,
+      dedupeKey: outboundDedupeKey,
+    };
+  }
 
   try {
     logger.info("handleIncomingMessage.replyAttempting", {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
       conversationId: input.conversationId,
+      inboundExternalMessageId: input.inboundExternalMessageId || null,
+      outboundDedupeKey,
       usingAssetReply:
         Boolean(input.qualification.assetId) &&
         input.architecture.whatsappQualification.allowAssetSelection,
@@ -1549,6 +1616,31 @@ async function sendAndPersistWhatsAppReply(input: {
         input.qualification.suggestedResponse
       );
       try {
+        if (claim?.claimed) {
+          await completeOutboundMessageDispatch({
+            outboundMessageId: claim.outboundMessage.id,
+            externalMessageId: confirmationMsgId,
+            content: input.qualification.suggestedResponse,
+            variableData: {
+              assetId: input.qualification.assetId,
+              pairedMedia: true,
+              inboundExternalMessageId: input.inboundExternalMessageId || null,
+            },
+          });
+        } else {
+          await createOutboundMessageRecord({
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            externalMessageId: confirmationMsgId,
+            sendMode: "chatbot_asset_confirmation",
+            content: input.qualification.suggestedResponse,
+            variableData: {
+              assetId: input.qualification.assetId,
+              pairedMedia: true,
+            },
+          });
+        }
         await prisma.message.create({
           data: {
             conversationId: input.conversationId,
@@ -1558,19 +1650,10 @@ async function sendAndPersistWhatsAppReply(input: {
             metadata: {
               source: "chatbot_asset_confirmation",
               assetId: input.qualification.assetId,
+              replyToInboundExternalMessageId:
+                input.inboundExternalMessageId || null,
+              outboundDedupeKey,
             },
-          },
-        });
-        await createOutboundMessageRecord({
-          workspaceId: input.workspaceId,
-          leadId: input.leadId,
-          conversationId: input.conversationId,
-          externalMessageId: confirmationMsgId,
-          sendMode: "chatbot_asset_confirmation",
-          content: input.qualification.suggestedResponse,
-          variableData: {
-            assetId: input.qualification.assetId,
-            pairedMedia: true,
           },
         });
       } catch (persistenceError) {
@@ -1596,7 +1679,11 @@ async function sendAndPersistWhatsAppReply(input: {
         replySource: "priya_live_or_app_pre_agent",
       });
 
-      return waClient;
+      return {
+        waClient,
+        skippedDuplicate: false,
+        dedupeKey: outboundDedupeKey,
+      };
     }
 
     const msgId = await waClient.sendTextMessage(
@@ -1604,21 +1691,38 @@ async function sendAndPersistWhatsAppReply(input: {
       input.qualification.suggestedResponse
     );
     try {
+      if (claim?.claimed) {
+        await completeOutboundMessageDispatch({
+          outboundMessageId: claim.outboundMessage.id,
+          externalMessageId: msgId,
+          content: input.qualification.suggestedResponse,
+          variableData: {
+            inboundExternalMessageId: input.inboundExternalMessageId || null,
+          },
+        });
+      } else {
+        await createOutboundMessageRecord({
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          externalMessageId: msgId,
+          sendMode: "chatbot_free_text",
+          content: input.qualification.suggestedResponse,
+        });
+      }
       await prisma.message.create({
         data: {
           conversationId: input.conversationId,
           role: "ASSISTANT",
           content: input.qualification.suggestedResponse,
           whatsappMsgId: msgId,
+          metadata: {
+            source: "chatbot_free_text",
+            replyToInboundExternalMessageId:
+              input.inboundExternalMessageId || null,
+            outboundDedupeKey,
+          },
         },
-      });
-      await createOutboundMessageRecord({
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        conversationId: input.conversationId,
-        externalMessageId: msgId,
-        sendMode: "chatbot_free_text",
-        content: input.qualification.suggestedResponse,
       });
     } catch (persistenceError) {
       logger.error(
@@ -1641,13 +1745,33 @@ async function sendAndPersistWhatsAppReply(input: {
       replySource: "priya_live_or_app_pre_agent",
     });
 
-    return waClient;
+    return {
+      waClient,
+      skippedDuplicate: false,
+      dedupeKey: outboundDedupeKey,
+    };
   } catch (error) {
+    if (claim?.claimed) {
+      await failOutboundMessageDispatch({
+        outboundMessageId: claim.outboundMessage.id,
+        reason: error instanceof Error ? error.message : String(error),
+      }).catch((failureUpdateError) => {
+        logger.warn("handleIncomingMessage.replyDispatchFailureMarkFailed", {
+          workspaceId: input.workspaceId,
+          leadId: input.leadId,
+          conversationId: input.conversationId,
+          outboundDedupeKey,
+          error: failureUpdateError,
+        });
+      });
+    }
     logger.error("handleIncomingMessage.replySendFailed", error, {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
       conversationId: input.conversationId,
       assetId: input.qualification.assetId || null,
+      inboundExternalMessageId: input.inboundExternalMessageId || null,
+      outboundDedupeKey,
       phoneNumberId: input.waConfig.phoneNumberId,
     });
     throw new Error(
@@ -2087,14 +2211,29 @@ async function detectStaleInboundTurn(input: {
     return { skip: false as const };
   }
 
-  const [currentMessage, latestUserMessage] = await Promise.all([
-    prisma.message.findUnique({
-      where: { whatsappMsgId: input.inboundExternalMessageId },
-      select: {
-        id: true,
-        createdAt: true,
+  const currentMessage = await prisma.message.findUnique({
+    where: { whatsappMsgId: input.inboundExternalMessageId },
+    select: {
+      id: true,
+      conversationId: true,
+      createdAt: true,
+      conversation: {
+        select: { workspaceId: true },
       },
-    }),
+    },
+  });
+
+  if (!currentMessage) {
+    return { skip: false as const };
+  }
+
+  const outboundDedupeKey = buildOutboundDedupeKey({
+    workspaceId: currentMessage.conversation.workspaceId,
+    externalTriggerId: input.inboundExternalMessageId,
+    purpose: "whatsapp_chatbot_reply",
+  });
+  const [latestUserMessage, existingReply, laterAssistantMessage] =
+    await Promise.all([
     prisma.message.findFirst({
       where: {
         conversationId: input.conversationId,
@@ -2108,10 +2247,50 @@ async function detectStaleInboundTurn(input: {
         createdAt: true,
       },
     }),
+    prisma.outboundMessage.findUnique({
+      where: { dedupeKey: outboundDedupeKey },
+      select: {
+        id: true,
+        status: true,
+        externalMessageId: true,
+        updatedAt: true,
+      },
+    }),
+    prisma.message.findFirst({
+      where: {
+        conversationId: input.conversationId,
+        role: "ASSISTANT",
+        createdAt: { gt: currentMessage.createdAt },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        content: true,
+        whatsappMsgId: true,
+        createdAt: true,
+      },
+    }),
   ]);
 
+  if (existingReply && existingReply.status !== "FAILED") {
+    return {
+      skip: true as const,
+      reason: "already_answered_inbound_message",
+      latestInboundExternalMessageId: input.inboundExternalMessageId,
+      latestInboundPreview: null,
+    };
+  }
+
+  if (laterAssistantMessage) {
+    return {
+      skip: true as const,
+      reason: "already_answered_inbound_message",
+      latestInboundExternalMessageId: input.inboundExternalMessageId,
+      latestInboundPreview: laterAssistantMessage.content.slice(0, 160),
+    };
+  }
+
   if (
-    !currentMessage ||
     !latestUserMessage ||
     latestUserMessage.id === currentMessage.id ||
     latestUserMessage.createdAt < currentMessage.createdAt
@@ -2121,6 +2300,7 @@ async function detectStaleInboundTurn(input: {
 
   return {
     skip: true as const,
+    reason: "superseded_by_newer_inbound_message",
     latestInboundExternalMessageId: latestUserMessage.whatsappMsgId || null,
     latestInboundPreview: latestUserMessage.content.slice(0, 160),
   };

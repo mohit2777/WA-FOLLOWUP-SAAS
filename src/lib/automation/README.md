@@ -6,7 +6,7 @@ This module owns the database-backed worker system.
 
 - `jobs.ts` owns durable job creation, leasing, retry, dead-letter, provider-event status, lead timeline failure records, and worker-run metadata.
 - `dispatch.ts` owns immediate dispatch after important jobs are queued.
-- `queue-kick.ts` owns the secured cron POST fallback request only.
+- `queue-kick.ts` owns the secured app-worker POST request for exact queued job IDs.
 - `runner.ts` owns leasing and processing leased jobs.
 - `process.ts` owns job-type routing into the business services.
 - `runtime-status.ts` reads recent job metadata to expose worker mode, dispatch, and recovery sweep visibility to dashboard APIs.
@@ -14,7 +14,7 @@ This module owns the database-backed worker system.
 
 ## Production Rule
 
-The database job is the source of truth. Inngest is the default primary worker dispatch path. Cron POST remains a configured fallback or manual recovery path. Scheduled sweep remains recovery for missed, delayed, or expired work.
+The database job is the source of truth. The app-owned worker endpoint is the primary low-latency dispatch path. Cron remains for scheduled sequence work and recovery sweep, not normal webhook reply execution.
 
 Do not add a new webhook-specific dispatch branch. Webhooks and due routing jobs should enter `dispatch.ts` after the job is durably stored.
 

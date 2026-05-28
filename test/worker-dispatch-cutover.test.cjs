@@ -7,17 +7,22 @@ function read(relativePath) {
   return fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
 }
 
-test("worker dispatch defaults to one Inngest-primary path with cron as fallback", () => {
+test("worker dispatch uses the app-owned worker path", () => {
   const policy = read("src/lib/automation/whatsapp-queue-policy.ts");
   const dispatch = read("src/lib/automation/dispatch.ts");
+  const kick = read("src/lib/automation/queue-kick.ts");
+  const workerRoute = read("src/app/api/automation/worker/route.ts");
 
-  assert.match(policy, /return "inngest";/);
-  assert.match(dispatch, /dispatchQueuedAutomationJobsWithInngest/);
+  assert.match(policy, /return "app_worker";/);
   assert.match(dispatch, /kickAutomationQueueProcessing/);
-  assert.match(dispatch, /selectedProvider/);
-  assert.match(dispatch, /FALLBACK_DISPATCHED/);
+  assert.match(dispatch, /provider:\s*kicked \? "app_worker" : "none"/);
+  assert.match(dispatch, /jobIds/);
   assert.match(dispatch, /markDispatchMetadata/);
   assert.match(dispatch, /shouldDispatchAutomationJobNow/);
+  assert.match(kick, /\/api\/automation\/worker/);
+  assert.match(workerRoute, /processAutomationJobsByIds/);
+  assert.match(workerRoute, /processDueAutomationJobsBatch/);
+  assert.doesNotMatch(dispatch, /FALLBACK_DISPATCHED/);
 });
 
 test("webhook-created jobs use the shared automation dispatch boundary", () => {
@@ -26,7 +31,6 @@ test("webhook-created jobs use the shared automation dispatch boundary", () => {
   const bolna = read("src/app/api/webhooks/bolna/route.ts");
 
   assert.match(whatsapp, /dispatchAutomationJobsImmediately/);
-  assert.doesNotMatch(whatsapp, /dispatchQueuedAutomationJobsWithInngest/);
   assert.doesNotMatch(whatsapp, /kickAutomationQueueProcessing/);
   assert.match(vapi, /dispatchAutomationJobImmediately/);
   assert.match(bolna, /dispatchAutomationJobImmediately/);

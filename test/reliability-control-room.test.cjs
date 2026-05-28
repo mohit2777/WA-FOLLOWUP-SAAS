@@ -153,7 +153,7 @@ function loadRecoveryWithState(state) {
       dispatchAutomationJobImmediately: async (input) => {
         state.dispatches.push(input);
         return {
-          provider: "inngest",
+          provider: "app_worker",
           dispatched: true,
           fallbackUsed: false,
           reason: null,
@@ -177,9 +177,9 @@ function loadRecoveryWithState(state) {
     },
     "@/lib/automation/runtime-status": {
       getAutomationWorkerRuntimeStatus: async () => ({
-        mode: "inngest",
+        mode: "app_worker",
         status: "ready",
-        inngestConfigured: true,
+        appWorkerConfigured: true,
         cronFallbackConfigured: true,
         lastDispatch: null,
         lastWorkerRun: null,

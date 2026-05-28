@@ -2,6 +2,59 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 10:23 IST - App-Owned Worker Cutover And WhatsApp Reply Idempotency
+
+Decision:
+
+- Remove Inngest from the active runtime instead of keeping it as a parallel dispatch path.
+- Use the existing database automation job queue as the workflow execution record and add `/api/automation/worker` as the normal low-latency worker trigger.
+- Keep cron for scheduled sequence work and recovery sweep only.
+- Claim outbound chatbot replies before calling Meta, using a unique `OutboundMessage.dedupeKey` based on workspace ID plus inbound WhatsApp message ID.
+
+Previous state:
+
+- Immediate automation dispatch selected Inngest first and could fall back to cron.
+- Cron POST and Inngest could both process the same queued job after lease expiry or provider retry.
+- WhatsApp chatbot sends had no outbound idempotency key. A retried job could call Meta again and send the same Priya reply twice.
+
+New state:
+
+- `dispatch.ts` filters due jobs and kicks `/api/automation/worker` with exact job IDs.
+- `queue-kick.ts` calls the app-owned worker endpoint with `AUTOMATION_WORKER_SECRET` or `CRON_SECRET`.
+- `runtime-status.ts`, dashboard health, readiness, and tests now report app-worker mode.
+- The Inngest route, Inngest library, Inngest tests, and dependency were removed.
+- WhatsApp reply send claims the outbound dedupe record before media/text send and skips duplicate dispatches.
+- `detectStaleInboundTurn` also skips retried inbound jobs that already have an assistant reply or outbound dedupe claim.
+
+Files changed:
+
+- `src/app/api/automation/worker/route.ts`
+- `src/lib/automation/dispatch.ts`
+- `src/lib/automation/queue-kick.ts`
+- `src/lib/automation/outbound.ts`
+- `src/lib/automation/runtime-status.ts`
+- `src/lib/automation/whatsapp-queue-policy.ts`
+- `src/lib/services/whatsapp-agent.ts`
+- `prisma/schema.prisma`
+- `prisma/migrations/20260528164500_add_outbound_message_dedupe_key/migration.sql`
+- `src/app/api/inngest/route.ts` deleted
+- `src/lib/inngest/*` deleted
+
+Risk:
+
+- Production needs the new Prisma migration applied before live WhatsApp testing, otherwise the dedupe column will not exist.
+- `AUTOMATION_WORKER_SECRET` should be configured in production. The code can fall back to `CRON_SECRET`, but a dedicated worker secret is cleaner.
+- A process crash after claiming an outbound reply but before calling Meta can leave a queued outbound claim. That failure mode blocks duplicate sends; operator recovery can inspect the outbound/job state.
+
+Validation:
+
+- `npx prisma generate`
+- `npx tsc --noEmit`
+- `npm run lint`
+- `npm test`
+- `npm run build`
+- `git diff --check`
+
 ## 2026-05-28 09:12 IST - WhatsApp Agent Trace Progress Before Worker Replacement
 
 Decision:

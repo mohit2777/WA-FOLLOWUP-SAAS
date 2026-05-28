@@ -56,10 +56,8 @@ function createPipelineState() {
     attachedTraceJobs: [],
     readReceiptCalls: [],
     queueKicks: [],
-    inngestDispatches: [],
     dispatches: [],
-    automationDispatchProvider: "inngest",
-    hasInngestConfig: true,
+    automationDispatchProvider: "app_worker",
     hasCronSecret: true,
     timelineEvents: [],
     automationStates: [],
@@ -284,16 +282,6 @@ function loadWebhookRoute(state) {
       return {
         getAutomationDispatchProvider: () => state.automationDispatchProvider,
         hasAutomationQueueDispatchSecret: () => state.hasCronSecret,
-      };
-    }
-
-    if (id === "@/lib/inngest/events") {
-      return {
-        dispatchQueuedAutomationJobsWithInngest: async (input) => {
-          state.inngestDispatches.push(input);
-          return { dispatchedCount: input.jobs.length };
-        },
-        hasInngestEventDispatchConfig: () => state.hasInngestConfig,
       };
     }
 
@@ -584,14 +572,11 @@ test("WhatsApp webhook source does not import or call the AI agent inline", () =
   assert.doesNotMatch(source, /processAutomationJobsByIds/);
   assert.match(source, /enqueueAutomationJob/);
   assert.match(source, /dispatchAutomationJobsImmediately/);
-  assert.doesNotMatch(source, /dispatchQueuedAutomationJobsWithInngest/);
   assert.doesNotMatch(source, /kickAutomationQueueProcessing/);
 });
 
-test("WhatsApp webhook can dispatch queued AI jobs through Inngest without kicking cron", async () => {
+test("WhatsApp webhook dispatches queued AI jobs through the app worker boundary", async () => {
   const state = createPipelineState();
-  state.automationDispatchProvider = "inngest";
-  state.hasInngestConfig = true;
   const webhookRoute = loadWebhookRoute(state);
 
   const response = await webhookRoute.POST(

@@ -131,6 +131,21 @@ test("post-send persistence and routing failures do not retry a delivered WhatsA
   assert.match(source, /applyWhatsAppPostReplyAutomationDecision/);
 });
 
+test("WhatsApp chatbot replies are idempotent per inbound Meta message", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+  const outboundSource = read("src/lib/automation/outbound.ts");
+  const schemaSource = read("prisma/schema.prisma");
+
+  assert.match(schemaSource, /dedupeKey\s+String\?\s+@unique/);
+  assert.match(outboundSource, /buildOutboundDedupeKey/);
+  assert.match(outboundSource, /claimOutboundMessageDispatch/);
+  assert.match(outboundSource, /completeOutboundMessageDispatch/);
+  assert.match(whatsappSource, /purpose: "whatsapp_chatbot_reply"/);
+  assert.match(whatsappSource, /replyToInboundExternalMessageId/);
+  assert.match(whatsappSource, /already_answered_inbound_message/);
+  assert.match(whatsappSource, /replyDispatchSkippedByDedupe/);
+});
+
 test("post-Priya workflow decisions are app-owned without synthetic WhatsApp booking repair", () => {
   const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
   const decisionSource = read("src/lib/services/whatsapp-post-turn-decision.ts");

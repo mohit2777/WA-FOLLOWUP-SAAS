@@ -62,7 +62,7 @@ export async function GET() {
     worker: {
       mode: recovery.worker.mode,
       status: recovery.worker.status,
-      inngestConfigured: recovery.worker.inngestConfigured,
+      appWorkerConfigured: recovery.worker.appWorkerConfigured,
       cronFallbackConfigured: recovery.worker.cronFallbackConfigured,
       lastDispatch: recovery.worker.lastDispatch,
       lastWorkerRun: recovery.worker.lastWorkerRun,

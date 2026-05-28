@@ -84,7 +84,7 @@ function loadWebhookRoute(relativePath, state) {
         dispatchAutomationJobImmediately: async (input) => {
           state.dispatches.push(input);
           return {
-            provider: "inngest",
+            provider: "app_worker",
             dispatched: true,
             fallbackUsed: false,
             reason: null,
@@ -195,7 +195,7 @@ test("Vapi webhook queues and immediately dispatches the call-result job", async
   assert.deepEqual(plain(await response.json()), {
     status: "queued",
     dispatch: {
-      provider: "inngest",
+      provider: "app_worker",
       dispatched: true,
       fallbackUsed: false,
       reason: null,
@@ -228,7 +228,7 @@ test("Bolna webhook queues and immediately dispatches the call-result job", asyn
   assert.deepEqual(plain(await response.json()), {
     status: "queued",
     dispatch: {
-      provider: "inngest",
+      provider: "app_worker",
       dispatched: true,
       fallbackUsed: false,
       reason: null,

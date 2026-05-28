@@ -16,6 +16,32 @@ Recent documentation changes:
 
 Historical note: the initial documentation updates in this reset did not change runtime code.
 
+## 2026-05-28 - App Worker Cutover And WhatsApp Reply Idempotency
+
+Changed:
+
+- Removed the Inngest route, Inngest library files, Inngest dependency, and Inngest dispatch policy.
+- Added `POST /api/automation/worker` as the app-owned worker endpoint for exact queued automation job IDs.
+- Changed immediate dispatch to kick the app worker instead of sending an external workflow event or using cron as the normal path.
+- Added `OutboundMessage.dedupeKey` plus migration `20260528164500_add_outbound_message_dedupe_key`.
+- Changed WhatsApp chatbot reply sending to claim an outbound dedupe record before calling Meta, keyed by workspace plus inbound WhatsApp message ID.
+- Added an already-answered inbound guard so retried jobs skip turns that already have a reply or outbound claim.
+
+Result:
+
+- The normal WhatsApp path is now: webhook intake -> database job -> app worker -> Priya -> outbound dedupe claim -> Meta send -> local persistence.
+- Worker ownership is clearer: app worker is primary, cron is scheduled/recovery, and duplicate Meta sends are blocked before provider calls.
+
+Validation:
+
+- `node --test test/app-worker-automation-functions.test.cjs test/worker-dispatch-cutover.test.cjs test/whatsapp-queue-policy.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/whatsapp-agent-production-contract.test.cjs test/ai-call-webhook-dispatch.test.cjs test/lead-routing-simulation.test.cjs test/reliability-control-room.test.cjs`
+- `npx prisma generate`
+- `npx tsc --noEmit`
+- `npm run lint`
+- `npm test`
+- `npm run build`
+- `git diff --check`
+
 ## 2026-05-28 - WhatsApp Agent Trace Progress
 
 Changed:

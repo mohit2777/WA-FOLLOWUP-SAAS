@@ -8,17 +8,31 @@ Last updated: 2026-05-28
 
 The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownership, WhatsApp webhook intake, database jobs, Priya WhatsApp agent, Vapi/Bolna calling, tools, lead routing, bookings, and dashboard visibility.
 
-The current weakness is architectural confusion around the chatbot and calling system. WhatsApp agent logic, tool-agent logic, direct JSON qualification, deterministic routing, voice tools, and provider callbacks all overlap in ownership.
+The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
+
+## 2026-05-28 App Worker And Duplicate Reply Fix
+
+Implemented:
+
+- Removed Inngest from active runtime code and dependency list.
+- Added the app-owned `/api/automation/worker` endpoint for low-latency exact job processing.
+- Changed immediate dispatch so webhook-created jobs are stored first, then the app worker leases exact job IDs.
+- Added outbound reply idempotency before Meta sends: workspace ID plus inbound WhatsApp message ID becomes the chatbot reply dedupe key.
+- Added a guard so retried inbound jobs skip if the inbound already has an assistant reply or outbound claim.
+
+Current operational note:
+
+- Before live WhatsApp testing, apply Prisma migration `20260528164500_add_outbound_message_dedupe_key`.
+- Production should configure `AUTOMATION_WORKER_SECRET`; the code can fall back to `CRON_SECRET`.
 
 ## 2026-05-28 WhatsApp Agent Debugging Direction
 
-The user wants to move away from Inngest toward an n8n-like flow completion model for high-volume WhatsApp messages.
+The user wanted to move away from Inngest toward an n8n-like flow completion model for high-volume WhatsApp messages.
 
 Decision for the immediate slice:
 
-- Do not remove Inngest first.
-- Add app-visible WhatsApp agent progress breadcrumbs first so broken or stuck chat-agent turns can be diagnosed from AI Trace Detail.
-- Treat Inngest removal as a later high-risk replacement with an app-owned FlowRun/FlowStep worker, not a deletion-only cleanup.
+- First add app-visible WhatsApp agent progress breadcrumbs so broken or stuck chat-agent turns can be diagnosed from AI Trace Detail.
+- Then cut the old external dispatch path and make app-owned worker dispatch the normal path.
 
 Implemented diagnostic behavior:
 

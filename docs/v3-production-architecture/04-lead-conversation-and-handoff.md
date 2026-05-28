@@ -108,7 +108,7 @@ The current source flow is:
 21. The app attaches the job to the trace.
 22. The app supersedes older pending inbound jobs for that lead.
 23. The app records a queued timeline event.
-24. The app dispatches the job through Inngest or queue kick policy.
+24. The app dispatches the job through the app-owned worker kick policy.
 25. If AI is disabled, the app refreshes memory and leaves the conversation for human mode.
 
 This flow is directionally production-grade.

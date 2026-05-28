@@ -1,9 +1,5 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import NextAuth from "next-auth";
-import authConfig from "@/lib/auth.config";
-
-const { auth } = NextAuth(authConfig);
 
 const exactPublicPaths = new Set([
   "/",
@@ -15,8 +11,8 @@ const exactPublicPaths = new Set([
 const publicPrefixes = [
   "/invite",
   "/api/webhooks",
+  "/api/automation/worker",
   "/api/cron",
-  "/api/inngest",
   "/api/invite",
   "/api/ai-calling/tools",
   "/api/vapi/tools",
@@ -28,6 +24,15 @@ const PUBLIC_STATIC_FILE_PATTERN =
 
 function isPublicStaticFilePath(pathname: string) {
   return !pathname.startsWith("/api/") && PUBLIC_STATIC_FILE_PATTERN.test(pathname);
+}
+
+function hasSessionCookie(request: NextRequest) {
+  return [
+    "authjs.session-token",
+    "__Secure-authjs.session-token",
+    "next-auth.session-token",
+    "__Secure-next-auth.session-token",
+  ].some((name) => Boolean(request.cookies.get(name)?.value));
 }
 
 function getCanonicalOrigin() {
@@ -119,26 +124,14 @@ export default async function middleware(request: NextRequest) {
     return continueRequest(request, isDev);
   }
 
-  const session = await auth();
   const callbackUrl = `${pathname}${request.nextUrl.search}`;
   const isAdminRequest =
     pathname.startsWith("/admin") || pathname.startsWith("/api/admin");
 
-  if (!session) {
+  if (!hasSessionCookie(request)) {
     const loginUrl = new URL(isAdminRequest ? "/admin" : "/", request.url);
     loginUrl.searchParams.set("callbackUrl", callbackUrl);
     return applySecurityHeaders(NextResponse.redirect(loginUrl), isDev);
-  }
-
-  // Protect super admin routes
-  if (isAdminRequest) {
-    const isSuperAdmin = (session.user as any)?.isSuperAdmin;
-    if (!isSuperAdmin) {
-      return applySecurityHeaders(
-        NextResponse.redirect(new URL("/dashboard", request.url)),
-        isDev
-      );
-    }
   }
 
   return continueRequest(request, isDev);

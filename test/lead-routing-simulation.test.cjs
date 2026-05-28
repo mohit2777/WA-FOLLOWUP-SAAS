@@ -71,7 +71,7 @@ function loadLeadRoutingHarness(seed = {}) {
         dispatchAutomationJobImmediately: async (input) => {
           state.dispatches.push(input);
           return {
-            provider: "inngest",
+            provider: "app_worker",
             dispatched: true,
             fallbackUsed: false,
             reason: null,

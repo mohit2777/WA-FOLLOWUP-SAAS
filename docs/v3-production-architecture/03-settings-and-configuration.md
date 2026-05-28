@@ -1070,7 +1070,7 @@ Examples:
 - app base URL
 - auth URL
 - cron secret
-- Inngest signing/configuration
+- App worker secret/configuration
 - Vapi server secret
 - AI calling tool secret
 - Meta graph version

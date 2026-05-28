@@ -2,6 +2,8 @@
 
 Date reviewed: 2026-05-26 18:39 IST
 
+Update note, 2026-05-28: Worker inventory changed after this baseline. Active code no longer contains Inngest; automation dispatch now kicks `/api/automation/worker`, and chatbot replies use outbound dedupe keys before Meta sends.
+
 Scope: actual source code in `WA-FOLLOWUP-SAAS`. This is not a target design. This is the factual baseline before writing the new production docs.
 
 ## 1. Why This Document Exists

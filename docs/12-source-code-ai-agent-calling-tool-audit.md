@@ -6,6 +6,10 @@ Update note, 2026-05-27:
 
 - This audit captured the code before the Phase 1 and Phase 2 v3 cutover work.
 - The normal WhatsApp runtime has since been cleaned to direct Priya live tools.
+
+Update note, 2026-05-28:
+
+- The worker dispatch details in this audit are now superseded. Active code has removed Inngest, uses `/api/automation/worker`, and protects WhatsApp chatbot replies with outbound idempotency.
 - `src/lib/ai/chat-agent-tools.ts` and `src/lib/ai/compose-agent-prompt.ts` have been removed.
 - The active WhatsApp finalizer is now `finalizePriyaWhatsAppTurn` returning `PriyaWhatsAppAgentOutput`.
 - Phase 3 added `src/lib/services/whatsapp-post-turn-decision.ts` as the app-owned WhatsApp post-turn decision layer.

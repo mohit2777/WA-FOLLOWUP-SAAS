@@ -1,22 +1,18 @@
-import { Prisma, type AutomationJob, type AutomationJobType } from "@prisma/client";
+import { Prisma, type AutomationJob } from "@prisma/client";
 
-import { prisma } from "@/lib/db";
 import { kickAutomationQueueProcessing } from "@/lib/automation/queue-kick";
 import {
   getAutomationDispatchProvider,
   hasAutomationQueueDispatchSecret,
   type AutomationDispatchProvider,
 } from "@/lib/automation/whatsapp-queue-policy";
-import {
-  dispatchQueuedAutomationJobsWithInngest,
-  hasInngestEventDispatchConfig,
-} from "@/lib/inngest/events";
+import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 
 const logger = createLogger({ component: "automationDispatch" });
 
-type DispatchProvider = "inngest" | "cron" | "none";
-type DispatchStatus = "DISPATCHED" | "FALLBACK_DISPATCHED" | "FAILED" | "SKIPPED";
+type DispatchProvider = "app_worker" | "none";
+type DispatchStatus = "DISPATCHED" | "FAILED" | "SKIPPED";
 
 export type DispatchableAutomationJob = Pick<
   AutomationJob,
@@ -93,7 +89,6 @@ export async function dispatchAutomationJobsImmediately(input: {
       provider: "none",
       status: "SKIPPED",
       reason: "job_not_due",
-      fallbackUsed: false,
       attemptedAt,
     });
   }
@@ -112,76 +107,64 @@ export async function dispatchAutomationJobsImmediately(input: {
     };
   }
 
-  if (selectedProvider === "inngest") {
-    if (hasInngestEventDispatchConfig()) {
-      try {
-        await dispatchQueuedAutomationJobsWithInngest({
-          source: input.source,
-          jobs: dueJobs.map(toQueuedJob),
-        });
-        await markDispatchMetadata({
-          jobs: dueJobs.map((item) => item.job),
-          source: input.source,
-          selectedProvider,
-          provider: "inngest",
-          status: "DISPATCHED",
-          reason: null,
-          fallbackUsed: false,
-          attemptedAt,
-        });
-
-        return buildBatchResult({
-          selectedProvider,
-          provider: "inngest",
-          dispatched: true,
-          fallbackUsed: false,
-          reason: null,
-          attemptedAt,
-          inputJobCount: input.jobs.length,
-          dispatchedJobs: dueJobs.map((item) => item.job),
-          skippedJobs: skippedJobs.map((item) => item.job),
-        });
-      } catch (error) {
-        logger.warn("dispatchAutomationJobsImmediately.inngestFailed", {
-          source: input.source,
-          jobIds: dueJobs.map((item) => item.job.id),
-          error,
-        });
-
-        return dispatchThroughCronFallback({
-          jobs: dueJobs.map((item) => item.job),
-          skippedJobs: skippedJobs.map((item) => item.job),
-          source: input.source,
-          selectedProvider,
-          attemptedAt,
-          reason: "inngest_dispatch_failed",
-          cronTimeoutMs: input.cronTimeoutMs,
-          inputJobCount: input.jobs.length,
-        });
-      }
-    }
-
-    return dispatchThroughCronFallback({
+  if (!hasAutomationQueueDispatchSecret()) {
+    await markDispatchMetadata({
       jobs: dueJobs.map((item) => item.job),
-      skippedJobs: skippedJobs.map((item) => item.job),
       source: input.source,
       selectedProvider,
+      provider: "none",
+      status: "FAILED",
+      reason: "missing_worker_secret",
       attemptedAt,
-      reason: "missing_inngest_config",
-      cronTimeoutMs: input.cronTimeoutMs,
+    });
+
+    return buildBatchResult({
+      selectedProvider,
+      provider: "none",
+      dispatched: false,
+      reason: "missing_worker_secret",
+      attemptedAt,
       inputJobCount: input.jobs.length,
+      dispatchedJobs: [],
+      skippedJobs: skippedJobs.map((item) => item.job),
     });
   }
 
-  return dispatchThroughCronFallback({
+  const jobIds = dueJobs.map((item) => item.job.id);
+  const kicked = await kickAutomationQueueProcessing({
+    jobIds,
+    limit: jobIds.length,
+    source: input.source,
+    timeoutMs: input.cronTimeoutMs,
+  });
+  const reason = kicked ? null : "worker_kick_failed";
+
+  await markDispatchMetadata({
     jobs: dueJobs.map((item) => item.job),
-    skippedJobs: skippedJobs.map((item) => item.job),
     source: input.source,
     selectedProvider,
+    provider: kicked ? "app_worker" : "none",
+    status: kicked ? "DISPATCHED" : "FAILED",
+    reason,
     attemptedAt,
-    reason: null,
-    cronTimeoutMs: input.cronTimeoutMs,
+  });
+
+  if (!kicked) {
+    logger.warn("dispatchAutomationJobsImmediately.workerKickFailed", {
+      source: input.source,
+      jobIds,
+    });
+  }
+
+  return buildBatchResult({
+    selectedProvider,
+    provider: kicked ? "app_worker" : "none",
+    dispatched: kicked,
+    reason,
+    attemptedAt,
     inputJobCount: input.jobs.length,
+    dispatchedJobs: kicked ? dueJobs.map((item) => item.job) : [],
+    skippedJobs: skippedJobs.map((item) => item.job),
   });
 }
 
@@ -191,100 +174,10 @@ export function shouldDispatchAutomationJobNow(
   return job.status === "PENDING" && job.runAt.getTime() <= Date.now();
 }
 
-function toQueuedJob(input: {
-  job: DispatchableAutomationJob;
-  traceId?: string | null;
-  providerEventId?: string | null;
-  inboundExternalMessageId?: string | null;
-}) {
-  return {
-    jobId: input.job.id,
-    workspaceId: input.job.workspaceId,
-    leadId: input.job.leadId || null,
-    type: input.job.type as AutomationJobType,
-    traceId: input.traceId || null,
-    providerEventId: input.providerEventId || null,
-    inboundExternalMessageId: input.inboundExternalMessageId || null,
-  };
-}
-
-async function dispatchThroughCronFallback(input: {
-  jobs: DispatchableAutomationJob[];
-  skippedJobs: DispatchableAutomationJob[];
-  source: string;
-  selectedProvider: AutomationDispatchProvider;
-  attemptedAt: Date;
-  reason: string | null;
-  cronTimeoutMs?: number;
-  inputJobCount: number;
-}): Promise<AutomationImmediateDispatchBatchResult> {
-  const fallbackUsed = input.selectedProvider === "inngest";
-
-  if (!hasAutomationQueueDispatchSecret()) {
-    const reason = input.reason || "missing_cron_secret";
-    await markDispatchMetadata({
-      jobs: input.jobs,
-      source: input.source,
-      selectedProvider: input.selectedProvider,
-      provider: "none",
-      status: "FAILED",
-      reason,
-      fallbackUsed,
-      attemptedAt: input.attemptedAt,
-    });
-
-    return buildBatchResult({
-      selectedProvider: input.selectedProvider,
-      provider: "none",
-      dispatched: false,
-      fallbackUsed,
-      reason,
-      attemptedAt: input.attemptedAt,
-      inputJobCount: input.inputJobCount,
-      dispatchedJobs: [],
-      skippedJobs: input.skippedJobs,
-    });
-  }
-
-  const kicked = await kickAutomationQueueProcessing({
-    limit: input.jobs.length,
-    source: input.source,
-    timeoutMs: input.cronTimeoutMs,
-  });
-  const reason = kicked ? input.reason : input.reason || "cron_kick_failed";
-  await markDispatchMetadata({
-    jobs: input.jobs,
-    source: input.source,
-    selectedProvider: input.selectedProvider,
-    provider: kicked ? "cron" : "none",
-    status: kicked
-      ? fallbackUsed
-        ? "FALLBACK_DISPATCHED"
-        : "DISPATCHED"
-      : "FAILED",
-    reason,
-    fallbackUsed,
-    attemptedAt: input.attemptedAt,
-  });
-
-  return buildBatchResult({
-    selectedProvider: input.selectedProvider,
-    provider: kicked ? "cron" : "none",
-    dispatched: kicked,
-    fallbackUsed,
-    reason: kicked ? reason : reason || "cron_kick_failed",
-    attemptedAt: input.attemptedAt,
-    inputJobCount: input.inputJobCount,
-    dispatchedJobs: kicked ? input.jobs : [],
-    skippedJobs: input.skippedJobs,
-  });
-}
-
 function buildBatchResult(input: {
   selectedProvider: AutomationDispatchProvider;
   provider: DispatchProvider;
   dispatched: boolean;
-  fallbackUsed: boolean;
   reason: string | null;
   attemptedAt: Date;
   inputJobCount: number;
@@ -295,7 +188,7 @@ function buildBatchResult(input: {
     selectedProvider: input.selectedProvider,
     provider: input.provider,
     dispatched: input.dispatched,
-    fallbackUsed: input.fallbackUsed,
+    fallbackUsed: false,
     reason: input.reason,
     jobCount: input.inputJobCount,
     dispatchedJobIds: input.dispatchedJobs.map((job) => job.id),
@@ -311,7 +204,6 @@ async function markDispatchMetadata(input: {
   provider: DispatchProvider;
   status: DispatchStatus;
   reason: string | null;
-  fallbackUsed: boolean;
   attemptedAt: Date;
 }) {
   try {
@@ -340,7 +232,7 @@ async function markDispatchMetadata(input: {
                 selectedProvider: input.selectedProvider,
                 provider: input.provider,
                 status: input.status,
-                fallbackUsed: input.fallbackUsed,
+                fallbackUsed: false,
                 reason: input.reason,
                 attemptedAt: input.attemptedAt.toISOString(),
                 completedAt: completedAt.toISOString(),

@@ -5,7 +5,6 @@ import {
   getAutomationDispatchProvider,
   hasAutomationQueueDispatchSecret,
 } from "@/lib/automation/whatsapp-queue-policy";
-import { hasInngestEventDispatchConfig } from "@/lib/inngest/events";
 
 type RecentAutomationJob = {
   id: string;
@@ -16,9 +15,9 @@ type RecentAutomationJob = {
 };
 
 export type AutomationWorkerRuntimeStatus = {
-  mode: "inngest" | "cron";
-  status: "ready" | "fallback" | "not_ready";
-  inngestConfigured: boolean;
+  mode: "app_worker";
+  status: "ready" | "not_ready";
+  appWorkerConfigured: boolean;
   cronFallbackConfigured: boolean;
   lastDispatch: WorkerTimestamp | null;
   lastWorkerRun: WorkerTimestamp | null;
@@ -39,8 +38,8 @@ export async function getAutomationWorkerRuntimeStatus(
   workspaceId: string
 ): Promise<AutomationWorkerRuntimeStatus> {
   const mode = getAutomationDispatchProvider();
-  const inngestConfigured = hasInngestEventDispatchConfig();
-  const cronFallbackConfigured = hasAutomationQueueDispatchSecret();
+  const appWorkerConfigured = hasAutomationQueueDispatchSecret();
+  const cronFallbackConfigured = Boolean(process.env.CRON_SECRET?.trim());
   const recentJobs = await prisma.automationJob.findMany({
     where: { workspaceId },
     orderBy: { updatedAt: "desc" },
@@ -56,28 +55,13 @@ export async function getAutomationWorkerRuntimeStatus(
 
   return {
     mode,
-    status: getWorkerReadiness(mode, inngestConfigured, cronFallbackConfigured),
-    inngestConfigured,
+    status: appWorkerConfigured ? "ready" : "not_ready",
+    appWorkerConfigured,
     cronFallbackConfigured,
     lastDispatch: findLatestDispatch(recentJobs),
     lastWorkerRun: findLatestWorkerRun(recentJobs),
     lastRecoverySweep: findLatestRecoverySweep(recentJobs),
   };
-}
-
-function getWorkerReadiness(
-  mode: "inngest" | "cron",
-  inngestConfigured: boolean,
-  cronFallbackConfigured: boolean
-): AutomationWorkerRuntimeStatus["status"] {
-  if (mode === "inngest") {
-    if (inngestConfigured) {
-      return "ready";
-    }
-    return cronFallbackConfigured ? "fallback" : "not_ready";
-  }
-
-  return cronFallbackConfigured ? "ready" : "not_ready";
 }
 
 function findLatestDispatch(jobs: RecentAutomationJob[]) {
@@ -151,6 +135,7 @@ function isRecoverySweepSource(source: string) {
   return (
     source.includes("sweep") ||
     source.includes("cron") ||
+    source.includes("recovery") ||
     source === "automation_cron_post"
   );
 }

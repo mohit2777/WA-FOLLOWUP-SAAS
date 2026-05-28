@@ -4,11 +4,13 @@ Last updated: 2026-05-28
 
 Current focus:
 
-- Current diagnostic slice: WhatsApp agent turns now write durable progress breadcrumbs into `AgentTurnTrace.diagnostics.progress`, and AI Trace Detail shows an Execution Progress panel. This is the first step before replacing the worker engine because it tells us where a live WhatsApp turn is stuck: worker lease, app runtime, context build, provider/model call, tool execution, Meta send, post-reply automation, maintenance, or failure.
-- Inngest has not been removed. The next worker-runtime decision should be a separate high-risk design/build slice for an app-owned FlowRun/FlowStep worker that replaces Inngest dispatch cleanly instead of deleting the current worker before a replacement exists.
+- Current runtime slice: Inngest has been removed from active code. WhatsApp/Vapi/Bolna/due-routing jobs now dispatch through the app-owned `/api/automation/worker` endpoint after they are stored as database automation jobs.
+- WhatsApp chatbot replies now claim `OutboundMessage.dedupeKey` before calling Meta, keyed by workspace ID plus inbound WhatsApp message ID, so worker retries do not double-send the same Priya reply.
+- New local Prisma migration `20260528164500_add_outbound_message_dedupe_key` must be applied to production before live WhatsApp testing of the duplicate-reply fix.
+- Latest validation after the app-worker cutover passed: `npx prisma generate`, `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build`, and `git diff --check`.
 - Production database migrations have been applied. Prisma production migration `20260527223000_knowledge_asset_operations` is applied and `npx prisma migrate status` reports the database schema is up to date. Supabase CLI migrations `001` and `20260528024650` are also applied and aligned.
 - The pending Supabase email queue migration was hardened before production apply: `public.email_queue` has RLS enabled, `anon` and `authenticated` have no table privileges, and public client roles cannot execute the queue functions.
-- Vercel production env audit for `wa-followup-saas-bmbj` passed the critical checks: production deployment Ready, Node.js 24.x, all `.env.example` keys present, critical DB/auth/worker/WhatsApp/voice/Supabase keys present, durable storage enabled, and no secret-looking `NEXT_PUBLIC_*` variables found. Non-blocking cleanup: `AUTOMATION_DISPATCH_PROVIDER` is set but empty, and `WHATSAPP_WEBHOOK_INLINE_FALLBACK_ON_KICK_FAILURE` is set true even though production code ignores it under `NODE_ENV=production`.
+- Vercel production env audit for `wa-followup-saas-bmbj` passed the critical checks before this cutover. Next production env check should add `AUTOMATION_WORKER_SECRET` or confirm the app is intentionally falling back to `CRON_SECRET`.
 - Git and GitHub CLI authentication are now available in this shell for pushing the release to `origin/main`.
 - The approved green safe dead-code cleanup has been executed. The current audit under `docs/dead-code-audit/` now reports 450 repository-owned files scanned, 2,935 symbols analyzed, 11 review-required dead-symbol candidates, 25 duplicate-code review candidates, 0 unused imports, and 0 green safe deletion candidates.
 - Duplicate-code findings and calendar/WhatsApp client method findings remain review-required. Do not remove those without a manual affected-area review.
@@ -20,7 +22,7 @@ Current focus:
 - Earlier high-risk production cuts after Phase 3 are implemented: voice booked finality requires a confirmed booking record, and Vapi/Bolna call-result webhooks dispatch queued jobs immediately.
 - Unified memory is now exposed as an operator view on Lead Detail, Conversation Detail, and AI Trace Detail through `memoryView`; it is built from existing interaction memory and does not create a second memory writer.
 - Phase 4 unified memory productization is complete for operator use: Lead Detail and Conversation Detail can rebuild memory in light or full mode, rebuild attempts write audit/timeline records, memory refresh failures write timeline failure events, and Control Room shows memory missing/stale/failure counters.
-- Phase 5 worker dispatch cutover is complete for dispatch ownership: Inngest is primary by default, WhatsApp/Vapi/Bolna/due routing jobs use one dispatch helper, dispatch and worker-run metadata are recorded on jobs, and dashboard health exposes worker mode, readiness, last dispatch, last worker run, and last recovery sweep when recent jobs provide that signal.
+- Phase 5 worker dispatch ownership is now app-worker primary: WhatsApp/Vapi/Bolna/due routing jobs use one dispatch helper, dispatch and worker-run metadata are recorded on jobs, and dashboard health exposes worker mode, readiness, last dispatch, last worker run, and last recovery sweep when recent jobs provide that signal.
 - Phase 6 reliability control room is implemented for operator actionability: admins can inspect queue state by job type, oldest due pending jobs, dead letters, failed/pending provider events, lead links, trace links, worker timestamps, and reply P95; admins can retry safe failed/dead-letter jobs, cancel safe queued/failed/dead-letter jobs, and replay provider events through deduped jobs.
 - Cleanup after Phase 6 removed duplicate/obsolete leftovers in the touched scope: automation health now uses the recovery read model instead of the old dead-letter helper, dashboard activity no longer labels retired WhatsApp tools, WhatsApp decision diagnostics use active Priya tool names, and the generic mock tool-agent no longer contains a second stale fallback branch.
 - Phase 7 AI calling state machine is implemented for final outcome ownership: Vapi callbacks, Bolna callbacks, and live voice finalization all feed `src/lib/services/ai-call-outcome-policy.ts`; provider status tools are observation-only; provider files no longer own final lead status, booking, timeline, memory, or routing side effects.
@@ -128,6 +130,9 @@ Important files:
 - `src/lib/services/priya-whatsapp-tools.ts`
 - `src/lib/services/whatsapp-post-turn-decision.ts`
 - `src/lib/services/whatsapp-agent.ts`
+- `src/app/api/automation/worker/route.ts`
+- `src/lib/automation/dispatch.ts`
+- `src/lib/automation/outbound.ts`
 - `src/lib/ai/chat-agent.ts`
 - `test/dashboard-truth-cleanup.test.cjs`
 
@@ -145,6 +150,6 @@ Known risk:
 - The settings readiness contract is stricter than current behavior and should be introduced first as read-only readiness before blocking production traffic.
 - Bookings are visible but management actions are thin.
 - AI calling now has a provider-neutral final outcome policy for Vapi, Bolna, and live voice finalization. Remaining AI-calling product risk is dashboard visibility for normalized call observations and richer booking-needed/call-recovery surfaces.
-- Worker dispatch now has one shared primary boundary and basic dashboard health/readiness visibility. Remaining worker risk is recovery actionability: retry/cancel dead-letter jobs, provider event replay, empty-sweep heartbeat proof, and per-lead incident view.
+- Worker dispatch now has one shared app-owned primary boundary and dashboard health/readiness visibility. Remaining worker risk is empty-sweep heartbeat proof, alerting, and a deeper per-lead incident view.
 - Worker recovery controls now exist for admin retry/cancel/replay. Remaining worker/observability risks are empty-sweep heartbeat proof, alerting, and a deeper per-lead incident view.
 - Phase 4 memory recovery, Phase 5 worker dispatch ownership, Phase 6 reliability actionability, Phase 7 AI calling final outcome ownership, Phase 8 booking operations, and Phase 9 consultant routing visibility are complete for their scoped areas. Remaining production risks are knowledge/asset operations, settings readiness gates, final cleanup/removal, calendar update/reconnect depth, and deeper consultant policy enforcement.

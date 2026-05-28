@@ -4,6 +4,8 @@ Date: 2026-05-26
 Timezone: Asia/Kolkata
 Status: Source-based architecture doc
 
+Update 2026-05-28: The active implementation no longer uses Inngest. The database `AutomationJob` queue remains the source of truth, immediate dispatch kicks `/api/automation/worker` with exact job IDs, cron remains for scheduled sequence work and recovery sweep, and WhatsApp chatbot replies claim `OutboundMessage.dedupeKey` before Meta sends.
+
 This document explains how the current app receives external events, queues work, processes background jobs, retries failures, records traces, surfaces health, and where latency or reliability can break.
 
 This doc directly answers the earlier question about Inngest and background workers:

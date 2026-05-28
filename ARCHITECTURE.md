@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-05-27
+Last updated: 2026-05-28
 
 Canonical current walkthrough:
 
@@ -19,9 +19,9 @@ Current target model:
 5. App loads only the context needed for the turn, including compact session memory keyed by workspace plus lead phone.
 6. Priya receives the session memory before replying, can execute bounded live tools when needed, then finalizes a small structured result: reply, collected data, summary, score/status signal, confidence, and handoff signal.
 7. App validates every live tool side effect: lead-context lookup, knowledge lookup, workspace image staging, or human handoff.
-8. App sends WhatsApp reply or media through Meta.
+8. App claims an outbound reply idempotency record keyed by workspace plus inbound WhatsApp message ID, then sends WhatsApp reply or media through Meta.
 9. App computes durable lead status, score, routing, follow-up, AI call timing, booking progression, consultant assignment, and CRM sync.
-10. Important due jobs dispatch through the shared automation dispatch layer, with Inngest as the default primary worker and cron POST only as fallback/recovery.
+10. Important due jobs dispatch through the shared automation dispatch layer into the app-owned worker endpoint. Cron remains for scheduled sequence work and recovery sweep.
 11. Dashboard exposes state, traces, failures, worker mode, dispatch timestamps, worker run timestamps, recovery sweep visibility, and recovery points.
 12. Operators can inspect and rebuild one lead's memory; memory failures are surfaced through timeline records and Control Room health.
 13. Admins can recover stuck automation work from Control Room by retrying deduped failed/dead-letter jobs, cancelling safe queued jobs, and replaying provider events through the durable job queue.
@@ -38,5 +38,6 @@ Current cleanup rule:
 - Voice provider adapters may parse provider payloads, but they must not own final lead workflow state. Do not reintroduce provider-specific lead-status, booking-finality, timeline, memory, or routing writers in `vapi-events.ts` or `bolna-events.ts`.
 - Consultant routes and pages should not write handoff lifecycle state directly. Handoff claim, accept, resolve, routing metrics, and capacity interpretation belong in `src/lib/consultants.ts`.
 - Do not reintroduce `src/lib/services/pipeline.ts` as a catch-all facade. Import the real owner service directly.
+- Do not reintroduce Inngest dispatch or a second normal worker path. Webhook-created jobs should go through `dispatch.ts` into `/api/automation/worker`, and duplicate external sends must be blocked before calling providers.
 
 Do not let the chatbot agent become the workflow owner.

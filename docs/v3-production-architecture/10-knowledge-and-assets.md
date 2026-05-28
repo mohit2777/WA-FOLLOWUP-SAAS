@@ -573,4 +573,4 @@ Remaining before this area is fully mature:
 
 Next doc: reliability and observability.
 
-That doc should explain queues, retries, cron, Inngest, provider webhooks, trace visibility, stuck states, and what must change so WhatsApp, calls, bookings, and follow-ups run reliably at production latency.
+That doc should explain queues, retries, cron recovery, the app-owned worker, provider webhooks, trace visibility, stuck states, and what must change so WhatsApp, calls, bookings, and follow-ups run reliably at production latency.
