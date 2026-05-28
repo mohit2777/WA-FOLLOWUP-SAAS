@@ -34,9 +34,7 @@ import { enforceRateLimit } from "@/lib/request-security";
 export const maxDuration = 60;
 
 const WHATSAPP_QUEUE_KICK_SOURCE = "whatsapp_webhook_inbound_immediate";
-const WHATSAPP_QUEUE_KICK_TIMEOUT_MS = 5000;
-const WHATSAPP_READ_RECEIPT_TIMEOUT_MS = 5000;
-const WHATSAPP_GRAPH_API_URL = "https://graph.facebook.com/v21.0";
+const WHATSAPP_QUEUE_KICK_TIMEOUT_MS = 2000;
 
 type QueuedWhatsAppAiJobDispatch = Parameters<
   typeof dispatchAutomationJobsImmediately
@@ -84,70 +82,6 @@ async function recordQueueDispatchFailureDiagnostics(input: {
       }
     })
   );
-}
-
-async function markInboundMessageAsReadSafely(input: {
-  accessToken: string;
-  phoneNumberId: string;
-  messageId: string;
-  logger: ReturnType<typeof createLogger>;
-  typingIndicator?: boolean;
-}) {
-  const maxAttempts = 3;
-  const payload: Record<string, unknown> = {
-    messaging_product: "whatsapp",
-    status: "read",
-    message_id: input.messageId,
-  };
-  if (input.typingIndicator) {
-    payload.typing_indicator = { type: "text" };
-  }
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      const response = await fetch(
-        `${WHATSAPP_GRAPH_API_URL}/${input.phoneNumberId}/messages`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${input.accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(WHATSAPP_READ_RECEIPT_TIMEOUT_MS),
-        }
-      );
-      if (!response.ok) {
-        const body = await response.text().catch(() => "");
-        throw new Error(
-          `WhatsApp read receipt failed with ${response.status}: ${body.slice(
-            0,
-            500
-          )}`
-        );
-      }
-      input.logger.info("webhooks.whatsapp.markAsReadSucceeded", {
-        messageId: input.messageId,
-        attempt,
-        typingIndicatorRequested: Boolean(input.typingIndicator),
-      });
-      return true;
-    } catch (error) {
-      input.logger.warn("webhooks.whatsapp.markAsReadFailed", {
-        messageId: input.messageId,
-        attempt,
-        maxAttempts,
-        typingIndicatorRequested: Boolean(input.typingIndicator),
-        error,
-      });
-
-      if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, attempt * 350));
-      }
-    }
-  }
-
-  return false;
 }
 
 async function refreshLeadMemorySafely(input: {
@@ -488,17 +422,11 @@ export async function POST(req: NextRequest) {
       const contactPhone = parsed.contactPhone!;
       const normalizedMessage = normalizeInboundWhatsAppMessage(parsed.message);
       const isTextMessage = normalizedMessage.messageType === "text";
-      const readReceiptMarked = await markInboundMessageAsReadSafely({
-        accessToken: waConfig.accessToken,
-        phoneNumberId: waConfig.phoneNumberId,
-        messageId: parsed.message.id,
-        logger: messageLogger,
-        typingIndicator: normalizedMessage.shouldDispatchToAi,
-      });
-      messageLogger.info("webhooks.whatsapp.inboundReadReceiptRequested", {
+      messageLogger.info("webhooks.whatsapp.inboundReceiptDeferred", {
         messageType: normalizedMessage.messageType,
-        readReceiptMarked,
-        typingIndicatorRequested: normalizedMessage.shouldDispatchToAi,
+        reason:
+          "read receipt and typing indicator are owned by the reply worker after a reply is ready",
+        aiDispatchEligible: normalizedMessage.shouldDispatchToAi,
       });
       const providerEvent = await recordProviderEvent({
         workspaceId,
@@ -624,12 +552,10 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      messageLogger.info("webhooks.whatsapp.inboundMarkedRead", {
+      messageLogger.info("webhooks.whatsapp.inboundAccepted", {
         leadId: lead.id,
         conversationId: conversation.id,
         messageType: normalizedMessage.messageType,
-        readReceiptMarked,
-        typingIndicatorRequested: normalizedMessage.shouldDispatchToAi,
         aiReplyQueued:
           conversation.isAiEnabled && normalizedMessage.shouldDispatchToAi,
       });
@@ -826,25 +752,21 @@ export async function POST(req: NextRequest) {
       });
 
       if (!dispatchResult.dispatched) {
-        const error = new Error(
-          `Queued WhatsApp AI jobs were not dispatched: ${
-            dispatchResult.reason || "unknown_dispatch_failure"
-          }.`
-        );
         await recordQueueDispatchFailureDiagnostics({
           logger,
           queuedAiJobCount,
           queuedAiJobIds,
           queuedAiTraceIds,
           reason: dispatchResult.reason || "dispatch_failed",
-          errorMessage: error.message,
+          errorMessage: `Immediate worker kick did not confirm before webhook response: ${
+            dispatchResult.reason || "unknown_dispatch_failure"
+          }. The AI job remains durably queued for worker or recovery processing.`,
         });
-        timer.fail(error, {
+        logger.warn("webhooks.whatsapp.aiJobsDispatchDeferred", {
           queuedAiJobCount,
           queuedAiJobIds,
           dispatchResult,
         });
-        return NextResponse.json({ status: "error" }, { status: 503 });
       }
     }
 

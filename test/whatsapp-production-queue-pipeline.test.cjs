@@ -57,6 +57,7 @@ function createPipelineState() {
     readReceiptCalls: [],
     queueKicks: [],
     dispatches: [],
+    dispatchShouldFail: false,
     automationDispatchProvider: "app_worker",
     hasCronSecret: true,
     timelineEvents: [],
@@ -263,6 +264,19 @@ function loadWebhookRoute(state) {
       return {
         dispatchAutomationJobsImmediately: async (input) => {
           state.dispatches.push(input);
+          if (state.dispatchShouldFail) {
+            return {
+              selectedProvider: state.automationDispatchProvider,
+              provider: "none",
+              dispatched: false,
+              fallbackUsed: false,
+              reason: "worker_kick_failed",
+              jobCount: input.jobs.length,
+              dispatchedJobIds: [],
+              skippedJobIds: [],
+              attemptedAt: "2026-05-24T10:00:03.000Z",
+            };
+          }
           return {
             selectedProvider: state.automationDispatchProvider,
             provider: state.automationDispatchProvider,
@@ -527,11 +541,11 @@ test("production WhatsApp path queues from webhook and worker invokes Priya job"
   const responseBody = await response.json();
   assert.equal(responseBody.status, "ok");
 
-  assert.equal(state.readReceiptCalls.length, 1);
-  assert.equal(state.readReceiptCalls[0].body.status, "read");
-  assert.deepEqual(state.readReceiptCalls[0].body.typing_indicator, {
-    type: "text",
-  });
+  assert.equal(
+    state.readReceiptCalls.length,
+    0,
+    "webhook intake must not show read/typing before the worker has a reply"
+  );
 
   assert.equal(state.messages.length, 1);
   assert.equal(state.messages[0].role, "USER");
@@ -579,6 +593,11 @@ test("WhatsApp webhook source does not import or call the AI agent inline", () =
 
   assert.doesNotMatch(source, /handleIncomingMessage/);
   assert.doesNotMatch(source, /processAutomationJobsByIds/);
+  assert.doesNotMatch(source, /typing_indicator/);
+  assert.doesNotMatch(source, /markInboundMessageAsReadSafely/);
+  assert.doesNotMatch(source, /markAsReadSucceeded/);
+  assert.doesNotMatch(source, /inboundMarkedRead/);
+  assert.match(source, /inboundReceiptDeferred/);
   assert.match(source, /enqueueAutomationJob/);
   assert.match(source, /dispatchAutomationJobsImmediately/);
   assert.doesNotMatch(source, /kickAutomationQueueProcessing/);
@@ -633,4 +652,52 @@ test("WhatsApp webhook dispatches queued AI jobs through the app worker boundary
   assert.equal(dispatchedJob.traceId, "trace_1");
   assert.equal(dispatchedJob.providerEventId, "provider_event_1");
   assert.equal(dispatchedJob.inboundExternalMessageId, state.inboundMessageId);
+});
+
+test("WhatsApp webhook returns ok after durable queueing even when worker kick is not confirmed", async () => {
+  const state = createPipelineState();
+  state.dispatchShouldFail = true;
+  const webhookRoute = loadWebhookRoute(state);
+
+  const response = await webhookRoute.POST(
+    createWebhookRequest({
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          changes: [
+            {
+              field: "messages",
+              value: {
+                metadata: { phone_number_id: state.phoneNumberId },
+                messages: [
+                  {
+                    id: state.inboundMessageId,
+                    from: state.contactPhone,
+                    type: "text",
+                    text: { body: "Hello, I need a 3BHK in Hyderabad" },
+                  },
+                ],
+                contacts: [
+                  {
+                    wa_id: state.contactPhone,
+                    profile: { name: state.contactName },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    })
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "ok");
+  assert.equal(state.queuedJobs.length, 1);
+  assert.equal(state.dispatches.length, 1);
+  assert.equal(
+    state.providerEventsProcessed.includes("provider_event_1"),
+    false,
+    "provider event remains pending for the worker or recovery path"
+  );
 });

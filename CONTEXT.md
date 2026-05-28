@@ -4,6 +4,12 @@ Last updated: 2026-05-28
 
 Current focus:
 
+- Latest runtime repair: WhatsApp webhook intake no longer sends Meta read receipts or typing indicators before a reply exists. The reply worker still marks inbound messages as read after sending the outbound WhatsApp response.
+- WhatsApp webhook success is now durable queue creation, not immediate worker confirmation. If the app-worker kick fails or times out, the webhook records diagnostics and returns success to Meta; recovery/worker processing owns the queued job.
+- Queue kicks now use a shorter default wait. WhatsApp webhook kicks use a 2-second budget so route latency is not tied to worker execution.
+- WhatsApp Priya live-tool calls now use an 8-second provider budget and fall back to an app-owned conservative recovery reply when provider/tool execution fails before finalization.
+- Short repeated greetings, identity questions, broad availability questions, and short property-intent messages now use deterministic fast replies and avoid the live model path.
+- Latest validation after this repair passed: focused WhatsApp queue/contract/fast-path tests, TypeScript, lint, full test suite, production build, and diff whitespace check.
 - Latest runtime cleanup: WhatsApp post-reply maintenance is now durable queue work. `PROCESS_INBOUND_MESSAGE` sends the Meta reply and queues `PROCESS_WHATSAPP_POST_REPLY`; the new maintenance job owns app post-turn lead decisions, automation state, deterministic routing recovery, memory refresh, and final trace success without sending another WhatsApp message.
 - Production Prisma migration `20260528193000_add_whatsapp_post_reply_job` has been applied.
 - Production Vercel deployment `wa-followup-saas-bmbj-7v1bpp7fc-mohit2777s-projects.vercel.app` is promoted to `wa-followup-saas-bmbj.vercel.app`.

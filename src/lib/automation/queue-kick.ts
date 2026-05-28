@@ -42,10 +42,10 @@ export async function kickAutomationQueueProcessing(input?: {
   const url = `${getAppBaseUrl()}/api/automation/worker`;
   const source = input?.source || "unspecified";
   const timeoutMs = Math.max(
-    5000,
+    1000,
     Math.min(
       60000,
-      input?.timeoutMs ?? Number(process.env.AUTOMATION_KICK_TIMEOUT_MS || "45000")
+      input?.timeoutMs ?? Number(process.env.AUTOMATION_KICK_TIMEOUT_MS || "5000")
     )
   );
 

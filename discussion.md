@@ -10,6 +10,23 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-28 WhatsApp No-Reply Repair
+
+Live production logs showed the lead could get blue ticks and typing before the worker had a reply, then the worker could time out during Priya/context/model execution and never send a message.
+
+Implemented direction:
+
+- Webhook intake no longer sends Meta read receipts or typing indicators. The worker still marks the inbound as read after the outbound reply is sent.
+- A durably queued WhatsApp AI job is now treated as accepted even if the immediate worker kick does not confirm within the short webhook budget. The job remains visible and recoverable through the queue.
+- Queue kicks now use a short default timeout instead of holding webhook routes for a long worker response.
+- Priya's WhatsApp live-tool call now has an 8-second provider budget and an app-owned deterministic recovery reply if provider/tool execution fails before finalization.
+- Short repeated greetings, simple identity questions, broad availability questions, and short property-intent messages now use deterministic replies instead of loading rich memory and calling the model.
+
+Important boundary:
+
+- The recovery reply is not a fake Priya tool result. It is app-owned failure handling and is recorded through `usedProviderRecoveryReply` diagnostics.
+- Recovery replies are intentionally conservative. They ask the next safe qualifying question instead of inventing project or pricing facts.
+
 ## 2026-05-28 App Worker And Duplicate Reply Fix
 
 Implemented:

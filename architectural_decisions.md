@@ -2,6 +2,71 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 15:49 IST - WhatsApp No-Reply And Premature Typing Repair
+
+Decision status:
+
+- Implemented.
+
+Decision:
+
+- Remove webhook-owned read receipts and typing indicators from inbound WhatsApp intake.
+- Keep read marking in the reply worker after the app has sent the outbound WhatsApp response.
+- Treat durable job creation as the webhook success boundary. If the immediate app-worker kick times out or fails to confirm, record diagnostics but still return `200` to Meta so provider retries do not duplicate the inbound event.
+- Shorten worker-kick waiting so webhook routes do not sit behind long worker execution.
+- Add deterministic fast replies for repeated greetings, simple identity questions, broad availability questions, and short property-intent messages.
+- Add an app-owned deterministic recovery reply when Priya live-tool/provider execution fails before finalization.
+- Do not represent the recovery reply as a fake Priya tool call.
+
+Previous state:
+
+- The webhook called Meta with `status: read` and `typing_indicator` before the message was stored and before Priya produced a reply.
+- A worker kick timeout after durable queueing could make the webhook return `503`, causing Meta retry pressure even though a job already existed.
+- Simple repeated greetings and short property requests could still rebuild richer context and enter the model path.
+- Priya provider/tool failure left the job retrying or dead-lettering without a lead-facing reply.
+
+New state:
+
+- `src/app/api/webhooks/whatsapp/route.ts` stores the inbound event, creates the durable job, and does not show read/typing from the webhook.
+- `src/app/api/webhooks/whatsapp/route.ts` records queue-kick diagnostics on failure but returns success after durable queueing.
+- `src/lib/automation/queue-kick.ts` uses a shorter default kick wait and allows webhook callers to pass a 2-second budget.
+- `src/lib/ai/chat-agent.ts` supports per-call provider timeouts.
+- `src/lib/services/whatsapp-agent.ts` gives WhatsApp Priya an 8-second provider budget, deterministic short-message fast paths, and an app-owned recovery reply tracked by `usedProviderRecoveryReply`.
+- `src/lib/services/whatsapp-post-reply-maintenance.ts` carries the recovery flag into trace diagnostics.
+
+Files changed:
+
+- `src/app/api/webhooks/whatsapp/route.ts`
+- `src/lib/automation/queue-kick.ts`
+- `src/lib/ai/chat-agent-types.ts`
+- `src/lib/ai/chat-agent.ts`
+- `src/lib/services/whatsapp-agent.ts`
+- `src/lib/services/whatsapp-post-reply-maintenance.ts`
+- `test/whatsapp-production-queue-pipeline.test.cjs`
+- `test/whatsapp-agent-production-contract.test.cjs`
+- Memory docs
+
+Runtime impact:
+
+- WhatsApp leads should no longer see blue ticks/typing before the app is ready to send a reply.
+- Meta should not retry an already queued inbound message just because the worker kick did not confirm quickly.
+- Common short WhatsApp messages should avoid the model path.
+- Provider slowness should produce a conservative reply instead of no reply.
+
+Risk:
+
+- The recovery reply is intentionally generic and may ask for a missing detail instead of answering a factual project question. This is safer than inventing facts or leaving no response.
+- A queued job still depends on the app worker or recovery sweep to run. The Control Room remains the recovery surface if dispatch does not confirm.
+
+Validation:
+
+- `node --test test/whatsapp-production-queue-pipeline.test.cjs test/whatsapp-agent-production-contract.test.cjs test/whatsapp-fast-path.test.cjs`
+- `npx tsc --noEmit --pretty false`
+- `npm run lint`
+- `npm test`
+- `npm run build`
+- `git diff --check`
+
 ## 2026-05-28 14:31 IST - WhatsApp Post-Reply Maintenance Queue
 
 Decision status:

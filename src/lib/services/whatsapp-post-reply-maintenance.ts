@@ -58,6 +58,7 @@ export type WhatsAppPostReplyMaintenancePayload = {
   usedFastPathReply: boolean;
   usedDeterministicMemoryPath: boolean;
   usedDeterministicAssetPath: boolean;
+  usedProviderRecoveryReply?: boolean;
 };
 
 export async function enqueueWhatsAppPostReplyMaintenanceJob(
@@ -418,6 +419,7 @@ async function recordSuccessfulWhatsAppTurnTrace(input: {
   usedFastPathReply: boolean;
   usedDeterministicMemoryPath: boolean;
   usedDeterministicAssetPath: boolean;
+  usedProviderRecoveryReply?: boolean;
   finalAutomationStatus: string;
   deterministicRoutingResult: unknown;
   latency: LatencyTraceSnapshot;
@@ -442,6 +444,7 @@ async function recordSuccessfulWhatsAppTurnTrace(input: {
       usedFastPathReply: input.usedFastPathReply,
       usedDeterministicMemoryPath: input.usedDeterministicMemoryPath,
       usedDeterministicAssetPath: input.usedDeterministicAssetPath,
+      usedProviderRecoveryReply: Boolean(input.usedProviderRecoveryReply),
       finalAutomationStatus: input.finalAutomationStatus,
       deterministicRoutingResult: input.deterministicRoutingResult,
       latency: input.latency,
@@ -525,6 +528,7 @@ function readPostReplyMaintenancePayload(
     usedFastPathReply: readBoolean(payload.usedFastPathReply),
     usedDeterministicMemoryPath: readBoolean(payload.usedDeterministicMemoryPath),
     usedDeterministicAssetPath: readBoolean(payload.usedDeterministicAssetPath),
+    usedProviderRecoveryReply: readBoolean(payload.usedProviderRecoveryReply),
   };
 }
 

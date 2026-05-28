@@ -37,6 +37,7 @@ export type ToolAgentRunInput<TFinalPayload = unknown> = {
   tools: AgentToolDefinition<TFinalPayload>[];
   maxToolRounds?: number;
   maxOutputTokens?: number;
+  providerTimeoutMs?: number;
   temperature?: number;
   toolChoice?: "auto" | "required";
   parallelToolCalls?: boolean;

@@ -4,6 +4,29 @@ Last updated: 2026-05-28
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-28 - WhatsApp No-Reply And Premature Typing Repair
+
+Changed:
+
+- Removed webhook-owned WhatsApp read receipt and typing indicator calls.
+- Changed WhatsApp webhook dispatch handling so a durably queued AI job returns success even when the immediate worker kick does not confirm quickly.
+- Shortened queue-kick waits so webhooks do not block behind long worker execution.
+- Added configurable tool-agent provider timeouts and set WhatsApp Priya live-tool calls to an 8-second provider budget.
+- Added app-owned recovery replies for Priya provider/tool failure before finalization.
+- Added deterministic fast replies for repeated greetings, identity questions, broad availability questions, and short property-intent messages.
+
+Result:
+
+- The app should stop showing blue ticks/typing before it has a reply ready.
+- Meta retries should not create duplicate pressure after the app has already queued the inbound message.
+- Common short WhatsApp turns skip the LLM.
+- Provider slowness now produces a conservative lead-facing response instead of silently timing out.
+
+Validation:
+
+- Focused WhatsApp queue/contract/fast-path tests passed.
+- TypeScript, lint, full test suite, production build, and diff whitespace check passed.
+
 Recent documentation changes:
 
 - Created `discussion.md` for conversation memory.

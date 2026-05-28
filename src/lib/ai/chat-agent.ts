@@ -45,6 +45,7 @@ export async function runToolAgent<TFinalPayload>(
     toolCount: input.tools.length,
     conversationLength: input.conversationHistory.length,
     hasReferenceContext: Boolean(input.referenceContext?.trim()),
+    providerTimeoutMs: resolveToolAgentProviderTimeoutMs(input.providerTimeoutMs),
   });
 
   try {
@@ -98,7 +99,11 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
   const client =
     input.provider === "GITHUB" || input.provider === "GITHUB_MODELS"
       ? null
-      : createOpenAICompatibleClient(input.provider, input.apiKey);
+      : createOpenAICompatibleClient(
+          input.provider,
+          input.apiKey,
+          input.providerTimeoutMs
+        );
   const messages: Array<Record<string, unknown>> = [
     { role: "system", content: input.systemPrompt },
     ...(input.referenceContext?.trim()
@@ -168,6 +173,7 @@ async function runOpenAICompatibleToolAgent<TFinalPayload>(
             toolChoice,
             parallelToolCalls,
             maxOutputTokens,
+            timeoutMs: input.providerTimeoutMs,
           })
         : await executeWithOptionalToolMode({
             provider: input.provider,
@@ -304,7 +310,12 @@ async function runAnthropicToolAgent<TFinalPayload>(
     protocol?: string;
   }
 ): Promise<ToolAgentRunResult<TFinalPayload>> {
-  const client = options?.client || new Anthropic({ apiKey: input.apiKey });
+  const client =
+    options?.client ||
+    new Anthropic({
+      apiKey: input.apiKey,
+      timeout: resolveToolAgentProviderTimeoutMs(input.providerTimeoutMs),
+    });
   const model = options?.model || input.model;
   const protocol = options?.protocol || "anthropic";
   const effectiveSystemPrompt = input.referenceContext?.trim()
@@ -476,7 +487,7 @@ async function runGitHubCopilotAnthropicToolAgent<TFinalPayload>(
       "anthropic-dangerous-direct-browser-access": "true",
       ...buildGitHubCopilotDynamicHeaders(input.conversationHistory),
     },
-    timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
+    timeout: resolveToolAgentProviderTimeoutMs(input.providerTimeoutMs),
   });
 
   return runAnthropicToolAgent(input, {
@@ -865,12 +876,17 @@ function buildToolRepairNotice<TFinalPayload>(
     .join("\n");
 }
 
-function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
+function createOpenAICompatibleClient(
+  provider: LLMProvider,
+  apiKey: string,
+  timeoutMs?: number
+) {
+  const timeout = resolveToolAgentProviderTimeoutMs(timeoutMs);
   if (provider === "OPENROUTER") {
     return new OpenAI({
       apiKey,
       baseURL: "https://openrouter.ai/api/v1",
-      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
+      timeout,
     });
   }
 
@@ -878,7 +894,7 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
     return new OpenAI({
       apiKey,
       baseURL: "https://api.groq.com/openai/v1",
-      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
+      timeout,
     });
   }
 
@@ -886,7 +902,7 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
     return new OpenAI({
       apiKey,
       baseURL: "https://integrate.api.nvidia.com/v1",
-      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
+      timeout,
     });
   }
 
@@ -898,11 +914,20 @@ function createOpenAICompatibleClient(provider: LLMProvider, apiKey: string) {
         Accept: "application/vnd.github+json",
         "X-GitHub-Api-Version": "2026-03-10",
       },
-      timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS,
+      timeout,
     });
   }
 
-  return new OpenAI({ apiKey, timeout: TOOL_AGENT_PROVIDER_TIMEOUT_MS });
+  return new OpenAI({ apiKey, timeout });
+}
+
+function resolveToolAgentProviderTimeoutMs(timeoutMs?: number) {
+  const raw = timeoutMs ?? Number(process.env.TOOL_AGENT_PROVIDER_TIMEOUT_MS);
+  if (!Number.isFinite(raw) || raw <= 0) {
+    return TOOL_AGENT_PROVIDER_TIMEOUT_MS;
+  }
+
+  return Math.min(Math.max(raw, 2_500), 60_000);
 }
 
 async function executeWithOptionalToolMode<T>(input: {
@@ -1112,9 +1137,11 @@ async function createGitHubModelsToolChatCompletion(input: {
   toolChoice: "auto" | "required";
   parallelToolCalls: boolean;
   maxOutputTokens: number;
+  timeoutMs?: number;
 }) {
   const runtime = await resolveGitHubRuntime(input.apiKey, "models");
   const model = normalizeGitHubRuntimeModelId(input.model, runtime);
+  const timeoutMs = resolveToolAgentProviderTimeoutMs(input.timeoutMs);
   const runRequest = async (
     includeTemperature: boolean,
     toolMode: ToolModeRequest
@@ -1135,7 +1162,7 @@ async function createGitHubModelsToolChatCompletion(input: {
         max_tokens: input.maxOutputTokens,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(TOOL_AGENT_PROVIDER_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     const rawBody = await response.text();
