@@ -1,7 +1,5 @@
 /**
  * WhatsApp Agent Service — handles inbound message processing and AI agent turns.
- * Extracted from pipeline.ts for module separation.
- *
  * Contains: handleIncomingMessage + all WhatsApp agent helpers including
  * prompt construction, conversation continuity, deterministic fast paths,
  * intent detection, asset handling, qualification, and reply formatting.
@@ -99,6 +97,8 @@ import {
 const logger = createLogger({ component: "whatsappAgent" });
 const WHATSAPP_AGENT_SOFT_DEADLINE_MS = 52_000;
 const POST_REPLY_ROUTING_TIMEOUT_MS = 4_000;
+const TRACE_PROGRESS_BLOCKING_TIMEOUT_MS = 200;
+const TRACE_PREPARED_BLOCKING_TIMEOUT_MS = 400;
 
 type WhatsAppConversationHistoryEntry = {
   role: "user" | "assistant" | "system";
@@ -573,35 +573,6 @@ export async function handleIncomingMessage(data: {
       "requestHumanHandoff"
     );
 
-    traceStage = "app_post_turn_decision";
-    const postTurnDecision = await applyWhatsAppPostTurnLeadDecision({
-      workspaceId,
-      leadId,
-      conversationId,
-      messageContent,
-      qualification,
-      handoffResult,
-      architecture,
-      lastCallOutcome: unifiedCtx.temporalContext.lastCallOutcome || null,
-      executedTools: agentRun.executedTools,
-      latencyTrace,
-    });
-    await recordWhatsAppTurnProgress({
-      traceId,
-      workspaceId,
-      leadId,
-      conversationId,
-      stage: "app_post_turn_decision",
-      status: "completed",
-      message: "The app applied durable lead and automation decisions before sending the reply.",
-      details: {
-        automationStatus: postTurnDecision.automation.status,
-        routingTrigger: postTurnDecision.routing.trigger,
-        shouldEvaluateRouting: postTurnDecision.routing.shouldEvaluate,
-        routingReason: postTurnDecision.routing.reason,
-      },
-    });
-
     qualification = buildLeadFacingWhatsAppQualification({
       qualification,
       latestUserMessage: messageContent,
@@ -650,8 +621,44 @@ export async function handleIncomingMessage(data: {
       });
     }
 
-    let finalAutomationStatus = postTurnDecision.automation.status;
+    let postTurnDecision: WhatsAppPostTurnDecision | null = null;
+    let finalAutomationStatus = "POST_REPLY_PENDING";
+    deterministicRoutingResult = {
+      action: "post_reply_not_started",
+      reason: "reply_sent_before_maintenance",
+    };
     try {
+      traceStage = "app_post_turn_decision";
+      const appliedPostTurnDecision = await applyWhatsAppPostTurnLeadDecision({
+        workspaceId,
+        leadId,
+        conversationId,
+        messageContent,
+        qualification,
+        handoffResult,
+        architecture,
+        lastCallOutcome: unifiedCtx.temporalContext.lastCallOutcome || null,
+        executedTools: agentRun.executedTools,
+        latencyTrace,
+      });
+      postTurnDecision = appliedPostTurnDecision;
+      finalAutomationStatus = appliedPostTurnDecision.automation.status;
+      await recordWhatsAppTurnProgress({
+        traceId,
+        workspaceId,
+        leadId,
+        conversationId,
+        stage: "app_post_turn_decision",
+        status: "completed",
+        message: "The app applied durable lead and automation decisions after the reply was sent.",
+        details: {
+          automationStatus: appliedPostTurnDecision.automation.status,
+          routingTrigger: appliedPostTurnDecision.routing.trigger,
+          shouldEvaluateRouting: appliedPostTurnDecision.routing.shouldEvaluate,
+          routingReason: appliedPostTurnDecision.routing.reason,
+        },
+      });
+
       traceStage = "automation_state";
       finalAutomationStatus = await latencyTrace.measure(
         "automation_state.post_reply",
@@ -660,7 +667,7 @@ export async function handleIncomingMessage(data: {
             workspaceId,
             leadId,
             conversationId,
-            decision: postTurnDecision,
+            decision: appliedPostTurnDecision,
             latencyTrace,
           })
       );
@@ -683,7 +690,7 @@ export async function handleIncomingMessage(data: {
         POST_REPLY_ROUTING_TIMEOUT_MS
       );
       deterministicRoutingResult =
-        postTurnDecision.routing.shouldEvaluate && routingBudgetMs > 0
+        appliedPostTurnDecision.routing.shouldEvaluate && routingBudgetMs > 0
           ? await latencyTrace.measure("deterministic_routing", () =>
               runPostReplyTaskWithTimeout({
                 label: "deterministic_routing",
@@ -692,9 +699,9 @@ export async function handleIncomingMessage(data: {
                   evaluateAndApplyLeadRouting({
                     workspaceId,
                     leadId,
-                    trigger: postTurnDecision.routing.trigger,
+                    trigger: appliedPostTurnDecision.routing.trigger,
                     referenceTime: routingReferenceTime,
-                    reason: postTurnDecision.routing.reason,
+                    reason: appliedPostTurnDecision.routing.reason,
                   }),
                 onFailure: (error) => ({
                   action: "routing_failed",
@@ -708,7 +715,7 @@ export async function handleIncomingMessage(data: {
                 logContext: { workspaceId, leadId, conversationId },
               })
             )
-          : postTurnDecision.routing.shouldEvaluate
+          : appliedPostTurnDecision.routing.shouldEvaluate
             ? {
                 action: "routing_deferred",
                 reason: "post_reply_budget_exhausted",
@@ -716,7 +723,7 @@ export async function handleIncomingMessage(data: {
               }
             : {
                 action: "routing_skipped",
-                reason: postTurnDecision.routing.reason,
+                reason: appliedPostTurnDecision.routing.reason,
               };
 
       deterministicRoutingResult = await enqueueRoutingRecoveryIfDeferred({
@@ -915,6 +922,7 @@ async function buildWhatsAppAgentTurnContext(input: {
         messageContent: input.messageContent,
         contactName: input.contactName,
         architecture: input.architecture,
+        temporalContext: unifiedCtx.temporalContext,
         conversationHistory,
       })
   );
@@ -948,6 +956,7 @@ async function buildWhatsAppAgentTurnContext(input: {
           messageContent: input.messageContent,
           contactName: input.contactName,
           architecture: input.architecture,
+          temporalContext: unifiedCtx.temporalContext,
           conversationHistory,
         })
     );
@@ -1057,34 +1066,45 @@ async function prepareWhatsAppAgentRuntimeAndPrompt(input: {
 
   if (input.traceId) {
     await input.latencyTrace.measure("trace_prepared", () =>
-      recordAgentTurnTracePrepared({
-        traceId: input.traceId!,
-        provider: runtimeAiConfig.provider,
-        model: runtimeAiConfig.model,
-        systemPrompt,
-        promptLayers,
-        conversationHistory: input.conversationHistory,
-        runtimeContext: buildTraceRuntimeContextSnapshot({
-          unifiedCtx: input.unifiedCtx,
+      waitForBestEffortTraceWrite(
+        recordAgentTurnTracePrepared({
+          traceId: input.traceId!,
+          provider: runtimeAiConfig.provider,
+          model: runtimeAiConfig.model,
+          systemPrompt,
+          promptLayers,
           conversationHistory: input.conversationHistory,
+          runtimeContext: buildTraceRuntimeContextSnapshot({
+            unifiedCtx: input.unifiedCtx,
+            conversationHistory: input.conversationHistory,
+          }),
+          knowledgeMatches: input.unifiedCtx.knowledgeMatches.map((match) => ({
+            title: match.title,
+            label: match.label,
+            similarity: match.similarity,
+            guide: match.guide,
+            content: compactPromptText(match.content, 900),
+          })),
+          availableTools: buildTraceToolCatalog(liveTools),
+          diagnostics: {
+            inboundMessageType: input.inboundMessageType || null,
+            aiProcessingMode: input.aiProcessingMode || null,
+            architectureKnowledgeBaseEnabled:
+              input.architecture.orchestration.useKnowledgeBase,
+            priyaMemory: summarizeCompactPriyaMemory(priyaCompactMemory),
+            latency: input.latencyTrace.snapshot(),
+          },
+        }).catch((error) => {
+          logger.warn("handleIncomingMessage.tracePreparedFailed", {
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            traceId: input.traceId,
+            error,
+          });
         }),
-        knowledgeMatches: input.unifiedCtx.knowledgeMatches.map((match) => ({
-          title: match.title,
-          label: match.label,
-          similarity: match.similarity,
-          guide: match.guide,
-          content: compactPromptText(match.content, 900),
-        })),
-        availableTools: buildTraceToolCatalog(liveTools),
-        diagnostics: {
-          inboundMessageType: input.inboundMessageType || null,
-          aiProcessingMode: input.aiProcessingMode || null,
-          architectureKnowledgeBaseEnabled:
-            input.architecture.orchestration.useKnowledgeBase,
-          priyaMemory: summarizeCompactPriyaMemory(priyaCompactMemory),
-          latency: input.latencyTrace.snapshot(),
-        },
-      })
+        TRACE_PREPARED_BLOCKING_TIMEOUT_MS
+      )
     );
   }
 
@@ -1487,7 +1507,7 @@ function schedulePostReplyMaintenance(input: {
   latency: LatencyTraceSnapshot;
   knowledgeMatchCount: number;
   agentDecision: unknown;
-  postTurnDecision: WhatsAppPostTurnDecision;
+  postTurnDecision: WhatsAppPostTurnDecision | null;
 }) {
   void refreshLeadMemory({
     workspaceId: input.workspaceId,
@@ -1803,7 +1823,7 @@ async function recordSuccessfulWhatsAppTurnTrace(input: {
   latency: LatencyTraceSnapshot;
   knowledgeMatchCount: number;
   agentDecision: unknown;
-  postTurnDecision: WhatsAppPostTurnDecision;
+  postTurnDecision: WhatsAppPostTurnDecision | null;
 }) {
   if (!input.traceId) {
     return;
@@ -1885,22 +1905,35 @@ async function recordWhatsAppTurnProgress(input: {
     return;
   }
 
-  await recordAgentTurnTraceProgress({
-    traceId: input.traceId,
-    stage: input.stage,
-    status: input.status,
-    message: input.message,
-    details: input.details || null,
-  }).catch((error) => {
-    logger.warn("handleIncomingMessage.traceProgressFailed", {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
+  await waitForBestEffortTraceWrite(
+    recordAgentTurnTraceProgress({
       traceId: input.traceId,
       stage: input.stage,
-      error,
-    });
-  });
+      status: input.status,
+      message: input.message,
+      details: input.details || null,
+    }).catch((error) => {
+      logger.warn("handleIncomingMessage.traceProgressFailed", {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        traceId: input.traceId,
+        stage: input.stage,
+        error,
+      });
+    }),
+    TRACE_PROGRESS_BLOCKING_TIMEOUT_MS
+  );
+}
+
+async function waitForBestEffortTraceWrite(
+  write: Promise<unknown>,
+  timeoutMs: number
+) {
+  await Promise.race([
+    write.then(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
 }
 
 function describeDeterministicTurn(turn: WhatsAppDeterministicTurn) {
@@ -2313,6 +2346,7 @@ async function selectDeterministicWhatsAppTurn(input: {
   messageContent: string;
   contactName?: string;
   architecture: ReturnType<typeof getWorkspaceAgentArchitecture>;
+  temporalContext: WhatsAppUnifiedContext["temporalContext"];
   conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }>;
 }): Promise<{
   deterministicMemoryTurn: Awaited<ReturnType<typeof buildDeterministicMemoryRecallTurn>>;
@@ -2322,7 +2356,8 @@ async function selectDeterministicWhatsAppTurn(input: {
   const fastPathQualification = buildFastPathQualificationResult(
     input.messageContent,
     input.contactName,
-    input.conversationHistory
+    input.conversationHistory,
+    input.temporalContext
   );
   if (fastPathQualification) {
     return {
@@ -2737,9 +2772,18 @@ function buildAssetConfirmationReply(assetTitle: string, contactName?: string) {
 function buildFastPathQualificationResult(
   messageContent: string,
   contactName?: string,
-  conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }> = []
+  conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }> = [],
+  temporalContext?: WhatsAppUnifiedContext["temporalContext"]
 ): QualificationResult | null {
   const message = normalizeInboundText(messageContent);
+  const temporalReply = buildTemporalQuestionQualificationResult(
+    message,
+    temporalContext
+  );
+  if (temporalReply) {
+    return temporalReply;
+  }
+
   const contextualShortReply = buildContextualShortReplyQualificationResult(
     message,
     conversationHistory
@@ -2825,8 +2869,115 @@ function buildFastPathQualificationResult(
   return null;
 }
 
+function buildTemporalQuestionQualificationResult(
+  message: string,
+  temporalContext?: WhatsAppUnifiedContext["temporalContext"]
+): QualificationResult | null {
+  const temporalQuestion = classifySimpleTemporalQuestion(message);
+  if (!temporalQuestion) {
+    return null;
+  }
+
+  const timezone = temporalContext?.timezone || "UTC";
+  const targetDate = new Date(
+    Date.now() + temporalQuestion.offsetDays * 24 * 60 * 60 * 1000
+  );
+  const parts = formatTemporalDateParts(targetDate, timezone);
+  const preferredTime = extractPreferredTimePhrase(message);
+  const response = preferredTime
+    ? `${temporalQuestion.label} is ${parts.weekday}, ${parts.day} ${parts.month} ${parts.year}. Should I note ${preferredTime} as your preferred time?`
+    : `${temporalQuestion.label} is ${parts.weekday}, ${parts.day} ${parts.month} ${parts.year}. Should I help you plan a call or site visit for then?`;
+
+  return {
+    score: 35,
+    status: "NEEDS_MORE_INFO",
+    reasoning:
+      "Fast path used for a simple calendar day/date question that does not need an LLM or knowledge lookup.",
+    extractedInfo: preferredTime
+      ? { timeline: `${temporalQuestion.label.toLowerCase()} ${preferredTime}` }
+      : {},
+    nextAction: "ASK_MORE",
+    suggestedResponse: response,
+    intent: "UNKNOWN",
+    summary: `Lead asked a simple calendar question about ${temporalQuestion.label.toLowerCase()}.`,
+    assetId: null,
+  };
+}
+
+function classifySimpleTemporalQuestion(message: string) {
+  const normalized = message.toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+
+  if (
+    /\b(book|schedule|site\s*visit|visit|call|meeting|property|price|budget|bhk|buy|rent|lease|sell)\b/.test(
+      normalized
+    )
+  ) {
+    return null;
+  }
+
+  const asksDayOrDate =
+    /\b(what|which)\s+(day|date)\b/.test(normalized) ||
+    /\b(day|date)\s+(is|will|would|falls?|coming)\b/.test(normalized) ||
+    /\bwhat'?s\s+the\s+(day|date)\b/.test(normalized);
+  if (!asksDayOrDate) {
+    return null;
+  }
+
+  if (/\bday\s+after\s+tomorrow\b/.test(normalized)) {
+    return { label: "The day after tomorrow", offsetDays: 2 };
+  }
+
+  if (/\btomorrow\b/.test(normalized)) {
+    return { label: "Tomorrow", offsetDays: 1 };
+  }
+
+  if (/\btoday\b/.test(normalized)) {
+    return { label: "Today", offsetDays: 0 };
+  }
+
+  return null;
+}
+
+function isSimpleTemporalQuestion(message: string) {
+  return Boolean(classifySimpleTemporalQuestion(message));
+}
+
+function formatTemporalDateParts(date: Date, timezone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).formatToParts(date);
+  const byType = new Map(parts.map((part) => [part.type, part.value]));
+  return {
+    weekday: byType.get("weekday") || "the selected day",
+    day: byType.get("day") || "",
+    month: byType.get("month") || "",
+    year: byType.get("year") || "",
+  };
+}
+
+function extractPreferredTimePhrase(message: string) {
+  const match = message.match(/\b(?:at\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (!match) {
+    return null;
+  }
+
+  const [, hour, minute, meridiem] = match;
+  return `${hour}${minute ? `:${minute}` : ""} ${meridiem.toLowerCase()}`;
+}
+
 function shouldUseLightContextForFastPath(messageContent: string) {
   const message = normalizeInboundText(messageContent);
+  if (isSimpleTemporalQuestion(message)) {
+    return true;
+  }
+
   if (!message || message.length > 80 || hasActionableWhatsAppIntent(message)) {
     return false;
   }
@@ -2955,6 +3106,10 @@ function hasActionableWhatsAppIntent(message: string) {
 function shouldPrefetchKnowledgeForInboundMessage(messageContent: string) {
   const message = normalizeInboundText(messageContent).toLowerCase();
   if (!message) {
+    return false;
+  }
+
+  if (isSimpleTemporalQuestion(message)) {
     return false;
   }
 

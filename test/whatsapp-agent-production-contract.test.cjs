@@ -127,7 +127,11 @@ test("post-send persistence and routing failures do not retry a delivered WhatsA
   assert.match(source, /postReplyFailedAfterWhatsAppSend/);
   assert.match(source, /textReplyPersistenceFailedAfterSend/);
   assert.match(source, /assetConfirmationPersistenceFailedAfterSend/);
-  assert.match(source, /let finalAutomationStatus = postTurnDecision\.automation\.status/);
+  assert.match(source, /reply_sent_before_maintenance/);
+  assert.match(
+    source,
+    /The app applied durable lead and automation decisions after the reply was sent\./
+  );
   assert.match(source, /applyWhatsAppPostReplyAutomationDecision/);
 });
 
@@ -154,7 +158,7 @@ test("post-Priya workflow decisions are app-owned without synthetic WhatsApp boo
   assert.match(whatsappSource, /applyWhatsAppPostReplyAutomationDecision/);
   assert.match(whatsappSource, /"app_post_turn_decision"/);
   assert.match(whatsappSource, /appPostTurnDecision: input\.postTurnDecision/);
-  assert.match(whatsappSource, /reason: postTurnDecision\.routing\.reason/);
+  assert.match(whatsappSource, /reason: appliedPostTurnDecision\.routing\.reason/);
 
   assert.match(decisionSource, /whatsapp_app_post_turn_decision/);
   assert.match(decisionSource, /buildRealEstateLeadUpdate/);
@@ -180,6 +184,15 @@ test("plural previous-conversation questions route to interaction memory", () =>
   assert.match(source, /previous conversations\?/);
   assert.match(source, /past conversations\?/);
   assert.match(source, /older conversations\?/);
+});
+
+test("simple temporal questions use a deterministic fast path", () => {
+  const source = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.match(source, /buildTemporalQuestionQualificationResult/);
+  assert.match(source, /classifySimpleTemporalQuestion/);
+  assert.match(source, /Fast path used for a simple calendar day\/date question/);
+  assert.match(source, /isSimpleTemporalQuestion\(message\)/);
 });
 
 test("inbound automation marks provider events failed before retrying unrecovered WhatsApp jobs", () => {

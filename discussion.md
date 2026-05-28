@@ -738,3 +738,28 @@ What remains:
 As of 2026-05-26, several previously tracked root docs and v2 docs are deleted in the working tree, including uppercase `AGENTS.md`, `CHANGELOG.md`, `CONTEXT.md`, `DECISIONS.md`, and `docs/v2/*`.
 
 Do not restore or delete those unless the user explicitly confirms the desired cleanup/reset state.
+
+## Production WhatsApp Latency Repair - 2026-05-28
+
+The live 4-5 minute reply problem was not one single LLM issue.
+
+What was actually broken:
+
+- Production database was missing `OutboundMessage.dedupeKey`, so the new duplicate-send guard failed at runtime.
+- Production did not have `AUTOMATION_WORKER_SECRET`, so webhook-created jobs could fail to kick the app worker.
+- GitHub scheduled cron secrets were missing, so the recovery cron was failing before it could call the app.
+- A real production trace showed the WhatsApp runtime spending too much of the 60-second function window before the Meta send.
+
+What changed:
+
+- Applied the missing production Prisma migration.
+- Added/rotated the production worker secret.
+- Removed stale Inngest production env keys.
+- Set GitHub cron secrets.
+- Refactored the WhatsApp reply path so Meta send happens before lead maintenance/routing work.
+- Made trace writes best-effort instead of blocking the reply for seconds.
+- Added a deterministic fast path for simple day/date questions.
+
+Rule to remember:
+
+- For WhatsApp, the lead-facing reply is the critical path. Anything not required to safely send or dedupe the reply belongs after the send or in a durable follow-up job.

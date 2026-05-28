@@ -16,6 +16,36 @@ Recent documentation changes:
 
 Historical note: the initial documentation updates in this reset did not change runtime code.
 
+## 2026-05-28 - Production WhatsApp Latency Repair
+
+Changed:
+
+- Applied production Prisma migration `20260528164500_add_outbound_message_dedupe_key`.
+- Added and rotated `AUTOMATION_WORKER_SECRET` in Vercel production.
+- Removed stale production Inngest environment variables after the active code cutover.
+- Set GitHub Actions secrets `CRON_TARGET_URL` and `CRON_SECRET` so scheduled recovery cron can run.
+- Changed WhatsApp runtime ordering so the Meta reply is sent and persisted before post-reply lead maintenance, automation state, and routing work.
+- Made trace progress and trace-prepared writes best-effort with short blocking budgets so observability does not hold the lead-facing reply.
+- Added a deterministic fast path for simple day/date questions so Priya does not call the LLM for calendar facts.
+
+Result:
+
+- The duplicate-reply dedupe column exists in production.
+- Production worker authentication is active.
+- New webhook-created jobs can use the app-owned worker path instead of waiting for cron.
+- Slow post-reply maintenance can no longer cause Meta reply send to miss the function window.
+
+Validation:
+
+- Production migration status reports schema up to date.
+- Production worker endpoint returned `mode: app_worker` for an exact nonexistent-job auth probe.
+- `npx tsc --noEmit --pretty false`
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/worker-dispatch-cutover.test.cjs`
+- `npm run lint`
+- `npm test`
+- `npm run build`
+- `git diff --check -- src/lib/services/whatsapp-agent.ts test/whatsapp-agent-production-contract.test.cjs`
+
 ## 2026-05-28 - App Worker Cutover And WhatsApp Reply Idempotency
 
 Changed:

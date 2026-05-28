@@ -2056,3 +2056,63 @@ Validation:
 
 - `node --test test/reliability-control-room.test.cjs` passed.
 - `npx tsc --noEmit --pretty false` passed.
+
+## 2026-05-28 13:35 IST - Production WhatsApp Reply Latency Repair
+
+Decision status:
+
+- Implemented and production configuration repaired.
+
+Decision:
+
+- Keep the app-owned worker as the normal WhatsApp automation path.
+- Do not restore Inngest or a second worker owner.
+- Keep outbound idempotency at the provider boundary with `OutboundMessage.dedupeKey`.
+- Send and persist the lead-facing WhatsApp reply before post-reply maintenance work.
+- Treat lead updates, automation state, routing, final trace success, and memory refresh as post-reply maintenance after Meta delivery is claimed.
+- Keep trace progress useful but best-effort; trace writes must not block the lead-facing reply path for multiple seconds.
+- Route simple calendar day/date questions through a deterministic app fast path instead of calling the LLM.
+
+Previous state:
+
+- Production was running code that expected `OutboundMessage.dedupeKey`, but the production database did not have the column yet.
+- Vercel production did not have `AUTOMATION_WORKER_SECRET`, so webhook queue kicks could fail and cron/recovery became the fallback path.
+- GitHub scheduled cron did not have `CRON_TARGET_URL` or `CRON_SECRET`, so recovery cron failed before calling the app.
+- A real production trace showed the WhatsApp job spending most of the function window before Meta send: config/context loading, trace writes, Priya model/tool call, then app post-turn decision before the reply.
+
+New state:
+
+- Production Prisma migration `20260528164500_add_outbound_message_dedupe_key` is applied.
+- Vercel production has a rotated `AUTOMATION_WORKER_SECRET`.
+- Stale `INNGEST_*` and `AUTOMATION_DISPATCH_PROVIDER` production env keys were removed.
+- GitHub Actions cron secrets were set.
+- `src/lib/services/whatsapp-agent.ts` sends the WhatsApp reply before app post-turn maintenance.
+- Trace prepared/progress writes use short best-effort blocking budgets.
+- Simple day/date questions use a deterministic qualification reply and skip knowledge prefetch.
+
+Files changed:
+
+- `src/lib/services/whatsapp-agent.ts`
+- `test/whatsapp-agent-production-contract.test.cjs`
+- `CONTEXT.md`
+- `CHANGELOG.md`
+- `architectural_decisions.md`
+- `discussion.md`
+
+Runtime impact:
+
+- High WhatsApp runtime impact, intentionally scoped to the critical reply path.
+- New inbound webhook jobs should be kicked through the app worker immediately.
+- If post-reply maintenance fails after Meta send, the user reply is not retried as a duplicate; the failure remains visible through logs/trace.
+- Simple temporal questions now bypass the LLM, reducing latency and provider cost for that class of message.
+
+Validation:
+
+- Production migration status reports schema up to date.
+- Production worker endpoint returned `mode: app_worker` for an exact nonexistent-job auth probe.
+- `npx tsc --noEmit --pretty false` passed.
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/worker-dispatch-cutover.test.cjs` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check -- src/lib/services/whatsapp-agent.ts test/whatsapp-agent-production-contract.test.cjs` passed.

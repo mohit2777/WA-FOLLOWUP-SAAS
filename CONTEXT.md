@@ -6,11 +6,11 @@ Current focus:
 
 - Current runtime slice: Inngest has been removed from active code. WhatsApp/Vapi/Bolna/due-routing jobs now dispatch through the app-owned `/api/automation/worker` endpoint after they are stored as database automation jobs.
 - WhatsApp chatbot replies now claim `OutboundMessage.dedupeKey` before calling Meta, keyed by workspace ID plus inbound WhatsApp message ID, so worker retries do not double-send the same Priya reply.
-- New local Prisma migration `20260528164500_add_outbound_message_dedupe_key` must be applied to production before live WhatsApp testing of the duplicate-reply fix.
-- Latest validation after the app-worker cutover passed: `npx prisma generate`, `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build`, and `git diff --check`.
-- Production database migrations have been applied. Prisma production migration `20260527223000_knowledge_asset_operations` is applied and `npx prisma migrate status` reports the database schema is up to date. Supabase CLI migrations `001` and `20260528024650` are also applied and aligned.
+- Production database migrations have been applied. Prisma production migrations `20260527223000_knowledge_asset_operations` and `20260528164500_add_outbound_message_dedupe_key` are applied, and `npx prisma migrate status` reports the database schema is up to date. Supabase CLI migrations `001` and `20260528024650` are also applied and aligned.
+- Vercel production now has `AUTOMATION_WORKER_SECRET`, the stale Inngest production env keys have been removed, and the app worker endpoint authenticated successfully with `mode: app_worker`.
+- GitHub Actions now has `CRON_TARGET_URL` and `CRON_SECRET` secrets for the scheduled recovery cron.
+- Latest validation after the production latency repair passed: `npx tsc --noEmit --pretty false`, focused WhatsApp/worker tests, `npm run lint`, `npm test`, `npm run build`, and targeted `git diff --check`.
 - The pending Supabase email queue migration was hardened before production apply: `public.email_queue` has RLS enabled, `anon` and `authenticated` have no table privileges, and public client roles cannot execute the queue functions.
-- Vercel production env audit for `wa-followup-saas-bmbj` passed the critical checks before this cutover. Next production env check should add `AUTOMATION_WORKER_SECRET` or confirm the app is intentionally falling back to `CRON_SECRET`.
 - Git and GitHub CLI authentication are now available in this shell for pushing the release to `origin/main`.
 - The approved green safe dead-code cleanup has been executed. The current audit under `docs/dead-code-audit/` now reports 450 repository-owned files scanned, 2,935 symbols analyzed, 11 review-required dead-symbol candidates, 25 duplicate-code review candidates, 0 unused imports, and 0 green safe deletion candidates.
 - Duplicate-code findings and calendar/WhatsApp client method findings remain review-required. Do not remove those without a manual affected-area review.
