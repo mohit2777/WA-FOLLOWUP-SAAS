@@ -23,6 +23,7 @@ test("worker dispatch uses the app-owned worker path", () => {
   assert.match(dispatch, /shouldDispatchAutomationJobNow/);
   assert.match(kick, /\/api\/automation\/worker/);
   assert.match(kick, /deferProcessing/);
+  assert.match(kick, /shouldUseExternalAutomationWorker/);
   assert.match(workerRoute, /deferProcessing/);
   assert.match(workerRoute, /after\(async \(\) =>/);
   assert.match(workerRoute, /processAutomationJobsByIds/);

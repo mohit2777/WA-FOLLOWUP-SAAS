@@ -1,0 +1,61 @@
+name: wa-followup-saas
+
+x-wa-app: &wa-app
+  build:
+    context: .
+    dockerfile: Dockerfile.linux-worker
+  image: wa-followup-saas:linux-worker
+  env_file:
+    - ${WA_ENV_FILE:-.env.production}
+  environment:
+    NODE_ENV: production
+    NEXT_TELEMETRY_DISABLED: "1"
+    AUTOMATION_EXTERNAL_WORKER_ENABLED: "true"
+    VERCEL: ""
+    VERCEL_URL: ""
+  networks:
+    - wa-followup-saas
+
+services:
+  web:
+    <<: *wa-app
+    container_name: wa-followup-saas-web
+    restart: unless-stopped
+    command: ["npm", "run", "start"]
+    ports:
+      - "${WA_BACKEND_WEB_BIND:-127.0.0.1}:${WA_BACKEND_WEB_PORT:-3200}:3000"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *wa-app
+    container_name: wa-followup-saas-worker
+    restart: unless-stopped
+    command: ["node", "scripts/automation-worker.mjs"]
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      AUTOMATION_EXTERNAL_WORKER_ENABLED: "true"
+      AUTOMATION_WORKER_MODE: "true"
+      VERCEL: ""
+      VERCEL_URL: ""
+      APP_URL: "http://web:3000"
+      NEXTAUTH_URL: "http://web:3000"
+      AUTOMATION_WORKER_POLL_MS: "${AUTOMATION_WORKER_POLL_MS:-150}"
+      AUTOMATION_WORKER_IDLE_POLL_MS: "${AUTOMATION_WORKER_IDLE_POLL_MS:-500}"
+      AUTOMATION_WORKER_CONCURRENCY: "${AUTOMATION_WORKER_CONCURRENCY:-20}"
+      AUTOMATION_JOB_BATCH_SIZE: "${AUTOMATION_JOB_BATCH_SIZE:-100}"
+
+networks:
+  wa-followup-saas:
+    name: wa-followup-saas

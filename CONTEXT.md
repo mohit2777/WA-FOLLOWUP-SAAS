@@ -4,6 +4,9 @@ Last updated: 2026-05-28
 
 Current focus:
 
+- Current deployment slice: add a Linux automation backend on server `139.59.21.44` without touching existing n8n containers. The server already runs n8n on ports 80/443 and an unrelated `leadflow-v2` stack on localhost `3100`.
+- The Linux backend target is an isolated `wa-followup-saas` Docker Compose project with a localhost-only Next server and a worker polling that local server.
+- Vercel must use `AUTOMATION_EXTERNAL_WORKER_ENABLED=true` for this mode so webhook/API code stores jobs but does not self-dispatch heavy worker execution.
 - Fresh production verification found the reply path is recovered, but a deferred worker request could still hit Vercel's 60-second ceiling after business logic completed because it drained another same-lead post-reply job in the same invocation.
 - Current correction: deferred `/api/automation/worker` runs no longer drain same-lead jobs, deferred due-batch runs are capped to worker concurrency, and WhatsApp post-reply maintenance now requests its own exact deferred worker kick after enqueue.
 - Stale external Inngest traffic was still hitting `/api/inngest` after code removal, so middleware now returns `410` before auth/root routing for that removed endpoint.

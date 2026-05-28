@@ -4,6 +4,28 @@ Last updated: 2026-05-28
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-28 - Linux Automation Backend
+
+Changed:
+
+- Added external automation worker mode so Vercel can store jobs without self-dispatching heavy worker runs.
+- Added Linux Docker assets for an isolated local app server plus automation worker.
+
+Result:
+
+- The Linux worker can process the production database queue through a local app server instead of Vercel's serverless worker endpoint.
+- n8n remains a separate Docker Compose project and is not part of this backend.
+
+Validation:
+
+- Docker Compose config resolves with Vercel runtime markers disabled for Linux containers.
+- `node --test test/whatsapp-queue-policy.test.cjs test/worker-dispatch-cutover.test.cjs test/app-worker-automation-functions.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-28 - Serverless Worker Chain Budget
 
 Changed:

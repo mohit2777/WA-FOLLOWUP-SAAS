@@ -6,6 +6,7 @@ import {
 import {
   getAutomationQueueDispatchSecret,
   hasAutomationQueueDispatchSecret,
+  shouldUseExternalAutomationWorker,
 } from "@/lib/automation/whatsapp-queue-policy";
 
 const logger = createLogger({ component: "automationQueueKick" });
@@ -24,13 +25,24 @@ export async function kickAutomationQueueProcessing(input?: {
   timeoutMs?: number;
   deferProcessing?: boolean;
 }) {
+  const source = input?.source || "unspecified";
+
+  if (shouldUseExternalAutomationWorker()) {
+    logger.debug("kickAutomationQueueProcessing.externalWorkerActive", {
+      source,
+      jobCount: input?.jobIds?.length || 0,
+      deferProcessing: input?.deferProcessing === true,
+    });
+    return true;
+  }
+
   if (!hasAutomationQueueDispatchSecret()) {
     const error = new Error(
       "AUTOMATION_WORKER_SECRET or CRON_SECRET is required to kick automation queue processing."
     );
     logger.error("kickAutomationQueueProcessing.misconfigured", error, {
       reason: "missing_cron_secret",
-      source: input?.source || "unspecified",
+      source,
     });
     throw error;
   }
@@ -41,7 +53,6 @@ export async function kickAutomationQueueProcessing(input?: {
   }
 
   const url = `${getAppBaseUrl()}/api/automation/worker`;
-  const source = input?.source || "unspecified";
   const timeoutMs = Math.max(
     1000,
     Math.min(

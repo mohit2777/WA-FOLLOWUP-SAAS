@@ -10,6 +10,18 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-28 Linux Backend Direction
+
+The server reachable by the local SSH key is `139.59.21.44`. It already runs n8n in Docker on ports 80/443 and must not be stopped or modified.
+
+The safe backend direction is:
+
+- Keep n8n untouched.
+- Add `WA-FOLLOWUP-SAAS` as a separate Docker Compose project.
+- Bind the local app server only to `127.0.0.1:3200`.
+- Run the automation worker against `http://web:3000` inside that compose network.
+- Enable `AUTOMATION_EXTERNAL_WORKER_ENABLED=true` on Vercel so Vercel stores jobs but Linux owns heavy queue processing.
+
 ## 2026-05-28 WhatsApp Pipe Correction
 
 The user rejected the previous hardcoded reply shortcut approach. That rejection is correct.

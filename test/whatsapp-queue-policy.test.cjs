@@ -159,6 +159,22 @@ test("automation queue dispatch requires a worker or cron secret", () => {
   );
 });
 
+test("external automation worker mode is explicit", () => {
+  assert.equal(policy.shouldUseExternalAutomationWorker({}), false);
+  assert.equal(
+    policy.shouldUseExternalAutomationWorker({
+      AUTOMATION_EXTERNAL_WORKER_ENABLED: "true",
+    }),
+    true
+  );
+  assert.equal(
+    policy.shouldUseExternalAutomationWorker({
+      AUTOMATION_EXTERNAL_WORKER_ENABLED: "false",
+    }),
+    false
+  );
+});
+
 test("automation dispatch provider is the app-owned worker", () => {
   assert.equal(policy.getAutomationDispatchProvider({}), "app_worker");
 });

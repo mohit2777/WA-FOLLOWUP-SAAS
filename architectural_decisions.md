@@ -2,6 +2,41 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 20:15 IST - Linux Automation Backend
+
+Decision status:
+
+- Implemented locally; server deployment verification pending.
+
+Decision:
+
+- Keep n8n untouched on the existing Linux server.
+- Add the WhatsApp automation backend as an isolated Docker Compose project with its own network, containers, and localhost-only web bind.
+- Run one local Next server container and one automation worker container. The worker calls the local server, not Vercel, so queue processing is not limited by Vercel's serverless timeout.
+- Add `AUTOMATION_EXTERNAL_WORKER_ENABLED=true` so Vercel webhook/API code stores jobs but does not race the Linux worker by self-dispatching to `/api/automation/worker`.
+
+Affected path:
+
+- `src/lib/automation/queue-kick.ts` skips self-HTTP worker kicks when external worker mode is active.
+- `src/lib/automation/whatsapp-queue-policy.ts` owns the external-worker flag.
+- `scripts/automation-worker.mjs` polls the local Linux app server.
+- `docker-compose.linux-worker.yml` runs the local app server plus worker without binding public ports.
+
+Risk:
+
+- If the Linux worker is down while Vercel external-worker mode is enabled, jobs will wait for GitHub cron or manual recovery instead of immediate Vercel worker dispatch.
+- The Linux worker needs production env parity, especially database, Supabase, WhatsApp, AI, and cron secrets.
+
+Validation:
+
+- Docker Compose config resolves with Vercel runtime markers disabled for Linux containers.
+- `node --test test/whatsapp-queue-policy.test.cjs test/worker-dispatch-cutover.test.cjs test/app-worker-automation-functions.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-28 19:10 IST - Serverless Worker Chain Budget
 
 Decision status:

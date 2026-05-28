@@ -62,6 +62,12 @@ export function hasAutomationQueueDispatchSecret(
   return Boolean(getAutomationQueueDispatchSecret(env));
 }
 
+export function shouldUseExternalAutomationWorker(
+  env: WhatsAppQueuePolicyEnv = process.env
+) {
+  return readBooleanEnv("AUTOMATION_EXTERNAL_WORKER_ENABLED", env) === true;
+}
+
 export function getAutomationQueueDispatchSecret(
   env: WhatsAppQueuePolicyEnv = process.env
 ) {
