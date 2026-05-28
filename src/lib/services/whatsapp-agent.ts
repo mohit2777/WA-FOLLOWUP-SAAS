@@ -68,6 +68,7 @@ import {
   buildDirectPriyaLiveToolInstructionLayer,
   buildDirectPriyaLiveToolPromptLayers,
   buildDirectPriyaLiveToolSystemPrompt,
+  type PriyaLiveToolName,
 } from "@/lib/ai/priya-live-tool-prompt";
 import {
   priyaOutputToQualificationResult,
@@ -713,22 +714,21 @@ async function buildWhatsAppAgentTurnContext(input: {
   architecture: WhatsAppRuntimeArchitecture;
   latencyTrace: WhatsAppLatencyTrace;
 }): Promise<WhatsAppAgentTurnContext> {
-  const shouldPrefetchKnowledge = shouldPrefetchKnowledgeForInboundMessage(
-    input.messageContent
-  );
   const shouldUseLightFastPathContext = shouldUseLightContextForFastPath(
     input.messageContent
   );
-  const shouldIncludeInteractionMemory =
-    input.architecture.orchestration.useLeadMemory &&
-    !shouldUseLightFastPathContext;
+  const shouldUseMemoryRecall = Boolean(
+    detectInteractionMemoryIntent(input.messageContent)
+  );
   let unifiedCtx = await input.latencyTrace.measure(
     "build_context.initial",
     () =>
       buildUnifiedContext(input.workspaceId, input.leadId, input.messageContent, {
-        enableKnowledgeSearch: shouldPrefetchKnowledge,
-        includeInteractionMemory: shouldIncludeInteractionMemory,
+        enableKnowledgeSearch: false,
+        includeInteractionMemory: false,
         includeBusinessAssets: false,
+        recentMessageLimit:
+          shouldUseLightFastPathContext || !shouldUseMemoryRecall ? 16 : 24,
       })
   );
   logger.info("handleIncomingMessage.unifiedContextBuilt", {
@@ -738,10 +738,11 @@ async function buildWhatsAppAgentTurnContext(input: {
     hasCallContext: Boolean(unifiedCtx.callContext),
     assetCount: unifiedCtx.businessAssets.length,
     hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
-    interactionMemoryIncluded: shouldIncludeInteractionMemory,
-    knowledgePrefetchEnabled: shouldPrefetchKnowledge,
+    interactionMemoryIncluded: false,
+    knowledgePrefetchEnabled: false,
     knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
     lightFastPathContext: shouldUseLightFastPathContext,
+    memoryRecallIntent: shouldUseMemoryRecall,
   });
 
   let conversationHistory = selectWhatsAppAgentConversationHistory(
@@ -820,15 +821,23 @@ async function prepareWhatsAppAgentRuntimeAndPrompt(input: {
     input.unifiedCtx,
     priyaMemorySessionKey
   );
+  const liveToolNames = selectPriyaLiveToolNamesForTurn({
+    messageContent: input.messageContent,
+    conversationHistory: input.conversationHistory,
+    architecture: input.architecture,
+  });
   const liveTools = input.latencyTrace.measureSync("tool_catalog_prepare", () =>
-    createPriyaWhatsAppLiveTools({
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      latestUserMessage: input.messageContent,
-      architecture: input.architecture,
-      compactMemory: priyaCompactMemory,
-    })
+    createPriyaWhatsAppLiveTools(
+      {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+        conversationId: input.conversationId,
+        latestUserMessage: input.messageContent,
+        architecture: input.architecture,
+        compactMemory: priyaCompactMemory,
+      },
+      { enabledToolNames: liveToolNames }
+    )
   );
   const basePrompt =
     input.aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT;
@@ -838,12 +847,13 @@ async function prepareWhatsAppAgentRuntimeAndPrompt(input: {
     businessProfile,
   });
   const systemPrompt = input.latencyTrace.measureSync("prompt_compose", () =>
-    buildDirectPriyaLiveToolSystemPrompt(workspacePrompt)
+    buildDirectPriyaLiveToolSystemPrompt(workspacePrompt, liveToolNames)
   );
   const promptLayers = decoratePromptLayers(
     buildDirectPriyaLiveToolPromptLayers({
       workspacePrompt,
-      appInstructionPrompt: buildDirectPriyaLiveToolInstructionLayer(),
+      appInstructionPrompt:
+        buildDirectPriyaLiveToolInstructionLayer(liveToolNames),
     })
   );
   logger.info("handleIncomingMessage.promptBuilt", {
@@ -1607,14 +1617,22 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     "APP DATABASE CONTEXT:",
     databaseContext,
   ].join("\n");
-  const liveTools = createPriyaWhatsAppLiveTools({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    conversationId: input.conversationId,
-    latestUserMessage: input.messageContent,
+  const liveToolNames = selectPriyaLiveToolNamesForTurn({
+    messageContent: input.messageContent,
+    conversationHistory: input.conversationHistory,
     architecture: input.architecture,
-    compactMemory: priyaCompactMemory,
   });
+  const liveTools = createPriyaWhatsAppLiveTools(
+    {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      latestUserMessage: input.messageContent,
+      architecture: input.architecture,
+      compactMemory: priyaCompactMemory,
+    },
+    { enabledToolNames: liveToolNames }
+  );
   await recordWhatsAppTurnProgress({
     traceId: input.traceId,
     workspaceId: input.workspaceId,
@@ -1638,15 +1656,15 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     provider: input.runtimeAiConfig.provider,
     apiKey: input.runtimeAiConfig.apiKey,
     model: input.runtimeAiConfig.model,
-    systemPrompt: buildDirectPriyaLiveToolSystemPrompt(prompt),
+    systemPrompt: buildDirectPriyaLiveToolSystemPrompt(prompt, liveToolNames),
     referenceContext: directContext,
     conversationHistory: input.conversationHistory,
     tools: liveTools,
-    maxToolRounds: 3,
+    maxToolRounds: liveToolNames.length === 1 ? 2 : 3,
     maxOutputTokens: 850,
     providerTimeoutMs: 8000,
     temperature: 0.25,
-    toolChoice: "auto",
+    toolChoice: liveToolNames.length === 1 ? "required" : "auto",
     parallelToolCalls: false,
     fallbackFinalizer: (plainText) =>
       buildFallbackPriyaOutput(plainText || input.messageContent),
@@ -2715,26 +2733,58 @@ function hasActionableWhatsAppIntent(message: string) {
   ].some((needle) => normalized.includes(needle));
 }
 
-function shouldPrefetchKnowledgeForInboundMessage(messageContent: string) {
+function selectPriyaLiveToolNamesForTurn(input: {
+  messageContent: string;
+  conversationHistory: Array<{
+    role: "user" | "assistant" | "system";
+    content: string;
+  }>;
+  architecture: WhatsAppRuntimeArchitecture;
+}): PriyaLiveToolName[] {
+  const tools: PriyaLiveToolName[] = [];
+
+  if (detectInteractionMemoryIntent(input.messageContent)) {
+    tools.push("lookupLeadContext");
+  }
+
+  if (
+    input.architecture.orchestration.useKnowledgeBase &&
+    input.architecture.whatsappQualification.allowKnowledgeBaseLookup &&
+    shouldExposeKnowledgeToolForTurn(input.messageContent)
+  ) {
+    tools.push("lookupKnowledge");
+  }
+
+  if (
+    input.architecture.orchestration.useBusinessAssets &&
+    input.architecture.whatsappQualification.allowAssetSelection &&
+    detectAssetSendIntent(input.messageContent, input.conversationHistory)
+  ) {
+    tools.push("requestImageSend");
+  }
+
+  if (
+    input.architecture.whatsappQualification.allowHumanHandoff &&
+    detectHumanHandoffIntent(input.messageContent)
+  ) {
+    tools.push("requestHumanHandoff");
+  }
+
+  tools.push("finalizePriyaWhatsAppTurn");
+  return tools;
+}
+
+function shouldExposeKnowledgeToolForTurn(messageContent: string) {
   const message = normalizeInboundText(messageContent).toLowerCase();
-  if (!message) {
+  if (!message || isSimpleTemporalQuestion(message)) {
     return false;
   }
 
-  if (isSimpleTemporalQuestion(message)) {
+  if (
+    detectInteractionMemoryIntent(message) ||
+    detectAssetSendIntent(message, [])
+  ) {
     return false;
-  }
-
-  if (detectInteractionMemoryIntent(message)) {
-    return false;
-  }
-
-  if (detectAssetSendIntent(message, [])) {
-    return false;
-  }
-
-  if (message.includes("?")) {
-    return true;
   }
 
   return [
@@ -2769,6 +2819,35 @@ function shouldPrefetchKnowledgeForInboundMessage(messageContent: string) {
     "nri",
     "rental",
     "management",
+    "flat",
+    "villa",
+    "apartment",
+    "kokapet",
+    "neopolis",
+    "financial district",
+    "buy",
+    "sell",
+    "rent",
+    "lease",
+  ].some((needle) => message.includes(needle));
+}
+
+function detectHumanHandoffIntent(messageContent: string) {
+  const message = normalizeInboundText(messageContent).toLowerCase();
+  if (!message) {
+    return false;
+  }
+
+  return [
+    "human",
+    "agent",
+    "person",
+    "consultant",
+    "sales team",
+    "call me",
+    "talk to",
+    "speak to",
+    "connect me",
   ].some((needle) => message.includes(needle));
 }
 

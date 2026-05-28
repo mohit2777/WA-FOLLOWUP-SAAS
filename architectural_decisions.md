@@ -2,6 +2,42 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 21:30 IST - WhatsApp Critical Path Slimming
+
+Decision status:
+
+- Implemented and locally validated; production deployment follows this entry.
+
+Decision:
+
+- Keep one normal WhatsApp model path: direct Priya live tools plus finalizer.
+- Stop loading rich interaction memory and knowledge search before Priya on every inbound WhatsApp reply.
+- Load only the recent conversation window needed for the turn, then let Priya call a bounded tool only when the latest message actually needs it.
+- Always expose the finalizer, but expose lead memory lookup, knowledge lookup, image request, and human handoff tools only for matching turn intent and workspace permissions.
+- When only the finalizer is available, force the model to finalize directly with a smaller tool-round budget.
+
+Affected path:
+
+- `src/lib/ai/context.ts` now accepts a bounded recent-message limit.
+- `src/lib/ai/priya-live-tool-prompt.ts` now describes only the tools available for the current turn.
+- `src/lib/services/priya-whatsapp-tools.ts` filters the live tool catalog at creation time and keeps finalization always available.
+- `src/lib/services/whatsapp-agent.ts` no longer prefetches knowledge or rich interaction memory in the normal reply context. It selects the Priya tool catalog per turn.
+- `test/whatsapp-agent-production-contract.test.cjs` locks the fast context and dynamic tool-catalog contract.
+
+Risk:
+
+- A vague business question that lacks business terms may not get the knowledge tool on that exact turn; Priya must answer from the loaded lead/conversation context and ask a clarifying question.
+- The Meta send stage can still be slow independently of Priya; this decision reduces pre-model and model-tool latency, but does not yet split the WhatsApp send span into claim, provider send, and persistence timings.
+
+Validation:
+
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/app-worker-automation-functions.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-28 20:15 IST - Linux Automation Backend
 
 Decision status:

@@ -40,5 +40,6 @@ Current cleanup rule:
 - Do not reintroduce `src/lib/services/pipeline.ts` as a catch-all facade. Import the real owner service directly.
 - Do not reintroduce Inngest dispatch or a second normal reply path. WhatsApp webhook-created jobs should go through `dispatch.ts` into an after-response deferred app-worker request, non-WhatsApp/recovery dispatch can use `/api/automation/worker`, and duplicate external sends must be blocked before calling providers.
 - Do not put post-reply lead maintenance back inside `handleIncomingMessage`. The inbound job sends/queues only; `src/lib/services/whatsapp-post-reply-maintenance.ts` owns post-reply app workflow.
+- Do not prefetch rich memory or knowledge on every WhatsApp reply turn. The app should preload compact context, select Priya's available live tools per turn, and require the finalizer.
 
 Do not let the chatbot agent become the workflow owner.

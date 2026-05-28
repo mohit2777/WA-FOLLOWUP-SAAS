@@ -28,6 +28,29 @@ Deployment status:
 - n8n stayed untouched and continues running as `n8n-docker-caddy-*`.
 - `/swapfile-wa-followup` exists for Docker build memory headroom.
 
+## 2026-05-28 WhatsApp Critical Path Slimming
+
+Production evidence showed that successful WhatsApp jobs still spent too much time before the reply reached Meta: context building, live-tool model execution, and WhatsApp send were all expensive.
+
+Corrected direction:
+
+- Keep normal lead-facing wording with Priya, not hardcoded app replies.
+- Keep one normal model path: direct Priya live tools.
+- Do not load rich interaction memory before every normal reply.
+- Do not prefetch knowledge before every normal reply.
+- Load a smaller recent-message window for WhatsApp reply turns.
+- Expose Priya tools only when the current turn needs them: memory questions get memory lookup, business/factual questions get knowledge lookup, media requests get image request, and escalation requests get handoff.
+- Always require `finalizePriyaWhatsAppTurn`.
+
+Current expected Priya path:
+
+`Worker leases WhatsApp job -> app loads compact lead/conversation context -> app selects current-turn Priya tools -> Priya finalizes reply/collected data/summary/signals -> app validates output -> outbound dedupe -> Meta send -> post-reply maintenance job`
+
+Remaining evidence to collect:
+
+- Live WhatsApp latency after deployment.
+- Split timing inside `whatsapp_reply_send` if Meta send remains slow.
+
 ## 2026-05-28 WhatsApp Pipe Correction
 
 The user rejected the previous hardcoded reply shortcut approach. That rejection is correct.

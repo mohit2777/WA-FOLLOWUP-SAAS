@@ -9,6 +9,7 @@ import type {
   AgentToolDefinition,
   AgentToolExecutionRecord,
 } from "@/lib/ai/chat-agent-types";
+import type { PriyaLiveToolName } from "@/lib/ai/priya-live-tool-prompt";
 import { searchKnowledgeBaseDetailed } from "@/lib/ai/rag";
 import {
   getWorkspaceAssetCatalogItem,
@@ -24,7 +25,9 @@ import { createLogger } from "@/lib/logging";
 import { getWorkspaceAgentArchitecture } from "@/lib/workspace-profile";
 
 const logger = createLogger({ component: "priyaWhatsAppTools" });
-type WorkspaceAgentArchitecture = ReturnType<typeof getWorkspaceAgentArchitecture>;
+type WorkspaceAgentArchitecture = ReturnType<
+  typeof getWorkspaceAgentArchitecture
+>;
 
 type PriyaToolExecutionContext = {
   workspaceId: string;
@@ -44,7 +47,10 @@ type PriyaLiveToolState = {
 };
 
 export function createPriyaWhatsAppLiveTools(
-  input: PriyaLiveToolContext
+  input: PriyaLiveToolContext,
+  options?: {
+    enabledToolNames?: readonly PriyaLiveToolName[];
+  },
 ): AgentToolDefinition<PriyaWhatsAppAgentOutput>[] {
   const state: PriyaLiveToolState = {
     stagedAssetId: null,
@@ -52,7 +58,7 @@ export function createPriyaWhatsAppLiveTools(
     handoffRequested: false,
   };
 
-  return [
+  const tools: AgentToolDefinition<PriyaWhatsAppAgentOutput>[] = [
     {
       name: "lookupLeadContext",
       description:
@@ -125,9 +131,8 @@ export function createPriyaWhatsAppLiveTools(
         const result = await executeImageRequest(input, request);
         const imageResult = result.executedTools
           .map((tool) => tool.result)
-          .find(
-            (value): value is Record<string, unknown> =>
-              Boolean(value && typeof value === "object" && "accepted" in value)
+          .find((value): value is Record<string, unknown> =>
+            Boolean(value && typeof value === "object" && "accepted" in value),
           );
 
         if (result.stagedAssetId) {
@@ -136,11 +141,10 @@ export function createPriyaWhatsAppLiveTools(
         }
 
         return {
-          result:
-            imageResult || {
-              accepted: false,
-              reason: "image_request_failed",
-            },
+          result: imageResult || {
+            accepted: false,
+            reason: "image_request_failed",
+          },
         };
       },
     },
@@ -168,10 +172,7 @@ export function createPriyaWhatsAppLiveTools(
           reason: readArg(args, "reason") || readArg(args, "note"),
           query: readArg(args, "note"),
         });
-        const record = await executeHumanHandoffRequest(
-          input,
-          request
-        );
+        const record = await executeHumanHandoffRequest(input, request);
         const result =
           record.result && typeof record.result === "object"
             ? (record.result as Record<string, unknown>)
@@ -266,11 +267,21 @@ export function createPriyaWhatsAppLiveTools(
       },
     },
   ];
+
+  if (!options?.enabledToolNames) {
+    return tools;
+  }
+
+  const enabled = new Set<PriyaLiveToolName>([
+    ...options.enabledToolNames,
+    "finalizePriyaWhatsAppTurn",
+  ]);
+  return tools.filter((tool) => enabled.has(tool.name as PriyaLiveToolName));
 }
 
 function executeLeadContextLookup(
   input: PriyaToolExecutionContext,
-  request: PriyaToolRequest
+  request: PriyaToolRequest,
 ): AgentToolExecutionRecord {
   const startedAt = Date.now();
   return {
@@ -296,7 +307,7 @@ function executeLeadContextLookup(
 
 function buildToolRequest(
   type: PriyaToolRequest["type"],
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
 ): PriyaToolRequest {
   return {
     type,
@@ -310,7 +321,7 @@ function buildToolRequest(
 
 function buildFinalToolRequests(
   value: unknown,
-  state: PriyaLiveToolState
+  state: PriyaLiveToolState,
 ): PriyaToolRequest[] {
   const rawRequests = Array.isArray(value) ? value : value ? [value] : [];
   const requests = rawRequests
@@ -321,7 +332,8 @@ function buildFinalToolRequests(
     state.stagedAssetId &&
     !requests.some(
       (request) =>
-        request.type === "SEND_IMAGE" && request.assetId === state.stagedAssetId
+        request.type === "SEND_IMAGE" &&
+        request.assetId === state.stagedAssetId,
     )
   ) {
     requests.push({
@@ -357,7 +369,9 @@ function normalizeFinalToolRequest(value: unknown): PriyaToolRequest | null {
   }
 
   const record = value as Record<string, unknown>;
-  const type = String(record.type || "").trim().toUpperCase();
+  const type = String(record.type || "")
+    .trim()
+    .toUpperCase();
   if (
     type !== "LOOKUP_LEAD_CONTEXT" &&
     type !== "LOOKUP_KNOWLEDGE" &&
@@ -384,15 +398,19 @@ function readArg(args: Record<string, unknown>, key: string) {
 
 async function executeKnowledgeLookup(
   input: PriyaToolExecutionContext,
-  request: PriyaToolRequest
+  request: PriyaToolRequest,
 ): Promise<AgentToolExecutionRecord> {
   const startedAt = Date.now();
   const query = request.query || input.latestUserMessage;
 
   try {
-    const matches = await searchKnowledgeBaseDetailed(input.workspaceId, query, {
-      topK: 4,
-    });
+    const matches = await searchKnowledgeBaseDetailed(
+      input.workspaceId,
+      query,
+      {
+        topK: 4,
+      },
+    );
     return {
       name: "lookupKnowledge",
       arguments: {
@@ -447,7 +465,7 @@ async function executeKnowledgeLookup(
 
 async function executeImageRequest(
   input: PriyaToolExecutionContext,
-  request: PriyaToolRequest
+  request: PriyaToolRequest,
 ): Promise<{
   stagedAssetId: string | null;
   stagedAssetCaption: string | null;
@@ -576,11 +594,12 @@ async function executeImageRequest(
 
 async function executeHumanHandoffRequest(
   input: PriyaToolExecutionContext,
-  request: PriyaToolRequest
+  request: PriyaToolRequest,
 ): Promise<AgentToolExecutionRecord> {
   const startedAt = Date.now();
   const reason = normalizeHandoffReason(request.reason);
-  const note = request.reason || request.query || "Priya requested human handoff.";
+  const note =
+    request.reason || request.query || "Priya requested human handoff.";
 
   if (!input.architecture.whatsappQualification.allowHumanHandoff) {
     return {
@@ -686,7 +705,9 @@ async function executeHumanHandoffRequest(
 }
 
 function normalizeHandoffReason(reason: string | null) {
-  const normalized = String(reason || "").trim().toLowerCase();
+  const normalized = String(reason || "")
+    .trim()
+    .toLowerCase();
   if (normalized.includes("compliance")) return "COMPLIANCE_RISK";
   if (normalized.includes("high_value") || normalized.includes("premium")) {
     return "HIGH_VALUE_LEAD";

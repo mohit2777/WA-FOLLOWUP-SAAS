@@ -275,7 +275,7 @@ test("direct Priya executes bounded live tools instead of post-output tool reque
   assert.match(whatsappSource, /createPriyaWhatsAppLiveTools/);
   assert.match(whatsappSource, /runToolAgent<PriyaWhatsAppAgentOutput>/);
   assert.match(whatsappSource, /priyaOutputToQualificationResult/);
-  assert.match(whatsappSource, /toolChoice: "auto"/);
+  assert.match(whatsappSource, /toolChoice: liveToolNames\.length === 1/);
   assert.match(whatsappSource, /parallelToolCalls: false/);
   assert.match(whatsappSource, /finalizePriyaWhatsAppTurn/);
   assert.match(whatsappSource, /assertPriyaLiveTurnFinalized/);
@@ -311,8 +311,26 @@ test("short WhatsApp turns do not rebuild rich interaction context before Priya"
   const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
 
   assert.match(whatsappSource, /shouldUseLightContextForFastPath/);
+  assert.match(whatsappSource, /enableKnowledgeSearch: false/);
+  assert.match(whatsappSource, /includeInteractionMemory: false/);
+  assert.match(whatsappSource, /recentMessageLimit:/);
   assert.doesNotMatch(whatsappSource, /build_context\.rich_rebuild/);
   assert.doesNotMatch(whatsappSource, /richContextRebuilt/);
+});
+
+test("WhatsApp Priya tool catalog is selected per turn", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+  const toolsSource = read("src/lib/services/priya-whatsapp-tools.ts");
+  const promptSource = read("src/lib/ai/priya-live-tool-prompt.ts");
+
+  assert.match(whatsappSource, /selectPriyaLiveToolNamesForTurn/);
+  assert.match(whatsappSource, /shouldExposeKnowledgeToolForTurn/);
+  assert.match(whatsappSource, /detectHumanHandoffIntent/);
+  assert.match(whatsappSource, /enabledToolNames: liveToolNames/);
+  assert.match(toolsSource, /enabledToolNames/);
+  assert.match(toolsSource, /finalizePriyaWhatsAppTurn/);
+  assert.match(promptSource, /Available app-owned tools for this turn/);
+  assert.match(promptSource, /No lookup, image, or handoff tool is available/);
 });
 
 test("app guards unsupported booking-confirmation wording before WhatsApp send", () => {
@@ -358,7 +376,7 @@ test("production WhatsApp traces use target Priya tool names only", () => {
   const source = read("src/lib/services/whatsapp-agent.ts");
 
   assert.match(source, /name: "lookupLeadContext"/);
-  assert.match(source, /buildSyntheticToolRecord\("requestImageSend"/);
+  assert.match(source, /buildSyntheticToolRecord\(\s*"requestImageSend"/);
   assert.match(source, /createPriyaWhatsAppLiveTools/);
   assert.doesNotMatch(source, /name: "lookupInteractionMemory"/);
   assert.doesNotMatch(source, /buildSyntheticToolRecord\("replyToLead"/);

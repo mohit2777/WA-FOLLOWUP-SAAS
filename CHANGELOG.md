@@ -4,6 +4,30 @@ Last updated: 2026-05-28
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-28 - WhatsApp Critical Path Slimming
+
+Changed:
+
+- Added a bounded recent-message limit to unified context loading.
+- Changed WhatsApp reply context loading so normal turns do not prefetch knowledge or rich interaction memory before Priya.
+- Added dynamic Priya live-tool selection per turn: memory lookup, knowledge lookup, image request, and handoff are exposed only when the latest message needs them and workspace settings allow them.
+- Kept `finalizePriyaWhatsAppTurn` always available and used a smaller tool-round budget for finalizer-only turns.
+
+Result:
+
+- Ordinary WhatsApp replies now avoid unnecessary database memory search, knowledge retrieval, and extra model tool choices.
+- Business, image, memory, and human-handoff requests still have the relevant live tool available.
+- The old broad prefetch path was removed instead of leaving a parallel fallback.
+
+Validation:
+
+- Focused WhatsApp/worker tests passed.
+- TypeScript passed.
+- Lint passed.
+- Full test suite passed.
+- Production build passed.
+- Diff whitespace check passed.
+
 ## 2026-05-28 - Linux Automation Backend
 
 Changed:

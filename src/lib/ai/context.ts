@@ -121,8 +121,15 @@ export async function buildUnifiedContext(
     enableKnowledgeSearch?: boolean;
     includeInteractionMemory?: boolean;
     includeBusinessAssets?: boolean;
-  }
+    recentMessageLimit?: number;
+  },
 ): Promise<UnifiedContext> {
+  const recentMessageLimit = clampContextLimit(
+    options?.recentMessageLimit,
+    40,
+    4,
+    40,
+  );
   // Fetch lead, recent messages, call logs, and workspace context in parallel.
   const [
     lead,
@@ -138,7 +145,7 @@ export async function buildUnifiedContext(
         conversation: { workspaceId, leadId },
       },
       orderBy: { createdAt: "desc" },
-      take: 40,
+      take: recentMessageLimit,
     }),
     prisma.callLog.findMany({
       where: {
@@ -195,7 +202,7 @@ export async function buildUnifiedContext(
     knowledgeBaseEnabled: architecture.orchestration.useKnowledgeBase,
     requiresKnowledgeLookup: queryRequiresKnowledgeLookup(
       allMessages,
-      currentMessage
+      currentMessage,
     ),
     knowledgeSearchMode: shouldSearchKnowledge ? "keyword" : "disabled",
     currentMessageLength: currentMessage?.length || 0,
@@ -245,7 +252,7 @@ export async function buildUnifiedContext(
         knowledgeMatches = await searchKnowledgeBaseDetailed(
           workspaceId,
           query,
-          { topK: 5 }
+          { topK: 5 },
         );
         knowledgeContext = formatKnowledgeMatches(knowledgeMatches);
         logger.info("buildUnifiedContext.knowledgeRetrieved", {
@@ -254,7 +261,9 @@ export async function buildUnifiedContext(
           query,
           knowledgeMatchCount: knowledgeMatches.length,
           knowledgeMatchTitles: knowledgeMatches.map((match) => match.title),
-          knowledgeMatchLabels: knowledgeMatches.map((match) => match.label || null),
+          knowledgeMatchLabels: knowledgeMatches.map(
+            (match) => match.label || null,
+          ),
         });
       } catch (error) {
         logger.warn("buildUnifiedContext.knowledgeSearchFailed", {
@@ -280,19 +289,20 @@ export async function buildUnifiedContext(
     assignedConsultant: lead.assignedConsultant || null,
   };
 
-  const leadMemory = architecture.orchestration.useLeadMemory && lead.memory
-    ? {
-        summary: lead.memory.summary || "",
-        latestUserIntent: lead.memory.latestUserIntent || undefined,
-        relationshipStage: lead.memory.relationshipStage || undefined,
-        nextBestAction: lead.memory.nextBestAction || undefined,
-        openQuestions: lead.memory.openQuestions || [],
-        lastInboundAt: lead.memory.lastInboundAt?.toISOString(),
-        lastOutboundAt: lead.memory.lastOutboundAt?.toISOString(),
-        lastCallAt: lead.memory.lastCallAt?.toISOString(),
-        lastCallOutcome: lead.memory.lastCallOutcome || undefined,
-      }
-    : null;
+  const leadMemory =
+    architecture.orchestration.useLeadMemory && lead.memory
+      ? {
+          summary: lead.memory.summary || "",
+          latestUserIntent: lead.memory.latestUserIntent || undefined,
+          relationshipStage: lead.memory.relationshipStage || undefined,
+          nextBestAction: lead.memory.nextBestAction || undefined,
+          openQuestions: lead.memory.openQuestions || [],
+          lastInboundAt: lead.memory.lastInboundAt?.toISOString(),
+          lastOutboundAt: lead.memory.lastOutboundAt?.toISOString(),
+          lastCallAt: lead.memory.lastCallAt?.toISOString(),
+          lastCallOutcome: lead.memory.lastCallOutcome || undefined,
+        }
+      : null;
   const interactionMemoryContext =
     architecture.orchestration.useLeadMemory && interactionMemory
       ? formatLeadInteractionMemoryForPrompt(interactionMemory, {
@@ -321,11 +331,13 @@ export async function buildUnifiedContext(
       ? lead.memory?.lastCallOutcome || undefined
       : undefined,
     daysSinceLastInbound:
-      architecture.orchestration.useTemporalContext && lead.memory?.lastInboundAt
+      architecture.orchestration.useTemporalContext &&
+      lead.memory?.lastInboundAt
         ? diffInWholeDays(now, lead.memory.lastInboundAt)
         : undefined,
     daysSinceLastOutbound:
-      architecture.orchestration.useTemporalContext && lead.memory?.lastOutboundAt
+      architecture.orchestration.useTemporalContext &&
+      lead.memory?.lastOutboundAt
         ? diffInWholeDays(now, lead.memory.lastOutboundAt)
         : undefined,
     daysSinceLastCall:
@@ -354,7 +366,7 @@ export async function buildUnifiedContext(
 
 async function loadLeadWithOptionalMemory(
   workspaceId: string,
-  leadId: string
+  leadId: string,
 ): Promise<LeadWithOptionalMemory> {
   try {
     return await prisma.lead.findFirst({
@@ -424,7 +436,7 @@ async function listBusinessAssetsSafely(workspaceId: string) {
 
 function queryRequiresKnowledgeLookup(
   allMessages: Array<{ role: string; content: string }>,
-  currentMessage?: string
+  currentMessage?: string,
 ) {
   if (currentMessage?.trim()) {
     return true;
@@ -441,11 +453,11 @@ export function formatContextForPrompt(ctx: UnifiedContext): string {
   const sections: string[] = [];
 
   sections.push(
-    `LEAD PROFILE:\n- Name: ${ctx.leadProfile.name}\n- Company: ${ctx.leadProfile.company}\n- Score: ${ctx.leadProfile.score}/100\n- Status: ${ctx.leadProfile.status}${ctx.leadProfile.tags.length > 0 ? `\n- Tags: ${ctx.leadProfile.tags.join(", ")}` : ""}`
+    `LEAD PROFILE:\n- Name: ${ctx.leadProfile.name}\n- Company: ${ctx.leadProfile.company}\n- Score: ${ctx.leadProfile.score}/100\n- Status: ${ctx.leadProfile.status}${ctx.leadProfile.tags.length > 0 ? `\n- Tags: ${ctx.leadProfile.tags.join(", ")}` : ""}`,
   );
 
   sections.push(
-    `ASSIGNED CONSULTANT:\n${formatConsultantForPrompt(ctx.leadProfile.assignedConsultant)}`
+    `ASSIGNED CONSULTANT:\n${formatConsultantForPrompt(ctx.leadProfile.assignedConsultant)}`,
   );
 
   if (ctx.callContext) {
@@ -474,7 +486,7 @@ export function formatContextForPrompt(ctx: UnifiedContext): string {
 
   if (ctx.interactionMemoryContext) {
     sections.push(
-      `INTERACTION MEMORY:\n${ctx.interactionMemoryContext}\n\nUse this for continuity questions such as what was sent, what was discussed before, previous call outcomes, old preferences, follow-up history, and bookings. Do not ask the lead to repeat information already present here.`
+      `INTERACTION MEMORY:\n${ctx.interactionMemoryContext}\n\nUse this for continuity questions such as what was sent, what was discussed before, previous call outcomes, old preferences, follow-up history, and bookings. Do not ask the lead to repeat information already present here.`,
     );
   }
 
@@ -507,11 +519,13 @@ export function formatContextForPrompt(ctx: UnifiedContext): string {
       ctx.temporalContext.daysSinceLastCall !== undefined
         ? `\n- Days since last call: ${ctx.temporalContext.daysSinceLastCall}`
         : ""
-    }`
+    }`,
   );
 
   if (ctx.businessAssets.length > 0) {
-    sections.push(`AVAILABLE BUSINESS ASSETS:\n${buildAssetCatalogText(ctx.businessAssets)}`);
+    sections.push(
+      `AVAILABLE BUSINESS ASSETS:\n${buildAssetCatalogText(ctx.businessAssets)}`,
+    );
   }
 
   if (ctx.knowledgeContext) {
@@ -524,7 +538,7 @@ export function formatContextForPrompt(ctx: UnifiedContext): string {
 function diffInWholeDays(now: Date, previous: Date) {
   return Math.max(
     0,
-    Math.floor((now.getTime() - previous.getTime()) / (1000 * 60 * 60 * 24))
+    Math.floor((now.getTime() - previous.getTime()) / (1000 * 60 * 60 * 24)),
   );
 }
 
@@ -551,10 +565,25 @@ function formatDateForZone(date: Date, timeZone: string) {
 }
 
 function truncateContextMessage(value: string, maxLength: number) {
-  const normalized = String(value || "").replace(/\s+/g, " ").trim();
+  const normalized = String(value || "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (normalized.length <= maxLength) {
     return normalized;
   }
 
   return `${normalized.slice(0, maxLength).trim()}...`;
+}
+
+function clampContextLimit(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+) {
+  if (!Number.isFinite(value)) {
+    return fallback;
+  }
+
+  return Math.max(min, Math.min(max, Math.round(value as number)));
 }
