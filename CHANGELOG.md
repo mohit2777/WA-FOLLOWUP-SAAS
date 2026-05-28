@@ -13,6 +13,7 @@ Changed:
 - Added dynamic Priya live-tool selection per turn: memory lookup, knowledge lookup, image request, and handoff are exposed only when the latest message needs them and workspace settings allow them.
 - Kept `finalizePriyaWhatsAppTurn` always available and used a smaller tool-round budget for finalizer-only turns.
 - After live WhatsApp evidence, removed the forced finalizer-only tool call. No-tool turns now use Priya JSON-only chat completion; turns with memory, knowledge, image, or handoff needs still use the compact live-tool menu.
+- Removed the leftover no-tool trace/catalog behavior so plain turns no longer build a fake finalizer-only tool list.
 
 Result:
 

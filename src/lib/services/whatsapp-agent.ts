@@ -64,6 +64,7 @@ import {
 import { redactSensitiveText } from "@/lib/redaction";
 import { buildAgentDecision } from "@/lib/ai/agent-decision";
 import { attributeFailure } from "@/lib/ai/trace-attribution";
+import type { SystemPromptLayer } from "@/lib/ai/prompting";
 import {
   buildDirectPriyaLiveToolInstructionLayer,
   buildDirectPriyaLiveToolPromptLayers,
@@ -827,18 +828,23 @@ async function prepareWhatsAppAgentRuntimeAndPrompt(input: {
     conversationHistory: input.conversationHistory,
     architecture: input.architecture,
   });
-  const liveTools = input.latencyTrace.measureSync("tool_catalog_prepare", () =>
-    createPriyaWhatsAppLiveTools(
-      {
-        workspaceId: input.workspaceId,
-        leadId: input.leadId,
-        conversationId: input.conversationId,
-        latestUserMessage: input.messageContent,
-        architecture: input.architecture,
-        compactMemory: priyaCompactMemory,
-      },
-      { enabledToolNames: liveToolNames }
-    )
+  const hasOperationalLiveTools = hasOperationalPriyaLiveTools(liveToolNames);
+  const liveTools = input.latencyTrace.measureSync(
+    "tool_catalog_prepare",
+    () =>
+      hasOperationalLiveTools
+        ? createPriyaWhatsAppLiveTools(
+            {
+              workspaceId: input.workspaceId,
+              leadId: input.leadId,
+              conversationId: input.conversationId,
+              latestUserMessage: input.messageContent,
+              architecture: input.architecture,
+              compactMemory: priyaCompactMemory,
+            },
+            { enabledToolNames: liveToolNames }
+          )
+        : []
   );
   const basePrompt =
     input.aiConfig.chatSystemPrompt || DEFAULT_QUALIFICATION_SYSTEM_PROMPT;
@@ -848,14 +854,18 @@ async function prepareWhatsAppAgentRuntimeAndPrompt(input: {
     businessProfile,
   });
   const systemPrompt = input.latencyTrace.measureSync("prompt_compose", () =>
-    buildDirectPriyaLiveToolSystemPrompt(workspacePrompt, liveToolNames)
+    hasOperationalLiveTools
+      ? buildDirectPriyaLiveToolSystemPrompt(workspacePrompt, liveToolNames)
+      : buildDirectPriyaJsonOnlySystemPrompt(workspacePrompt)
   );
   const promptLayers = decoratePromptLayers(
-    buildDirectPriyaLiveToolPromptLayers({
-      workspacePrompt,
-      appInstructionPrompt:
-        buildDirectPriyaLiveToolInstructionLayer(liveToolNames),
-    })
+    hasOperationalLiveTools
+      ? buildDirectPriyaLiveToolPromptLayers({
+          workspacePrompt,
+          appInstructionPrompt:
+            buildDirectPriyaLiveToolInstructionLayer(liveToolNames),
+        })
+      : buildDirectPriyaJsonOnlyPromptLayers(workspacePrompt)
   );
   logger.info("handleIncomingMessage.promptBuilt", {
     workspaceId: input.workspaceId,
@@ -1623,20 +1633,7 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     conversationHistory: input.conversationHistory,
     architecture: input.architecture,
   });
-  const needsLiveTools = liveToolNames.some(
-    (toolName) => toolName !== "finalizePriyaWhatsAppTurn"
-  );
-  const liveTools = createPriyaWhatsAppLiveTools(
-    {
-      workspaceId: input.workspaceId,
-      leadId: input.leadId,
-      conversationId: input.conversationId,
-      latestUserMessage: input.messageContent,
-      architecture: input.architecture,
-      compactMemory: priyaCompactMemory,
-    },
-    { enabledToolNames: liveToolNames }
-  );
+  const needsLiveTools = hasOperationalPriyaLiveTools(liveToolNames);
   await recordWhatsAppTurnProgress({
     traceId: input.traceId,
     workspaceId: input.workspaceId,
@@ -1644,11 +1641,14 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     conversationId: input.conversationId,
     stage: "priya_live_tools_model_call",
     status: "started",
-    message: "Calling Priya with live tools and preloaded memory.",
+    message: needsLiveTools
+      ? "Calling Priya with the current-turn live tool menu and preloaded memory."
+      : "Calling Priya in JSON-only mode with preloaded memory.",
     details: {
       provider: input.runtimeAiConfig.provider,
       model: input.runtimeAiConfig.model,
-      toolNames: liveTools.map((tool) => tool.name),
+      toolNames: needsLiveTools ? liveToolNames : [],
+      executionMode: needsLiveTools ? "live_tools" : "json_only",
       conversationMessageCount: input.conversationHistory.length,
       referenceContextLength: directContext.length,
       knowledgeMatchCount: input.unifiedCtx.knowledgeMatches.length,
@@ -1714,6 +1714,17 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     } satisfies QualificationResult;
   }
 
+  const liveTools = createPriyaWhatsAppLiveTools(
+    {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      latestUserMessage: input.messageContent,
+      architecture: input.architecture,
+      compactMemory: priyaCompactMemory,
+    },
+    { enabledToolNames: liveToolNames }
+  );
   const liveToolAgentRun = await runToolAgent<PriyaWhatsAppAgentOutput>({
     provider: input.runtimeAiConfig.provider,
     apiKey: input.runtimeAiConfig.apiKey,
@@ -1829,6 +1840,38 @@ function buildDirectPriyaJsonOnlySystemPrompt(basePrompt: string) {
     "- The reply field must contain the exact WhatsApp text to send.",
     "- Do not include markdown, code fences, explanations, or text outside JSON.",
   ].join("\n");
+}
+
+function buildDirectPriyaJsonOnlyPromptLayers(
+  workspacePrompt: string
+): SystemPromptLayer[] {
+  return [
+    {
+      id: "direct-priya-workspace-guidance",
+      title: "Workspace Priya Guidance",
+      kind: "base_prompt",
+      content: workspacePrompt,
+    },
+    {
+      id: "direct-priya-json-only-contract",
+      title: "App-Bound Priya JSON Contract",
+      kind: "strict_rules",
+      content: [
+        "JSON-ONLY PRIYA MODE:",
+        "- No live app tool is available for this turn because none is needed.",
+        "- Return only the app-bound Priya WhatsApp JSON object.",
+        "- The app will send only the reply field and owns durable workflow decisions.",
+      ].join("\n"),
+    },
+  ];
+}
+
+function hasOperationalPriyaLiveTools(
+  toolNames: readonly PriyaLiveToolName[]
+) {
+  return toolNames.some(
+    (toolName) => toolName !== "finalizePriyaWhatsAppTurn"
+  );
 }
 
 function buildWhatsAppReferenceContextEnvelope(referenceContext: string) {

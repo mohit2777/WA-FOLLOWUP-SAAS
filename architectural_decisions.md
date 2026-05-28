@@ -11,6 +11,7 @@ Decision status:
 Update:
 
 - 2026-05-28 22:00 IST: live WhatsApp evidence showed a plain `Hello` turn reached the Linux worker, but NVIDIA timed out on a forced finalizer-only tool call. The fix is to remove the finalizer-only tool call from normal no-tool turns. Priya now uses JSON-only chat completion for no-tool turns, while memory, knowledge, image, and handoff turns still expose a compact n8n-style tool menu for Priya to decide whether to call.
+- 2026-05-28 22:10 IST: cleanup removed the leftover no-tool finalizer catalog from trace/prompt preparation. No-tool turns now present as JSON-only mode end to end; live-tool mode exists only when an operational tool is actually available.
 
 Decision:
 
