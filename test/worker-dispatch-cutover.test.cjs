@@ -12,7 +12,6 @@ test("worker dispatch uses the app-owned worker path", () => {
   const dispatch = read("src/lib/automation/dispatch.ts");
   const kick = read("src/lib/automation/queue-kick.ts");
   const workerRoute = read("src/app/api/automation/worker/route.ts");
-  const afterResponseDispatch = read("src/lib/automation/after-response-dispatch.ts");
 
   assert.match(policy, /return "app_worker";/);
   assert.match(dispatch, /kickAutomationQueueProcessing/);
@@ -23,7 +22,9 @@ test("worker dispatch uses the app-owned worker path", () => {
   assert.match(dispatch, /markDispatchMetadata/);
   assert.match(dispatch, /shouldDispatchAutomationJobNow/);
   assert.match(kick, /\/api\/automation\/worker/);
-  assert.match(afterResponseDispatch, /processAutomationJobsByIds/);
+  assert.match(kick, /deferProcessing/);
+  assert.match(workerRoute, /deferProcessing/);
+  assert.match(workerRoute, /after\(async \(\) =>/);
   assert.match(workerRoute, /processAutomationJobsByIds/);
   assert.match(workerRoute, /processDueAutomationJobsBatch/);
   assert.doesNotMatch(dispatch, /FALLBACK_DISPATCHED/);
@@ -36,8 +37,9 @@ test("webhook-created jobs use the shared automation dispatch boundary", () => {
 
   assert.match(whatsapp, /dispatchAutomationJobsAfterResponse/);
   assert.match(whatsapp, /after\(callback\)/);
-  assert.match(whatsapp, /processAutomationJobsAfterResponse/);
-  assert.doesNotMatch(whatsapp, /kickAutomationQueueProcessing/);
+  assert.match(whatsapp, /kickAutomationQueueProcessing/);
+  assert.match(whatsapp, /deferProcessing:\s*true/);
+  assert.doesNotMatch(whatsapp, /processAutomationJobsAfterResponse/);
   assert.match(vapi, /dispatchAutomationJobImmediately/);
   assert.match(bolna, /dispatchAutomationJobImmediately/);
 });
@@ -67,4 +69,13 @@ test("worker run metadata powers dashboard and health visibility", () => {
   assert.match(dashboardPage, /Worker mode:/);
   assert.match(dashboardPage, /Last worker run:/);
   assert.match(dashboardPage, /Last recovery sweep:/);
+});
+
+test("scheduled cron requests deferred app-worker recovery instead of processing automation inline", () => {
+  const cron = read("src/app/api/cron/sequences/route.ts");
+
+  assert.match(cron, /kickAutomationQueueProcessing/);
+  assert.match(cron, /source:\s*"sequence_cron_get"/);
+  assert.match(cron, /deferProcessing:\s*true/);
+  assert.match(cron, /automationDispatchRequested/);
 });

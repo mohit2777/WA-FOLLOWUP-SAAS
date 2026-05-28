@@ -10,8 +10,8 @@ Changed:
 
 - Removed the app-owned deterministic recovery reply for Priya provider/tool failure.
 - Removed hardcoded fast replies for repeated greetings, identity questions, broad availability questions, and short property-intent messages.
-- Changed WhatsApp webhook dispatch from a short self-HTTP worker kick to Next after-response scheduling of the exact queued jobs.
-- Added `src/lib/automation/after-response-dispatch.ts` as the owner for after-response exact-job processing.
+- Changed WhatsApp webhook dispatch from a short self-HTTP worker kick to Next after-response scheduling of the exact queued jobs in the first correction.
+- Added `src/lib/automation/after-response-dispatch.ts` as the first correction owner for after-response exact-job processing; this was removed by the deferred worker timeout repair below.
 - Kept `/api/automation/worker` for cron/recovery/admin dispatch and other webhook paths that still use secured worker kicks.
 
 Result:
@@ -23,6 +23,31 @@ Result:
 Validation:
 
 - Focused WhatsApp agent, queue pipeline, and worker-dispatch tests passed.
+- TypeScript passed.
+- Lint passed.
+- Full test suite passed.
+- Production build passed.
+- Diff whitespace check passed.
+
+## 2026-05-28 - WhatsApp Deferred Worker Timeout Repair
+
+Changed:
+
+- Changed WhatsApp after-response dispatch so it requests `/api/automation/worker` with `deferProcessing: true` instead of running Priya directly inside the webhook function's after-response callback.
+- Added deferred execution support to `/api/automation/worker`; the endpoint accepts quickly, then runs exact job IDs through its own after-response callback with a fresh function budget.
+- Restored a read receipt after the inbound WhatsApp message has been durably accepted and stored, while keeping typing indicators disabled.
+- Changed the sequence cron GET path to request deferred app-worker recovery instead of processing due automation jobs inline inside the cron request.
+- Removed the obsolete `src/lib/automation/after-response-dispatch.ts` direct runner.
+
+Result:
+
+- Meta webhook requests are no longer tied to Priya/model execution time.
+- The live reply worker gets its own serverless invocation budget.
+- Stuck expired leases are no longer dependent on the overloaded sequence cron request doing heavy automation work inline.
+
+Validation:
+
+- Focused WhatsApp agent, queue pipeline, app-worker, and worker-dispatch tests passed.
 - TypeScript passed.
 - Lint passed.
 - Full test suite passed.

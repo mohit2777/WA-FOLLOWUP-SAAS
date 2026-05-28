@@ -5,11 +5,11 @@ Last updated: 2026-05-28
 Current focus:
 
 - Latest correction: the hardcoded WhatsApp provider recovery reply and broad short-message reply shortcuts were removed. Priya remains responsible for normal lead-facing wording; the app may only use narrow deterministic utility replies.
-- WhatsApp webhook dispatch now schedules exact queued AI jobs through Next after-response work instead of waiting on a short self-HTTP call to `/api/automation/worker`.
-- The current live WhatsApp pipe is: webhook stores event/message/job -> returns success to Meta -> after-response worker leases the exact job -> Priya runs -> outbound dedupe claims before Meta send -> post-reply maintenance runs as separate durable work.
-- Latest runtime repair: WhatsApp webhook intake no longer sends Meta read receipts or typing indicators before a reply exists. The reply worker still marks inbound messages as read after sending the outbound WhatsApp response.
+- WhatsApp webhook dispatch now uses Next after-response work only to request a separate deferred `/api/automation/worker` invocation. Priya no longer runs inside the webhook function's remaining timeout budget.
+- The current live WhatsApp pipe is: webhook stores event/message/job -> marks the durably accepted inbound as read -> returns success to Meta -> after-response schedules deferred app-worker request -> worker leases exact job with a fresh function budget -> Priya runs -> outbound dedupe claims before Meta send -> post-reply maintenance runs as separate durable work.
+- Latest runtime repair: WhatsApp webhook intake marks a durably accepted inbound message as read but does not send typing indicators. The reply worker still owns the actual WhatsApp reply.
 - WhatsApp Priya live-tool calls now use an 8-second provider budget. If Priya/provider fails before finalization, the job fails visibly for retry/dead-letter instead of sending an app-invented reply.
-- Latest validation after this correction passed: focused WhatsApp queue/contract/worker-dispatch tests, TypeScript, lint, full test suite, production build, and diff whitespace check.
+- Latest validation after this correction passed: focused WhatsApp queue/contract/app-worker/worker-dispatch tests, TypeScript, lint, full test suite, production build, and diff whitespace check.
 - Latest runtime cleanup: WhatsApp post-reply maintenance is now durable queue work. `PROCESS_INBOUND_MESSAGE` sends the Meta reply and queues `PROCESS_WHATSAPP_POST_REPLY`; the new maintenance job owns app post-turn lead decisions, automation state, deterministic routing recovery, memory refresh, and final trace success without sending another WhatsApp message.
 - Production Prisma migration `20260528193000_add_whatsapp_post_reply_job` has been applied.
 - Production Vercel deployment `wa-followup-saas-bmbj-7v1bpp7fc-mohit2777s-projects.vercel.app` is promoted to `wa-followup-saas-bmbj.vercel.app`.

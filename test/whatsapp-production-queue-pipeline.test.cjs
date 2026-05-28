@@ -58,7 +58,6 @@ function createPipelineState() {
     queueKicks: [],
     dispatches: [],
     afterTasks: [],
-    afterResponseRuns: [],
     dispatchShouldFail: false,
     automationDispatchProvider: "app_worker",
     hasCronSecret: true,
@@ -184,6 +183,11 @@ function loadWebhookRoute(state) {
 
     if (id === "@/lib/whatsapp") {
       return {
+        createWhatsAppClient: () => ({
+          markAsRead: async (messageId) => {
+            state.readReceiptCalls.push({ messageId });
+          },
+        }),
         WhatsAppClient: {
           parseWebhook: () => [
             {
@@ -293,10 +297,11 @@ function loadWebhookRoute(state) {
       };
     }
 
-    if (id === "@/lib/automation/after-response-dispatch") {
+    if (id === "@/lib/automation/queue-kick") {
       return {
-        processAutomationJobsAfterResponse: async (input) => {
-          state.afterResponseRuns.push(input);
+        kickAutomationQueueProcessing: async (input) => {
+          state.queueKicks.push(input);
+          return true;
         },
       };
     }
@@ -552,9 +557,10 @@ test("production WhatsApp path queues from webhook and worker invokes Priya job"
 
   assert.equal(
     state.readReceiptCalls.length,
-    0,
-    "webhook intake must not show read/typing before the worker has a reply"
+    1,
+    "webhook marks the inbound message read only after it has durably accepted the message"
   );
+  assert.equal(state.readReceiptCalls[0].messageId, state.inboundMessageId);
 
   assert.equal(state.messages.length, 1);
   assert.equal(state.messages[0].role, "USER");
@@ -577,11 +583,14 @@ test("production WhatsApp path queues from webhook and worker invokes Priya job"
 
   await state.afterTasks[0]();
   assert.equal(
-    JSON.stringify(state.afterResponseRuns),
+    JSON.stringify(state.queueKicks),
     JSON.stringify([
       {
         jobIds: ["job_1"],
-        source: "whatsapp_after_response_worker",
+        limit: 1,
+        source: "whatsapp_deferred_app_worker",
+        timeoutMs: 5000,
+        deferProcessing: true,
       },
     ])
   );
@@ -617,12 +626,13 @@ test("WhatsApp webhook source does not import or call the AI agent inline", () =
   assert.doesNotMatch(source, /typing_indicator/);
   assert.doesNotMatch(source, /markInboundMessageAsReadSafely/);
   assert.doesNotMatch(source, /markAsReadSucceeded/);
-  assert.doesNotMatch(source, /inboundMarkedRead/);
+  assert.match(source, /inboundAcceptedMarkedRead/);
   assert.match(source, /inboundReceiptDeferred/);
   assert.match(source, /enqueueAutomationJob/);
   assert.match(source, /dispatchAutomationJobsAfterResponse/);
   assert.match(source, /after\(callback\)/);
-  assert.doesNotMatch(source, /kickAutomationQueueProcessing/);
+  assert.match(source, /kickAutomationQueueProcessing/);
+  assert.match(source, /deferProcessing:\s*true/);
 });
 
 test("WhatsApp webhook dispatches queued AI jobs through the app worker boundary", async () => {
@@ -675,6 +685,9 @@ test("WhatsApp webhook dispatches queued AI jobs through the app worker boundary
   assert.equal(dispatchedJob.traceId, "trace_1");
   assert.equal(dispatchedJob.providerEventId, "provider_event_1");
   assert.equal(dispatchedJob.inboundExternalMessageId, state.inboundMessageId);
+  await state.afterTasks[0]();
+  assert.equal(state.queueKicks.length, 1);
+  assert.equal(state.queueKicks[0].deferProcessing, true);
 });
 
 test("WhatsApp webhook returns ok after durable queueing even when after-response scheduling fails", async () => {

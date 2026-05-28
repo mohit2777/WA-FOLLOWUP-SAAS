@@ -745,7 +745,7 @@ Current runtime note:
 - The live downstream pipeline still uses the existing `QualificationResult` flow through an adapter.
 - The old post-output Priya tool-request executor was removed from the WhatsApp runtime.
 - Human handoff, memory continuity, factual lookup, and image request turns now stay on direct Priya live tools instead of the old full WhatsApp tool-agent route.
-- WhatsApp webhook-created AI jobs now use after-response exact-job processing so the Meta webhook response is not tied to a self-HTTP worker kick.
+- WhatsApp webhook-created AI jobs now use after-response scheduling only to request a separate deferred app-worker invocation, so the Meta webhook response is not tied to Priya/model execution.
 - Provider/tool failure in Priya no longer creates a hardcoded app-owned recovery reply; it stays visible to the durable queue and trace retry path.
 
 ## 20. Final Recommendation

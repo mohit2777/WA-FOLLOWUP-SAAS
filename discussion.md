@@ -22,9 +22,28 @@ Corrected direction:
 - The real speed fix is the pipe: Meta webhook stores the event/message/job, schedules exact queued jobs after the webhook response, the app worker leases the job, Priya runs once with bounded tools, outbound dedupe claims the reply before Meta send, and post-reply maintenance runs as a separate durable job.
 - The webhook no longer depends on a short self-HTTP call to `/api/automation/worker` for live WhatsApp dispatch. It uses Next's after-response hook to start exact queued job processing after Meta has received `200`.
 
-Current expected WhatsApp pipe:
+Superseded first correction pipe:
 
 `Meta webhook -> verify workspace/signature -> store provider event/lead/conversation/message -> create trace/job -> after-response worker dispatch -> lease exact job -> Priya live tools/finalizer -> outbound dedupe -> Meta send -> mark inbound read after reply -> queue post-reply maintenance -> app-owned lead/routing/memory decisions`
+
+This was superseded later the same day because running the worker directly inside the webhook after-response callback still shared the webhook function timeout.
+
+## 2026-05-28 WhatsApp Timeout Correction
+
+Production evidence showed the previous after-response correction still ran Priya inside the webhook function's remaining time budget. The webhook stored the message and queued the job, then `processAutomationJobsByIds` ran from the webhook `after()` callback and the whole `/api/webhooks/whatsapp` invocation timed out at 60 seconds before a reply was sent.
+
+Corrected direction:
+
+- The webhook may use `after()` only to make a fast request to `/api/automation/worker`.
+- The worker endpoint owns the Priya execution budget.
+- The worker endpoint can return `202` quickly and run exact job IDs through its own after-response callback.
+- Mark accepted inbound messages read after durable storage so the lead sees blue ticks when the app has accepted the message.
+- Keep typing disabled until the app has a deliberate typing policy.
+- Cron recovery should request the app worker instead of processing heavy automation jobs inline inside `/api/cron/sequences`.
+
+Current expected WhatsApp pipe after this correction:
+
+`Meta webhook -> verify workspace/signature -> store provider event/lead/conversation/message -> mark accepted inbound read -> create trace/job -> after-response request to deferred app worker -> worker leases exact job with fresh function budget -> Priya live tools/finalizer -> outbound dedupe -> Meta send -> queue post-reply maintenance`
 
 ## 2026-05-28 WhatsApp No-Reply Repair
 

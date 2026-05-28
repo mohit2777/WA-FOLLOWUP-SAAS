@@ -10,7 +10,7 @@ Update note, 2026-05-27:
 Update note, 2026-05-28:
 
 - The worker dispatch details in this audit are now superseded. Active code has removed Inngest, uses `/api/automation/worker`, and protects WhatsApp chatbot replies with outbound idempotency.
-- Later on 2026-05-28, WhatsApp webhook-created AI jobs changed from self-HTTP worker kick dispatch to Next after-response exact-job processing. `/api/automation/worker` remains for recovery and non-WhatsApp dispatch.
+- Later on 2026-05-28, WhatsApp webhook-created AI jobs changed from self-HTTP worker kick dispatch to Next after-response scheduling that requests a separate deferred `/api/automation/worker` invocation. Direct Priya execution inside the webhook after-response callback was removed after production logs showed it could still time out with the webhook function.
 - `src/lib/ai/chat-agent-tools.ts` and `src/lib/ai/compose-agent-prompt.ts` have been removed.
 - The active WhatsApp finalizer is now `finalizePriyaWhatsAppTurn` returning `PriyaWhatsAppAgentOutput`.
 - Phase 3 added `src/lib/services/whatsapp-post-turn-decision.ts` as the app-owned WhatsApp post-turn decision layer.

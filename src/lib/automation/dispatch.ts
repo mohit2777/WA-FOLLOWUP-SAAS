@@ -178,7 +178,7 @@ export async function dispatchAutomationJobsAfterResponse(input: {
   }>;
   source: string;
   schedule: (callback: () => Promise<void>) => void;
-  run: (jobIds: string[]) => Promise<void>;
+  run: (jobIds: string[]) => Promise<boolean | void>;
 }): Promise<AutomationImmediateDispatchBatchResult> {
   const selectedProvider = getAutomationDispatchProvider();
   const attemptedAt = new Date();
@@ -217,7 +217,41 @@ export async function dispatchAutomationJobsAfterResponse(input: {
   const jobIds = dueJobs.map((item) => item.job.id);
   try {
     input.schedule(async () => {
-      await input.run(jobIds);
+      try {
+        const runResult = await input.run(jobIds);
+        if (runResult === false) {
+          await markDispatchMetadata({
+            jobs: dueJobs.map((item) => item.job),
+            source: input.source,
+            selectedProvider,
+            provider: "none",
+            status: "FAILED",
+            reason: "after_response_worker_kick_failed",
+            transport: "after_response",
+            attemptedAt: new Date(),
+          });
+          logger.warn("dispatchAutomationJobsAfterResponse.workerKickFailed", {
+            source: input.source,
+            jobIds,
+          });
+        }
+      } catch (error) {
+        await markDispatchMetadata({
+          jobs: dueJobs.map((item) => item.job),
+          source: input.source,
+          selectedProvider,
+          provider: "none",
+          status: "FAILED",
+          reason: "after_response_run_failed",
+          transport: "after_response",
+          attemptedAt: new Date(),
+        });
+        logger.warn("dispatchAutomationJobsAfterResponse.runFailed", {
+          source: input.source,
+          jobIds,
+          error,
+        });
+      }
     });
   } catch (error) {
     await markDispatchMetadata({

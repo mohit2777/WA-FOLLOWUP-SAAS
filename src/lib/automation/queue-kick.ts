@@ -22,6 +22,7 @@ export async function kickAutomationQueueProcessing(input?: {
   concurrency?: number;
   source?: string;
   timeoutMs?: number;
+  deferProcessing?: boolean;
 }) {
   if (!hasAutomationQueueDispatchSecret()) {
     const error = new Error(
@@ -61,6 +62,7 @@ export async function kickAutomationQueueProcessing(input?: {
         limit: getAutomationKickLimit(input?.limit),
         concurrency: input?.concurrency ?? getAutomationWorkerConcurrency(),
         source,
+        deferProcessing: input?.deferProcessing === true,
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(timeoutMs),
@@ -80,6 +82,7 @@ export async function kickAutomationQueueProcessing(input?: {
       source,
       url,
       timeoutMs,
+      deferProcessing: input?.deferProcessing === true,
     });
 
     return true;

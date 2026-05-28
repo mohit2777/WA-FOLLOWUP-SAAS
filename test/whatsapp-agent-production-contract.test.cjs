@@ -222,13 +222,16 @@ test("WhatsApp runtime does not hardcode broad identity or property replies", ()
   assert.doesNotMatch(source, /buildProviderRecoveryQualificationResult/);
 });
 
-test("WhatsApp webhook does not show read or typing before a reply is ready", () => {
+test("WhatsApp webhook marks accepted messages read without showing typing", () => {
   const source = read("src/app/api/webhooks/whatsapp/route.ts");
 
   assert.match(source, /inboundReceiptDeferred/);
+  assert.match(source, /inboundAcceptedMarkedRead/);
   assert.match(source, /aiJobsDispatchDeferred/);
   assert.match(source, /dispatchAutomationJobsAfterResponse/);
   assert.match(source, /after\(callback\)/);
+  assert.match(source, /kickAutomationQueueProcessing/);
+  assert.match(source, /deferProcessing:\s*true/);
   assert.doesNotMatch(source, /typing_indicator/);
   assert.doesNotMatch(source, /markInboundMessageAsReadSafely/);
   assert.doesNotMatch(source, /markAsReadSucceeded/);

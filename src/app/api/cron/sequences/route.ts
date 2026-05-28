@@ -18,6 +18,7 @@ import {
 import { createOutboundMessageRecord } from "@/lib/automation/outbound";
 import { touchLeadAutomationState } from "@/lib/automation/jobs";
 import { processDueAutomationJobsBatch } from "@/lib/automation/runner";
+import { kickAutomationQueueProcessing } from "@/lib/automation/queue-kick";
 import {
   getAutomationJobBatchSize,
   getAutomationWorkerConcurrency,
@@ -743,13 +744,13 @@ export async function GET(req: NextRequest) {
       processed++;
     }
 
-    const automationResult = await processDueAutomationJobsBatch({
+    const automationDispatchRequested = await kickAutomationQueueProcessing({
       limit: automationJobBatchSize,
       concurrency: getAutomationWorkerConcurrency(),
       source: "sequence_cron_get",
+      timeoutMs: 5000,
+      deferProcessing: true,
     });
-    const automationProcessed = automationResult.processed;
-    const automationLeased = automationResult.leasedCount;
     const tokenRenewalResult = await renewDueWhatsAppAccessTokens({
       limit: tokenRenewalBatchSize,
       source: "cron_due",
@@ -759,8 +760,7 @@ export async function GET(req: NextRequest) {
     timer.success({
       processed,
       total: enrollments.length,
-      automationProcessed,
-      automationLeased,
+      automationDispatchRequested,
       nextNodeResultsCount: nextNodeResults.length,
       tokenRenewalScanned: tokenRenewalResult.scanned,
       tokenRenewalRenewed: tokenRenewalResult.renewed,
@@ -769,8 +769,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       processed,
       total: enrollments.length,
-      automationProcessed,
-      automationLeased,
+      automationDispatchRequested,
       nextNodeResults,
       tokenRenewal: {
         scanned: tokenRenewalResult.scanned,

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 
 import {
   processAutomationJobsByIds,
@@ -12,6 +12,13 @@ import { getAutomationQueueDispatchSecret } from "@/lib/automation/whatsapp-queu
 import { createCorrelationId, createLogger } from "@/lib/logging";
 
 export const maxDuration = 60;
+
+type AutomationWorkerRunInput = {
+  source: string;
+  concurrency: number;
+  limit: number;
+  jobIds: string[];
+};
 
 export async function POST(req: NextRequest) {
   const requestId = createCorrelationId("automation_worker");
@@ -30,27 +37,63 @@ export async function POST(req: NextRequest) {
   const concurrency = normalizeConcurrency(body?.concurrency);
   const limit = normalizeLimit(body?.limit);
   const jobIds = normalizeJobIds(body?.jobIds, limit);
+  const deferProcessing = body?.deferProcessing === true;
   const timer = logger.startTimer("automation.worker.post", {
     source,
     concurrency,
     limit,
     jobCount: jobIds.length,
+    deferProcessing,
   });
 
   try {
-    const result =
-      jobIds.length > 0
-        ? await processAutomationJobsByIds({
-            jobIds,
-            concurrency,
+    if (deferProcessing) {
+      after(async () => {
+        const deferredTimer = logger.startTimer("automation.worker.deferredRun", {
+          source,
+          concurrency,
+          limit,
+          jobCount: jobIds.length,
+        });
+        try {
+          const result = await runAutomationWorker({
             source,
-            drainLeadQueue: true,
-          })
-        : await processDueAutomationJobsBatch({
+            concurrency,
             limit,
-            concurrency,
-            source,
+            jobIds,
           });
+          deferredTimer.success({
+            leased: result.leasedCount,
+            processed: result.processed,
+          });
+        } catch (error) {
+          deferredTimer.fail(error, { source, limit, jobIds });
+        }
+      });
+
+      timer.success({
+        accepted: true,
+        deferred: true,
+      });
+
+      return NextResponse.json(
+        {
+          mode: "app_worker",
+          source,
+          accepted: true,
+          deferred: true,
+          jobIds,
+        },
+        { status: 202 }
+      );
+    }
+
+    const result = await runAutomationWorker({
+      source,
+      concurrency,
+      limit,
+      jobIds,
+    });
 
     timer.success({
       leased: result.leasedCount,
@@ -68,6 +111,21 @@ export async function POST(req: NextRequest) {
     timer.fail(error, { source, limit, jobIds });
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
+}
+
+async function runAutomationWorker(input: AutomationWorkerRunInput) {
+  return input.jobIds.length > 0
+    ? processAutomationJobsByIds({
+        jobIds: input.jobIds,
+        concurrency: input.concurrency,
+        source: input.source,
+        drainLeadQueue: true,
+      })
+    : processDueAutomationJobsBatch({
+        limit: input.limit,
+        concurrency: input.concurrency,
+        source: input.source,
+      });
 }
 
 function normalizeSource(value: unknown) {

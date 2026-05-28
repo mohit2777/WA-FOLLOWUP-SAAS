@@ -2,18 +2,69 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 18:35 IST - WhatsApp Deferred Worker Timeout Repair
+
+Decision status:
+
+- Implemented and locally validated; production deploy/recovery verification follows the push.
+
+Decision:
+
+- Do not run Priya directly inside the WhatsApp webhook's `after()` callback.
+- Use the webhook `after()` callback only to request a separate `/api/automation/worker` invocation.
+- Let `/api/automation/worker` accept quickly with `deferProcessing: true`, then run the exact job IDs in that worker invocation's own after-response callback.
+- Restore read receipts after durable inbound acceptance, not before storage and not after reply-only.
+- Keep typing disabled until a deliberate typing policy is designed.
+- Change sequence cron recovery so it requests deferred app-worker processing instead of synchronously processing due automation jobs inside the cron route.
+
+Evidence:
+
+- Production logs showed Meta webhook stored and queued the message, then leased the job in `whatsapp_after_response_worker`.
+- The same `/api/webhooks/whatsapp` function then timed out at 60 seconds before Priya sent an outbound reply.
+- Database showed the affected inbound job still `LEASED`, trace still `RUNNING`, and no outbound reply record.
+- GitHub scheduled cron was failing with HTTP `504`, so expired leases were not being recovered quickly.
+
+Previous state:
+
+- `src/lib/automation/after-response-dispatch.ts` called `processAutomationJobsByIds` directly from the webhook after-response callback.
+- The lead-facing Priya turn still shared the webhook function's elapsed time.
+- The sequence cron GET route did sequence work and then processed due automation jobs inline.
+
+New state:
+
+- `src/app/api/webhooks/whatsapp/route.ts` marks accepted inbound messages read after storage, queues the job, then schedules a deferred app-worker request.
+- `src/app/api/automation/worker/route.ts` supports `deferProcessing` and starts exact job processing after its own fast `202` response.
+- `src/lib/automation/queue-kick.ts` can request deferred worker processing.
+- `src/lib/automation/dispatch.ts` records after-response dispatch while updating metadata if the deferred worker request fails.
+- `src/app/api/cron/sequences/route.ts` requests deferred worker recovery rather than running automation inline.
+- The obsolete direct after-response runner file is removed.
+
+Risk:
+
+- A single Priya job can still time out if context loading plus provider/tool execution exceeds the worker function budget. The current fix gives it a fresh budget and keeps recovery paths active.
+- A real external queue/worker remains the stronger long-term architecture for high sustained WhatsApp volume, but this change removes the proven webhook-timeout failure without introducing a second messaging stack.
+
+Validation:
+
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/worker-dispatch-cutover.test.cjs test/app-worker-automation-functions.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-28 16:32 IST - WhatsApp After-Response Worker Dispatch And Hardcoded Reply Removal
 
 Decision status:
 
-- Implemented, validated, and ready to push.
+- Superseded by the 18:35 deferred-worker repair. The hardcoded reply removal remains; direct Priya execution inside the webhook after-response callback was replaced.
 
 Decision:
 
 - Remove the app-owned deterministic provider recovery reply that was introduced in the previous WhatsApp repair.
 - Remove broad hardcoded fast replies for repeated greetings, identity questions, broad availability questions, and short property-intent messages.
 - Keep Priya as the owner of normal lead-facing wording.
-- Replace WhatsApp webhook self-HTTP worker kick with Next after-response scheduling for exact queued WhatsApp AI jobs.
+- Historical decision: replace WhatsApp webhook self-HTTP worker kick with Next after-response scheduling for exact queued WhatsApp AI jobs. Superseded at 18:35 because direct execution inside the webhook after-response callback still shared the webhook timeout budget.
 - Keep `/api/automation/worker` and `queue-kick.ts` for secured cron/recovery/admin dispatch and non-WhatsApp webhook dispatch paths.
 
 Previous state:
@@ -25,8 +76,8 @@ New state:
 
 - `src/lib/services/whatsapp-agent.ts` throws on Priya live-tool/provider failure after recording trace progress; it does not synthesize a WhatsApp reply.
 - `src/lib/services/whatsapp-agent.ts` no longer contains broad identity/availability/repeated-greeting/property-intent hardcoded fast replies.
-- `src/app/api/webhooks/whatsapp/route.ts` schedules exact queued jobs with `after()` and records dispatch metadata as after-response app-worker dispatch.
-- `src/lib/automation/after-response-dispatch.ts` runs exact queued jobs through `processAutomationJobsByIds` after the webhook response.
+- Superseded at 18:35: `src/app/api/webhooks/whatsapp/route.ts` now uses `after()` only to request a separate deferred worker invocation.
+- Superseded at 18:35: `src/lib/automation/after-response-dispatch.ts` has been removed.
 - `src/lib/automation/dispatch.ts` now supports two dispatch transports: `http_worker` and `after_response`.
 
 Affected areas:

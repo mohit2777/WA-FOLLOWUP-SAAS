@@ -4,7 +4,7 @@ Date: 2026-05-26
 Timezone: Asia/Kolkata
 Status: Source-based architecture doc
 
-Update 2026-05-28: The active implementation no longer uses Inngest. The database `AutomationJob` queue remains the source of truth, WhatsApp webhook-created AI jobs are scheduled with after-response exact-job processing, `/api/automation/worker` remains the secured endpoint for recovery and non-WhatsApp immediate dispatch, cron remains for scheduled sequence work and recovery sweep, and WhatsApp chatbot replies claim `OutboundMessage.dedupeKey` before Meta sends.
+Update 2026-05-28: The active implementation no longer uses Inngest. The database `AutomationJob` queue remains the source of truth, WhatsApp webhook-created AI jobs use after-response scheduling only to request a separate deferred `/api/automation/worker` invocation, `/api/automation/worker` remains the secured endpoint for recovery and non-WhatsApp immediate dispatch, cron remains for scheduled sequence work and recovery sweep, and WhatsApp chatbot replies claim `OutboundMessage.dedupeKey` before Meta sends.
 
 This document explains how the current app receives external events, queues work, processes background jobs, retries failures, records traces, surfaces health, and where latency or reliability can break.
 

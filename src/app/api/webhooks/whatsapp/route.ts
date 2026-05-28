@@ -10,7 +10,11 @@ import {
   upsertQueuedAgentTurnTrace,
 } from "@/lib/ai/turn-trace";
 import { createCorrelationId, createLogger } from "@/lib/logging";
-import { WhatsAppClient, WhatsAppWebhookPayload } from "@/lib/whatsapp";
+import {
+  createWhatsAppClient,
+  WhatsAppClient,
+  WhatsAppWebhookPayload,
+} from "@/lib/whatsapp";
 import { normalizeInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
 import { cancelSequencesOnReply } from "@/lib/services/sequences";
 import {
@@ -22,7 +26,7 @@ import {
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
 import { dispatchAutomationJobsAfterResponse } from "@/lib/automation/dispatch";
-import { processAutomationJobsAfterResponse } from "@/lib/automation/after-response-dispatch";
+import { kickAutomationQueueProcessing } from "@/lib/automation/queue-kick";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
 import {
   recordLeadTimelineEvent,
@@ -37,7 +41,8 @@ export const maxDuration = 60;
 const WHATSAPP_AFTER_RESPONSE_DISPATCH_SOURCE =
   "whatsapp_webhook_after_response";
 const WHATSAPP_AFTER_RESPONSE_WORKER_SOURCE =
-  "whatsapp_after_response_worker";
+  "whatsapp_deferred_app_worker";
+const WHATSAPP_AFTER_RESPONSE_KICK_TIMEOUT_MS = 5000;
 
 type QueuedWhatsAppAiJobDispatch = Parameters<
   typeof dispatchAutomationJobsAfterResponse
@@ -104,6 +109,26 @@ async function refreshLeadMemorySafely(input: {
       workspaceId: input.workspaceId,
       leadId: input.leadId,
       source: input.source,
+      error,
+    });
+  }
+}
+
+async function markInboundAcceptedAsReadSafely(input: {
+  accessToken: string;
+  phoneNumberId: string;
+  inboundMessageId: string;
+  logger: ReturnType<typeof createLogger>;
+}) {
+  try {
+    const client = createWhatsAppClient(input.accessToken, input.phoneNumberId);
+    await client.markAsRead(input.inboundMessageId);
+    input.logger.info("webhooks.whatsapp.inboundAcceptedMarkedRead", {
+      inboundMessageId: input.inboundMessageId,
+    });
+  } catch (error) {
+    input.logger.warn("webhooks.whatsapp.inboundAcceptedReadSkipped", {
+      inboundMessageId: input.inboundMessageId,
       error,
     });
   }
@@ -428,7 +453,7 @@ export async function POST(req: NextRequest) {
       messageLogger.info("webhooks.whatsapp.inboundReceiptDeferred", {
         messageType: normalizedMessage.messageType,
         reason:
-          "read receipt and typing indicator are owned by the reply worker after a reply is ready",
+          "read receipt waits until the inbound message is durably accepted; typing indicator remains disabled",
         aiDispatchEligible: normalizedMessage.shouldDispatchToAi,
       });
       const providerEvent = await recordProviderEvent({
@@ -571,6 +596,13 @@ export async function POST(req: NextRequest) {
         automationStatus: inboundAutomationStatus,
         replyRequired: !conversation.isAiEnabled,
         messageType: parsed.message.type || "unknown",
+      });
+
+      await markInboundAcceptedAsReadSafely({
+        accessToken: waConfig.accessToken,
+        phoneNumberId: waConfig.phoneNumberId,
+        inboundMessageId: parsed.message.id,
+        logger: messageLogger,
       });
 
       if (conversation.isAiEnabled) {
@@ -746,9 +778,12 @@ export async function POST(req: NextRequest) {
         source: WHATSAPP_AFTER_RESPONSE_DISPATCH_SOURCE,
         schedule: (callback) => after(callback),
         run: (jobIds) =>
-          processAutomationJobsAfterResponse({
+          kickAutomationQueueProcessing({
             jobIds,
+            limit: jobIds.length,
             source: WHATSAPP_AFTER_RESPONSE_WORKER_SOURCE,
+            timeoutMs: WHATSAPP_AFTER_RESPONSE_KICK_TIMEOUT_MS,
+            deferProcessing: true,
           }),
       });
 
