@@ -11,11 +11,13 @@ Changed:
 - Changed deferred `/api/automation/worker` runs so they do not drain additional same-lead jobs after the requested work.
 - Capped deferred due-batch worker leases to the configured concurrency.
 - Added an exact deferred worker kick when WhatsApp post-reply maintenance is queued.
+- Added a middleware tombstone for the removed `/api/inngest` endpoint so stale external Inngest traffic receives `410` instead of entering auth/root routing.
 
 Result:
 
 - A WhatsApp reply worker no longer chains itself into post-reply work plus another same-lead maintenance job inside one Vercel invocation.
 - Post-reply maintenance still runs quickly, but in its own exact deferred worker request.
+- Removed Inngest traffic can no longer look like app/root activity in production logs.
 
 Validation:
 

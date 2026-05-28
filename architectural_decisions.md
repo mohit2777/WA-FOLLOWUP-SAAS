@@ -31,6 +31,7 @@ New state:
 - Deferred due-batch runs cap the request limit to worker concurrency.
 - `processDueAutomationJobsBatch` accepts an explicit `drainLeadQueue` option.
 - `enqueueWhatsAppPostReplyMaintenanceJob` requests a separate exact deferred worker kick for the maintenance job.
+- `src/middleware.ts` returns `410` for the removed `/api/inngest` endpoint before auth/root routing so stale external traffic cannot create misleading app activity.
 
 Risk:
 
@@ -40,6 +41,7 @@ Risk:
 Validation:
 
 - `node --test test/app-worker-automation-functions.test.cjs test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/worker-dispatch-cutover.test.cjs` passed.
+- `node --test test/final-cleanup-review.test.cjs` passed after the `/api/inngest` tombstone.
 - `npx tsc --noEmit --pretty false` passed.
 - `npm run lint` passed.
 - `npm test` passed.

@@ -60,3 +60,12 @@ test("automation process imports real service owners instead of the deleted faca
   assert.match(processSource, /@\/lib\/services\/vapi-calls/);
   assert.doesNotMatch(processSource, /@\/lib\/services\/pipeline/);
 });
+
+test("removed Inngest endpoint is tombstoned before auth routing", () => {
+  const inngestRoutePath = path.join(repoRoot, "src/app/api/inngest/route.ts");
+  const middlewareSource = read("src/middleware.ts");
+
+  assert.equal(fs.existsSync(inngestRoutePath), false);
+  assert.match(middlewareSource, /pathname === "\/api\/inngest"/);
+  assert.match(middlewareSource, /status: 410/);
+});

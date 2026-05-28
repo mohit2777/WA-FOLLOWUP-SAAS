@@ -58,6 +58,7 @@ Serverless worker-chain correction:
 - Deferred serverless worker calls now process the requested lease only and do not drain same-lead jobs.
 - WhatsApp post-reply maintenance now gets its own exact deferred worker request after enqueue.
 - The standalone/non-deferred worker path can keep drain behavior, but the Vercel deferred path must stay budget-bounded.
+- Stale external Inngest calls still hit production after code removal. The app now tombstones `/api/inngest` with `410` in middleware so the removed worker path cannot enter auth or root routing.
 
 ## 2026-05-28 WhatsApp No-Reply Repair
 

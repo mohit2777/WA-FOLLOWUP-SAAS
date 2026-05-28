@@ -92,6 +92,13 @@ export default async function middleware(request: NextRequest) {
   const isDev = process.env.NODE_ENV !== "production";
   const canonicalOrigin = getCanonicalOrigin();
 
+  if (pathname === "/api/inngest" || pathname.startsWith("/api/inngest/")) {
+    return applySecurityHeaders(
+      NextResponse.json({ error: "Inngest endpoint removed" }, { status: 410 }),
+      isDev
+    );
+  }
+
   if (!isDev && canonicalOrigin && !pathname.startsWith("/api")) {
     const currentHost =
       request.headers.get("x-forwarded-host") ||
