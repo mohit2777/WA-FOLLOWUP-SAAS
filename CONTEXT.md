@@ -6,6 +6,8 @@ Current focus:
 
 - Latest runtime cleanup: WhatsApp post-reply maintenance is now durable queue work. `PROCESS_INBOUND_MESSAGE` sends the Meta reply and queues `PROCESS_WHATSAPP_POST_REPLY`; the new maintenance job owns app post-turn lead decisions, automation state, deterministic routing recovery, memory refresh, and final trace success without sending another WhatsApp message.
 - Production Prisma migration `20260528193000_add_whatsapp_post_reply_job` has been applied.
+- Production Vercel deployment `wa-followup-saas-bmbj-7v1bpp7fc-mohit2777s-projects.vercel.app` is promoted to `wa-followup-saas-bmbj.vercel.app`.
+- `AUTOMATION_WORKER_SECRET` was rotated and the production worker endpoint authenticated successfully with `mode: app_worker`.
 - The old synchronous post-reply maintenance block, stale fallback timeline helpers, and false WhatsApp fallback flags were removed from `src/lib/services/whatsapp-agent.ts`.
 - Dashboard activity now labels `PROCESS_INBOUND_MESSAGE` as WhatsApp reply work and `PROCESS_WHATSAPP_POST_REPLY` as WhatsApp post-reply maintenance.
 - Latest validation after this cleanup passed: Prisma generate, TypeScript, focused WhatsApp/worker contract tests, lint, full test suite, package build, and diff whitespace check.

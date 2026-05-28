@@ -42,6 +42,8 @@ Validation:
 - `npm run build`
 - `git diff --check`
 - Production Prisma migration applied successfully.
+- Production Vercel deployment `wa-followup-saas-bmbj-7v1bpp7fc-mohit2777s-projects.vercel.app` was promoted to the main alias.
+- `AUTOMATION_WORKER_SECRET` was rotated after verification found the pulled local env file did not contain the real sensitive value; authenticated worker probe returned `mode: app_worker`.
 
 ## 2026-05-28 - Production WhatsApp Latency Repair
 

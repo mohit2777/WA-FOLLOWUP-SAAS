@@ -63,6 +63,8 @@ Validation:
 - `npm run build`
 - `git diff --check`
 - Production Prisma migration `20260528193000_add_whatsapp_post_reply_job` applied successfully.
+- Production deployed to `wa-followup-saas-bmbj-7v1bpp7fc-mohit2777s-projects.vercel.app` and promoted to `wa-followup-saas-bmbj.vercel.app`.
+- `AUTOMATION_WORKER_SECRET` rotated and authenticated worker probe returned `mode: app_worker`.
 
 ## 2026-05-28 10:23 IST - App-Owned Worker Cutover And WhatsApp Reply Idempotency
 
