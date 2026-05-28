@@ -67,6 +67,7 @@ function createPipelineState() {
     providerEventsProcessed: [],
     providerEventsFailed: [],
     runningTraces: [],
+    traceProgress: [],
     agentCalls: [],
   };
 }
@@ -380,6 +381,10 @@ function loadAutomationProcess(state) {
         markAgentTurnTraceRunning: async (input) => {
           state.runningTraces.push(input);
         },
+        recordAgentTurnTraceProgress: async (input) => {
+          state.traceProgress.push(input);
+          return true;
+        },
       };
     }
 
@@ -558,6 +563,14 @@ test("production WhatsApp path queues from webhook and worker invokes Priya job"
   await automationProcess.processAutomationJob(job);
 
   assert.equal(state.runningTraces.length, 1);
+  assert.deepEqual(
+    state.traceProgress.map((entry) => entry.stage),
+    [
+      "worker_received",
+      "worker_invoking_whatsapp_agent",
+      "worker_completed_whatsapp_agent",
+    ]
+  );
   assert.equal(state.agentCalls.length, 1);
   assert.deepEqual(state.agentCalls[0], job.payload);
   assert.deepEqual(state.providerEventsProcessed, ["provider_event_1"]);

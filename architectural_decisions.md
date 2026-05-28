@@ -2,6 +2,57 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 09:12 IST - WhatsApp Agent Trace Progress Before Worker Replacement
+
+Decision:
+
+- Add durable, dashboard-visible WhatsApp agent progress breadcrumbs before removing or replacing Inngest.
+- Keep Inngest in place for this slice because deleting the worker dispatch engine before an app-owned FlowRun/FlowStep replacement would reduce reliability.
+- Use `AgentTurnTrace.diagnostics.progress` as the immediate diagnostic surface instead of creating a second logging table.
+
+Previous state:
+
+- The app had JSON server logs and final AI trace status, but a live operator could not always see the last completed WhatsApp-agent stage from the dashboard.
+- Final trace writes could overwrite earlier diagnostics.
+- A stuck turn could require checking Vercel/server logs instead of AI Trace Detail.
+
+New state:
+
+- `recordAgentTurnTraceProgress` appends bounded progress entries to trace diagnostics and stores `lastProgress`.
+- Prepared, succeeded, and failed trace writes merge diagnostics so progress is preserved.
+- WhatsApp worker processing records queue/worker boundaries.
+- WhatsApp Priya runtime records context, runtime, model/tool, reply-send, post-turn, maintenance, and failure boundaries.
+- AI Trace Detail shows an Execution Progress section.
+
+Files changed:
+
+- `src/lib/ai/turn-trace.ts`
+- `src/lib/automation/process.ts`
+- `src/lib/services/whatsapp-agent.ts`
+- `src/components/ai-traces/trace-detail-client.tsx`
+- `test/whatsapp-agent-production-contract.test.cjs`
+- `test/whatsapp-production-queue-pipeline.test.cjs`
+- `CHANGELOG.md`
+- `CONTEXT.md`
+- `discussion.md`
+- `architectural_decisions.md`
+
+Runtime impact:
+
+- Low to medium. WhatsApp AI turns now perform additional best-effort trace updates at key boundaries.
+- The trace writes are bounded to one JSON field and fail open: if progress recording fails, the WhatsApp turn continues and logs a warning.
+
+Risk:
+
+- Extra trace writes add database overhead during high-volume messaging.
+- The next worker-runtime replacement should either keep these breadcrumbs or promote them into first-class FlowStep records.
+
+Validation:
+
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs`
+- `npx tsc --noEmit --pretty false`
+- `npm run lint`
+
 ## 2026-05-28 08:19 IST - Production Migration Apply And Environment Audit
 
 Decision:

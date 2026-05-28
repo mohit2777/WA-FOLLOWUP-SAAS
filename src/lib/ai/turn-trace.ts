@@ -112,6 +112,23 @@ export type AgentTurnTraceDetail = {
   errorMessage: string | null;
 };
 
+export type AgentTurnTraceProgressStatus =
+  | "started"
+  | "completed"
+  | "skipped"
+  | "failed"
+  | "deferred";
+
+export type AgentTurnTraceProgressEntry = {
+  at: string;
+  stage: string;
+  status: AgentTurnTraceProgressStatus;
+  message: string | null;
+  details: Record<string, unknown> | null;
+};
+
+const TRACE_PROGRESS_LIMIT = 80;
+
 function mapPromptLayerSource(kind: string) {
   switch (kind) {
     case "base_prompt":
@@ -180,6 +197,35 @@ function asRecord(value: unknown) {
 
 function asArray<T = Record<string, unknown>>(value: unknown) {
   return Array.isArray(value) ? (value as T[]) : [];
+}
+
+function isTraceProgressEntry(
+  value: Record<string, unknown>
+): value is AgentTurnTraceProgressEntry {
+  return (
+    typeof value.at === "string" &&
+    typeof value.stage === "string" &&
+    typeof value.status === "string"
+  );
+}
+
+async function mergeTraceDiagnostics(
+  traceId: string,
+  diagnostics?: Record<string, unknown> | null
+) {
+  if (!diagnostics) {
+    return undefined;
+  }
+
+  const existing = await prisma.agentTurnTrace.findUnique({
+    where: { id: traceId },
+    select: { diagnostics: true },
+  });
+
+  return jsonObject({
+    ...(asRecord(existing?.diagnostics) || {}),
+    ...diagnostics,
+  });
 }
 
 export function decoratePromptLayers(layers: SystemPromptLayer[]): TracePromptLayer[] {
@@ -344,6 +390,49 @@ export async function recordAgentTurnTraceDiagnostics(input: {
   return true;
 }
 
+export async function recordAgentTurnTraceProgress(input: {
+  traceId: string;
+  stage: string;
+  status: AgentTurnTraceProgressStatus;
+  message?: string | null;
+  details?: Record<string, unknown> | null;
+}) {
+  const existing = await prisma.agentTurnTrace.findUnique({
+    where: { id: input.traceId },
+    select: { diagnostics: true },
+  });
+
+  if (!existing) {
+    return false;
+  }
+
+  const diagnostics = asRecord(existing.diagnostics) || {};
+  const previousProgress = asArray<Record<string, unknown>>(
+    diagnostics.progress
+  ).filter(isTraceProgressEntry);
+  const entry: AgentTurnTraceProgressEntry = {
+    at: new Date().toISOString(),
+    stage: input.stage,
+    status: input.status,
+    message: input.message || null,
+    details: input.details || null,
+  };
+  const progress = [...previousProgress, entry].slice(-TRACE_PROGRESS_LIMIT);
+
+  await prisma.agentTurnTrace.update({
+    where: { id: input.traceId },
+    data: {
+      diagnostics: jsonObject({
+        ...diagnostics,
+        progress,
+        lastProgress: entry,
+      }),
+    },
+  });
+
+  return true;
+}
+
 export async function markAgentTurnTraceRunning(input: {
   traceId: string;
   automationJobId?: string | null;
@@ -373,6 +462,11 @@ export async function recordAgentTurnTracePrepared(input: {
   availableTools: TraceToolCatalogEntry[];
   diagnostics?: Record<string, unknown> | null;
 }) {
+  const diagnostics = await mergeTraceDiagnostics(
+    input.traceId,
+    input.diagnostics
+  );
+
   await prisma.agentTurnTrace.update({
     where: { id: input.traceId },
     data: {
@@ -384,7 +478,7 @@ export async function recordAgentTurnTracePrepared(input: {
       runtimeContext: jsonObject(input.runtimeContext),
       knowledgeMatches: jsonObject(input.knowledgeMatches),
       availableTools: jsonObject(input.availableTools),
-      diagnostics: input.diagnostics ? jsonObject(input.diagnostics) : undefined,
+      diagnostics,
     },
   });
 }
@@ -411,6 +505,11 @@ export async function recordAgentTurnTraceSucceeded(input: {
   usedTechnicalFallback: boolean;
   diagnostics?: Record<string, unknown> | null;
 }) {
+  const diagnostics = await mergeTraceDiagnostics(
+    input.traceId,
+    input.diagnostics
+  );
+
   await prisma.agentTurnTrace.update({
     where: { id: input.traceId },
     data: {
@@ -423,7 +522,7 @@ export async function recordAgentTurnTraceSucceeded(input: {
           : input.finalReplyText,
       usedDirectAiFallback: input.usedDirectAiFallback,
       usedTechnicalFallback: input.usedTechnicalFallback,
-      diagnostics: input.diagnostics ? jsonObject(input.diagnostics) : undefined,
+      diagnostics,
       completedAt: new Date(),
       errorStage: null,
       errorMessage: null,
@@ -440,6 +539,10 @@ export async function recordAgentTurnTraceFailed(input: {
   const message =
     input.error instanceof Error ? input.error.message : String(input.error);
   const redactedMessage = redactSensitiveText(message);
+  const diagnostics = await mergeTraceDiagnostics(
+    input.traceId,
+    input.diagnostics
+  );
 
   await prisma.agentTurnTrace.update({
     where: { id: input.traceId },
@@ -447,7 +550,7 @@ export async function recordAgentTurnTraceFailed(input: {
       status: "FAILED",
       errorStage: input.errorStage,
       errorMessage: redactedMessage,
-      diagnostics: input.diagnostics ? jsonObject(input.diagnostics) : undefined,
+      diagnostics,
       completedAt: new Date(),
     },
   });

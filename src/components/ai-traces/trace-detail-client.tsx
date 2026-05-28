@@ -231,6 +231,7 @@ export default function TraceDetailClient({ traceId }: { traceId: string }) {
     return { nodes, edges };
   }, [trace]);
   const traceMemory = trace ? readTraceMemory(trace) : null;
+  const traceProgress = trace ? readTraceProgress(trace) : [];
 
   if (loading) {
     return <div className="h-[760px] animate-pulse rounded-[32px] bg-card" />;
@@ -507,6 +508,54 @@ export default function TraceDetailClient({ traceId }: { traceId: string }) {
           </DetailSection>
 
           <DetailSection
+            eyebrow="Progress"
+            title="Execution Progress"
+            description="These breadcrumbs are written during the live worker run so stuck WhatsApp turns show the last completed stage."
+          >
+            {traceProgress.length > 0 ? (
+              <div className="grid gap-3">
+                {traceProgress.map((entry, index) => (
+                  <div
+                    key={`${entry.at}-${entry.stage}-${index}`}
+                    className="rounded-[22px] border border-slate-200 bg-slate-50 p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-950">
+                          {entry.stage.replaceAll("_", " ")}
+                        </p>
+                        <p className="mt-1 text-xs font-medium uppercase tracking-[0.14em] text-slate-500">
+                          {formatDateTime(entry.at)}
+                        </p>
+                      </div>
+                      <span
+                        className={cn(
+                          "inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em]",
+                          progressStatusClass(entry.status)
+                        )}
+                      >
+                        {entry.status}
+                      </span>
+                    </div>
+                    {entry.message ? (
+                      <p className="mt-3 text-sm leading-6 text-slate-700">
+                        {entry.message}
+                      </p>
+                    ) : null}
+                    {entry.details ? (
+                      <pre className="mt-3 max-h-44 overflow-auto whitespace-pre-wrap rounded-[18px] border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-600">
+                        {JSON.stringify(entry.details, null, 2)}
+                      </pre>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState text="No execution progress breadcrumbs were recorded for this trace." />
+            )}
+          </DetailSection>
+
+          <DetailSection
             eyebrow="Knowledge"
             title="Retrieved KB Matches"
             description="These are the stored knowledge chunks or document references from the run."
@@ -759,6 +808,57 @@ function readTraceMemory(trace: AgentTurnTraceDetail) {
     recentMessageCount: readNumber(record.recentMessageCount),
     hasLastAssistantAction: Boolean(record.hasLastAssistantAction),
   };
+}
+
+type TraceProgressEntry = {
+  at: string;
+  stage: string;
+  status: string;
+  message: string | null;
+  details: Record<string, unknown> | null;
+};
+
+function readTraceProgress(trace: AgentTurnTraceDetail): TraceProgressEntry[] {
+  const value = trace.diagnostics?.progress;
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .map((entry) =>
+      entry && typeof entry === "object" && !Array.isArray(entry)
+        ? (entry as Record<string, unknown>)
+        : null
+    )
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry))
+    .map((entry) => ({
+      at: readString(entry.at) || "",
+      stage: readString(entry.stage) || "unknown_stage",
+      status: readString(entry.status) || "unknown",
+      message: readString(entry.message),
+      details:
+        entry.details && typeof entry.details === "object" && !Array.isArray(entry.details)
+          ? (entry.details as Record<string, unknown>)
+          : null,
+    }))
+    .filter((entry) => entry.at);
+}
+
+function progressStatusClass(status: string) {
+  switch (status) {
+    case "completed":
+      return "bg-emerald-100 text-emerald-800";
+    case "started":
+      return "bg-cyan-100 text-cyan-800";
+    case "failed":
+      return "bg-rose-100 text-rose-800";
+    case "skipped":
+      return "bg-amber-100 text-amber-800";
+    case "deferred":
+      return "bg-violet-100 text-violet-800";
+    default:
+      return "bg-slate-200 text-slate-700";
+  }
 }
 
 function readString(value: unknown) {

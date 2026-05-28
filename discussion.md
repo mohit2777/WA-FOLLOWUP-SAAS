@@ -10,6 +10,22 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is architectural confusion around the chatbot and calling system. WhatsApp agent logic, tool-agent logic, direct JSON qualification, deterministic routing, voice tools, and provider callbacks all overlap in ownership.
 
+## 2026-05-28 WhatsApp Agent Debugging Direction
+
+The user wants to move away from Inngest toward an n8n-like flow completion model for high-volume WhatsApp messages.
+
+Decision for the immediate slice:
+
+- Do not remove Inngest first.
+- Add app-visible WhatsApp agent progress breadcrumbs first so broken or stuck chat-agent turns can be diagnosed from AI Trace Detail.
+- Treat Inngest removal as a later high-risk replacement with an app-owned FlowRun/FlowStep worker, not a deletion-only cleanup.
+
+Implemented diagnostic behavior:
+
+- Worker progress records when a queued WhatsApp job is leased, when the worker invokes Priya, when Priya completes, and when the worker fails.
+- WhatsApp runtime progress records the main app stages: runtime received, stale-message guard, workspace config, context build, runtime preparation, Priya execution, tool execution, app decision, post-turn decision, Meta send, post-reply automation, maintenance scheduling, and failure stage.
+- AI Trace Detail now exposes these breadcrumbs in the dashboard.
+
 ## 2026-05-28 Production Release Operations
 
 Completed:

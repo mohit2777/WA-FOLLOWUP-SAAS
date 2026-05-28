@@ -44,8 +44,10 @@ import {
   decoratePromptLayers,
   recordAgentTurnTraceFailed,
   recordAgentTurnTracePrepared,
+  recordAgentTurnTraceProgress,
   recordAgentTurnTraceSucceeded,
   recordAgentTurnTraceToolProgress,
+  type AgentTurnTraceProgressStatus,
 } from "@/lib/ai/turn-trace";
 import {
   getWorkspaceAgentArchitecture,
@@ -169,6 +171,22 @@ export async function handleIncomingMessage(data: {
   let traceStage = "load_workspace_config";
   let deterministicRoutingResult: unknown = null;
   try {
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "whatsapp_agent_received",
+      status: "started",
+      message: "WhatsApp Priya runtime received the queued inbound message.",
+      details: {
+        inboundMessageType: inboundMessageType || null,
+        aiProcessingMode: aiProcessingMode || null,
+        inboundExternalMessageId: data.inboundExternalMessageId || null,
+        messageLength: messageContent.length,
+      },
+    });
+
     traceStage = "stale_inbound_check";
     const staleInboundTurn = await latencyTrace.measure(
       "stale_inbound_check",
@@ -230,6 +248,18 @@ export async function handleIncomingMessage(data: {
         reason: "superseded_by_newer_inbound_message",
       };
     }
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "stale_inbound_check",
+      status: "completed",
+      message: "The inbound message is still the latest user message.",
+      details: {
+        inboundExternalMessageId: data.inboundExternalMessageId || null,
+      },
+    });
 
     traceStage = "load_workspace_config";
     const [aiConfig, waConfig, workspace] = await latencyTrace.measure(
@@ -257,6 +287,24 @@ export async function handleIncomingMessage(data: {
       aiProvider: aiConfig.provider,
       aiModel: aiConfig.model,
       whatsappQualificationEnabled: architecture.whatsappQualification.enabled,
+    });
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "workspace_config_loaded",
+      status: "completed",
+      message: "Workspace AI, WhatsApp, and Priya architecture settings loaded.",
+      details: {
+        aiProvider: aiConfig.provider,
+        aiModel: aiConfig.model,
+        whatsappQualificationEnabled:
+          architecture.whatsappQualification.enabled,
+        useKnowledgeBase: architecture.orchestration.useKnowledgeBase,
+        useLeadMemory: architecture.orchestration.useLeadMemory,
+        useBusinessAssets: architecture.orchestration.useBusinessAssets,
+      },
     });
 
     if (!architecture.whatsappQualification.enabled) {
@@ -311,6 +359,20 @@ export async function handleIncomingMessage(data: {
         reason: "whatsapp_qualification_disabled",
         latency: latencyTrace.snapshot(),
       });
+      await recordWhatsAppTurnProgress({
+        traceId,
+        workspaceId,
+        leadId,
+        conversationId,
+        stage: "whatsapp_qualification_disabled",
+        status: "skipped",
+        message:
+          "Priya WhatsApp qualification is disabled for this workspace architecture.",
+        details: {
+          allowHumanHandoff:
+            architecture.whatsappQualification.allowHumanHandoff,
+        },
+      });
       return { skipped: true };
     }
 
@@ -327,6 +389,23 @@ export async function handleIncomingMessage(data: {
       contactName: data.contactName,
       architecture,
       latencyTrace,
+    });
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "context_built",
+      status: "completed",
+      message: "Lead memory, recent conversation, knowledge, and fast paths were prepared.",
+      details: {
+        chatHistoryCount: unifiedCtx.chatHistory.length,
+        selectedConversationHistoryCount: conversationHistory.length,
+        knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
+        hasInteractionMemory: Boolean(unifiedCtx.interactionMemoryContext),
+        hasDurableLeadMemory: Boolean(unifiedCtx.leadMemory?.summary),
+        deterministicPath: describeDeterministicTurn(deterministicTurn),
+      },
     });
 
     traceStage = "resolve_runtime";
@@ -350,7 +429,34 @@ export async function handleIncomingMessage(data: {
       businessProfile,
       runtimeAiConfig,
     } = promptRuntimeContext;
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "runtime_prepared",
+      status: "completed",
+      message: "Provider, model, prompt layers, memory summary, and tool catalog were stored on the trace.",
+      details: {
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+      },
+    });
+
     traceStage = "agent_execution";
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "agent_execution",
+      status: "started",
+      message: "Priya is generating the WhatsApp turn output.",
+      details: {
+        provider: runtimeAiConfig.provider,
+        model: runtimeAiConfig.model,
+      },
+    });
     const agentExecution = await executeWhatsAppAgentTurn({
       workspaceId,
       leadId,
@@ -391,6 +497,27 @@ export async function handleIncomingMessage(data: {
       executedToolNames: agentRun.executedTools.map((tool) => tool.name),
       hasAssetSuggestion: Boolean(qualification.assetId),
     });
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "agent_execution",
+      status: "completed",
+      message: "Priya produced a reply and structured turn result.",
+      details: {
+        provider: agentRun.provider,
+        model: agentRun.model,
+        status: qualification.status,
+        score: qualification.score,
+        nextAction: qualification.nextAction,
+        executedToolNames: agentRun.executedTools.map((tool) => tool.name),
+        usedDirectAdvisorPath,
+        usedFastPathReply,
+        usedDeterministicMemoryPath,
+        usedDeterministicAssetPath,
+      },
+    });
 
     // Build the decision object that captures what the system brain decided.
     const agentDecision = buildAgentDecision({
@@ -408,6 +535,22 @@ export async function handleIncomingMessage(data: {
       selectedAction: agentDecision.selectedAction,
       humanReviewNeeded: agentDecision.humanReviewNeeded,
       isReturningLead: agentDecision.memoryUsed.isReturningLead,
+    });
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "app_decision_built",
+      status: "completed",
+      message: "The app converted Priya output into an inspectable business decision.",
+      details: {
+        detectedIntent: agentDecision.detectedIntent,
+        confidence: agentDecision.confidence,
+        selectedAction: agentDecision.selectedAction,
+        humanReviewNeeded: agentDecision.humanReviewNeeded,
+        isReturningLead: agentDecision.memoryUsed.isReturningLead,
+      },
     });
 
     const handoffResult = findToolResult(
@@ -428,6 +571,21 @@ export async function handleIncomingMessage(data: {
       executedTools: agentRun.executedTools,
       latencyTrace,
     });
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "app_post_turn_decision",
+      status: "completed",
+      message: "The app applied durable lead and automation decisions before sending the reply.",
+      details: {
+        automationStatus: postTurnDecision.automation.status,
+        routingTrigger: postTurnDecision.routing.trigger,
+        shouldEvaluateRouting: postTurnDecision.routing.shouldEvaluate,
+        routingReason: postTurnDecision.routing.reason,
+      },
+    });
 
     qualification = buildLeadFacingWhatsAppQualification({
       qualification,
@@ -447,6 +605,19 @@ export async function handleIncomingMessage(data: {
         architecture,
       })
     );
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "whatsapp_reply_send",
+      status: "completed",
+      message: "The lead-facing WhatsApp reply was sent through Meta and persisted locally.",
+      details: {
+        replyLength: qualification.suggestedResponse.length,
+        assetId: qualification.assetId || null,
+      },
+    });
 
     if (data.inboundExternalMessageId) {
       void waClient.markAsRead(data.inboundExternalMessageId).catch((error) => {
@@ -536,6 +707,19 @@ export async function handleIncomingMessage(data: {
         referenceTime: routingReferenceTime,
         routingResult: deterministicRoutingResult,
       });
+      await recordWhatsAppTurnProgress({
+        traceId,
+        workspaceId,
+        leadId,
+        conversationId,
+        stage: "post_reply_automation",
+        status: "completed",
+        message: "Post-reply automation state and routing decision finished.",
+        details: {
+          finalAutomationStatus,
+          deterministicRoutingResult,
+        },
+      });
     } catch (postReplyError) {
       deterministicRoutingResult = {
         action: "post_reply_failed_after_whatsapp_send",
@@ -555,6 +739,17 @@ export async function handleIncomingMessage(data: {
           traceStage,
         }
       );
+      await recordWhatsAppTurnProgress({
+        traceId,
+        workspaceId,
+        leadId,
+        conversationId,
+        stage: traceStage,
+        status: "failed",
+        message:
+          "A post-reply action failed after the WhatsApp reply was already sent.",
+        details: deterministicRoutingResult as Record<string, unknown>,
+      });
     }
 
     schedulePostReplyMaintenance({
@@ -579,6 +774,19 @@ export async function handleIncomingMessage(data: {
       knowledgeMatchCount: unifiedCtx.knowledgeMatches.length,
       agentDecision,
       postTurnDecision,
+    });
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: "post_reply_maintenance",
+      status: "deferred",
+      message: "Memory refresh and final trace success update were scheduled after the reply.",
+      details: {
+        finalAutomationStatus,
+        deterministicRoutingResult,
+      },
     });
 
     const latency = latencyTrace.snapshot();
@@ -608,6 +816,20 @@ export async function handleIncomingMessage(data: {
     });
     return { qualification, executedTools: agentRun.executedTools };
   } catch (error) {
+    await recordWhatsAppTurnProgress({
+      traceId,
+      workspaceId,
+      leadId,
+      conversationId,
+      stage: traceStage,
+      status: "failed",
+      message:
+        "WhatsApp Priya runtime failed at this stage; the automation job will retry or dead-letter.",
+      details: {
+        error: error instanceof Error ? error.message : String(error),
+        latency: latencyTrace.snapshot(),
+      },
+    });
     await recordFailedWhatsAppTurnTrace({
       traceId,
       traceStage,
@@ -1525,6 +1747,54 @@ async function recordFailedWhatsAppTurnTrace(input: {
   }).catch(() => {});
 }
 
+async function recordWhatsAppTurnProgress(input: {
+  traceId?: string;
+  workspaceId: string;
+  leadId: string;
+  conversationId: string;
+  stage: string;
+  status: AgentTurnTraceProgressStatus;
+  message: string;
+  details?: Record<string, unknown> | null;
+}) {
+  if (!input.traceId) {
+    return;
+  }
+
+  await recordAgentTurnTraceProgress({
+    traceId: input.traceId,
+    stage: input.stage,
+    status: input.status,
+    message: input.message,
+    details: input.details || null,
+  }).catch((error) => {
+    logger.warn("handleIncomingMessage.traceProgressFailed", {
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      conversationId: input.conversationId,
+      traceId: input.traceId,
+      stage: input.stage,
+      error,
+    });
+  });
+}
+
+function describeDeterministicTurn(turn: WhatsAppDeterministicTurn) {
+  if (turn.deterministicMemoryTurn) {
+    return "memory";
+  }
+
+  if (turn.deterministicAssetTurn) {
+    return "asset";
+  }
+
+  if (turn.fastPathQualification) {
+    return "fast_reply";
+  }
+
+  return "none";
+}
+
 async function runDirectWhatsAppAdvisorQualification(input: {
   workspaceId: string;
   leadId: string;
@@ -1577,6 +1847,25 @@ async function runDirectWhatsAppAdvisorQualification(input: {
     architecture: input.architecture,
     compactMemory: priyaCompactMemory,
   });
+  await recordWhatsAppTurnProgress({
+    traceId: input.traceId,
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId,
+    stage: "priya_live_tools_model_call",
+    status: "started",
+    message: "Calling Priya with live tools and preloaded memory.",
+    details: {
+      provider: input.runtimeAiConfig.provider,
+      model: input.runtimeAiConfig.model,
+      toolNames: liveTools.map((tool) => tool.name),
+      conversationMessageCount: input.conversationHistory.length,
+      referenceContextLength: directContext.length,
+      knowledgeMatchCount: input.unifiedCtx.knowledgeMatches.length,
+      hasInteractionMemory: Boolean(input.unifiedCtx.interactionMemoryContext),
+      hasDurableLeadMemory: Boolean(input.unifiedCtx.leadMemory?.summary),
+    },
+  });
   const liveToolAgentRun = await runToolAgent<PriyaWhatsAppAgentOutput>({
     provider: input.runtimeAiConfig.provider,
     apiKey: input.runtimeAiConfig.apiKey,
@@ -1600,8 +1889,39 @@ async function runDirectWhatsAppAdvisorQualification(input: {
               executedTools,
             })
           );
+          const latestTool = executedTools[executedTools.length - 1];
+          await recordWhatsAppTurnProgress({
+            traceId: input.traceId,
+            workspaceId: input.workspaceId,
+            leadId: input.leadId,
+            conversationId: input.conversationId,
+            stage: "priya_tool_executed",
+            status: "completed",
+            message: "Priya executed a live tool.",
+            details: {
+              toolName: latestTool?.name || null,
+              executedToolNames: executedTools.map((tool) => tool.name),
+              executedToolCount: executedTools.length,
+            },
+          });
         }
       : undefined,
+  });
+  await recordWhatsAppTurnProgress({
+    traceId: input.traceId,
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    conversationId: input.conversationId,
+    stage: "priya_live_tools_model_call",
+    status: "completed",
+    message: "Priya model call completed.",
+    details: {
+      durationMs: Date.now() - startedAt,
+      executedToolNames: liveToolAgentRun.executedTools.map((tool) => tool.name),
+      finalized: liveToolAgentRun.executedTools.some(
+        (tool) => tool.name === "finalizePriyaWhatsAppTurn"
+      ),
+    },
   });
   assertPriyaLiveTurnFinalized(liveToolAgentRun.executedTools);
   const qualification = priyaOutputToQualificationResult(

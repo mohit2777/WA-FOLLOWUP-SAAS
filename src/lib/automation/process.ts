@@ -6,7 +6,11 @@ import {
   markProviderEventFailed,
   markProviderEventProcessed,
 } from "@/lib/automation/jobs";
-import { markAgentTurnTraceRunning } from "@/lib/ai/turn-trace";
+import {
+  markAgentTurnTraceRunning,
+  recordAgentTurnTraceProgress,
+  type AgentTurnTraceProgressStatus,
+} from "@/lib/ai/turn-trace";
 import { createLogger } from "@/lib/logging";
 import { refreshLeadMemory } from "@/lib/automation/memory";
 import { handleIncomingMessage } from "@/lib/services/whatsapp-agent";
@@ -52,6 +56,20 @@ export async function processAutomationJob(job: AutomationJob) {
             traceId,
             automationJobId: job.id,
           });
+          await recordAutomationTraceProgress({
+            traceId,
+            jobId: job.id,
+            stage: "worker_received",
+            status: "started",
+            message: "Automation worker leased the WhatsApp inbound job.",
+            details: {
+              jobId: job.id,
+              jobType: job.type,
+              attempts: job.attempts,
+              maxAttempts: job.maxAttempts,
+              providerEventId,
+            },
+          });
         }
         if (await isInboundMessageJobSuperseded(job)) {
           await markInboundMessageJobSuperseded({
@@ -62,10 +80,37 @@ export async function processAutomationJob(job: AutomationJob) {
           if (providerEventId) {
             await markProviderEventProcessed(providerEventId);
           }
+          if (traceId) {
+            await recordAutomationTraceProgress({
+              traceId,
+              jobId: job.id,
+              stage: "worker_superseded_guard",
+              status: "skipped",
+              message:
+                "Worker skipped this job because a newer inbound message exists.",
+              details: {
+                jobId: job.id,
+                providerEventId,
+              },
+            });
+          }
           result = { skipped: true, reason: "superseded_by_newer_inbound" };
           break;
         }
         try {
+          if (traceId) {
+            await recordAutomationTraceProgress({
+              traceId,
+              jobId: job.id,
+              stage: "worker_invoking_whatsapp_agent",
+              status: "started",
+              message: "Worker is calling the WhatsApp Priya runtime.",
+              details: {
+                jobId: job.id,
+                providerEventId,
+              },
+            });
+          }
           result = await handleIncomingMessage(payload as {
             workspaceId: string;
             leadId: string;
@@ -81,9 +126,38 @@ export async function processAutomationJob(job: AutomationJob) {
           if (providerEventId) {
             await markProviderEventProcessed(providerEventId);
           }
+          if (traceId) {
+            await recordAutomationTraceProgress({
+              traceId,
+              jobId: job.id,
+              stage: "worker_completed_whatsapp_agent",
+              status: "completed",
+              message:
+                "WhatsApp Priya runtime completed and the provider event was marked processed.",
+              details: {
+                jobId: job.id,
+                providerEventId,
+              },
+            });
+          }
         } catch (error) {
           if (providerEventId) {
             await markProviderEventFailed(providerEventId, error);
+          }
+          if (traceId) {
+            await recordAutomationTraceProgress({
+              traceId,
+              jobId: job.id,
+              stage: "worker_failed_whatsapp_agent",
+              status: "failed",
+              message:
+                "WhatsApp Priya runtime failed; the automation job will retry or dead-letter according to queue policy.",
+              details: {
+                jobId: job.id,
+                providerEventId,
+                error: error instanceof Error ? error.message : String(error),
+              },
+            });
           }
           throw error;
         }
@@ -225,4 +299,32 @@ export async function processAutomationJob(job: AutomationJob) {
     timer.fail(error);
     throw error;
   }
+}
+
+async function recordAutomationTraceProgress(input: {
+  traceId: string | null;
+  jobId: string;
+  stage: string;
+  status: AgentTurnTraceProgressStatus;
+  message: string;
+  details?: Record<string, unknown>;
+}) {
+  if (!input.traceId) {
+    return;
+  }
+
+  await recordAgentTurnTraceProgress({
+    traceId: input.traceId,
+    stage: input.stage,
+    status: input.status,
+    message: input.message,
+    details: input.details || null,
+  }).catch((error) => {
+    logger.warn("processAutomationJob.traceProgressFailed", {
+      jobId: input.jobId,
+      traceId: input.traceId,
+      stage: input.stage,
+      error,
+    });
+  });
 }

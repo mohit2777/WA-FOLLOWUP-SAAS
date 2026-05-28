@@ -21,6 +21,36 @@ test("WhatsApp runtime records latency spans around the critical reply path", ()
   assert.match(source, /latency: latencyTrace\.snapshot\(\)/);
 });
 
+test("WhatsApp runtime writes durable trace progress breadcrumbs", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+  const processSource = read("src/lib/automation/process.ts");
+  const traceSource = read("src/lib/ai/turn-trace.ts");
+  const traceDetail = read("src/components/ai-traces/trace-detail-client.tsx");
+
+  assert.match(traceSource, /export async function recordAgentTurnTraceProgress/);
+  assert.match(traceSource, /TRACE_PROGRESS_LIMIT = 80/);
+  assert.match(traceSource, /progress,\s*\n\s*lastProgress: entry/);
+  assert.match(traceSource, /mergeTraceDiagnostics/);
+
+  assert.match(processSource, /worker_received/);
+  assert.match(processSource, /worker_invoking_whatsapp_agent/);
+  assert.match(processSource, /worker_completed_whatsapp_agent/);
+  assert.match(processSource, /worker_failed_whatsapp_agent/);
+
+  assert.match(whatsappSource, /whatsapp_agent_received/);
+  assert.match(whatsappSource, /workspace_config_loaded/);
+  assert.match(whatsappSource, /context_built/);
+  assert.match(whatsappSource, /runtime_prepared/);
+  assert.match(whatsappSource, /priya_live_tools_model_call/);
+  assert.match(whatsappSource, /priya_tool_executed/);
+  assert.match(whatsappSource, /whatsapp_reply_send/);
+  assert.match(whatsappSource, /post_reply_maintenance/);
+
+  assert.match(traceDetail, /Execution Progress/);
+  assert.match(traceDetail, /readTraceProgress/);
+  assert.match(traceDetail, /progressStatusClass/);
+});
+
 test("normal WhatsApp runtime does not keep the old tool-agent fallback branch", () => {
   const source = read("src/lib/services/whatsapp-agent.ts");
 

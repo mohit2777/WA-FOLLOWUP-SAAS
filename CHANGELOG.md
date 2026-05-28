@@ -16,6 +16,26 @@ Recent documentation changes:
 
 Historical note: the initial documentation updates in this reset did not change runtime code.
 
+## 2026-05-28 - WhatsApp Agent Trace Progress
+
+Changed:
+
+- Added durable AI trace progress breadcrumbs for the WhatsApp worker and Priya runtime.
+- `AgentTurnTrace.diagnostics.progress` now records bounded stage entries such as worker received, runtime received, context built, runtime prepared, Priya model call, live tool executed, reply sent, post-reply automation, and failure stage.
+- AI Trace Detail now shows an Execution Progress section so operators can see the last completed or failed stage without searching raw server logs.
+- Trace diagnostics are merged during prepared/succeeded/failed updates so earlier progress breadcrumbs are not overwritten by final trace writes.
+
+Result:
+
+- A stuck WhatsApp chat-agent turn can be inspected from the dashboard trace record.
+- Inngest removal was not started in this slice; the worker-engine replacement still needs a separate high-risk flow-run design and migration.
+
+Validation:
+
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs`
+- `npx tsc --noEmit --pretty false`
+- `npm run lint`
+
 ## 2026-05-28 - Production Migration And Environment Audit
 
 Changed:
