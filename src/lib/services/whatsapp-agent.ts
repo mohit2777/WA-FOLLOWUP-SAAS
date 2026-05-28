@@ -554,6 +554,13 @@ export async function handleIncomingMessage(data: {
       latestUserMessage: messageContent,
       knowledgeMatches: unifiedCtx.knowledgeMatches,
     });
+    qualification = await guardUnsupportedBookingConfirmationReply({
+      workspaceId,
+      leadId,
+      qualification,
+      latestUserMessage: messageContent,
+      latencyTrace,
+    });
 
     traceStage = "whatsapp_reply_send";
     const replyDispatch = await latencyTrace.measure("whatsapp_reply_send", () =>
@@ -1115,6 +1122,87 @@ function buildLeadFacingWhatsAppQualification(input: {
       ? null
       : input.qualification.assetId,
   };
+}
+
+async function guardUnsupportedBookingConfirmationReply(input: {
+  workspaceId: string;
+  leadId: string;
+  qualification: QualificationResult;
+  latestUserMessage: string;
+  latencyTrace: WhatsAppLatencyTrace;
+}): Promise<QualificationResult> {
+  const reply = input.qualification.suggestedResponse || "";
+  if (!claimsConfirmedBooking(reply)) {
+    return input.qualification;
+  }
+
+  const hasFutureConfirmedBooking = await input.latencyTrace.measure(
+    "booking_reply_guard.load_state",
+    () => hasFutureConfirmedBookingForLead(input.workspaceId, input.leadId)
+  );
+  if (hasFutureConfirmedBooking) {
+    return input.qualification;
+  }
+
+  logger.warn("handleIncomingMessage.unsupportedBookingClaimGuarded", {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    replyPreview: truncateForLeadReply(reply, 180),
+  });
+
+  const guardedReply = buildBookingClaimGuardReply(input.latestUserMessage);
+  return {
+    ...input.qualification,
+    suggestedResponse: guardedReply,
+    message: guardedReply,
+    nextAction: "ASK_MORE",
+    reasoning: [
+      input.qualification.reasoning,
+      "App-owned guard removed unsupported booking-confirmation wording because no future confirmed booking exists.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
+async function hasFutureConfirmedBookingForLead(
+  workspaceId: string,
+  leadId: string
+) {
+  const booking = await prisma.booking.findFirst({
+    where: {
+      workspaceId,
+      leadId,
+      status: "CONFIRMED",
+      startTime: { gte: new Date() },
+    },
+    select: { id: true },
+  });
+
+  return Boolean(booking);
+}
+
+function claimsConfirmedBooking(reply: string) {
+  const normalized = normalizeInboundText(reply).toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+
+  const mentionsBooked =
+    /\b(booked|scheduled|confirmed|reserved|set up)\b/.test(normalized);
+  const mentionsAppointment =
+    /\b(call|meeting|appointment|site\s*visit|visit)\b/.test(normalized);
+
+  return mentionsBooked && mentionsAppointment;
+}
+
+function buildBookingClaimGuardReply(latestUserMessage: string) {
+  const normalized = normalizeInboundText(latestUserMessage);
+  if (/\bconcern|issue|problem|doubt|worry|question\b/i.test(normalized)) {
+    return "I understand. Please tell me the concern first, and I will address it before we move ahead.";
+  }
+
+  return "I can help with that. Please share the detail you want to confirm, and I will guide you before any booking is treated as final.";
 }
 
 async function sendAndPersistWhatsAppReply(input: {

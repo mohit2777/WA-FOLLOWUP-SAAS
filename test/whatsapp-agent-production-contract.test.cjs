@@ -315,6 +315,16 @@ test("short WhatsApp turns do not rebuild rich interaction context before Priya"
   assert.doesNotMatch(whatsappSource, /richContextRebuilt/);
 });
 
+test("app guards unsupported booking-confirmation wording before WhatsApp send", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.match(whatsappSource, /guardUnsupportedBookingConfirmationReply/);
+  assert.match(whatsappSource, /claimsConfirmedBooking/);
+  assert.match(whatsappSource, /hasFutureConfirmedBookingForLead/);
+  assert.match(whatsappSource, /no future confirmed booking exists/);
+  assert.match(whatsappSource, /unsupportedBookingClaimGuarded/);
+});
+
 test("direct Priya prompt carries the structured qualification contract", () => {
   const source = read("src/lib/ai/whatsapp-direct-advisor.ts");
 

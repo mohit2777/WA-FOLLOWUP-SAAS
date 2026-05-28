@@ -50,6 +50,7 @@ Follow-up worker-budget correction:
 - Production logs after the deferred worker deploy showed the webhook was no longer the only blocker; a fresh `/api/automation/worker` invocation could still spend too much time before Meta send.
 - The short WhatsApp turn path was doing a light context load, then a second rich interaction-memory rebuild before Priya. That was removed for short turns.
 - OpenAI-compatible tool-agent clients now set `maxRetries: 0` so NVIDIA and similar providers obey the explicit app timeout instead of silently retrying inside the same serverless budget.
+- The app now guards booking-confirmation wording before send: if Priya says a call/site visit is booked but the app has no future confirmed booking, the reply is replaced with a narrow clarification. This keeps booking finality app-owned.
 
 ## 2026-05-28 WhatsApp No-Reply Repair
 

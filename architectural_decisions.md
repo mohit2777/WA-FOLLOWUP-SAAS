@@ -13,12 +13,14 @@ Decision:
 - Keep the deferred app-worker dispatch, but stop spending the worker's reply budget on a second rich interaction-memory rebuild for short WhatsApp turns.
 - Keep compact durable Priya memory in the prompt for short turns; load heavier interaction memory only when the inbound message needs richer context.
 - Disable OpenAI-compatible SDK retries for tool-agent calls so NVIDIA, OpenAI, Groq, OpenRouter, and GitHub Models obey the app's explicit provider timeout instead of multiplying it through SDK retries.
+- Guard lead-facing booking-confirmation wording before Meta send: Priya cannot tell the lead a call/site visit is booked unless the app has a future confirmed booking record.
 
 Evidence:
 
 - Production logs after the deferred worker deploy showed the webhook was no longer the blocker, but `/api/automation/worker` still timed out.
 - The worker spent roughly 36 seconds on database/context preparation before the NVIDIA model call.
 - The OpenAI-compatible SDK started the NVIDIA request with an 8-second app timeout, but SDK retries could stretch the provider wait close to the remaining serverless budget.
+- The recovered production reply showed Priya could claim a call was booked from conversation context even when the app had not confirmed a booking.
 
 Previous state:
 
@@ -29,12 +31,14 @@ New state:
 
 - `src/lib/services/whatsapp-agent.ts` no longer runs `build_context.rich_rebuild` for short WhatsApp turns.
 - `src/lib/ai/chat-agent.ts` creates OpenAI-compatible clients with `maxRetries: 0`.
-- `test/whatsapp-agent-production-contract.test.cjs` asserts the short-turn rich rebuild does not return.
+- `src/lib/services/whatsapp-agent.ts` blocks unsupported booking-confirmation wording unless `Booking.status = CONFIRMED` and the booking is in the future.
+- `test/whatsapp-agent-production-contract.test.cjs` asserts the short-turn rich rebuild and unsupported booking claim do not return.
 
 Risk:
 
 - Very short ambiguous messages rely on durable lead memory, recent chat history, and compact Priya memory rather than the heavier interaction-memory read. Explicit memory questions and richer/actionable messages still load interaction memory.
 - A provider can still fail or timeout, but that failure now returns to the durable job path faster instead of waiting until Vercel kills the function.
+- The booking-claim guard is deterministic lead-facing text, but it is a narrow safety correction for false finality rather than a broad chatbot reply shortcut.
 
 Validation:
 
