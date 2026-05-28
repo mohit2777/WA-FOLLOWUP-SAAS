@@ -18,6 +18,7 @@ Result:
 - Ordinary WhatsApp replies now avoid unnecessary database memory search, knowledge retrieval, and extra model tool choices.
 - Business, image, memory, and human-handoff requests still have the relevant live tool available.
 - The old broad prefetch path was removed instead of leaving a parallel fallback.
+- The change is pushed to `main`, deployed on Vercel production, and deployed on the Linux backend worker stack.
 
 Validation:
 

@@ -6,7 +6,7 @@ Purpose: timestamp architecture decisions, accepted risks, and implementation ch
 
 Decision status:
 
-- Implemented and locally validated; production deployment follows this entry.
+- Implemented, locally validated, pushed to `main`, deployed to Vercel production, and deployed to the Linux backend.
 
 Decision:
 
@@ -37,6 +37,9 @@ Validation:
 - `npm test` passed.
 - `npm run build` passed.
 - `git diff --check` passed.
+- Vercel production deployment `wa-followup-saas-bmbj-3mpd3c6z2-mohit2777s-projects.vercel.app` is `Ready`.
+- Linux backend rebuilt and restarted `wa-followup-saas-web` and `wa-followup-saas-worker`; n8n containers stayed running.
+- Linux worker logs show clean idle automation cycles with `leased: 0` and `processed: 0`.
 
 ## 2026-05-28 20:15 IST - Linux Automation Backend
 
