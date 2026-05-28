@@ -10,6 +10,7 @@ x-wa-app: &wa-app
   environment:
     NODE_ENV: production
     NEXT_TELEMETRY_DISABLED: "1"
+    AUTH_TRUST_HOST: "true"
     AUTOMATION_EXTERNAL_WORKER_ENABLED: "true"
     VERCEL: ""
     VERCEL_URL: ""
@@ -45,6 +46,7 @@ services:
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
+      AUTH_TRUST_HOST: "true"
       AUTOMATION_EXTERNAL_WORKER_ENABLED: "true"
       AUTOMATION_WORKER_MODE: "true"
       VERCEL: ""
