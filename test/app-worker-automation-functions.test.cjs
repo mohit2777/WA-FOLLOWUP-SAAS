@@ -34,3 +34,13 @@ test("whatsapp post-reply maintenance gets a separate deferred exact worker kick
   assert.match(source, /source: "whatsapp_post_reply_queued"/);
   assert.match(source, /deferProcessing: true/);
 });
+
+test("standalone automation worker has a Linux-safe request timeout", () => {
+  const source = read("scripts/automation-worker.mjs");
+  const compose = read("docker-compose.linux-worker.yml");
+
+  assert.match(source, /AUTOMATION_WORKER_REQUEST_TIMEOUT_MS/);
+  assert.match(source, /requestTimeoutMs/);
+  assert.doesNotMatch(source, /AbortSignal\.timeout\(60000\)/);
+  assert.match(compose, /AUTOMATION_WORKER_REQUEST_TIMEOUT_MS/);
+});

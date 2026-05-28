@@ -18,15 +18,36 @@
 
 const baseUrl = (process.env.APP_URL || process.env.NEXTAUTH_URL || "").replace(
   /\/$/,
-  ""
+  "",
 );
 const cronSecret = process.env.CRON_SECRET;
 
 // Worker configuration with scale-ready defaults
-const concurrency = clampNumber(process.env.AUTOMATION_WORKER_CONCURRENCY, 20, 1, 64);
+const concurrency = clampNumber(
+  process.env.AUTOMATION_WORKER_CONCURRENCY,
+  20,
+  1,
+  64,
+);
 const limit = clampNumber(process.env.AUTOMATION_JOB_BATCH_SIZE, 100, 1, 500);
-const pollMs = clampNumber(process.env.AUTOMATION_WORKER_POLL_MS, 150, 50, 10000);
-const idlePollMs = clampNumber(process.env.AUTOMATION_WORKER_IDLE_POLL_MS, 500, 100, 10000);
+const pollMs = clampNumber(
+  process.env.AUTOMATION_WORKER_POLL_MS,
+  150,
+  50,
+  10000,
+);
+const idlePollMs = clampNumber(
+  process.env.AUTOMATION_WORKER_IDLE_POLL_MS,
+  500,
+  100,
+  10000,
+);
+const requestTimeoutMs = clampNumber(
+  process.env.AUTOMATION_WORKER_REQUEST_TIMEOUT_MS,
+  180000,
+  30000,
+  300000,
+);
 
 // Ensure AUTOMATION_WORKER_MODE is set so the app knows a worker is active
 process.env.AUTOMATION_WORKER_MODE = "true";
@@ -60,6 +81,7 @@ console.log("automation-worker: started", {
   concurrency,
   pollMs,
   idlePollMs,
+  requestTimeoutMs,
   pid: process.pid,
 });
 
@@ -82,7 +104,7 @@ while (!stopping) {
         source: "automation_worker",
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     });
     activeRequests -= 1;
 
@@ -131,7 +153,9 @@ while (!stopping) {
 
 // Wait for in-flight requests to complete
 if (activeRequests > 0) {
-  console.log(`automation-worker: waiting for ${activeRequests} in-flight requests...`);
+  console.log(
+    `automation-worker: waiting for ${activeRequests} in-flight requests...`,
+  );
   const drainStart = Date.now();
   while (activeRequests > 0 && Date.now() - drainStart < 30000) {
     await sleep(250);
