@@ -2,7 +2,7 @@
 
 Purpose: read this file before working in this repo. It defines how to use repo memory files, how to reason about architecture, and which tools to use for safer actions.
 
-Last updated: 2026-05-27
+Last updated: 2026-05-28
 
 ## Required First Read
 
@@ -299,3 +299,16 @@ Report:
 - remaining risk
 
 Update `discussion.md` and `architectural_decisions.md` when the change is significant.
+
+## Push After Code Changes
+
+After code changes in this repo, do not leave the work local.
+
+Expected behavior:
+
+- Validate the touched path first.
+- Commit the completed change.
+- Push to `main` unless the user explicitly names another branch or says not to push.
+- If deployment or migration is also required, state whether that was done separately from the Git push.
+
+For documentation-only changes, push when the docs record operating rules, runtime decisions, deployment notes, or other repo memory that future code work depends on.

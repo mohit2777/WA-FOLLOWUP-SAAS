@@ -788,3 +788,11 @@ Validation:
 - Production Prisma migration for the new enum value was applied.
 - Production was redeployed to `wa-followup-saas-bmbj-7v1bpp7fc-mohit2777s-projects.vercel.app` and aliased to `wa-followup-saas-bmbj.vercel.app`.
 - `AUTOMATION_WORKER_SECRET` was rotated because the pulled local env file could not be used to verify sensitive values; the production worker probe then authenticated successfully.
+
+## User Operating Preference - 2026-05-28
+
+Rule:
+
+- After code changes, validate, commit, and push to `main` unless the user explicitly says not to push or names another branch.
+- Do not leave completed code changes only in the local working tree.
+- Documentation-only changes should also be pushed when they record repo memory, runtime decisions, deployment notes, or future operating rules.
