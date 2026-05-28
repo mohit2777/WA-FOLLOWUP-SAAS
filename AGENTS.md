@@ -226,6 +226,12 @@ State:
 
 For risky changes, wait for confirmation.
 
+Runtime behavior rule:
+
+- Do not add hardcoded lead-facing chatbot replies, provider recovery replies, or broad shortcut answers without first stating the exact behavior change to the user.
+- Speed work must optimize the real pipe: webhook storage, dispatch, job lease, Priya execution, outbound dedupe/send, and trace visibility.
+- Priya owns wording for normal conversation turns. App-owned deterministic replies are allowed only for narrow utility cases that do not impersonate business advice, such as simple date/day answers or already-defined media/memory confirmations.
+
 ## Rewrite Instead Of Layering
 
 When changing a runtime flow, do not leave the old behavior in place and add a second competing path beside it.

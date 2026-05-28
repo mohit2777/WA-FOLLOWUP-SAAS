@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 
 import { getOrCreateActiveConversation } from "@/lib/conversations";
 import { prisma } from "@/lib/db";
@@ -21,7 +21,8 @@ import {
   supersedePendingInboundMessageJobsForLead,
   touchLeadAutomationState,
 } from "@/lib/automation/jobs";
-import { dispatchAutomationJobsImmediately } from "@/lib/automation/dispatch";
+import { dispatchAutomationJobsAfterResponse } from "@/lib/automation/dispatch";
+import { processAutomationJobsAfterResponse } from "@/lib/automation/after-response-dispatch";
 import { updateOutboundMessageStatus } from "@/lib/automation/outbound";
 import {
   recordLeadTimelineEvent,
@@ -33,11 +34,13 @@ import { enforceRateLimit } from "@/lib/request-security";
 
 export const maxDuration = 60;
 
-const WHATSAPP_QUEUE_KICK_SOURCE = "whatsapp_webhook_inbound_immediate";
-const WHATSAPP_QUEUE_KICK_TIMEOUT_MS = 2000;
+const WHATSAPP_AFTER_RESPONSE_DISPATCH_SOURCE =
+  "whatsapp_webhook_after_response";
+const WHATSAPP_AFTER_RESPONSE_WORKER_SOURCE =
+  "whatsapp_after_response_worker";
 
 type QueuedWhatsAppAiJobDispatch = Parameters<
-  typeof dispatchAutomationJobsImmediately
+  typeof dispatchAutomationJobsAfterResponse
 >[0]["jobs"][number];
 
 async function recordQueueDispatchFailureDiagnostics(input: {
@@ -62,9 +65,9 @@ async function recordQueueDispatchFailureDiagnostics(input: {
         await recordAgentTurnTraceDiagnostics({
           traceId,
           diagnostics: {
-            queueKick: {
+            workerDispatch: {
               status: "failed",
-              source: WHATSAPP_QUEUE_KICK_SOURCE,
+              source: WHATSAPP_AFTER_RESPONSE_DISPATCH_SOURCE,
               reason: input.reason,
               errorMessage: input.errorMessage || null,
               inlineFallback: "removed",
@@ -75,7 +78,7 @@ async function recordQueueDispatchFailureDiagnostics(input: {
           },
         });
       } catch (error) {
-        input.logger.warn("webhooks.whatsapp.queueKickTraceDiagnosticsFailed", {
+        input.logger.warn("webhooks.whatsapp.workerDispatchTraceDiagnosticsFailed", {
           traceId,
           error,
         });
@@ -738,10 +741,15 @@ export async function POST(req: NextRequest) {
     }
 
     if (queuedAiJobIds.length > 0) {
-      const dispatchResult = await dispatchAutomationJobsImmediately({
+      const dispatchResult = await dispatchAutomationJobsAfterResponse({
         jobs: queuedAiJobs,
-        source: WHATSAPP_QUEUE_KICK_SOURCE,
-        cronTimeoutMs: WHATSAPP_QUEUE_KICK_TIMEOUT_MS,
+        source: WHATSAPP_AFTER_RESPONSE_DISPATCH_SOURCE,
+        schedule: (callback) => after(callback),
+        run: (jobIds) =>
+          processAutomationJobsAfterResponse({
+            jobIds,
+            source: WHATSAPP_AFTER_RESPONSE_WORKER_SOURCE,
+          }),
       });
 
       logger.info("webhooks.whatsapp.aiJobsDispatchRequested", {
@@ -758,9 +766,9 @@ export async function POST(req: NextRequest) {
           queuedAiJobIds,
           queuedAiTraceIds,
           reason: dispatchResult.reason || "dispatch_failed",
-          errorMessage: `Immediate worker kick did not confirm before webhook response: ${
+          errorMessage: `After-response worker scheduling did not complete: ${
             dispatchResult.reason || "unknown_dispatch_failure"
-          }. The AI job remains durably queued for worker or recovery processing.`,
+          }. The AI job remains durably queued for recovery processing.`,
         });
         logger.warn("webhooks.whatsapp.aiJobsDispatchDeferred", {
           queuedAiJobCount,

@@ -4,6 +4,31 @@ Last updated: 2026-05-28
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-28 - WhatsApp After-Response Dispatch And Hardcoded Reply Cleanup
+
+Changed:
+
+- Removed the app-owned deterministic recovery reply for Priya provider/tool failure.
+- Removed hardcoded fast replies for repeated greetings, identity questions, broad availability questions, and short property-intent messages.
+- Changed WhatsApp webhook dispatch from a short self-HTTP worker kick to Next after-response scheduling of the exact queued jobs.
+- Added `src/lib/automation/after-response-dispatch.ts` as the owner for after-response exact-job processing.
+- Kept `/api/automation/worker` for cron/recovery/admin dispatch and other webhook paths that still use secured worker kicks.
+
+Result:
+
+- WhatsApp speed work now fixes the real pipe instead of taking reply wording away from Priya.
+- Meta gets a fast webhook response after durable queueing, while the real worker path continues after the response.
+- Priya failures are visible to the durable queue instead of being hidden behind a generic app-written reply.
+
+Validation:
+
+- Focused WhatsApp agent, queue pipeline, and worker-dispatch tests passed.
+- TypeScript passed.
+- Lint passed.
+- Full test suite passed.
+- Production build passed.
+- Diff whitespace check passed.
+
 ## 2026-05-28 - WhatsApp No-Reply And Premature Typing Repair
 
 Changed:
@@ -12,15 +37,14 @@ Changed:
 - Changed WhatsApp webhook dispatch handling so a durably queued AI job returns success even when the immediate worker kick does not confirm quickly.
 - Shortened queue-kick waits so webhooks do not block behind long worker execution.
 - Added configurable tool-agent provider timeouts and set WhatsApp Priya live-tool calls to an 8-second provider budget.
-- Added app-owned recovery replies for Priya provider/tool failure before finalization.
-- Added deterministic fast replies for repeated greetings, identity questions, broad availability questions, and short property-intent messages.
+- Added app-owned recovery replies and broad deterministic short-message replies in the first version, then removed them in the follow-up correction above because reply wording must stay with Priya unless the deterministic path is a narrow utility case.
 
 Result:
 
 - The app should stop showing blue ticks/typing before it has a reply ready.
 - Meta retries should not create duplicate pressure after the app has already queued the inbound message.
-- Common short WhatsApp turns skip the LLM.
-- Provider slowness now produces a conservative lead-facing response instead of silently timing out.
+- The original broad deterministic reply shortcuts are no longer active after the follow-up correction.
+- Provider slowness is now surfaced through the durable queue and trace path instead of being hidden behind a hardcoded app-written reply.
 
 Validation:
 

@@ -2,11 +2,61 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-28 16:32 IST - WhatsApp After-Response Worker Dispatch And Hardcoded Reply Removal
+
+Decision status:
+
+- Implemented, validated, and ready to push.
+
+Decision:
+
+- Remove the app-owned deterministic provider recovery reply that was introduced in the previous WhatsApp repair.
+- Remove broad hardcoded fast replies for repeated greetings, identity questions, broad availability questions, and short property-intent messages.
+- Keep Priya as the owner of normal lead-facing wording.
+- Replace WhatsApp webhook self-HTTP worker kick with Next after-response scheduling for exact queued WhatsApp AI jobs.
+- Keep `/api/automation/worker` and `queue-kick.ts` for secured cron/recovery/admin dispatch and non-WhatsApp webhook dispatch paths.
+
+Previous state:
+
+- The previous slice correctly removed premature read/typing and separated post-reply maintenance, but it also added app-written fallback replies without explicit user approval.
+- WhatsApp webhook dispatch still depended on a short HTTP request back into the same app worker endpoint. If that request timed out or was aborted, the queued job could wait for cron/recovery, causing multi-minute latency.
+
+New state:
+
+- `src/lib/services/whatsapp-agent.ts` throws on Priya live-tool/provider failure after recording trace progress; it does not synthesize a WhatsApp reply.
+- `src/lib/services/whatsapp-agent.ts` no longer contains broad identity/availability/repeated-greeting/property-intent hardcoded fast replies.
+- `src/app/api/webhooks/whatsapp/route.ts` schedules exact queued jobs with `after()` and records dispatch metadata as after-response app-worker dispatch.
+- `src/lib/automation/after-response-dispatch.ts` runs exact queued jobs through `processAutomationJobsByIds` after the webhook response.
+- `src/lib/automation/dispatch.ts` now supports two dispatch transports: `http_worker` and `after_response`.
+
+Affected areas:
+
+- WhatsApp Meta webhook intake.
+- Automation dispatch metadata and dashboard worker-status timestamps.
+- WhatsApp Priya live-tool failure behavior.
+- WhatsApp post-reply maintenance payload/trace diagnostics.
+- WhatsApp production queue and contract tests.
+- Repo memory files and agent operating rules.
+
+Risk:
+
+- After-response work still runs within the hosting platform's function budget. If Priya/provider exceeds that budget, the durable job still retries or dead-letters; it no longer silently sends a generic reply.
+- High sustained WhatsApp volume may still need a dedicated external worker/queue, but this correction removes the immediate self-HTTP timeout failure mode without adding a new dependency.
+
+Validation:
+
+- `node --test test/whatsapp-agent-production-contract.test.cjs test/whatsapp-production-queue-pipeline.test.cjs test/worker-dispatch-cutover.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-28 15:49 IST - WhatsApp No-Reply And Premature Typing Repair
 
 Decision status:
 
-- Implemented.
+- Partially superseded by the 16:32 correction. The no-read/no-typing, durable queue success boundary, provider timeout, and post-reply isolation remain. The broad deterministic reply shortcuts and provider recovery reply were removed.
 
 Decision:
 
@@ -14,9 +64,7 @@ Decision:
 - Keep read marking in the reply worker after the app has sent the outbound WhatsApp response.
 - Treat durable job creation as the webhook success boundary. If the immediate app-worker kick times out or fails to confirm, record diagnostics but still return `200` to Meta so provider retries do not duplicate the inbound event.
 - Shorten worker-kick waiting so webhook routes do not sit behind long worker execution.
-- Add deterministic fast replies for repeated greetings, simple identity questions, broad availability questions, and short property-intent messages.
-- Add an app-owned deterministic recovery reply when Priya live-tool/provider execution fails before finalization.
-- Do not represent the recovery reply as a fake Priya tool call.
+- Superseded at 16:32: deterministic fast replies for repeated greetings, simple identity questions, broad availability questions, short property-intent messages, and app-owned provider recovery replies are no longer active.
 
 Previous state:
 
@@ -29,10 +77,9 @@ New state:
 
 - `src/app/api/webhooks/whatsapp/route.ts` stores the inbound event, creates the durable job, and does not show read/typing from the webhook.
 - `src/app/api/webhooks/whatsapp/route.ts` records queue-kick diagnostics on failure but returns success after durable queueing.
-- `src/lib/automation/queue-kick.ts` uses a shorter default kick wait and allows webhook callers to pass a 2-second budget.
+- Historical first version: `src/lib/automation/queue-kick.ts` used a shorter default kick wait and allowed webhook callers to pass a 2-second budget.
 - `src/lib/ai/chat-agent.ts` supports per-call provider timeouts.
-- `src/lib/services/whatsapp-agent.ts` gives WhatsApp Priya an 8-second provider budget, deterministic short-message fast paths, and an app-owned recovery reply tracked by `usedProviderRecoveryReply`.
-- `src/lib/services/whatsapp-post-reply-maintenance.ts` carries the recovery flag into trace diagnostics.
+- Superseded at 16:32: WhatsApp webhook dispatch no longer waits on the queue-kick path; `src/lib/services/whatsapp-agent.ts` no longer contains broad deterministic short-message fast paths or app-owned provider recovery replies; `src/lib/services/whatsapp-post-reply-maintenance.ts` no longer carries the removed recovery flag.
 
 Files changed:
 
@@ -50,12 +97,12 @@ Runtime impact:
 
 - WhatsApp leads should no longer see blue ticks/typing before the app is ready to send a reply.
 - Meta should not retry an already queued inbound message just because the worker kick did not confirm quickly.
-- Common short WhatsApp messages should avoid the model path.
-- Provider slowness should produce a conservative reply instead of no reply.
+- Broad short-message content shortcuts are no longer active.
+- Provider slowness is now visible to the queue/trace retry path instead of producing an app-written reply.
 
 Risk:
 
-- The recovery reply is intentionally generic and may ask for a missing detail instead of answering a factual project question. This is safer than inventing facts or leaving no response.
+- The first-version recovery reply is removed. Priya/provider failure now fails the job visibly for retry/dead-letter instead of sending an app-written generic answer.
 - A queued job still depends on the app worker or recovery sweep to run. The Control Room remains the recovery surface if dispatch does not confirm.
 
 Validation:

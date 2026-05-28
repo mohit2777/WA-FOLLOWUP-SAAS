@@ -6,6 +6,7 @@ This module owns the database-backed worker system.
 
 - `jobs.ts` owns durable job creation, leasing, retry, dead-letter, provider-event status, lead timeline failure records, and worker-run metadata.
 - `dispatch.ts` owns immediate dispatch after important jobs are queued.
+- `after-response-dispatch.ts` owns exact-job processing scheduled after a webhook response.
 - `queue-kick.ts` owns the secured app-worker POST request for exact queued job IDs.
 - `runner.ts` owns leasing and processing leased jobs.
 - `process.ts` owns job-type routing into the business services.
@@ -14,7 +15,7 @@ This module owns the database-backed worker system.
 
 ## Production Rule
 
-The database job is the source of truth. The app-owned worker endpoint is the primary low-latency dispatch path. Cron remains for scheduled sequence work and recovery sweep, not normal webhook reply execution.
+The database job is the source of truth. WhatsApp webhook-created AI jobs use after-response exact-job processing so Meta receives a fast webhook response without relying on an aborted self-HTTP call. The app-owned worker endpoint remains the secured low-latency dispatch path for recovery, admin actions, and non-WhatsApp webhook jobs. Cron remains for scheduled sequence work and recovery sweep, not normal webhook reply execution.
 
 Do not add a new webhook-specific dispatch branch. Webhooks and due routing jobs should enter `dispatch.ts` after the job is durably stored.
 

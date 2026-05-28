@@ -13,6 +13,7 @@ const logger = createLogger({ component: "automationDispatch" });
 
 type DispatchProvider = "app_worker" | "none";
 type DispatchStatus = "DISPATCHED" | "FAILED" | "SKIPPED";
+type DispatchTransport = "http_worker" | "after_response";
 
 export type DispatchableAutomationJob = Pick<
   AutomationJob,
@@ -168,6 +169,107 @@ export async function dispatchAutomationJobsImmediately(input: {
   });
 }
 
+export async function dispatchAutomationJobsAfterResponse(input: {
+  jobs: Array<{
+    job: DispatchableAutomationJob;
+    traceId?: string | null;
+    providerEventId?: string | null;
+    inboundExternalMessageId?: string | null;
+  }>;
+  source: string;
+  schedule: (callback: () => Promise<void>) => void;
+  run: (jobIds: string[]) => Promise<void>;
+}): Promise<AutomationImmediateDispatchBatchResult> {
+  const selectedProvider = getAutomationDispatchProvider();
+  const attemptedAt = new Date();
+  const dueJobs = input.jobs.filter((item) => shouldDispatchAutomationJobNow(item.job));
+  const skippedJobs = input.jobs.filter(
+    (item) => !shouldDispatchAutomationJobNow(item.job)
+  );
+
+  if (skippedJobs.length > 0) {
+    await markDispatchMetadata({
+      jobs: skippedJobs.map((item) => item.job),
+      source: input.source,
+      selectedProvider,
+      provider: "none",
+      status: "SKIPPED",
+      reason: "job_not_due",
+      transport: "after_response",
+      attemptedAt,
+    });
+  }
+
+  if (dueJobs.length === 0) {
+    return {
+      selectedProvider,
+      provider: "none",
+      dispatched: false,
+      fallbackUsed: false,
+      reason: skippedJobs.length > 0 ? "job_not_due" : "no_jobs",
+      jobCount: input.jobs.length,
+      dispatchedJobIds: [],
+      skippedJobIds: skippedJobs.map((item) => item.job.id),
+      attemptedAt: attemptedAt.toISOString(),
+    };
+  }
+
+  const jobIds = dueJobs.map((item) => item.job.id);
+  try {
+    input.schedule(async () => {
+      await input.run(jobIds);
+    });
+  } catch (error) {
+    await markDispatchMetadata({
+      jobs: dueJobs.map((item) => item.job),
+      source: input.source,
+      selectedProvider,
+      provider: "none",
+      status: "FAILED",
+      reason: "after_response_schedule_failed",
+      transport: "after_response",
+      attemptedAt,
+    });
+    logger.warn("dispatchAutomationJobsAfterResponse.scheduleFailed", {
+      source: input.source,
+      jobIds,
+      error,
+    });
+    return buildBatchResult({
+      selectedProvider,
+      provider: "none",
+      dispatched: false,
+      reason: "after_response_schedule_failed",
+      attemptedAt,
+      inputJobCount: input.jobs.length,
+      dispatchedJobs: [],
+      skippedJobs: skippedJobs.map((item) => item.job),
+    });
+  }
+
+  await markDispatchMetadata({
+    jobs: dueJobs.map((item) => item.job),
+    source: input.source,
+    selectedProvider,
+    provider: "app_worker",
+    status: "DISPATCHED",
+    reason: null,
+    transport: "after_response",
+    attemptedAt,
+  });
+
+  return buildBatchResult({
+    selectedProvider,
+    provider: "app_worker",
+    dispatched: true,
+    reason: null,
+    attemptedAt,
+    inputJobCount: input.jobs.length,
+    dispatchedJobs: dueJobs.map((item) => item.job),
+    skippedJobs: skippedJobs.map((item) => item.job),
+  });
+}
+
 export function shouldDispatchAutomationJobNow(
   job: Pick<AutomationJob, "status" | "runAt">
 ) {
@@ -204,6 +306,7 @@ async function markDispatchMetadata(input: {
   provider: DispatchProvider;
   status: DispatchStatus;
   reason: string | null;
+  transport?: DispatchTransport;
   attemptedAt: Date;
 }) {
   try {
@@ -232,6 +335,7 @@ async function markDispatchMetadata(input: {
                 selectedProvider: input.selectedProvider,
                 provider: input.provider,
                 status: input.status,
+                transport: input.transport || "http_worker",
                 fallbackUsed: false,
                 reason: input.reason,
                 attemptedAt: input.attemptedAt.toISOString(),

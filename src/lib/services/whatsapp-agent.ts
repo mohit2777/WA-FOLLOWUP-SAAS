@@ -123,7 +123,6 @@ type WhatsAppAgentExecutionResult = {
   usedFastPathReply: boolean;
   usedDeterministicMemoryPath: boolean;
   usedDeterministicAssetPath: boolean;
-  usedProviderRecoveryReply: boolean;
 };
 type WhatsAppAgentTurnContext = {
   unifiedCtx: WhatsAppUnifiedContext;
@@ -482,7 +481,6 @@ export async function handleIncomingMessage(data: {
       usedFastPathReply,
       usedDeterministicMemoryPath,
       usedDeterministicAssetPath,
-      usedProviderRecoveryReply,
     } = agentExecution;
 
     logger.info("handleIncomingMessage.agentCompleted", {
@@ -514,7 +512,6 @@ export async function handleIncomingMessage(data: {
         usedFastPathReply,
         usedDeterministicMemoryPath,
         usedDeterministicAssetPath,
-        usedProviderRecoveryReply,
       },
     });
 
@@ -627,7 +624,6 @@ export async function handleIncomingMessage(data: {
           usedFastPathReply,
           usedDeterministicMemoryPath,
           usedDeterministicAssetPath,
-          usedProviderRecoveryReply,
         });
     await recordWhatsAppTurnProgress({
       traceId,
@@ -655,7 +651,6 @@ export async function handleIncomingMessage(data: {
       usedDeterministicMemoryPath,
       usedDeterministicAssetPath,
       usedDirectAdvisorPath,
-      usedProviderRecoveryReply,
       postReplyMaintenanceJobId: postReplyMaintenanceJob?.id || null,
     });
     timer.success({
@@ -666,7 +661,6 @@ export async function handleIncomingMessage(data: {
       usedDeterministicMemoryPath,
       usedDeterministicAssetPath,
       usedDirectAdvisorPath,
-      usedProviderRecoveryReply,
       postReplyMaintenanceJobId: postReplyMaintenanceJob?.id || null,
       latency,
     });
@@ -971,7 +965,6 @@ async function executeWhatsAppAgentTurn(input: {
   let usedFastPathReply = false;
   let usedDeterministicMemoryPath = false;
   let usedDeterministicAssetPath = false;
-  let usedProviderRecoveryReply = false;
 
   const {
     deterministicMemoryTurn,
@@ -1103,19 +1096,6 @@ async function executeWhatsAppAgentTurn(input: {
         model: input.runtimeAiConfig.model,
         reason: directAdvisorPath.reason,
       });
-      usedProviderRecoveryReply = true;
-      qualification = buildProviderRecoveryQualificationResult({
-        messageContent: input.messageContent,
-        contactName: input.contactName,
-        error,
-      });
-      agentRun = {
-        provider: input.runtimeAiConfig.provider,
-        model: input.runtimeAiConfig.model,
-        finalText: qualification.suggestedResponse,
-        finalPayload: qualification,
-        executedTools: [],
-      };
       await recordWhatsAppTurnProgress({
         traceId: input.traceId,
         workspaceId: input.workspaceId,
@@ -1124,13 +1104,14 @@ async function executeWhatsAppAgentTurn(input: {
         stage: "priya_live_tools_model_call",
         status: "failed",
         message:
-          "Priya provider/tool execution failed, so the app prepared an honest deterministic recovery reply.",
+          "Priya provider/tool execution failed before a finalized output was available.",
         details: {
           provider: input.runtimeAiConfig.provider,
           model: input.runtimeAiConfig.model,
           error: error instanceof Error ? error.message : String(error),
         },
       });
+      throw error;
     }
   }
 
@@ -1145,46 +1126,6 @@ async function executeWhatsAppAgentTurn(input: {
     usedFastPathReply,
     usedDeterministicMemoryPath,
     usedDeterministicAssetPath,
-    usedProviderRecoveryReply,
-  };
-}
-
-function buildProviderRecoveryQualificationResult(input: {
-  messageContent: string;
-  contactName?: string;
-  error: unknown;
-}): QualificationResult {
-  const message = normalizeInboundText(input.messageContent);
-  const propertyReply = buildPropertyNeedFallbackReply(message);
-  const firstName =
-    typeof input.contactName === "string" && input.contactName.trim()
-      ? input.contactName.trim().split(/\s+/)[0]
-      : "";
-  const greeting = firstName ? `Hi ${firstName}` : "Hi";
-  const suggestedResponse =
-    propertyReply ||
-    (isSimpleGreeting(message)
-      ? `${greeting}, I am here. Are you looking to buy, rent/lease, or need property-management help?`
-      : "Thanks for your message. I am checking the right details and can help here. Are you looking to buy, rent/lease, or need property-management support?");
-
-  return {
-    score: propertyReply ? 42 : 30,
-    status: "NEEDS_MORE_INFO",
-    reasoning:
-      "The app used a deterministic recovery reply because Priya's live model/tool turn failed before a finalized output was available.",
-    extractedInfo: {
-      needs: propertyReply
-        ? ["property requirement follow-up"]
-        : ["conversation recovery follow-up"],
-    },
-    nextAction: "ASK_MORE",
-    suggestedResponse,
-    intent: propertyReply ? inferFastPathPropertyIntent(message) : "UNKNOWN",
-    summary: "Priya provider/tool execution failed; the app sent a safe recovery question instead of leaving the lead without a reply.",
-    consultantNextBestAction:
-      "Check the AI trace/provider logs if this repeats for the same lead.",
-    priyaConfidence: 0,
-    assetId: null,
   };
 }
 
@@ -2418,33 +2359,6 @@ function buildFastPathQualificationResult(
     return contextualShortReply;
   }
 
-  const shortContinuityReply = buildShortContinuityQualificationResult(
-    message,
-    contactName,
-    conversationHistory
-  );
-  if (shortContinuityReply) {
-    return shortContinuityReply;
-  }
-
-  const propertyIntentReply = buildPropertyNeedFallbackReply(message);
-  if (propertyIntentReply && message.length <= 120) {
-    return {
-      score: 42,
-      status: "NEEDS_MORE_INFO",
-      reasoning:
-        "Fast path used for a short property-intent message where the next useful step is a single missing qualification question.",
-      extractedInfo: {
-        needs: ["property shortlist clarification"],
-      },
-      nextAction: "ASK_MORE",
-      suggestedResponse: propertyIntentReply,
-      intent: inferFastPathPropertyIntent(message),
-      summary: "Lead shared a short property requirement and needs one missing qualification detail.",
-      assetId: null,
-    };
-  }
-
   if (
     !message ||
     message.length > 80 ||
@@ -2515,76 +2429,6 @@ function buildFastPathQualificationResult(
       extractedInfo: {},
       nextAction: "ASK_MORE",
       suggestedResponse: `${greeting}, I am here to help. Are you exploring a property to buy, rent/lease, or manage?`,
-      assetId: null,
-    };
-  }
-
-  return null;
-}
-
-function buildShortContinuityQualificationResult(
-  message: string,
-  contactName: string | undefined,
-  conversationHistory: Array<{ role: "user" | "assistant" | "system"; content: string }>
-): QualificationResult | null {
-  if (!message || message.length > 80) {
-    return null;
-  }
-
-  const hasPriorAssistantReply = conversationHistory.some(
-    (entry) => entry.role === "assistant"
-  );
-  const firstName =
-    typeof contactName === "string" && contactName.trim()
-      ? contactName.trim().split(/\s+/)[0]
-      : "";
-  const greeting = firstName ? `Hi ${firstName}` : "Hi";
-
-  if (isSimpleIdentityQuestion(message)) {
-    return {
-      score: 35,
-      status: "NEEDS_MORE_INFO",
-      reasoning:
-        "Fast path used for a simple identity question that does not need model or knowledge lookup.",
-      extractedInfo: {},
-      nextAction: "ASK_MORE",
-      suggestedResponse:
-        "I am Priya, your WhatsApp real-estate advisor. I can help with buying, rent/lease, site visits, or property-management. What are you looking for?",
-      intent: "UNKNOWN",
-      summary: "Lead asked who the assistant is.",
-      assetId: null,
-    };
-  }
-
-  if (isSimpleAvailabilityQuestion(message)) {
-    return {
-      score: 38,
-      status: "NEEDS_MORE_INFO",
-      reasoning:
-        "Fast path used for a broad availability question without enough detail for a reliable shortlist.",
-      extractedInfo: {
-        needs: ["property options"],
-      },
-      nextAction: "ASK_MORE",
-      suggestedResponse:
-        "I can help with project options, pricing guidance, site visits, and property-management. Which location and budget should I start with?",
-      intent: "ASK_PROJECT_DETAILS",
-      summary: "Lead asked broadly about available property options.",
-      assetId: null,
-    };
-  }
-
-  if (hasPriorAssistantReply && isSimpleGreeting(message)) {
-    return {
-      score: 35,
-      status: "NEEDS_MORE_INFO",
-      reasoning:
-        "Fast path used for a repeated greeting in an existing WhatsApp conversation.",
-      extractedInfo: {},
-      nextAction: "ASK_MORE",
-      suggestedResponse: `${greeting}, I am here. Are you looking to buy, rent/lease, or need property-management help?`,
-      intent: "UNKNOWN",
-      summary: "Lead sent a short greeting in an existing conversation.",
       assetId: null,
     };
   }
@@ -2701,14 +2545,6 @@ function shouldUseLightContextForFastPath(messageContent: string) {
     return true;
   }
 
-  if (
-    isSimpleIdentityQuestion(message) ||
-    isSimpleAvailabilityQuestion(message) ||
-    (message.length <= 120 && Boolean(buildPropertyNeedFallbackReply(message)))
-  ) {
-    return true;
-  }
-
   if (!message || message.length > 80 || hasActionableWhatsAppIntent(message)) {
     return false;
   }
@@ -2771,35 +2607,10 @@ function isSimpleGreeting(message: string) {
   );
 }
 
-function isSimpleIdentityQuestion(message: string) {
-  return /^(who\s+are\s+you|who\s+r\s+u|what\s+are\s+you|are\s+you\s+(a\s+)?(bot|human|agent)|your\s+name\??)[\s?.!]*$/i.test(
-    message
-  );
-}
-
-function isSimpleAvailabilityQuestion(message: string) {
-  return /^(what\s+(do\s+you\s+)?(have|offer)|what\s+you\s+have|show\s+(me\s+)?options|any\s+options|available\??)[\s?.!]*$/i.test(
-    message
-  );
-}
-
 function isSimpleAcknowledgement(message: string) {
   return /^(ok+|okay|thanks?|thank you|great|nice|cool|sure|yes|yeah|yep|fine|good)[\s!.]*$/i.test(
     message
   );
-}
-
-function inferFastPathPropertyIntent(message: string): QualificationResult["intent"] {
-  const normalized = message.toLowerCase();
-  if (/\b(rent|lease)\b/.test(normalized)) return "RENT";
-  if (/\b(manage|management)\b/.test(normalized)) {
-    return "PROPERTY_MANAGEMENT";
-  }
-  if (/\b(invest|investment)\b/.test(normalized)) return "INVEST";
-  if (/\b(buy|purchase|flat|villa|apartment|bhk|property)\b/.test(normalized)) {
-    return "BUY";
-  }
-  return "UNKNOWN";
 }
 
 function hasActionableWhatsAppIntent(message: string) {

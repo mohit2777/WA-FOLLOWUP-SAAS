@@ -14,7 +14,7 @@ Current accepted decisions:
 - Tool surface should stay narrow: lead context lookup, knowledge lookup, image send request, human handoff request.
 - Direct Priya may execute those narrow tools herself during the turn, but the app validates side effects and owns durable workflow decisions.
 - Unified memory is app-owned, inspectable, and recoverable: operators can rebuild one lead's memory in light or full mode, while failures are surfaced through timeline records and Control Room health.
-- Worker dispatch is app-worker-primary. Database automation jobs remain the source of truth; `/api/automation/worker` leases exact queued jobs; cron is reserved for scheduled sequence work and recovery sweep.
+- Worker dispatch is app-worker-primary. Database automation jobs remain the source of truth; WhatsApp webhook-created AI jobs use after-response exact-job processing; `/api/automation/worker` remains the secured worker endpoint for recovery/non-WhatsApp dispatch; cron is reserved for scheduled sequence work and recovery sweep.
 - WhatsApp chatbot replies must claim an outbound dedupe record before calling Meta, using workspace ID plus inbound WhatsApp message ID.
 - WhatsApp post-reply lead maintenance must run through `PROCESS_WHATSAPP_POST_REPLY`, not inside the inbound reply job. Maintenance can retry; the WhatsApp reply must not be sent again.
 - Reliability recovery must reuse the durable queue. Admin retry resets the existing deduped job to pending, cancel refuses active leases, and provider replay reuses a linked job or creates one static deduped Vapi/Bolna replay job.

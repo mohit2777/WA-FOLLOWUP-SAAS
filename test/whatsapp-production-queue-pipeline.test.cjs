@@ -57,6 +57,8 @@ function createPipelineState() {
     readReceiptCalls: [],
     queueKicks: [],
     dispatches: [],
+    afterTasks: [],
+    afterResponseRuns: [],
     dispatchShouldFail: false,
     automationDispatchProvider: "app_worker",
     hasCronSecret: true,
@@ -139,7 +141,12 @@ function loadWebhookRoute(state) {
         }
       }
 
-      return { NextResponse: MockNextResponse };
+      return {
+        NextResponse: MockNextResponse,
+        after: (callback) => {
+          state.afterTasks.push(callback);
+        },
+      };
     }
 
     if (id === "@/lib/conversations") {
@@ -251,18 +258,9 @@ function loadWebhookRoute(state) {
       };
     }
 
-    if (id === "@/lib/automation/runner") {
-      return {
-        kickAutomationQueueProcessing: async (input) => {
-          state.queueKicks.push(input);
-          return true;
-        },
-      };
-    }
-
     if (id === "@/lib/automation/dispatch") {
       return {
-        dispatchAutomationJobsImmediately: async (input) => {
+        dispatchAutomationJobsAfterResponse: async (input) => {
           state.dispatches.push(input);
           if (state.dispatchShouldFail) {
             return {
@@ -270,13 +268,16 @@ function loadWebhookRoute(state) {
               provider: "none",
               dispatched: false,
               fallbackUsed: false,
-              reason: "worker_kick_failed",
+              reason: "after_response_schedule_failed",
               jobCount: input.jobs.length,
               dispatchedJobIds: [],
               skippedJobIds: [],
               attemptedAt: "2026-05-24T10:00:03.000Z",
             };
           }
+          input.schedule(async () => {
+            await input.run(input.jobs.map((item) => item.job.id));
+          });
           return {
             selectedProvider: state.automationDispatchProvider,
             provider: state.automationDispatchProvider,
@@ -288,6 +289,14 @@ function loadWebhookRoute(state) {
             skippedJobIds: [],
             attemptedAt: "2026-05-24T10:00:03.000Z",
           };
+        },
+      };
+    }
+
+    if (id === "@/lib/automation/after-response-dispatch") {
+      return {
+        processAutomationJobsAfterResponse: async (input) => {
+          state.afterResponseRuns.push(input);
         },
       };
     }
@@ -562,8 +571,20 @@ test("production WhatsApp path queues from webhook and worker invokes Priya job"
   assert.equal(job.dedupeKey, `whatsapp-inbound:${state.inboundMessageId}`);
 
   assert.equal(state.dispatches.length, 1);
-  assert.equal(state.dispatches[0].source, "whatsapp_webhook_inbound_immediate");
+  assert.equal(state.dispatches[0].source, "whatsapp_webhook_after_response");
   assert.equal(state.dispatches[0].jobs[0].job.id, "job_1");
+  assert.equal(state.afterTasks.length, 1);
+
+  await state.afterTasks[0]();
+  assert.equal(
+    JSON.stringify(state.afterResponseRuns),
+    JSON.stringify([
+      {
+        jobIds: ["job_1"],
+        source: "whatsapp_after_response_worker",
+      },
+    ])
+  );
 
   assert.equal(
     state.providerEventsProcessed.includes("provider_event_1"),
@@ -599,7 +620,8 @@ test("WhatsApp webhook source does not import or call the AI agent inline", () =
   assert.doesNotMatch(source, /inboundMarkedRead/);
   assert.match(source, /inboundReceiptDeferred/);
   assert.match(source, /enqueueAutomationJob/);
-  assert.match(source, /dispatchAutomationJobsImmediately/);
+  assert.match(source, /dispatchAutomationJobsAfterResponse/);
+  assert.match(source, /after\(callback\)/);
   assert.doesNotMatch(source, /kickAutomationQueueProcessing/);
 });
 
@@ -643,7 +665,8 @@ test("WhatsApp webhook dispatches queued AI jobs through the app worker boundary
   assert.equal(state.queuedJobs.length, 1);
   assert.equal(state.queueKicks.length, 0);
   assert.equal(state.dispatches.length, 1);
-  assert.equal(state.dispatches[0].source, "whatsapp_webhook_inbound_immediate");
+  assert.equal(state.dispatches[0].source, "whatsapp_webhook_after_response");
+  assert.equal(state.afterTasks.length, 1);
   const dispatchedJob = state.dispatches[0].jobs[0];
   assert.equal(dispatchedJob.job.id, "job_1");
   assert.equal(dispatchedJob.job.workspaceId, state.workspaceId);
@@ -654,7 +677,7 @@ test("WhatsApp webhook dispatches queued AI jobs through the app worker boundary
   assert.equal(dispatchedJob.inboundExternalMessageId, state.inboundMessageId);
 });
 
-test("WhatsApp webhook returns ok after durable queueing even when worker kick is not confirmed", async () => {
+test("WhatsApp webhook returns ok after durable queueing even when after-response scheduling fails", async () => {
   const state = createPipelineState();
   state.dispatchShouldFail = true;
   const webhookRoute = loadWebhookRoute(state);

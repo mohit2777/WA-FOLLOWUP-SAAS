@@ -19,7 +19,7 @@ Current architecture direction:
 - Database owns durable lead memory and audit trail.
 - Tools should be narrow, verified, and observable.
 - Memory should be app-owned, workspace-scoped, inspectable, and recoverable from dashboard operator actions.
-- Automation dispatch is app-worker-primary: database jobs are source of truth, `/api/automation/worker` leases exact queued job IDs, and cron remains for scheduled sequence work plus recovery sweep.
+- Automation dispatch is app-worker-primary: database jobs are source of truth, WhatsApp webhook-created AI jobs use after-response exact-job processing, `/api/automation/worker` remains the secured worker endpoint for recovery/non-WhatsApp dispatch, and cron remains for scheduled sequence work plus recovery sweep.
 - WhatsApp chatbot replies must be idempotent per workspace plus inbound WhatsApp message ID before calling Meta.
 - WhatsApp post-reply lead maintenance runs as `PROCESS_WHATSAPP_POST_REPLY`; do not put durable lead/routing/memory/trace success work back into the inbound reply job.
 - Automation recovery should stay admin-only and queue-owned: retry existing jobs, cancel only safe jobs, and replay provider events through deduped jobs.

@@ -6,6 +6,7 @@ Update note, 2026-05-28:
 
 - This walkthrough predates the worker cutover. Active code no longer uses Inngest; queued work dispatches to `/api/automation/worker`, while cron is scheduled/recovery only.
 - Active WhatsApp chatbot sends now claim an outbound dedupe record before calling Meta to stop duplicate replies from retried jobs.
+- Later on 2026-05-28, the live WhatsApp webhook path changed again: webhook-created WhatsApp AI jobs now use after-response exact-job processing instead of waiting on a self-HTTP worker kick. `/api/automation/worker` remains for recovery and non-WhatsApp dispatch.
 
 This document explains what `D:\Follow up system\WA-FOLLOWUP-SAAS` currently does in plain system architecture language. It avoids explaining syntax. Instead it follows the real business flow: an outside event arrives, the system decides whether to store it, queue it, reply through Meta, call through Vapi or Bolna, assign a consultant, book a meeting, or stop automation.
 

@@ -59,8 +59,9 @@ test("normal WhatsApp runtime does not keep the old tool-agent fallback branch",
 
   assert.match(source, /directPriyaLiveToolPathUsed/);
   assert.match(source, /directPriyaLiveToolPathFailed/);
-  assert.match(source, /usedProviderRecoveryReply/);
-  assert.match(source, /buildProviderRecoveryQualificationResult/);
+  assert.match(source, /throw error;/);
+  assert.doesNotMatch(source, /usedProviderRecoveryReply/);
+  assert.doesNotMatch(source, /buildProviderRecoveryQualificationResult/);
   assert.doesNotMatch(source, /createWhatsAppChatAgentTools/);
   assert.doesNotMatch(source, /buildWhatsAppChatAgentToolGuidance/);
   assert.doesNotMatch(source, /replyToLead/);
@@ -210,15 +211,15 @@ test("simple temporal questions use a deterministic fast path", () => {
   assert.match(source, /isSimpleTemporalQuestion\(message\)/);
 });
 
-test("short repeated greetings and property-intent messages avoid the live model path", () => {
+test("WhatsApp runtime does not hardcode broad identity or property replies", () => {
   const source = read("src/lib/services/whatsapp-agent.ts");
 
-  assert.match(source, /buildShortContinuityQualificationResult/);
-  assert.match(source, /isSimpleIdentityQuestion/);
-  assert.match(source, /isSimpleAvailabilityQuestion/);
-  assert.match(source, /Fast path used for a repeated greeting/);
-  assert.match(source, /Fast path used for a short property-intent message/);
-  assert.match(source, /buildPropertyNeedFallbackReply\(message\)/);
+  assert.doesNotMatch(source, /buildShortContinuityQualificationResult/);
+  assert.doesNotMatch(source, /isSimpleIdentityQuestion/);
+  assert.doesNotMatch(source, /isSimpleAvailabilityQuestion/);
+  assert.doesNotMatch(source, /Fast path used for a repeated greeting/);
+  assert.doesNotMatch(source, /Fast path used for a short property-intent message/);
+  assert.doesNotMatch(source, /buildProviderRecoveryQualificationResult/);
 });
 
 test("WhatsApp webhook does not show read or typing before a reply is ready", () => {
@@ -226,6 +227,8 @@ test("WhatsApp webhook does not show read or typing before a reply is ready", ()
 
   assert.match(source, /inboundReceiptDeferred/);
   assert.match(source, /aiJobsDispatchDeferred/);
+  assert.match(source, /dispatchAutomationJobsAfterResponse/);
+  assert.match(source, /after\(callback\)/);
   assert.doesNotMatch(source, /typing_indicator/);
   assert.doesNotMatch(source, /markInboundMessageAsReadSafely/);
   assert.doesNotMatch(source, /markAsReadSucceeded/);
