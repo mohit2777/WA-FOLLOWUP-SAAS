@@ -4,6 +4,31 @@ Last updated: 2026-05-29
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-29 - YCloud WhatsApp Direct Send Provider
+
+Changed:
+
+- Added YCloud as a WhatsApp outbound provider beside Meta.
+- Added YCloud direct-send credentials to WhatsApp configuration: provider, API key, and sender phone.
+- Routed chatbot replies, manual inbox sends, deterministic routing sends, sequence sends, lead intake sends, business asset sends, and template sends through one provider-aware WhatsApp client.
+- Updated Settings, Super Admin customer config, readiness checks, token renewal, schema repair, Prisma schema, reset SQL, and tests for provider-specific WhatsApp configuration.
+
+Result:
+
+- Workspaces can choose Meta Cloud API or YCloud Direct API for outbound WhatsApp messages.
+- YCloud sends use `POST https://api.ycloud.com/v2/whatsapp/messages/sendDirectly` with `X-API-Key`, E.164 `from`/`to`, message `type`, and `externalId`.
+- Meta token renewal and Meta template sync stay Meta-only.
+
+Validation:
+
+- `node --test test/ycloud-whatsapp-provider.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+- Production Prisma migration `20260529123500_add_ycloud_whatsapp_provider` was applied, and `npx prisma migrate status` reported the database schema is up to date.
+
 ## 2026-05-29 - Admin Overview Monochrome Correction
 
 Changed:

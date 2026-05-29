@@ -65,7 +65,8 @@ export async function renewDueWhatsAppAccessTokens(options: {
   const configs = await prisma.whatsAppConfig.findMany({
     where: {
       isActive: true,
-      accessToken: { not: "" },
+      provider: "META",
+      AND: [{ accessToken: { not: null } }, { accessToken: { not: "" } }],
       OR: [
         { accessTokenLastCheckedAt: null },
         { accessTokenLastCheckedAt: { lte: staleCheckCutoff } },
@@ -125,6 +126,18 @@ export async function checkAndRenewWhatsAppAccessToken(
 ): Promise<WhatsAppTokenRenewalResult> {
   const now = options.now || new Date();
   const source = options.source || "manual_check";
+  if (config.provider === "YCLOUD") {
+    return {
+      workspaceId: config.workspaceId,
+      configId: config.id,
+      status: "SKIPPED",
+      message: "YCloud WhatsApp uses an API key and does not need Meta token renewal.",
+      renewed: false,
+      expiresAt: null,
+      checkedAt: now,
+      renewedAt: null,
+    };
+  }
   const appId = trimOrNull(config.metaAppId);
   const appSecret = trimOrNull(config.webhookSecret);
   const accessToken = trimOrNull(config.accessToken);

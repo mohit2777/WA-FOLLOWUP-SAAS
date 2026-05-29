@@ -27,4 +27,5 @@ Current architecture direction:
 - Knowledge operations should stay service-owned in `src/lib/services/knowledge.ts`.
 - Business asset operations should stay service-owned in `src/lib/business-assets.ts`.
 - Settings readiness should stay read-model-owned in `src/lib/settings-readiness.ts`.
+- WhatsApp outbound provider selection should stay centralized in `src/lib/whatsapp.ts`; callers should use the provider-aware client instead of constructing Meta-only clients.
 - Avoid catch-all facades such as the removed `src/lib/services/pipeline.ts`; import the real owner service directly.

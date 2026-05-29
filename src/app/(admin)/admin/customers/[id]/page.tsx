@@ -29,6 +29,7 @@ interface CustomerDetail {
   }>;
   whatsappConfig: {
     id: string;
+    provider: string;
     phoneNumberId: string;
     displayPhoneNumber: string | null;
     businessAccountId: string;
@@ -69,12 +70,15 @@ export default function CustomerDetailPage() {
   });
 
   const [waForm, setWaForm] = useState({
+    provider: "META",
     phoneNumberId: "",
     businessAccountId: "",
     accessToken: "",
     verifyToken: "",
     webhookSecret: "",
     displayPhoneNumber: "",
+    ycloudApiKey: "",
+    ycloudFromPhone: "",
     isActive: true,
   });
 
@@ -100,12 +104,15 @@ export default function CustomerDetailPage() {
 
         if (configData.whatsapp) {
           setWaForm({
+            provider: configData.whatsapp.provider || "META",
             phoneNumberId: configData.whatsapp.phoneNumberId || "",
             businessAccountId: configData.whatsapp.businessAccountId || "",
             accessToken: configData.whatsapp.accessToken || "",
             verifyToken: configData.whatsapp.verifyToken || "",
             webhookSecret: configData.whatsapp.webhookSecret || "",
             displayPhoneNumber: configData.whatsapp.displayPhoneNumber || "",
+            ycloudApiKey: configData.whatsapp.ycloudApiKey || "",
+            ycloudFromPhone: configData.whatsapp.ycloudFromPhone || "",
             isActive: configData.whatsapp.isActive ?? true,
           });
         }
@@ -367,12 +374,30 @@ export default function CustomerDetailPage() {
           <div className="space-y-4">
             <SectionTitle icon={Wifi} title="WhatsApp Configuration" />
             <div className="grid gap-4 md:grid-cols-2">
-              <Field label="Phone Number ID" value={waForm.phoneNumberId} onChange={(value) => setWaForm((current) => ({ ...current, phoneNumberId: value }))} />
-              <Field label="Business Account ID" value={waForm.businessAccountId} onChange={(value) => setWaForm((current) => ({ ...current, businessAccountId: value }))} />
-              <Field label="Access Token" value={waForm.accessToken} onChange={(value) => setWaForm((current) => ({ ...current, accessToken: value }))} />
-              <Field label="Verify Token" value={waForm.verifyToken} onChange={(value) => setWaForm((current) => ({ ...current, verifyToken: value }))} />
-              <Field label="Webhook Secret" value={waForm.webhookSecret} onChange={(value) => setWaForm((current) => ({ ...current, webhookSecret: value }))} />
+              <SelectField
+                label="Provider"
+                value={waForm.provider}
+                options={[
+                  { value: "META", label: "Meta Cloud API" },
+                  { value: "YCLOUD", label: "YCloud Direct API" },
+                ]}
+                onChange={(value) => setWaForm((current) => ({ ...current, provider: value }))}
+              />
               <Field label="Display Number" value={waForm.displayPhoneNumber} onChange={(value) => setWaForm((current) => ({ ...current, displayPhoneNumber: value }))} />
+              {waForm.provider === "YCLOUD" ? (
+                <>
+                  <Field label="YCloud Sender Phone" value={waForm.ycloudFromPhone} onChange={(value) => setWaForm((current) => ({ ...current, ycloudFromPhone: value }))} />
+                  <Field label="YCloud API Key" value={waForm.ycloudApiKey} onChange={(value) => setWaForm((current) => ({ ...current, ycloudApiKey: value }))} />
+                </>
+              ) : (
+                <>
+                  <Field label="Phone Number ID" value={waForm.phoneNumberId} onChange={(value) => setWaForm((current) => ({ ...current, phoneNumberId: value }))} />
+                  <Field label="Business Account ID" value={waForm.businessAccountId} onChange={(value) => setWaForm((current) => ({ ...current, businessAccountId: value }))} />
+                  <Field label="Access Token" value={waForm.accessToken} onChange={(value) => setWaForm((current) => ({ ...current, accessToken: value }))} />
+                  <Field label="Verify Token" value={waForm.verifyToken} onChange={(value) => setWaForm((current) => ({ ...current, verifyToken: value }))} />
+                  <Field label="Webhook Secret" value={waForm.webhookSecret} onChange={(value) => setWaForm((current) => ({ ...current, webhookSecret: value }))} />
+                </>
+              )}
             </div>
             <Toggle
               label="WhatsApp active"
@@ -486,6 +511,35 @@ function Field({
         onChange={(event) => onChange(event.target.value)}
         className="w-full rounded-lg border border-gray-800 bg-gray-900 px-3 py-2 text-sm text-white"
       />
+    </div>
+  );
+}
+
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <label className="text-sm text-gray-400">{label}</label>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-lg border border-gray-800 bg-gray-900 px-3 py-2 text-sm text-white"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

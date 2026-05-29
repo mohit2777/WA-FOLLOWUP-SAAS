@@ -2,6 +2,75 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-29 13:44 IST - YCloud Direct Send Is A WhatsApp Outbound Provider
+
+Decision status:
+
+- Implemented and validated locally.
+
+Decision:
+
+- Add YCloud as an official WhatsApp outbound provider without reintroducing a second chatbot flow.
+- Keep `src/lib/whatsapp.ts` as the provider boundary: Meta and YCloud both expose the same outbound client interface to the rest of the app.
+- Use YCloud's direct send endpoint, not the queued endpoint: `POST https://api.ycloud.com/v2/whatsapp/messages/sendDirectly`.
+- Treat YCloud credentials as provider-specific WhatsApp send configuration: API key plus sender phone.
+- Keep Meta-only behavior, such as token renewal, embedded signup metadata discovery, template create/sync, and Meta inbound webhooks, scoped to Meta configs.
+
+Previous state:
+
+- The app had one active WhatsApp provider path: Meta Cloud API.
+- Most outbound callers either constructed a Meta WhatsApp client directly or assumed Meta credentials from `WhatsAppConfig`.
+- `WhatsAppConfig` required Meta fields even when a workspace wanted a different outbound provider.
+
+New state:
+
+- `WhatsAppConfig` has `provider`, optional Meta fields, `ycloudApiKey`, and `ycloudFromPhone`.
+- Provider-aware outbound client creation is used by chatbot replies, manual conversation sends, lead intake sends, sequence sends, cron sequence sends, deterministic lead-routing sends, template sends, and business asset sends.
+- Outbound message records capture the actual provider used where the touched path creates the record.
+- Settings and Super Admin customer config expose provider selection and YCloud credentials.
+- Readiness checks validate the active provider's required send credentials.
+- Meta token renewal skips YCloud configs.
+
+Affected areas:
+
+- `src/lib/whatsapp.ts`
+- `prisma/schema.prisma`
+- `prisma/migrations/20260529123500_add_ycloud_whatsapp_provider/migration.sql`
+- `supabase/reset-schema.sql`
+- `src/app/api/settings/route.ts`
+- `src/app/(dashboard)/dashboard/settings/page.tsx`
+- `src/lib/admin/customer-config-sections.ts`
+- `src/app/(admin)/admin/customers/[id]/page.tsx`
+- `src/lib/services/whatsapp-agent.ts`
+- `src/app/api/conversations/[id]/route.ts`
+- `src/lib/services/sequences.ts`
+- `src/app/api/cron/sequences/route.ts`
+- `src/lib/services/lead-routing.ts`
+- `src/lib/leads/intake.ts`
+- `src/lib/whatsapp-templates.ts`
+- `src/lib/business-assets.ts`
+- `src/lib/settings-readiness.ts`
+- `src/lib/whatsapp-token-renewal.ts`
+- `src/app/api/integrations/whatsapp/metadata/route.ts`
+- `src/app/api/webhooks/whatsapp/route.ts`
+- `src/lib/production-schema-repair.ts`
+- `test/ycloud-whatsapp-provider.test.cjs`
+
+Remaining gap:
+
+- YCloud inbound webhook intake is not implemented in this slice. `/api/webhooks/whatsapp` still parses Meta webhook payloads. A workspace that wants the complete receive-and-reply loop through YCloud needs a YCloud webhook adapter next.
+
+Validation:
+
+- `node --test test/ycloud-whatsapp-provider.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+- Production Prisma migration `20260529123500_add_ycloud_whatsapp_provider` was applied.
+- Production `npx prisma migrate status` reported the database schema is up to date.
+
 ## 2026-05-29 12:22 IST - Admin Overview Uses The Monochrome Admin Surface
 
 Decision status:

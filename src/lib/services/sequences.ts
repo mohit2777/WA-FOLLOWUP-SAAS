@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Sequence Orchestration Service — handles enrollment, starting, and executing sequence nodes.
  * Extracted from pipeline.ts for module separation.
  */
@@ -9,7 +9,7 @@ import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
 import { runFollowUpTemplateAgent } from "@/lib/ai/follow-up-template-agent";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
-import { createWhatsAppClient } from "@/lib/whatsapp";
+import { createWhatsAppClientFromConfig } from "@/lib/whatsapp";
 import {
   isWithin24HourWindow,
   generateTemplateVariables,
@@ -512,7 +512,7 @@ async function handleSendMessageSequenceNode(
         return sequenceNodeReturn();
       }
 
-      const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
+      const client = createWhatsAppClientFromConfig(waConfig);
       const aiConfig = await prisma.aIConfig.findUnique({ where: { workspaceId } });
       const workspace = await prisma.workspace.findUnique({
         where: { id: workspaceId },
@@ -866,6 +866,7 @@ async function handleSendMessageSequenceNode(
             leadId: lead.id,
             conversationId: conversation?.id,
             externalMessageId: result.messageId,
+            provider: result.provider,
             templateId: template.id,
             templateName: template.name,
             sendMode: within24h ? "template_as_free_text" : "template",
@@ -1095,6 +1096,7 @@ async function handleSendMessageSequenceNode(
           workspaceId,
           leadId: lead.id,
           conversationId: conversation?.id,
+          provider: client.provider,
           externalMessageId: msgId,
           sendMode: "sequence_free_text",
           content: message,

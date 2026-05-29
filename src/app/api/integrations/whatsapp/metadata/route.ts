@@ -7,6 +7,7 @@ import {
 } from "@/lib/integration-metadata";
 import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
+import { normalizeWhatsAppProvider } from "@/lib/whatsapp";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -32,6 +33,7 @@ export async function GET() {
     prisma.whatsAppConfig.findUnique({
       where: { workspaceId: membership.workspaceId },
       select: {
+        provider: true,
         accessToken: true,
         businessAccountId: true,
         phoneNumberId: true,
@@ -43,7 +45,14 @@ export async function GET() {
     }),
   ]);
 
-  if (!config?.accessToken || !config.businessAccountId) {
+  if (!config || normalizeWhatsAppProvider(config.provider) !== "META") {
+    return NextResponse.json(
+      { error: "Meta metadata discovery is only available for Meta WhatsApp configurations." },
+      { status: 400 }
+    );
+  }
+
+  if (!config.accessToken || !config.businessAccountId) {
     return NextResponse.json(
       { error: "WhatsApp access token and business account ID are not saved yet." },
       { status: 400 }

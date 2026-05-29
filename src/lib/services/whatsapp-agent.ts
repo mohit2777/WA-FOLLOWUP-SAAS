@@ -24,7 +24,11 @@ import {
   hasPropertySearchIntent,
 } from "@/lib/ai/whatsapp-property-intent";
 import { buildContextualShortReplyQualificationResult } from "@/lib/ai/whatsapp-fast-path";
-import { createWhatsAppClient } from "@/lib/whatsapp";
+import {
+  createWhatsAppClientFromConfig,
+  type WhatsAppClientConfig,
+  type WhatsAppOutboundClient,
+} from "@/lib/whatsapp";
 import {
   listWorkspaceAssetCatalog,
   sendBusinessAssetMessage,
@@ -99,9 +103,8 @@ type WhatsAppConversationHistoryEntry = {
   content: string;
 };
 type WhatsAppRuntimeArchitecture = ReturnType<typeof getWorkspaceAgentArchitecture>;
-type WhatsAppClient = ReturnType<typeof createWhatsAppClient>;
 type WhatsAppReplyDispatchResult = {
-  waClient: WhatsAppClient;
+  waClient: WhatsAppOutboundClient;
   skippedDuplicate: boolean;
   dedupeKey: string | null;
 };
@@ -1232,14 +1235,11 @@ async function sendAndPersistWhatsAppReply(input: {
   conversationId: string;
   contactPhone: string;
   qualification: QualificationResult;
-  waConfig: { accessToken: string; phoneNumberId: string };
+  waConfig: WhatsAppClientConfig;
   architecture: WhatsAppRuntimeArchitecture;
   inboundExternalMessageId?: string | null;
 }): Promise<WhatsAppReplyDispatchResult> {
-  const waClient = createWhatsAppClient(
-    input.waConfig.accessToken,
-    input.waConfig.phoneNumberId
-  );
+  const waClient = createWhatsAppClientFromConfig(input.waConfig);
   const outboundDedupeKey = input.inboundExternalMessageId
     ? buildOutboundDedupeKey({
         workspaceId: input.workspaceId,
@@ -1257,6 +1257,7 @@ async function sendAndPersistWhatsAppReply(input: {
         workspaceId: input.workspaceId,
         leadId: input.leadId,
         conversationId: input.conversationId,
+        provider: waClient.provider,
         dedupeKey: outboundDedupeKey,
         sendMode,
         content: input.qualification.suggestedResponse,
@@ -1348,6 +1349,7 @@ async function sendAndPersistWhatsAppReply(input: {
             leadId: input.leadId,
             conversationId: input.conversationId,
             externalMessageId: confirmationMsgId,
+            provider: waClient.provider,
             sendMode: "chatbot_asset_confirmation",
             content: input.qualification.suggestedResponse,
             variableData: {
@@ -1423,6 +1425,7 @@ async function sendAndPersistWhatsAppReply(input: {
           leadId: input.leadId,
           conversationId: input.conversationId,
           externalMessageId: msgId,
+          provider: waClient.provider,
           sendMode: "chatbot_free_text",
           content: input.qualification.suggestedResponse,
           refreshMemory: false,
@@ -1490,7 +1493,8 @@ async function sendAndPersistWhatsAppReply(input: {
       assetId: input.qualification.assetId || null,
       inboundExternalMessageId: input.inboundExternalMessageId || null,
       outboundDedupeKey,
-      phoneNumberId: input.waConfig.phoneNumberId,
+      phoneNumberId: input.waConfig.phoneNumberId || null,
+      whatsappProvider: input.waConfig.provider || "META",
     });
     throw new Error(
       `WhatsApp reply send failed: ${

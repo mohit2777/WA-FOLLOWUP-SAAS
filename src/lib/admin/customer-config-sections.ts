@@ -4,6 +4,7 @@ import { normalizeAICallingProvider } from "@/lib/ai-calling";
 import { normalizeChatModelForProvider } from "@/lib/ai/model-defaults";
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { prisma } from "@/lib/db";
+import { normalizeWhatsAppProvider } from "@/lib/whatsapp";
 
 type AdminConfigBody = Record<string, any>;
 
@@ -49,35 +50,72 @@ export async function handleWhatsAppConfigSection({
   const existing = await prisma.whatsAppConfig.findUnique({
     where: { workspaceId },
   });
+  const provider = normalizeWhatsAppProvider(body.provider || existing?.provider);
+  const isActive = body.isActive ?? existing?.isActive ?? true;
+  const ycloudApiKey =
+    !isMaskedSecret(body.ycloudApiKey) && trimOrNull(body.ycloudApiKey)
+      ? body.ycloudApiKey.trim()
+      : existing?.ycloudApiKey || null;
+  const ycloudFromPhone =
+    trimOrNull(body.ycloudFromPhone) || existing?.ycloudFromPhone || null;
+
+  if (provider === "YCLOUD" && isActive && !ycloudApiKey) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "YCloud API key is required before enabling YCloud WhatsApp." },
+        { status: 400 }
+      ),
+    };
+  }
+
+  if (provider === "YCLOUD" && isActive && !ycloudFromPhone) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error:
+            "YCloud sender phone number in E.164 format is required before enabling YCloud WhatsApp.",
+        },
+        { status: 400 }
+      ),
+    };
+  }
 
   await prisma.whatsAppConfig.upsert({
     where: { workspaceId },
     create: {
       workspaceId,
-      phoneNumberId: body.phoneNumberId,
-      businessAccountId: body.businessAccountId,
-      accessToken: body.accessToken,
-      verifyToken: body.verifyToken,
+      provider,
+      phoneNumberId: trimOrNull(body.phoneNumberId),
+      businessAccountId: trimOrNull(body.businessAccountId),
+      accessToken: trimOrNull(body.accessToken),
+      verifyToken: trimOrNull(body.verifyToken),
       webhookSecret: trimOrNull(body.webhookSecret),
-      isActive: body.isActive ?? true,
+      ycloudApiKey: provider === "YCLOUD" ? ycloudApiKey : null,
+      ycloudFromPhone: provider === "YCLOUD" ? ycloudFromPhone : null,
+      isActive,
       displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
     },
     update: {
-      phoneNumberId: body.phoneNumberId,
-      businessAccountId: body.businessAccountId,
+      provider,
+      phoneNumberId: trimOrNull(body.phoneNumberId),
+      businessAccountId: trimOrNull(body.businessAccountId),
       accessToken:
         !isMaskedSecret(body.accessToken) && trimOrNull(body.accessToken)
           ? body.accessToken
-          : existing?.accessToken || "",
+          : existing?.accessToken || null,
       verifyToken:
         !isMaskedSecret(body.verifyToken) && trimOrNull(body.verifyToken)
           ? body.verifyToken
-          : existing?.verifyToken || "",
+          : existing?.verifyToken || null,
       webhookSecret:
         !isMaskedSecret(body.webhookSecret)
           ? trimOrNull(body.webhookSecret)
           : existing?.webhookSecret || null,
-      isActive: body.isActive,
+      ycloudApiKey: provider === "YCLOUD" ? ycloudApiKey : existing?.ycloudApiKey || null,
+      ycloudFromPhone: provider === "YCLOUD" ? ycloudFromPhone : existing?.ycloudFromPhone || null,
+      isActive,
       displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
     },
   });

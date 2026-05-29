@@ -188,13 +188,16 @@ enum MemberRole {
 model WhatsAppConfig {
   id                String  @id @default(cuid())
   workspaceId       String  @unique
-  phoneNumberId     String
-  businessAccountId String
+  provider          String  @default("META")
+  phoneNumberId     String?
+  businessAccountId String?
   wabaId            String? // WhatsApp Business Account ID from Embedded Signup
-  accessToken       String  @db.Text
-  verifyToken       String
+  accessToken       String? @db.Text
+  verifyToken       String?
   webhookSecret     String?
   isActive          Boolean @default(false)
+  ycloudApiKey      String? @db.Text
+  ycloudFromPhone   String?
 
   accessTokenExpiresAt     DateTime?
   accessTokenLastCheckedAt DateTime?

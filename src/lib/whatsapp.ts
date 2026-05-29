@@ -3,6 +3,8 @@ import crypto from "crypto";
 import { shouldUseMockService } from "@/lib/mock-mode";
 
 const WHATSAPP_API_URL = "https://graph.facebook.com/v21.0";
+const YCLOUD_API_URL = "https://api.ycloud.com/v2";
+export const YCLOUD_SEND_DIRECTLY_PATH = "/whatsapp/messages/sendDirectly";
 const DEFAULT_WHATSAPP_API_TIMEOUT_MS = 12_000;
 
 type WhatsAppApiErrorPayload = {
@@ -15,6 +17,17 @@ type WhatsAppApiErrorPayload = {
     error_user_msg?: string;
     fbtrace_id?: string;
   };
+};
+
+type YCloudApiErrorPayload = {
+  error?: {
+    message?: string;
+    code?: number | string;
+    type?: string;
+    whatsappApiError?: unknown;
+  };
+  whatsappApiError?: unknown;
+  message?: string;
 };
 
 function formatWhatsAppApiError(error: unknown) {
@@ -34,6 +47,33 @@ function formatWhatsAppApiError(error: unknown) {
       providerError?.error_user_title || "",
       providerError?.error_user_msg || "",
       providerError?.fbtrace_id ? `trace ${providerError.fbtrace_id}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+  }
+
+  return error instanceof Error ? error.message : String(error);
+}
+
+function formatYCloudApiError(error: unknown) {
+  if (error instanceof AxiosError) {
+    const response = error.response;
+    const payload = response?.data as YCloudApiErrorPayload | undefined;
+    const providerError = payload?.error;
+    const whatsappApiError =
+      providerError?.whatsappApiError || payload?.whatsappApiError;
+
+    return [
+      providerError?.message ||
+        payload?.message ||
+        error.message ||
+        "YCloud WhatsApp API request failed",
+      response?.status ? `(status ${response.status})` : "",
+      providerError?.code ? `code ${providerError.code}` : "",
+      providerError?.type ? `type ${providerError.type}` : "",
+      whatsappApiError
+        ? `whatsappApiError ${JSON.stringify(whatsappApiError).slice(0, 800)}`
+        : "",
     ]
       .filter(Boolean)
       .join(" | ");
@@ -157,9 +197,42 @@ export type WhatsAppOutboundMediaMessage = {
   fileName?: string | null;
 };
 
+export type WhatsAppProvider = "META" | "YCLOUD";
+
+export type WhatsAppClientConfig = {
+  provider?: string | null;
+  accessToken?: string | null;
+  phoneNumberId?: string | null;
+  ycloudApiKey?: string | null;
+  ycloudFromPhone?: string | null;
+};
+
+export interface WhatsAppOutboundClient {
+  provider: WhatsAppProvider | "MOCK";
+  sendTextMessage(to: string, text: string): Promise<string>;
+  sendTemplateMessage(
+    to: string,
+    templateName: string,
+    languageCode?: string,
+    components?: any[]
+  ): Promise<string>;
+  sendImageMessage(
+    to: string,
+    imageUrl: string,
+    caption?: string
+  ): Promise<string>;
+  sendMediaMessage(
+    to: string,
+    media: WhatsAppOutboundMediaMessage
+  ): Promise<string>;
+  markAsRead(messageId: string): Promise<void>;
+  getProfilePictureUrl(phoneNumber: string): Promise<string | null>;
+}
+
 export class WhatsAppClient {
   private client: AxiosInstance;
   private phoneNumberId: string;
+  readonly provider = "META" as const;
 
   constructor(accessToken: string, phoneNumberId: string) {
     this.phoneNumberId = phoneNumberId;
@@ -343,6 +416,118 @@ export class WhatsAppClient {
   }
 }
 
+class YCloudWhatsAppClient implements WhatsAppOutboundClient {
+  private client: AxiosInstance;
+  private fromPhone: string;
+  readonly provider = "YCLOUD" as const;
+
+  constructor(apiKey: string, fromPhone: string) {
+    this.fromPhone = normalizeYCloudPhone(fromPhone);
+    this.client = axios.create({
+      baseURL: YCLOUD_API_URL,
+      timeout: getWhatsAppApiTimeoutMs(),
+      headers: {
+        "X-API-Key": apiKey,
+        "Content-Type": "application/json",
+      },
+    });
+  }
+
+  async sendTextMessage(to: string, text: string): Promise<string> {
+    const body = String(text || "").trim();
+    if (!body) {
+      throw new Error("YCloud WhatsApp text send blocked: message body is empty");
+    }
+
+    return this.sendDirectly("text", normalizeYCloudPhone(to), {
+      text: { body },
+    });
+  }
+
+  async sendTemplateMessage(
+    to: string,
+    templateName: string,
+    languageCode: string = "en",
+    components?: any[]
+  ): Promise<string> {
+    const name = String(templateName || "").trim();
+    if (!name) {
+      throw new Error("YCloud WhatsApp template send blocked: template name is empty");
+    }
+
+    return this.sendDirectly("template", normalizeYCloudPhone(to), {
+      template: {
+        name,
+        language: { code: languageCode || "en" },
+        ...(components && components.length > 0 ? { components } : {}),
+      },
+    });
+  }
+
+  async sendImageMessage(
+    to: string,
+    imageUrl: string,
+    caption?: string
+  ): Promise<string> {
+    return this.sendMediaMessage(to, {
+      type: "image",
+      url: imageUrl,
+      caption,
+    });
+  }
+
+  async sendMediaMessage(
+    to: string,
+    media: WhatsAppOutboundMediaMessage
+  ): Promise<string> {
+    const mediaUrl = String(media.url || "").trim();
+    if (!mediaUrl) {
+      throw new Error("YCloud WhatsApp media send blocked: media URL is empty");
+    }
+
+    const caption = media.caption?.trim();
+    const fileName = media.fileName?.trim();
+    return this.sendDirectly(media.type, normalizeYCloudPhone(to), {
+      [media.type]: {
+        link: mediaUrl,
+        ...(caption && media.type !== "audio" ? { caption } : {}),
+        ...(fileName && media.type === "document" ? { filename: fileName } : {}),
+      },
+    });
+  }
+
+  async markAsRead(): Promise<void> {
+    return undefined;
+  }
+
+  async getProfilePictureUrl(): Promise<string | null> {
+    return null;
+  }
+
+  private async sendDirectly(
+    type: "text" | "template" | WhatsAppOutboundMediaType,
+    to: string,
+    payload: Record<string, unknown>
+  ) {
+    const externalId = buildYCloudExternalId(type);
+
+    try {
+      const response = await this.client.post(YCLOUD_SEND_DIRECTLY_PATH, {
+        from: this.fromPhone,
+        to,
+        type,
+        ...payload,
+        externalId,
+      });
+      return extractYCloudMessageId(response.data) || `ycloud_${externalId}`;
+    } catch (error) {
+      throw new Error(
+        `YCloud WhatsApp ${type} send failed: ${formatYCloudApiError(error)}`
+      );
+    }
+  }
+}
+
 function getWhatsAppApiTimeoutMs() {
   const configured = Number(process.env.WHATSAPP_API_TIMEOUT_MS || "");
   if (Number.isFinite(configured) && configured >= 3000) {
@@ -355,17 +540,113 @@ function getWhatsAppApiTimeoutMs() {
 export function createWhatsAppClient(
   accessToken: string,
   phoneNumberId: string
-) {
+): WhatsAppOutboundClient {
   if (shouldUseMockService(accessToken) || shouldUseMockService(phoneNumberId)) {
-    return {
-      sendTextMessage: async () => `mock_wa_${Date.now()}`,
-      sendTemplateMessage: async () => `mock_wa_tpl_${Date.now()}`,
-      sendImageMessage: async () => `mock_wa_img_${Date.now()}`,
-      sendMediaMessage: async () => `mock_wa_media_${Date.now()}`,
-      markAsRead: async () => undefined,
-      getProfilePictureUrl: async () => null,
-    };
+    return createMockWhatsAppClient();
+  }
+
+  if (!accessToken?.trim() || !phoneNumberId?.trim()) {
+    throw new Error("Meta WhatsApp access token and phone number ID are required.");
   }
 
   return new WhatsAppClient(accessToken, phoneNumberId);
+}
+
+export function createWhatsAppClientFromConfig(
+  config: WhatsAppClientConfig
+): WhatsAppOutboundClient {
+  const provider = normalizeWhatsAppProvider(config.provider);
+
+  if (provider === "YCLOUD") {
+    const apiKey = config.ycloudApiKey?.trim();
+    const fromPhone = config.ycloudFromPhone?.trim();
+
+    if (shouldUseMockService(apiKey) || shouldUseMockService(fromPhone)) {
+      return createMockWhatsAppClient("YCLOUD");
+    }
+
+    if (!apiKey || !fromPhone) {
+      throw new Error(
+        "YCloud WhatsApp API key and sender phone number are required."
+      );
+    }
+
+    return new YCloudWhatsAppClient(apiKey, fromPhone);
+  }
+
+  return createWhatsAppClient(
+    config.accessToken || "",
+    config.phoneNumberId || ""
+  );
+}
+
+export function normalizeWhatsAppProvider(value: unknown): WhatsAppProvider {
+  return String(value || "").toUpperCase() === "YCLOUD" ? "YCLOUD" : "META";
+}
+
+export function hasUsableWhatsAppSendConfig(config?: WhatsAppClientConfig | null) {
+  if (!config) {
+    return false;
+  }
+
+  const provider = normalizeWhatsAppProvider(config.provider);
+  if (provider === "YCLOUD") {
+    return Boolean(config.ycloudApiKey?.trim() && config.ycloudFromPhone?.trim());
+  }
+
+  return Boolean(config.accessToken?.trim() && config.phoneNumberId?.trim());
+}
+
+function createMockWhatsAppClient(
+  provider: WhatsAppProvider | "MOCK" = "MOCK"
+): WhatsAppOutboundClient {
+  return {
+    provider,
+    sendTextMessage: async () => `mock_wa_${Date.now()}`,
+    sendTemplateMessage: async () => `mock_wa_tpl_${Date.now()}`,
+    sendImageMessage: async () => `mock_wa_img_${Date.now()}`,
+    sendMediaMessage: async () => `mock_wa_media_${Date.now()}`,
+    markAsRead: async () => undefined,
+    getProfilePictureUrl: async () => null,
+  };
+}
+
+function normalizeYCloudPhone(value: string) {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) {
+    return trimmed;
+  }
+
+  const digits = trimmed.replace(/\D/g, "");
+  return digits ? `+${digits}` : trimmed;
+}
+
+function buildYCloudExternalId(type: string) {
+  return [
+    "lf",
+    "ycloud",
+    type,
+    Date.now().toString(36),
+    crypto.randomBytes(6).toString("hex"),
+  ].join("_");
+}
+
+function extractYCloudMessageId(payload: unknown) {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const data = payload as Record<string, any>;
+  return (
+    readString(data.id) ||
+    readString(data.whatsappMessage?.id) ||
+    readString(data.message?.id) ||
+    readString(data.messages?.[0]?.id) ||
+    readString(data.whatsappApiResponse?.messages?.[0]?.id) ||
+    null
+  );
+}
+
+function readString(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : "";
 }

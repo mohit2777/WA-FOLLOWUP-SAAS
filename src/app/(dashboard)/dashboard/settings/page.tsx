@@ -54,14 +54,17 @@ type SettingsResponse = {
     timezone?: string | null;
   } | null;
   whatsapp: {
-    phoneNumberId: string;
-    businessAccountId: string;
+    provider?: string | null;
+    phoneNumberId?: string | null;
+    businessAccountId?: string | null;
     metaAppId?: string | null;
     displayPhoneNumber?: string | null;
+    ycloudFromPhone?: string | null;
     embeddedSignupCompleted?: boolean;
     hasAccessToken?: boolean;
     hasVerifyToken?: boolean;
     hasWebhookSecret?: boolean;
+    hasYcloudApiKey?: boolean;
     isActive: boolean;
     tokenRenewal?: WhatsAppTokenRenewalState;
   } | null;
@@ -239,6 +242,7 @@ export default function SettingsPage() {
   const [showWhatsAppAccessToken, setShowWhatsAppAccessToken] = useState(false);
   const [showWhatsAppWebhookSecret, setShowWhatsAppWebhookSecret] =
     useState(false);
+  const [showYCloudApiKey, setShowYCloudApiKey] = useState(false);
   const [showAiApiKey, setShowAiApiKey] = useState(false);
   const [showCrmApiKey, setShowCrmApiKey] = useState(false);
   const [showCrmAccessToken, setShowCrmAccessToken] = useState(false);
@@ -275,6 +279,7 @@ export default function SettingsPage() {
   const [whatsappTokenRenewal, setWhatsappTokenRenewal] =
     useState<WhatsAppTokenRenewalState | null>(null);
   const [whatsappForm, setWhatsappForm] = useState({
+    provider: "META",
     phoneNumberId: "",
     businessAccountId: "",
     metaAppId: "",
@@ -282,9 +287,12 @@ export default function SettingsPage() {
     verifyToken: "",
     webhookSecret: "",
     displayPhoneNumber: "",
+    ycloudApiKey: "",
+    ycloudFromPhone: "",
     hasAccessToken: false,
     hasVerifyToken: false,
     hasWebhookSecret: false,
+    hasYcloudApiKey: false,
     isActive: true,
     embeddedSignupCompleted: false,
   });
@@ -415,12 +423,15 @@ export default function SettingsPage() {
   const trimmedWhatsAppAccessToken = whatsappForm.accessToken.trim();
   const trimmedWhatsAppBusinessAccountId =
     whatsappForm.businessAccountId.trim();
+  const isMetaWhatsAppProvider = whatsappForm.provider !== "YCLOUD";
   const canLoadWhatsAppMetadata = Boolean(
-    trimmedWhatsAppBusinessAccountId &&
+    isMetaWhatsAppProvider &&
+      trimmedWhatsAppBusinessAccountId &&
       (trimmedWhatsAppAccessToken || whatsappForm.hasAccessToken),
   );
   const shouldAutoLoadWhatsAppMetadata = Boolean(
-    trimmedWhatsAppBusinessAccountId &&
+    isMetaWhatsAppProvider &&
+      trimmedWhatsAppBusinessAccountId &&
       whatsappForm.hasAccessToken &&
       !trimmedWhatsAppAccessToken,
   );
@@ -478,6 +489,7 @@ export default function SettingsPage() {
 
       setWhatsappForm((current) => ({
         ...current,
+        provider: settings.whatsapp?.provider === "YCLOUD" ? "YCLOUD" : "META",
         phoneNumberId: settings.whatsapp?.phoneNumberId || "",
         businessAccountId: settings.whatsapp?.businessAccountId || "",
         metaAppId: settings.whatsapp?.metaAppId || "",
@@ -485,9 +497,12 @@ export default function SettingsPage() {
         accessToken: "",
         verifyToken: "",
         webhookSecret: "",
+        ycloudApiKey: "",
+        ycloudFromPhone: settings.whatsapp?.ycloudFromPhone || "",
         hasAccessToken: settings.whatsapp?.hasAccessToken ?? false,
         hasVerifyToken: settings.whatsapp?.hasVerifyToken ?? false,
         hasWebhookSecret: settings.whatsapp?.hasWebhookSecret ?? false,
+        hasYcloudApiKey: settings.whatsapp?.hasYcloudApiKey ?? false,
         isActive: settings.whatsapp?.isActive ?? true,
         embeddedSignupCompleted:
           settings.whatsapp?.embeddedSignupCompleted ?? false,
@@ -1376,21 +1391,30 @@ export default function SettingsPage() {
   const whatsappHasWebhookSecret = Boolean(
     whatsappForm.hasWebhookSecret || whatsappForm.webhookSecret.trim(),
   );
-  const whatsappReady = Boolean(
-    !whatsappForm.isActive ||
-    (whatsappHasAccessToken &&
+  const whatsappHasYCloudKey = Boolean(
+    whatsappForm.hasYcloudApiKey || whatsappForm.ycloudApiKey.trim(),
+  );
+  const ycloudWhatsAppReady = Boolean(
+    whatsappHasYCloudKey && whatsappForm.ycloudFromPhone.trim(),
+  );
+  const metaWhatsAppReady = Boolean(
+    whatsappHasAccessToken &&
       whatsappHasWebhookSecret &&
       whatsappForm.phoneNumberId.trim() &&
       whatsappForm.businessAccountId.trim() &&
-      whatsappHasVerification),
+      whatsappHasVerification,
+  );
+  const whatsappReady = Boolean(
+    !whatsappForm.isActive ||
+      (whatsappForm.provider === "YCLOUD"
+        ? ycloudWhatsAppReady
+        : metaWhatsAppReady),
   );
   const whatsappCanSave = Boolean(
     !whatsappForm.isActive ||
-    (whatsappHasAccessToken &&
-      whatsappHasWebhookSecret &&
-      whatsappForm.phoneNumberId.trim() &&
-      whatsappForm.businessAccountId.trim() &&
-      whatsappHasVerification),
+      (whatsappForm.provider === "YCLOUD"
+        ? ycloudWhatsAppReady
+        : metaWhatsAppReady),
   );
   const aiReady = Boolean(
     aiForm.provider &&
@@ -1710,29 +1734,88 @@ export default function SettingsPage() {
                   channel.
                 </p>
               </div>
-              <button
-                onClick={startEmbeddedSignup}
-                disabled={embeddedSignupLoading}
-                className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
-              >
-                {embeddedSignupLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ExternalLink className="h-4 w-4" />
-                )}
-                Embedded Signup
-              </button>
+              {isMetaWhatsAppProvider ? (
+                <button
+                  onClick={startEmbeddedSignup}
+                  disabled={embeddedSignupLoading}
+                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium hover:bg-accent disabled:opacity-50"
+                >
+                  {embeddedSignupLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ExternalLink className="h-4 w-4" />
+                  )}
+                  Embedded Signup
+                </button>
+              ) : null}
             </div>
 
             {whatsappForm.isActive && !whatsappReady ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                Finish the phone number ID, WhatsApp Business Account ID, access
-                token, webhook secret, and verification setup before leaving
-                this channel active.
+                {whatsappForm.provider === "YCLOUD"
+                  ? "Finish the YCloud API key and sender phone number before leaving this channel active."
+                  : "Finish the phone number ID, WhatsApp Business Account ID, access token, webhook secret, and verification setup before leaving this channel active."}
               </div>
             ) : null}
 
             <div className="grid gap-4 md:grid-cols-2">
+              <SelectField
+                label="WhatsApp Provider"
+                value={whatsappForm.provider}
+                options={[
+                  { value: "META", label: "Meta Cloud API" },
+                  { value: "YCLOUD", label: "YCloud Direct API" },
+                ]}
+                onChange={(value) =>
+                  setWhatsappForm((current) => ({
+                    ...current,
+                    provider: value,
+                  }))
+                }
+              />
+              <Field
+                label="Display Number"
+                value={whatsappForm.displayPhoneNumber}
+                onChange={(value) =>
+                  setWhatsappForm((current) => ({
+                    ...current,
+                    displayPhoneNumber: value,
+                  }))
+                }
+              />
+              {whatsappForm.provider === "YCLOUD" ? (
+                <>
+                  <Field
+                    label="YCloud Sender Phone"
+                    value={whatsappForm.ycloudFromPhone}
+                    placeholder="+919876543210"
+                    onChange={(value) =>
+                      setWhatsappForm((current) => ({
+                        ...current,
+                        ycloudFromPhone: value,
+                      }))
+                    }
+                  />
+                  <SecretField
+                    label="YCloud API Key"
+                    value={whatsappForm.ycloudApiKey}
+                    placeholder={
+                      whatsappForm.hasYcloudApiKey
+                        ? "Stored securely. Enter only to replace it."
+                        : "Paste the YCloud API key"
+                    }
+                    shown={showYCloudApiKey}
+                    onToggle={() => setShowYCloudApiKey((current) => !current)}
+                    onChange={(value) =>
+                      setWhatsappForm((current) => ({
+                        ...current,
+                        ycloudApiKey: value,
+                      }))
+                    }
+                  />
+                </>
+              ) : (
+                <>
               <Field
                 label="Phone Number ID"
                 value={whatsappForm.phoneNumberId}
@@ -1817,18 +1900,25 @@ export default function SettingsPage() {
                   }))
                 }
               />
-              <Field
-                label="Display Number"
-                value={whatsappForm.displayPhoneNumber}
-                onChange={(value) =>
+                </>
+              )}
+            </div>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={whatsappForm.isActive}
+                onChange={(event) =>
                   setWhatsappForm((current) => ({
                     ...current,
-                    displayPhoneNumber: value,
+                    isActive: event.target.checked,
                   }))
                 }
               />
-            </div>
+              WhatsApp active
+            </label>
 
+            {isMetaWhatsAppProvider ? (
             <div className="space-y-4 rounded-2xl border p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div>
@@ -1963,7 +2053,10 @@ export default function SettingsPage() {
                 </div>
               ) : null}
             </div>
+            ) : null}
 
+            {isMetaWhatsAppProvider ? (
+              <>
             <div className="rounded-2xl border border-dashed bg-accent/40 p-4">
               <p className="text-sm font-medium">Meta dashboard values</p>
               <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -1989,20 +2082,6 @@ export default function SettingsPage() {
                 />
               </div>
             </div>
-
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={whatsappForm.isActive}
-                onChange={(event) =>
-                  setWhatsappForm((current) => ({
-                    ...current,
-                    isActive: event.target.checked,
-                  }))
-                }
-              />
-              WhatsApp active
-            </label>
 
             {whatsappForm.embeddedSignupCompleted ? (
               <div className="inline-flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm text-emerald-600">
@@ -2095,6 +2174,12 @@ export default function SettingsPage() {
                 )}
               </div>
             </div>
+              </>
+            ) : (
+              <div className="rounded-2xl border border-dashed bg-accent/40 p-4 text-sm text-muted-foreground">
+                YCloud direct send is used for outbound WhatsApp messages. Keep your Meta webhook active separately if inbound messages still arrive through Meta.
+              </div>
+            )}
 
             <button
               onClick={saveWhatsApp}
@@ -2638,8 +2723,10 @@ export default function SettingsPage() {
           detail={
             whatsappForm.isActive
               ? whatsappReady
-                ? "Core WhatsApp fields are configured."
-                : "Complete the number, WABA, token, secret, and verification setup."
+                ? `${whatsappForm.provider === "YCLOUD" ? "YCloud" : "Meta"} WhatsApp send settings are configured.`
+                : whatsappForm.provider === "YCLOUD"
+                  ? "Complete the YCloud API key and sender phone number."
+                  : "Complete the number, WABA, token, secret, and verification setup."
               : "Channel is currently inactive."
           }
         />

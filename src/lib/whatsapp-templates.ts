@@ -4,7 +4,10 @@
  */
 
 import { prisma } from "@/lib/db";
-import { createWhatsAppClient } from "@/lib/whatsapp";
+import {
+  createWhatsAppClientFromConfig,
+  normalizeWhatsAppProvider,
+} from "@/lib/whatsapp";
 import { chatCompletion, type ChatMessage, type LLMProvider } from "@/lib/ai/llm";
 import type { UnifiedContext } from "@/lib/ai/context";
 import { formatContextForPrompt } from "@/lib/ai/context";
@@ -196,12 +199,18 @@ export async function syncMetaTemplatesForWorkspace(workspaceId: string) {
   const config = await prisma.whatsAppConfig.findUnique({
     where: { workspaceId },
     select: {
+      provider: true,
       accessToken: true,
       businessAccountId: true,
     },
   });
 
-  if (!config?.accessToken || !config.businessAccountId) {
+  if (
+    !config ||
+    normalizeWhatsAppProvider(config.provider) !== "META" ||
+    !config.accessToken ||
+    !config.businessAccountId
+  ) {
     timer.success({ synced: false, reason: "whatsapp_not_configured" });
     return [];
   }
@@ -515,6 +524,12 @@ export async function submitTemplateToMeta(templateId: string) {
   if (!template) throw new Error("Template not found");
   const waConfig = template.workspace.whatsappConfig;
   if (!waConfig) throw new Error("WhatsApp not configured");
+  if (normalizeWhatsAppProvider(waConfig.provider) !== "META") {
+    throw new Error("Template submission is only available for Meta WhatsApp configurations.");
+  }
+  if (!waConfig.accessToken || !waConfig.businessAccountId) {
+    throw new Error("Meta access token and WABA ID are required before template submission.");
+  }
 
   const variables = (template.variables || []) as Array<{
     name: string;
@@ -651,6 +666,8 @@ export async function syncTemplateStatus(templateId: string) {
   if (!template?.metaTemplateId) return null;
   const waConfig = template.workspace.whatsappConfig;
   if (!waConfig) return null;
+  if (normalizeWhatsAppProvider(waConfig.provider) !== "META") return null;
+  if (!waConfig.accessToken) return null;
 
   const response = await fetch(
     `https://graph.facebook.com/${META_GRAPH_VERSION}/${template.metaTemplateId}?fields=status,rejected_reason,quality_score`,
@@ -832,7 +849,13 @@ export async function sendTemplateMessage(params: {
   leadId: string;
   templateId: string;
   variableOverrides?: Record<string, string>;
-}): Promise<{ success: boolean; messageId?: string; error?: string; sentText?: string }> {
+}): Promise<{
+  success: boolean;
+  messageId?: string;
+  error?: string;
+  sentText?: string;
+  provider?: string;
+}> {
   const { workspaceId, leadId, templateId } = params;
 
   const [template, waConfig, lead] = await Promise.all([
@@ -845,7 +868,7 @@ export async function sendTemplateMessage(params: {
   if (!waConfig) return { success: false, error: "WhatsApp not configured" };
   if (!lead) return { success: false, error: "Lead not found" };
 
-  const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
+  const client = createWhatsAppClientFromConfig(waConfig);
   const within24h = await isWithin24HourWindow(workspaceId, leadId);
 
   // Determine variable values — use overrides or generate with AI
@@ -874,7 +897,7 @@ export async function sendTemplateMessage(params: {
     }
 
     const msgId = await client.sendTextMessage(lead.whatsappPhone, messageText);
-    return { success: true, messageId: msgId, sentText: messageText };
+    return { success: true, messageId: msgId, sentText: messageText, provider: client.provider };
   } else {
     // OUTSIDE 24h: Must use approved template message
     if (template.status !== "APPROVED") {
@@ -912,7 +935,7 @@ export async function sendTemplateMessage(params: {
       sentText = sentText.replace(new RegExp(`\\{\\{${key}\\}\\}`, "g"), val);
     }
 
-    return { success: true, messageId: msgId, sentText };
+    return { success: true, messageId: msgId, sentText, provider: client.provider };
   }
 }
 

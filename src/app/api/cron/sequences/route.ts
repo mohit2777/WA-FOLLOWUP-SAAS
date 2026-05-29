@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { executeSequenceNode } from "@/lib/services/sequences";
-import { createWhatsAppClient } from "@/lib/whatsapp";
+import { createWhatsAppClientFromConfig } from "@/lib/whatsapp";
 import { buildUnifiedContext } from "@/lib/ai/context";
 import { generateFollowUp, DEFAULT_FOLLOW_UP_PROMPT } from "@/lib/ai/follow-up";
 import { runFollowUpTemplateAgent } from "@/lib/ai/follow-up-template-agent";
@@ -35,7 +35,7 @@ export const maxDuration = 60;
 
 /**
  * Cron endpoint to process scheduled sequence nodes (WAIT delays).
- * 
+ *
  * Call this on a schedule (e.g. every minute via Supabase pg_cron,
  * Vercel cron, or an external cron service).
  *
@@ -324,6 +324,7 @@ export async function GET(req: NextRequest) {
                     leadId: lead.id,
                     conversationId: conversation?.id,
                     externalMessageId: result.messageId,
+                    provider: result.provider,
                     templateId: template.id,
                     templateName: template.name,
                     sendMode: "scheduled_template",
@@ -379,7 +380,7 @@ export async function GET(req: NextRequest) {
               }
             } else {
               // --- Legacy free-text sending ---
-              const client = createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId);
+              const client = createWhatsAppClientFromConfig(waConfig);
               const within24h = await isWithin24HourWindow(lead.workspaceId, lead.id);
               logger.info("cron.sequences.freeTextWindowEvaluated", {
                 enrollmentId: enrollment.id,
@@ -592,6 +593,7 @@ export async function GET(req: NextRequest) {
                     leadId: lead.id,
                     conversationId: conversation?.id,
                     externalMessageId: msgId,
+                    provider: client.provider,
                     sendMode: "scheduled_free_text",
                     content: message,
                   });

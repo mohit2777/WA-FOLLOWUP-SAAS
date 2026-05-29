@@ -171,26 +171,29 @@ function loadLeadRoutingHarness(seed = {}) {
       };
     }
     if (id === "@/lib/whatsapp") {
+      const client = {
+        provider: "META",
+        sendTextMessage: async (to, content) => {
+          const id = `wa_text_${state.sentMessages.length + 1}`;
+          state.sentMessages.push({ id, type: "text", to, content });
+          return id;
+        },
+        sendTemplateMessage: async (to, templateName, language, components) => {
+          const id = `wa_template_${state.sentMessages.length + 1}`;
+          state.sentMessages.push({
+            id,
+            type: "template",
+            to,
+            templateName,
+            language,
+            components,
+          });
+          return id;
+        },
+      };
       return {
-        createWhatsAppClient: () => ({
-          sendTextMessage: async (to, content) => {
-            const id = `wa_text_${state.sentMessages.length + 1}`;
-            state.sentMessages.push({ id, type: "text", to, content });
-            return id;
-          },
-          sendTemplateMessage: async (to, templateName, language, components) => {
-            const id = `wa_template_${state.sentMessages.length + 1}`;
-            state.sentMessages.push({
-              id,
-              type: "template",
-              to,
-              templateName,
-              language,
-              components,
-            });
-            return id;
-          },
-        }),
+        createWhatsAppClient: () => client,
+        createWhatsAppClientFromConfig: () => client,
       };
     }
     return require(id);

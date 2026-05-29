@@ -107,13 +107,17 @@ export async function GET(
 
   const whatsapp = workspace.whatsappConfig
     ? {
-        id: workspace.whatsappConfig.id,
+      id: workspace.whatsappConfig.id,
+        provider: workspace.whatsappConfig.provider,
         phoneNumberId: workspace.whatsappConfig.phoneNumberId,
         businessAccountId: workspace.whatsappConfig.businessAccountId,
         displayPhoneNumber: workspace.whatsappConfig.displayPhoneNumber,
         accessToken: mask(workspace.whatsappConfig.accessToken),
         verifyToken: mask(workspace.whatsappConfig.verifyToken),
         webhookSecret: mask(workspace.whatsappConfig.webhookSecret),
+        ycloudApiKey: mask(workspace.whatsappConfig.ycloudApiKey),
+        hasYcloudApiKey: Boolean(workspace.whatsappConfig.ycloudApiKey),
+        ycloudFromPhone: workspace.whatsappConfig.ycloudFromPhone,
         isActive: workspace.whatsappConfig.isActive,
       }
     : null;

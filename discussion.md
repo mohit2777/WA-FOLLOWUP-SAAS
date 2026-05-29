@@ -10,6 +10,23 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-29 YCloud WhatsApp Direct Send
+
+User asked to add official WhatsApp API support through YCloud and specifically use the direct-send endpoint instead of YCloud's queued message endpoint.
+
+Completed:
+
+- Added YCloud as an outbound WhatsApp provider.
+- Used YCloud's direct send URL: `https://api.ycloud.com/v2/whatsapp/messages/sendDirectly`.
+- Stored YCloud API key and sender phone in workspace WhatsApp config.
+- Made the active WhatsApp outbound paths provider-aware instead of leaving Meta-only senders in chatbot/manual/sequence/routing paths.
+- Kept Meta token renewal, Meta template sync, and Meta metadata discovery scoped to Meta configs.
+- Applied the production Prisma migration for the YCloud WhatsApp configuration columns.
+
+Important boundary:
+
+- YCloud inbound webhooks are not wired yet. The current inbound webhook still expects Meta's webhook shape and phone number mapping. To run the complete receive-and-reply loop only through YCloud, the next backend slice must add a YCloud inbound webhook adapter and event verification based on YCloud's webhook documentation.
+
 ## 2026-05-29 Admin Overview Visual Correction
 
 User pointed out that the previous black/white visual pass missed `/admin/overview`.

@@ -66,6 +66,20 @@ function loadServerValidationHarness(vapiConfig) {
             },
           };
         }
+        if (id === "@/lib/whatsapp") {
+          return {
+            hasUsableWhatsAppSendConfig: (config) =>
+              Boolean(
+                config &&
+                  ((config.provider === "YCLOUD" &&
+                    config.ycloudApiKey &&
+                    config.ycloudFromPhone) ||
+                    (config.provider !== "YCLOUD" &&
+                      config.accessToken &&
+                      config.phoneNumberId))
+              ),
+          };
+        }
         throw new Error(`Unexpected require in server validation test: ${id}`);
       },
       Array,

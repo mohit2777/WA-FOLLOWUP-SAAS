@@ -19,7 +19,7 @@ Current target model:
 5. App loads only the context needed for the turn, including compact session memory keyed by workspace plus lead phone.
 6. Priya receives the session memory before replying, can execute bounded live tools when needed, then finalizes a small structured result: reply, collected data, summary, score/status signal, confidence, and handoff signal.
 7. App validates every live tool side effect: lead-context lookup, knowledge lookup, workspace image staging, or human handoff.
-8. App claims an outbound reply idempotency record keyed by workspace plus inbound WhatsApp message ID, then sends WhatsApp reply or media through Meta.
+8. App claims an outbound reply idempotency record keyed by workspace plus inbound WhatsApp message ID, then sends WhatsApp reply or media through the configured outbound provider: Meta Cloud API or YCloud Direct API.
 9. App queues `PROCESS_WHATSAPP_POST_REPLY` after the reply; that job computes durable lead status, score, routing, follow-up, AI call timing, booking progression, consultant assignment, CRM sync, memory refresh, and final trace success without sending another WhatsApp reply.
 10. Important due jobs dispatch through the shared automation dispatch layer. WhatsApp webhook-created AI jobs use after-response scheduling only to request a separate deferred app-worker invocation; non-WhatsApp immediate/recovery paths can still use the same secured app-owned worker endpoint. Cron remains for scheduled sequence work and recovery sweep.
 11. Dashboard exposes state, traces, failures, worker mode, dispatch timestamps, worker run timestamps, recovery sweep visibility, and recovery points.

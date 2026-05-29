@@ -1,10 +1,14 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 import { resolveChatConfig } from "@/lib/ai/runtime-config";
 import { prisma } from "@/lib/db";
 import { isMockValue } from "@/lib/mock-mode";
 import { handleIncomingMessage } from "@/lib/services/whatsapp-agent";
 import { isProduction } from "@/lib/test-simulator/auth";
+import {
+  hasUsableWhatsAppSendConfig,
+  normalizeWhatsAppProvider,
+} from "@/lib/whatsapp";
 export async function getSimulatorDeliveryReadiness(workspaceId: string) {
   const [aiConfig, waConfig] = await Promise.all([
     prisma.aIConfig.findUnique({
@@ -23,8 +27,11 @@ export async function getSimulatorDeliveryReadiness(workspaceId: string) {
       where: { workspaceId },
       select: {
         isActive: true,
+        provider: true,
         accessToken: true,
         phoneNumberId: true,
+        ycloudApiKey: true,
+        ycloudFromPhone: true,
       },
     }),
   ]);
@@ -34,11 +41,16 @@ export async function getSimulatorDeliveryReadiness(workspaceId: string) {
     : null;
   const hasAIConfig = Boolean(runtimeAiConfig?.apiKey);
   const hasWhatsAppConfig = Boolean(
-    waConfig?.isActive && waConfig.accessToken && waConfig.phoneNumberId
+    waConfig?.isActive && hasUsableWhatsAppSendConfig(waConfig)
   );
+  const whatsappProvider = normalizeWhatsAppProvider(waConfig?.provider);
   const usingMockWhatsAppConfig = Boolean(
     waConfig &&
-      (isMockValue(waConfig.accessToken) || isMockValue(waConfig.phoneNumberId))
+      (whatsappProvider === "YCLOUD"
+        ? isMockValue(waConfig.ycloudApiKey) ||
+          isMockValue(waConfig.ycloudFromPhone)
+        : isMockValue(waConfig.accessToken) ||
+          isMockValue(waConfig.phoneNumberId))
   );
 
   let pipelineError: string | null = null;
@@ -56,6 +68,7 @@ export async function getSimulatorDeliveryReadiness(workspaceId: string) {
   return {
     hasAIConfig,
     hasWhatsAppConfig,
+    whatsappProvider,
     usingMockWhatsAppConfig,
     pipelineError,
   };
@@ -130,6 +143,7 @@ export async function handleWhatsAppSimulation(body: {
   const {
     hasAIConfig,
     hasWhatsAppConfig,
+    whatsappProvider,
     usingMockWhatsAppConfig,
     pipelineError: readinessError,
   } = await getSimulatorDeliveryReadiness(workspaceId);
@@ -192,6 +206,7 @@ export async function handleWhatsAppSimulation(body: {
       pipelineTriggered,
       hasAIConfig,
       hasWhatsAppConfig,
+      whatsappProvider,
       usingMockWhatsAppConfig,
       pipelineError,
       deliveryNote: pipelineTriggered

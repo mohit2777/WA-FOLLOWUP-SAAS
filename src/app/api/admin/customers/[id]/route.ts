@@ -33,6 +33,7 @@ export async function GET(
       whatsappConfig: {
         select: {
           id: true,
+          provider: true,
           phoneNumberId: true,
           displayPhoneNumber: true,
           isActive: true,

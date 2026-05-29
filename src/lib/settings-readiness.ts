@@ -4,6 +4,10 @@ import { isMissingColumnError } from "@/lib/prisma-errors";
 import { isStrictProductionStorageMode } from "@/lib/storage-safety";
 import { getAutomationWorkerRuntimeStatus } from "@/lib/automation/runtime-status";
 import { getWorkspaceAgentArchitecture, getWorkspaceBusinessProfile } from "@/lib/workspace-profile";
+import {
+  hasUsableWhatsAppSendConfig,
+  normalizeWhatsAppProvider,
+} from "@/lib/whatsapp";
 
 export type ReadinessStatus = "ready" | "needs_action" | "disabled" | "info";
 
@@ -77,6 +81,17 @@ export async function getWorkspaceReadinessReport(
 
   const architecture = getWorkspaceAgentArchitecture(workspace.metadata);
   const profile = getWorkspaceBusinessProfile(workspace.metadata);
+  const whatsappProvider = normalizeWhatsAppProvider(whatsapp?.provider);
+  const whatsappReady = Boolean(
+    whatsapp?.isActive &&
+      (whatsappProvider === "YCLOUD"
+        ? hasUsableWhatsAppSendConfig(whatsapp)
+        : whatsapp.phoneNumberId &&
+          whatsapp.businessAccountId &&
+          whatsapp.accessToken &&
+          whatsapp.verifyToken &&
+          whatsapp.webhookSecret)
+  );
   const checks: WorkspaceReadinessCheck[] = [];
 
   pushCheck(checks, {
@@ -95,24 +110,19 @@ export async function getWorkspaceReadinessReport(
   pushCheck(checks, {
     key: "whatsapp_core",
     label: "WhatsApp channel",
-    status: whatsapp?.isActive
-      ? whatsapp.phoneNumberId &&
-        whatsapp.businessAccountId &&
-        whatsapp.accessToken &&
-        whatsapp.verifyToken &&
-        whatsapp.webhookSecret
-        ? "ready"
-        : "needs_action"
-      : "needs_action",
+    status: whatsapp?.isActive ? (whatsappReady ? "ready" : "needs_action") : "needs_action",
     message: whatsapp?.isActive
-      ? whatsapp.phoneNumberId &&
-        whatsapp.businessAccountId &&
-        whatsapp.accessToken &&
-        whatsapp.verifyToken &&
-        whatsapp.webhookSecret
-        ? "Inbound mapping, outbound token, verify token, and webhook secret are configured."
-        : "Complete phone number ID, WABA ID, access token, verify token, and webhook secret."
+      ? whatsappReady
+        ? whatsappProvider === "YCLOUD"
+          ? "YCloud direct outbound send is configured."
+          : "Inbound mapping, outbound token, verify token, and webhook secret are configured."
+        : whatsappProvider === "YCLOUD"
+          ? "Complete YCloud API key and sender phone number."
+          : "Complete phone number ID, WABA ID, access token, verify token, and webhook secret."
       : "WhatsApp is inactive. Production traffic is blocked until it is enabled.",
+    details: {
+      provider: whatsappProvider,
+    },
   });
 
   const aiHasCredential = Boolean(

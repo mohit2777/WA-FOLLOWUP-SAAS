@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
-import { createWhatsAppClient } from "@/lib/whatsapp";
+import {
+  createWhatsAppClientFromConfig,
+  hasUsableWhatsAppSendConfig,
+} from "@/lib/whatsapp";
 import { createAuditLog } from "@/lib/audit";
 import {
   CONVERSATION_MEDIA_MAX_FILES,
@@ -423,19 +426,13 @@ export async function POST(
 
     const waConfig = await prisma.whatsAppConfig.findUnique({
       where: { workspaceId: membership.workspaceId },
-      select: {
-        accessToken: true,
-        phoneNumberId: true,
-      },
     });
-    const canSendWhatsApp = Boolean(
-      waConfig?.accessToken?.trim() && waConfig?.phoneNumberId?.trim()
-    );
+    const canSendWhatsApp = hasUsableWhatsAppSendConfig(waConfig);
     let msgId: string | null = null;
     let deliveryProvider = "MANUAL";
     const client =
       canSendWhatsApp && waConfig
-        ? createWhatsAppClient(waConfig.accessToken, waConfig.phoneNumberId)
+        ? createWhatsAppClientFromConfig(waConfig)
         : null;
     const createdMessages: Message[] = [];
 
@@ -486,7 +483,7 @@ export async function POST(
           leadPhone,
           trimmedMessage
         );
-        deliveryProvider = "WHATSAPP";
+        deliveryProvider = client.provider;
       }
 
       await createManualMessage({
@@ -516,7 +513,7 @@ export async function POST(
         buffer,
       });
       const caption = trimText(attachment.caption, MAX_MEDIA_CAPTION_CHARS);
-      const mediaDeliveryProvider = client ? "WHATSAPP" : "MANUAL";
+      const mediaDeliveryProvider = client ? client.provider : "MANUAL";
       let mediaMessageId: string | null = null;
 
       if (client) {
@@ -567,12 +564,12 @@ export async function POST(
         await createManualMessage({
           content: caption,
           externalMessageId: audioCaptionMessageId,
-          deliveryProvider: "WHATSAPP",
+          deliveryProvider: client.provider,
           sendMode: "HUMAN_HANDOFF_AUDIO_CAPTION",
           metadata: {
             source: "human_agent",
             userId,
-            deliveryProvider: "WHATSAPP",
+            deliveryProvider: client.provider,
             relatedMediaMessageId: mediaMessageId,
           },
           variableData: {
@@ -628,7 +625,7 @@ export async function POST(
       message: createdMessages[0] || null,
       messages: createdMessages,
       delivery: {
-        provider: canSendWhatsApp ? "WHATSAPP" : "MANUAL",
+        provider: client?.provider || "MANUAL",
         status: canSendWhatsApp ? "SENT" : "RECORDED_ONLY",
         externalMessageId: msgId,
       },

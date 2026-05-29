@@ -452,6 +452,7 @@ export async function sendBusinessAssetMessage(input: {
   assetId: string;
   to: string;
   client: {
+    provider?: string;
     sendImageMessage: (to: string, imageUrl: string, caption?: string) => Promise<string>;
   };
   caption?: string | null;
@@ -500,6 +501,7 @@ export async function sendBusinessAssetMessage(input: {
     leadId: input.leadId,
     conversationId: input.conversationId || null,
     externalMessageId,
+    provider: input.client.provider || "WHATSAPP",
     sendMode: input.sendMode,
     content: input.caption || asset.title,
     variableData: {

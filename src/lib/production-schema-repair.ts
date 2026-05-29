@@ -29,11 +29,22 @@ async function addConstraintIfMissing(input: {
 async function repairWhatsAppTokenRenewalSchema() {
   await prisma.$executeRawUnsafe(`
     ALTER TABLE "WhatsAppConfig"
+      ADD COLUMN IF NOT EXISTS "provider" TEXT NOT NULL DEFAULT 'META',
+      ADD COLUMN IF NOT EXISTS "ycloudApiKey" TEXT,
+      ADD COLUMN IF NOT EXISTS "ycloudFromPhone" TEXT,
       ADD COLUMN IF NOT EXISTS "accessTokenExpiresAt" TIMESTAMP(3),
       ADD COLUMN IF NOT EXISTS "accessTokenLastCheckedAt" TIMESTAMP(3),
       ADD COLUMN IF NOT EXISTS "accessTokenLastRenewedAt" TIMESTAMP(3),
       ADD COLUMN IF NOT EXISTS "accessTokenRenewalStatus" TEXT,
       ADD COLUMN IF NOT EXISTS "accessTokenRenewalError" TEXT;
+  `);
+
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "WhatsAppConfig"
+      ALTER COLUMN "phoneNumberId" DROP NOT NULL,
+      ALTER COLUMN "businessAccountId" DROP NOT NULL,
+      ALTER COLUMN "accessToken" DROP NOT NULL,
+      ALTER COLUMN "verifyToken" DROP NOT NULL;
   `);
 
   await prisma.$executeRawUnsafe(`

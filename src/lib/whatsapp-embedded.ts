@@ -124,6 +124,7 @@ export async function saveEmbeddedSignupResult(
     where: { workspaceId },
     create: {
       workspaceId,
+      provider: "META",
       phoneNumberId: result.phoneNumberId,
       businessAccountId: result.businessAccountId,
       wabaId: result.wabaId,
@@ -136,6 +137,7 @@ export async function saveEmbeddedSignupResult(
       isActive: true,
     },
     update: {
+      provider: "META",
       phoneNumberId: result.phoneNumberId,
       businessAccountId: result.businessAccountId,
       wabaId: result.wabaId,

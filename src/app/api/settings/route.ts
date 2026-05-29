@@ -11,6 +11,7 @@ import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
 import { ensureWhatsAppTokenRenewalSchema } from "@/lib/production-schema-repair";
 import { getCurrentUser } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
+import { normalizeWhatsAppProvider } from "@/lib/whatsapp";
 import { checkAndRenewWhatsAppAccessToken } from "@/lib/whatsapp-token-renewal";
 import {
   getWorkspaceAgentArchitecture,
@@ -145,11 +146,14 @@ export async function GET() {
         whatsappConfig: {
           select: {
             id: true,
+            provider: true,
             phoneNumberId: true,
             businessAccountId: true,
             accessToken: true,
             verifyToken: true,
             webhookSecret: true,
+            ycloudApiKey: true,
+            ycloudFromPhone: true,
             isActive: true,
             embeddedSignupCompleted: true,
             displayPhoneNumber: true,
@@ -251,15 +255,18 @@ export async function GET() {
       whatsapp: whatsappConfig
         ? {
             id: whatsappConfig.id,
+            provider: normalizeWhatsAppProvider(whatsappConfig.provider),
             phoneNumberId: whatsappConfig.phoneNumberId,
             businessAccountId: whatsappConfig.businessAccountId,
             displayPhoneNumber: whatsappConfig.displayPhoneNumber,
+            ycloudFromPhone: whatsappConfig.ycloudFromPhone,
             embeddedSignupCompleted: whatsappConfig.embeddedSignupCompleted,
             isActive: whatsappConfig.isActive,
             metaAppId: whatsappConfig.metaAppId,
             hasAccessToken: Boolean(whatsappConfig.accessToken),
             hasVerifyToken: Boolean(whatsappConfig.verifyToken),
             hasWebhookSecret: Boolean(whatsappConfig.webhookSecret),
+            hasYcloudApiKey: Boolean(whatsappConfig.ycloudApiKey),
             tokenRenewal: {
               status: whatsappConfig.accessTokenRenewalStatus,
               error: whatsappConfig.accessTokenRenewalError,
@@ -364,66 +371,105 @@ export async function PUT(req: NextRequest) {
       const existing = await prisma.whatsAppConfig.findUnique({
         where: { workspaceId },
       });
+      const provider = normalizeWhatsAppProvider(body.provider || existing?.provider);
       const incomingAccessToken = trimOrNull(body.accessToken);
+      const incomingYCloudApiKey = trimOrNull(body.ycloudApiKey);
+      const nextYCloudApiKey =
+        incomingYCloudApiKey || existing?.ycloudApiKey || null;
+      const nextYCloudFromPhone =
+        trimOrNull(body.ycloudFromPhone) || existing?.ycloudFromPhone || null;
       const metaAppId =
         trimOrNull(body.metaAppId) ||
         existing?.metaAppId ||
         null;
+      const isActive = body.isActive ?? true;
+
+      if (provider === "YCLOUD" && isActive && !nextYCloudApiKey) {
+        return NextResponse.json(
+          { error: "YCloud API key is required before enabling YCloud WhatsApp." },
+          { status: 400 },
+        );
+      }
+
+      if (provider === "YCLOUD" && isActive && !nextYCloudFromPhone) {
+        return NextResponse.json(
+          {
+            error:
+              "YCloud sender phone number in E.164 format is required before enabling YCloud WhatsApp.",
+          },
+          { status: 400 },
+        );
+      }
 
       const savedConfig = await prisma.whatsAppConfig.upsert({
         where: { workspaceId },
         create: {
           workspaceId,
-          phoneNumberId: body.phoneNumberId,
-          businessAccountId: body.businessAccountId,
-          accessToken: incomingAccessToken || "",
-          verifyToken: body.verifyToken,
+          provider,
+          phoneNumberId: trimOrNull(body.phoneNumberId),
+          businessAccountId: trimOrNull(body.businessAccountId),
+          accessToken: incomingAccessToken,
+          verifyToken: trimOrNull(body.verifyToken),
           webhookSecret: trimOrNull(body.webhookSecret) || null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
+          ycloudApiKey: provider === "YCLOUD" ? nextYCloudApiKey : null,
+          ycloudFromPhone: provider === "YCLOUD" ? nextYCloudFromPhone : null,
           metaAppId,
-          isActive: body.isActive ?? true,
+          isActive,
         },
         update: {
-          phoneNumberId: body.phoneNumberId,
-          businessAccountId: body.businessAccountId,
+          provider,
+          phoneNumberId: trimOrNull(body.phoneNumberId),
+          businessAccountId: trimOrNull(body.businessAccountId),
           accessToken:
-            incomingAccessToken || existing?.accessToken || "",
+            incomingAccessToken || existing?.accessToken || null,
           verifyToken:
-            trimOrNull(body.verifyToken) || existing?.verifyToken || "",
+            trimOrNull(body.verifyToken) || existing?.verifyToken || null,
           webhookSecret:
             trimOrNull(body.webhookSecret) ??
             existing?.webhookSecret ??
             null,
           displayPhoneNumber: trimOrNull(body.displayPhoneNumber),
+          ycloudApiKey: provider === "YCLOUD" ? nextYCloudApiKey : existing?.ycloudApiKey || null,
+          ycloudFromPhone: provider === "YCLOUD" ? nextYCloudFromPhone : existing?.ycloudFromPhone || null,
           metaAppId,
-          isActive: body.isActive,
+          isActive,
         },
       });
 
-      const tokenRenewal = await checkAndRenewWhatsAppAccessToken(savedConfig, {
-        source: "settings_save",
-        forceExchange: Boolean(incomingAccessToken),
-        createInformationalLog: true,
-      });
       responsePayload = {
         ...responsePayload,
-        tokenRenewal: {
-          status: tokenRenewal.status,
-          renewed: tokenRenewal.renewed,
-          expiresAt: tokenRenewal.expiresAt?.toISOString() || null,
-          checkedAt: tokenRenewal.checkedAt.toISOString(),
-          renewedAt: tokenRenewal.renewedAt?.toISOString() || null,
-        },
+        whatsappProvider: provider,
       };
 
-      if (tokenRenewal.renewed) {
-        responsePayload.message = "WhatsApp config saved and Meta token renewed.";
-      } else if (
-        tokenRenewal.status === "FAILED" ||
-        tokenRenewal.status === "INVALID" ||
-        tokenRenewal.status === "MISSING_CREDENTIALS"
-      ) {
-        responsePayload.warning = `WhatsApp config saved, but token renewal is not healthy yet: ${tokenRenewal.message}`;
+      if (provider === "META") {
+        const tokenRenewal = await checkAndRenewWhatsAppAccessToken(savedConfig, {
+          source: "settings_save",
+          forceExchange: Boolean(incomingAccessToken),
+          createInformationalLog: true,
+        });
+        responsePayload = {
+          ...responsePayload,
+          tokenRenewal: {
+            status: tokenRenewal.status,
+            renewed: tokenRenewal.renewed,
+            expiresAt: tokenRenewal.expiresAt?.toISOString() || null,
+            checkedAt: tokenRenewal.checkedAt.toISOString(),
+            renewedAt: tokenRenewal.renewedAt?.toISOString() || null,
+          },
+        };
+
+        if (tokenRenewal.renewed) {
+          responsePayload.message = "WhatsApp config saved and Meta token renewed.";
+        } else if (
+          tokenRenewal.status === "FAILED" ||
+          tokenRenewal.status === "INVALID" ||
+          tokenRenewal.status === "MISSING_CREDENTIALS"
+        ) {
+          responsePayload.warning = `WhatsApp config saved, but token renewal is not healthy yet: ${tokenRenewal.message}`;
+        }
+      } else {
+        responsePayload.message = "WhatsApp config saved for YCloud direct send.";
       }
       break;
     }

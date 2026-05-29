@@ -7,7 +7,7 @@ import { getOrCreateActiveConversation } from "@/lib/conversations";
 import { assignConsultantToLead } from "@/lib/consultants";
 import { prisma } from "@/lib/db";
 import { mergeRealEstateProfile } from "@/lib/real-estate/profile";
-import { createWhatsAppClient } from "@/lib/whatsapp";
+import { createWhatsAppClientFromConfig } from "@/lib/whatsapp";
 import { evaluateAndApplyLeadRouting } from "@/lib/services/lead-routing";
 
 const LEAD_STATUSES = new Set<LeadStatus>([
@@ -308,7 +308,7 @@ async function sendInitialTemplate(input: {
     isAiEnabled: true,
   });
 
-  const client = createWhatsAppClient(config.accessToken, config.phoneNumberId);
+  const client = createWhatsAppClientFromConfig(config);
   const externalMessageId = await client.sendTemplateMessage(
     input.to,
     input.templateName,
@@ -339,6 +339,7 @@ async function sendInitialTemplate(input: {
     leadId: input.leadId,
     conversationId: conversation.id,
     externalMessageId,
+    provider: client.provider,
     templateName: input.templateName,
     sendMode: "FORM_SUBMISSION_TEMPLATE",
     status: "SENT",

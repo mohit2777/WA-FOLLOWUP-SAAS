@@ -22,7 +22,7 @@ import {
   REAL_ESTATE_QUALIFICATION_METADATA_KEY,
   type RealEstateDataPointKey,
 } from "@/lib/real-estate/qualification-contract";
-import { createWhatsAppClient } from "@/lib/whatsapp";
+import { createWhatsAppClientFromConfig } from "@/lib/whatsapp";
 
 const logger = createLogger({ component: "leadRouting" });
 
@@ -687,7 +687,7 @@ export async function sendDeterministicWhatsAppMessage(payload: unknown) {
     isAiEnabled: true,
   });
 
-  const client = createWhatsAppClient(config.accessToken, config.phoneNumberId);
+  const client = createWhatsAppClientFromConfig(config);
   const content =
     readString(body.content) || buildDefaultFollowUpText(snapshot.name || snapshot.whatsappName);
   const templateName = readString(body.templateName);
@@ -741,6 +741,7 @@ export async function sendDeterministicWhatsAppMessage(payload: unknown) {
     leadId,
     conversationId: conversation.id,
     externalMessageId,
+    provider: client.provider,
     templateName: templateName || null,
     sendMode,
     status: "SENT",

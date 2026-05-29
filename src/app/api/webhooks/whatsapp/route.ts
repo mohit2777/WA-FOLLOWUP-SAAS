@@ -115,11 +115,19 @@ async function refreshLeadMemorySafely(input: {
 }
 
 async function markInboundAcceptedAsReadSafely(input: {
-  accessToken: string;
-  phoneNumberId: string;
+  accessToken?: string | null;
+  phoneNumberId?: string | null;
   inboundMessageId: string;
   logger: ReturnType<typeof createLogger>;
 }) {
+  if (!input.accessToken || !input.phoneNumberId) {
+    input.logger.warn("webhooks.whatsapp.inboundAcceptedReadSkipped", {
+      inboundMessageId: input.inboundMessageId,
+      reason: "missing_meta_credentials",
+    });
+    return;
+  }
+
   try {
     const client = createWhatsAppClient(input.accessToken, input.phoneNumberId);
     await client.markAsRead(input.inboundMessageId);
@@ -330,6 +338,7 @@ export async function POST(req: NextRequest) {
         where: {
           phoneNumberId: statusUpdate.phoneNumberId,
           isActive: true,
+          provider: "META",
         },
       });
 
@@ -412,6 +421,7 @@ export async function POST(req: NextRequest) {
         where: {
           phoneNumberId: parsed.phoneNumberId,
           isActive: true,
+          provider: "META",
         },
         include: { workspace: true },
       });

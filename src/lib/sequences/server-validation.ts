@@ -11,6 +11,7 @@ import {
   getWorkspaceAgentArchitecture,
   getWorkspaceVapiManagementMode,
 } from "@/lib/workspace-profile";
+import { hasUsableWhatsAppSendConfig } from "@/lib/whatsapp";
 
 function mergeValidation(
   base: SequenceValidationResult,
@@ -67,7 +68,13 @@ export async function validateSequenceActivationForWorkspace(
     messageNodes.length > 0
       ? prisma.whatsAppConfig.findUnique({
           where: { workspaceId },
-          select: { accessToken: true, phoneNumberId: true },
+          select: {
+            provider: true,
+            accessToken: true,
+            phoneNumberId: true,
+            ycloudApiKey: true,
+            ycloudFromPhone: true,
+          },
         })
       : Promise.resolve(null),
     aiCallNodes.length > 0
@@ -116,11 +123,11 @@ export async function validateSequenceActivationForWorkspace(
       });
     }
 
-    if (!whatsAppConfig?.accessToken || !whatsAppConfig?.phoneNumberId) {
+    if (!hasUsableWhatsAppSendConfig(whatsAppConfig)) {
       extraErrors.push({
         code: "whatsapp-not-configured",
         message:
-          "Configure an active WhatsApp phone number and access token before activating a sequence that sends messages.",
+          "Configure an active WhatsApp send provider before activating a sequence that sends messages.",
       });
     }
   }
