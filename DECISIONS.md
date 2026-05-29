@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-05-28
+Last updated: 2026-05-29
 
 The active detailed decision log is `architectural_decisions.md`.
 
@@ -31,5 +31,6 @@ Current accepted decisions:
 - Settings production readiness should be read from `src/lib/settings-readiness.ts`; do not scatter readiness calculations across dashboard components.
 - The old `src/lib/services/pipeline.ts` catch-all facade is removed. New callers must import the service owner directly.
 - Dashboard roles are split: `/admin` is platform/super-admin, `/dashboard` is workspace owner/admin, and `/consultant` is linked consultant work. Do not reintroduce old `/dashboard/admin`, `/dashboard/test`, or `/dashboard/consultant` pages.
+- Bolna voice tools should be configured with provider-native snake_case custom-function names while Vapi keeps its existing camelCase tool names. The app-owned `/api/ai-calling/tools/*` endpoints stay provider-neutral.
 
 Record new decisions in `architectural_decisions.md`.

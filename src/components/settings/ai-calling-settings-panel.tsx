@@ -642,36 +642,36 @@ function buildProviderGuides(routes: ReturnType<typeof buildRoutes>) {
         "Open Bolna and create the agent there.",
         "Add workspaceId and leadId in user_data or context_details.",
         "Paste the webhook URL for call status/end-call events.",
-        "Create custom functions with the URLs below and pass the same token.",
+        "Create custom functions with the snake_case names below and pass the same token.",
       ],
       tools: [
         {
-          name: "lookupInteractionMemory",
+          name: "lookup_interaction_memory",
           url: routes.memoryTool,
           hint: "Reads previous WhatsApp, calls, bookings, and saved memory.",
         },
         {
-          name: "lookupKnowledgeBase",
+          name: "lookup_knowledge_base",
           url: routes.ragTool,
           hint: "Finds exact business/project facts before answering.",
         },
         {
-          name: "bookCustomerAppointment",
+          name: "book_customer_appointment",
           url: routes.bookTool,
           hint: "Creates a booking after the lead agrees.",
         },
         {
-          name: "requestHumanHandoff",
+          name: "request_human_handoff",
           url: routes.handoffTool,
           hint: "Alerts a human when the caller asks or risk is high.",
         },
         {
-          name: "updateLeadStatus",
+          name: "update_lead_status",
           url: routes.leadStatusTool,
           hint: "Marks non-booking states such as interested, qualified, not interested, and lost.",
         },
         {
-          name: "finalizeAiCallOutcome",
+          name: "finalize_ai_call_outcome",
           url: routes.finalizeTool,
           hint: "Saves the final call result before the call ends.",
         },
@@ -684,14 +684,18 @@ function buildPromptContract() {
   return [
     "You are the phone calling agent for this workspace.",
     "",
+    "Tool names:",
+    "- In Vapi, use camelCase names shown in the Vapi setup pack.",
+    "- In Bolna, use snake_case names shown in the Bolna setup pack.",
+    "",
     "Simple rules:",
-    "1. First, use lookupInteractionMemory so you know the lead history.",
-    "2. Use lookupKnowledgeBase before giving project, pricing, policy, inventory, or availability facts.",
-    "3. Use bookCustomerAppointment only after the lead clearly agrees to schedule.",
-    "4. Use requestHumanHandoff if the caller asks for a person or you are unsure.",
-    "5. Use updateLeadStatus when the lead becomes interested, qualified, not interested, converted, or lost. Use booking before any booked finality.",
+    "1. First, use the memory tool so you know the lead history.",
+    "2. Use the knowledge tool before giving project, pricing, policy, inventory, or availability facts.",
+    "3. Use the booking tool only after the lead clearly agrees to schedule.",
+    "4. Use the handoff tool if the caller asks for a person or you are unsure.",
+    "5. Use the status tool when the lead becomes interested, qualified, not interested, converted, or lost. Use booking before any booked finality.",
     "6. If the lead says they already spoke with the consultant, be polite, mark QUALIFIED, finalize the call, and end.",
-    "7. Before ending every call, use finalizeAiCallOutcome exactly once.",
+    "7. Before ending every call, use the finalize tool exactly once.",
   ].join("\n");
 }
 

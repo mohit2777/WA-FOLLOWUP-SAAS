@@ -20,6 +20,17 @@ export type AICallingToolRoute = {
   description: string;
 };
 
+type ToolNameFormat = "camel" | "snake";
+
+const AI_CALLING_TOOL_NAMES = {
+  lookupInteractionMemory: "lookup_interaction_memory",
+  lookupKnowledgeBase: "lookup_knowledge_base",
+  bookCustomerAppointment: "book_customer_appointment",
+  requestHumanHandoff: "request_human_handoff",
+  updateLeadStatus: "update_lead_status",
+  finalizeAiCallOutcome: "finalize_ai_call_outcome",
+} as const;
+
 export function normalizeAICallingProvider(value: unknown): AICallingProvider {
   return String(value || "").toUpperCase() === "BOLNA" ? "BOLNA" : "VAPI";
 }
@@ -130,8 +141,12 @@ export function getAICallingWebhookUrls(appBaseUrl: string) {
   };
 }
 
-export function buildAICallingPromptToolContract(appBaseUrl: string) {
+export function buildAICallingPromptToolContract(
+  appBaseUrl: string,
+  options: { toolNameFormat?: ToolNameFormat } = {}
+) {
   const routes = getAICallingToolRoutes(appBaseUrl);
+  const names = getAICallingToolNames(options.toolNameFormat || "camel");
 
   return [
     "AI CALLING TOOL CONTRACT",
@@ -143,17 +158,17 @@ export function buildAICallingPromptToolContract(appBaseUrl: string) {
     "- callProvider: VAPI or BOLNA.",
     "",
     "Required tool behavior:",
-    "1. Before the first substantive answer, call lookupInteractionMemory with workspaceId and leadId.",
-    "2. Before answering factual business, pricing, policy, project, inventory, or availability questions, call lookupKnowledgeBase.",
-    "3. Only call bookCustomerAppointment after the caller clearly agrees to book or schedule and you have a concrete preferredDate. If no date is clear, finalize with bookingScheduled=false and ask the team to follow up.",
-    "4. Call requestHumanHandoff when the caller asks for a person, compliance risk appears, or confidence is low.",
-    "5. Call updateLeadStatus to record an observation when the caller clearly becomes interested, qualified, not interested, converted, or lost. Do not use it to mark booked.",
-    "6. If the caller says they already spoke with the assigned consultant, greet them, stop qualification, call updateLeadStatus with QUALIFIED as an observation, then finalizeAiCallOutcome with alreadySpokeWithConsultant=true and followUpNeeded=false.",
-    "7. Before ending the call, always call finalizeAiCallOutcome exactly once with outcome, summary, nextStep, followUpNeeded, bookingScheduled, and alreadySpokeWithConsultant. A booked outcome is final only when the app has a confirmed booking record.",
+    `1. Before the first substantive answer, call ${names.lookupInteractionMemory} with workspaceId and leadId.`,
+    `2. Before answering factual business, pricing, policy, project, inventory, or availability questions, call ${names.lookupKnowledgeBase}.`,
+    `3. Only call ${names.bookCustomerAppointment} after the caller clearly agrees to book or schedule and you have a concrete preferredDate. If no date is clear, finalize with bookingScheduled=false and ask the team to follow up.`,
+    `4. Call ${names.requestHumanHandoff} when the caller asks for a person, compliance risk appears, or confidence is low.`,
+    `5. Call ${names.updateLeadStatus} to record an observation when the caller clearly becomes interested, qualified, not interested, converted, or lost. Do not use it to mark booked.`,
+    `6. If the caller says they already spoke with the assigned consultant, greet them, stop qualification, call ${names.updateLeadStatus} with QUALIFIED as an observation, then ${names.finalizeAiCallOutcome} with alreadySpokeWithConsultant=true and followUpNeeded=false.`,
+    `7. Before ending the call, always call ${names.finalizeAiCallOutcome} exactly once with outcome, summary, nextStep, followUpNeeded, bookingScheduled, and alreadySpokeWithConsultant. A booked outcome is final only when the app has a confirmed booking record.`,
     "8. If a tool fails, do not invent the result. Explain that the team will follow up and continue safely.",
     "",
     "Tool URLs:",
-    ...routes.map((route) => `- ${route.name}: ${route.url}`),
+    ...routes.map((route) => `- ${formatToolName(route.name, names)}: ${route.url}`),
   ].join("\n");
 }
 
@@ -169,8 +184,9 @@ export function buildBolnaCustomFunctionTemplates(input: {
 
   return [
     {
-      name: "lookupInteractionMemory",
+      name: AI_CALLING_TOOL_NAMES.lookupInteractionMemory,
       description: "Retrieve the lead's previous WhatsApp, voice, booking, and saved memory context.",
+      pre_call_message: "Let me quickly check the lead history.",
       parameters: {
         type: "object",
         properties: {
@@ -195,8 +211,9 @@ export function buildBolnaCustomFunctionTemplates(input: {
       ),
     },
     {
-      name: "lookupKnowledgeBase",
+      name: AI_CALLING_TOOL_NAMES.lookupKnowledgeBase,
       description: "Fetch exact business facts from the workspace knowledge base before answering factual questions.",
+      pre_call_message: "Let me verify that from our project information.",
       parameters: {
         type: "object",
         properties: {
@@ -204,8 +221,11 @@ export function buildBolnaCustomFunctionTemplates(input: {
           leadId: { type: "string" },
           providerCallId: { type: "string" },
           query: { type: "string" },
-          labelHints: { type: "array", items: { type: "string" } },
-          maxResults: { type: "number" },
+          labelHints: {
+            type: "string",
+            description: "Optional comma-separated knowledge labels to prefer.",
+          },
+          maxResults: { type: "integer" },
         },
         required: ["workspaceId", "leadId", "query"],
       },
@@ -217,13 +237,14 @@ export function buildBolnaCustomFunctionTemplates(input: {
         provider: "BOLNA",
         query: "%(query)s",
         labelHints: "%(labelHints)s",
-        maxResults: "%(maxResults)s",
+        maxResults: "%(maxResults)i",
       }),
     },
     {
-      name: "bookCustomerAppointment",
+      name: AI_CALLING_TOOL_NAMES.bookCustomerAppointment,
       description:
         "Create a booking after explicit caller agreement and a concrete preferred date.",
+      pre_call_message: "I am saving the appointment details.",
       parameters: {
         type: "object",
         properties: {
@@ -257,8 +278,9 @@ export function buildBolnaCustomFunctionTemplates(input: {
       }),
     },
     {
-      name: "requestHumanHandoff",
+      name: AI_CALLING_TOOL_NAMES.requestHumanHandoff,
       description: "Escalate to a human and pause autonomous handling.",
+      pre_call_message: "I am asking a consultant to follow up.",
       parameters: {
         type: "object",
         properties: {
@@ -290,9 +312,10 @@ export function buildBolnaCustomFunctionTemplates(input: {
       }),
     },
     {
-      name: "updateLeadStatus",
+      name: AI_CALLING_TOOL_NAMES.updateLeadStatus,
       description:
         "Record a non-booking lead-status observation from the live call. The app finalizer decides durable status.",
+      pre_call_message: "I am updating the lead status.",
       parameters: {
         type: "object",
         properties: {
@@ -324,12 +347,13 @@ export function buildBolnaCustomFunctionTemplates(input: {
         provider: "BOLNA",
         status: "%(status)s",
         note: "%(note)s",
-        confidence: "%(confidence)s",
+        confidence: "%(confidence)f",
       }),
     },
     {
-      name: "finalizeAiCallOutcome",
+      name: AI_CALLING_TOOL_NAMES.finalizeAiCallOutcome,
       description: "Persist the final call outcome, summary, and next step before ending the call.",
+      pre_call_message: "I am saving the call outcome.",
       parameters: {
         type: "object",
         properties: {
@@ -446,8 +470,46 @@ function buildBolnaToolApiConfig(
     method: "POST",
     url,
     api_token: tokenPlaceholder,
+    headers: {
+      "Content-Type": "application/json",
+    },
     param,
   };
+}
+
+function getAICallingToolNames(format: ToolNameFormat) {
+  return format === "snake"
+    ? AI_CALLING_TOOL_NAMES
+    : {
+        lookupInteractionMemory: "lookupInteractionMemory",
+        lookupKnowledgeBase: "lookupKnowledgeBase",
+        bookCustomerAppointment: "bookCustomerAppointment",
+        requestHumanHandoff: "requestHumanHandoff",
+        updateLeadStatus: "updateLeadStatus",
+        finalizeAiCallOutcome: "finalizeAiCallOutcome",
+      };
+}
+
+function formatToolName(
+  routeName: string,
+  names: ReturnType<typeof getAICallingToolNames>
+) {
+  switch (routeName) {
+    case "lookupInteractionMemory":
+      return names.lookupInteractionMemory;
+    case "lookupKnowledgeBase":
+      return names.lookupKnowledgeBase;
+    case "bookCustomerAppointment":
+      return names.bookCustomerAppointment;
+    case "requestHumanHandoff":
+      return names.requestHumanHandoff;
+    case "updateLeadStatus":
+      return names.updateLeadStatus;
+    case "finalizeAiCallOutcome":
+      return names.finalizeAiCallOutcome;
+    default:
+      return routeName;
+  }
 }
 
 function parseJsonObject(text: string) {

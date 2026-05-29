@@ -10,6 +10,25 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-29 AI Calling / Bolna Call Path Audit
+
+User asked when the system will place a call, whether call paths/tools work, and to align with Bolna documentation.
+
+Current call behavior from code:
+
+- WhatsApp/form events do not call immediately inside the webhook. They create routing decisions and durable automation jobs.
+- A hot or already qualified lead can get a forced priority AI callback after 15 minutes.
+- A normal WhatsApp/form lead with missing qualification data can get a WhatsApp follow-up first, then an AI call after 120 minutes if the lead does not reply.
+- Failed or no-answer AI calls can retry after 240 minutes, up to 3 total attempts.
+- Calls are blocked when the lead is already resolved/booked, human handoff is active, the workspace voice architecture is disabled, calling config is inactive, call attempts are exhausted, or the lead replied after the no-reply checkpoint.
+
+Bolna correction made:
+
+- Bolna outbound API path already matched the official `POST /call` contract.
+- Bolna tool names now use snake_case custom-function names.
+- Bolna prompt injection now refers to those snake_case tool names.
+- Bolna webhook parsing now accepts numeric and string execution IDs.
+
 ## 2026-05-29 Role Dashboard Split
 
 User asked to implement separate dashboards and remove old dashboard code, with a white and black theme.

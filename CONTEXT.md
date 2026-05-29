@@ -4,6 +4,10 @@ Last updated: 2026-05-29
 
 Current focus:
 
+- AI calling path check on 2026-05-29: the app schedules outbound calls from lead-routing jobs, not directly from WhatsApp request handling. A call can be started by `START_AI_CALL` only after workspace calling config is active, voice calling is enabled in workspace architecture, the lead is not resolved/booked/handoff-blocked, max call attempts are not exhausted, and no newer inbound reply cancels the no-reply condition.
+- Current call trigger policy: hot or already qualified WhatsApp/form leads get a forced priority AI callback after 15 minutes; normal form or WhatsApp leads that still have missing qualification data can get a deterministic WhatsApp follow-up first and then an AI call after 120 minutes if no inbound reply arrives; failed/no-answer voice calls can retry after 240 minutes up to 3 total attempts.
+- Bolna contract hardening is now implemented locally: outbound calls still use Bolna's documented `/call` API, Bolna custom functions use snake_case names and custom-task configuration, and Bolna execution webhooks accept numeric or string execution IDs.
+- Vapi remains a supported calling provider path. The old `START_VAPI_CALL` job type and `/api/vapi/tools/*` routes are retained for compatibility, while provider-neutral `/api/ai-calling/tools/*` owns shared AI calling operations.
 - Role dashboards are now split by operator type. Super admin uses `/admin`, workspace owner/admin uses `/dashboard`, and linked consultants use `/consultant`.
 - Old mixed workspace dashboard pages were removed from active source: `/dashboard/admin`, `/dashboard/test`, and `/dashboard/consultant`.
 - Workspace members who enter `/dashboard` are redirected to `/consultant`; owner/admin users can still use `/dashboard` and jump to the consultant desk when needed.

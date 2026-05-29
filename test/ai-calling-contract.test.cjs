@@ -69,34 +69,54 @@ test("AI calling prompt contract requires the final outcome tool", () => {
   assert.match(prompt, /lookupKnowledgeBase/);
 });
 
-test("Bolna custom function templates point at direct tool endpoints", () => {
+test("Bolna prompt contract uses Bolna-safe snake_case tool names", () => {
+  const prompt = aiCalling.buildAICallingPromptToolContract(
+    "https://app.example.com",
+    { toolNameFormat: "snake" }
+  );
+
+  assert.match(prompt, /finalize_ai_call_outcome/);
+  assert.match(prompt, /lookup_interaction_memory/);
+  assert.doesNotMatch(prompt, /finalizeAiCallOutcome/);
+});
+
+test("Bolna custom function templates match Bolna custom-task schema", () => {
   const tools = aiCalling.buildBolnaCustomFunctionTemplates({
     appBaseUrl: "https://app.example.com",
   });
   const finalizeTool = tools.find(
-    (tool) => tool.name === "finalizeAiCallOutcome"
+    (tool) => tool.name === "finalize_ai_call_outcome"
   );
   assert.ok(finalizeTool);
+  assert.equal(finalizeTool.key, "custom_task");
   assert.equal(finalizeTool.value.method, "POST");
   assert.equal(
     finalizeTool.value.url,
     "https://app.example.com/api/ai-calling/tools/finalize-call"
   );
+  assert.equal(finalizeTool.value.api_token, "Bearer <AI_CALLING_TOOL_SECRET>");
+  assert.equal(finalizeTool.value.headers["Content-Type"], "application/json");
   assert.equal(finalizeTool.value.param.provider, "BOLNA");
 
   const bookingTool = tools.find(
-    (tool) => tool.name === "bookCustomerAppointment"
+    (tool) => tool.name === "book_customer_appointment"
   );
   assert.ok(bookingTool);
   assert.ok(bookingTool.parameters.required.includes("preferredDate"));
   assert.equal(bookingTool.value.param.preferredTime, "%(preferredTime)s");
+
+  const knowledgeTool = tools.find(
+    (tool) => tool.name === "lookup_knowledge_base"
+  );
+  assert.ok(knowledgeTool);
+  assert.equal(knowledgeTool.value.param.maxResults, "%(maxResults)i");
 });
 
 test("voice status tools do not expose direct booked finality", () => {
   const tools = aiCalling.buildBolnaCustomFunctionTemplates({
     appBaseUrl: "https://app.example.com",
   });
-  const statusTool = tools.find((tool) => tool.name === "updateLeadStatus");
+  const statusTool = tools.find((tool) => tool.name === "update_lead_status");
   assert.ok(statusTool);
   assert.ok(
     !statusTool.parameters.properties.status.enum.includes("BOOKED"),

@@ -2,6 +2,54 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-29 13:05 IST - Bolna AI Calling Contract Uses Provider-Native Tool Names
+
+Decision status:
+
+- Implemented and validated locally.
+
+Decision:
+
+- Keep the app-owned AI calling state machine and shared tool endpoints.
+- Configure Bolna with provider-native snake_case custom-function names because Bolna documentation recommends snake_case function identifiers and Python-style parameter format specifiers.
+- Keep Vapi camelCase tool names because the existing Vapi assistant/tool path and tests are already built around those names.
+- Keep Vapi compatibility routes and `START_VAPI_CALL` job compatibility because Vapi is still a supported provider, not obsolete code.
+
+Previous state:
+
+- Bolna custom-function templates used camelCase function names.
+- The prompt contract injected into Bolna calls also referenced camelCase tools.
+- Bolna webhook ID parsing accepted string IDs only.
+
+New state:
+
+- Bolna generated tools use `lookup_interaction_memory`, `lookup_knowledge_base`, `book_customer_appointment`, `request_human_handoff`, `update_lead_status`, and `finalize_ai_call_outcome`.
+- Bolna prompt injection uses the same snake_case names.
+- Bolna tool config includes `key: custom_task`, `api_token`, JSON headers, and integer/float format placeholders where required.
+- Bolna webhook/event parsing accepts numeric and string execution IDs.
+
+Affected areas:
+
+- `src/lib/ai-calling.ts`
+- `src/lib/services/vapi-calls.ts`
+- `src/lib/bolna-events.ts`
+- `src/app/api/webhooks/bolna/route.ts`
+- `src/components/settings/ai-calling-settings-panel.tsx`
+- AI calling contract and webhook dispatch tests.
+
+Risk:
+
+- Existing Bolna agents manually configured with old camelCase function names should be updated in Bolna to the new snake_case names shown in Settings. The endpoint URLs did not change.
+
+Validation:
+
+- Focused contract/routing/webhook tests passed.
+- TypeScript passed.
+- Lint passed.
+- Full test suite passed.
+- Production build passed.
+- Diff whitespace check passed.
+
 ## 2026-05-29 11:25 IST - Role Dashboard Split And Monochrome Operating Theme
 
 Decision status:

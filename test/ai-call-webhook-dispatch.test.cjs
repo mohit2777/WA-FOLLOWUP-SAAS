@@ -123,7 +123,9 @@ function loadWebhookRoute(relativePath, state) {
     if (id === "@/lib/bolna-events") {
       return {
         readBolnaCallId: (message) =>
-          message.id || message.execution_id || message.call_id || null,
+          message.id || message.execution_id || message.call_id
+            ? String(message.id || message.execution_id || message.call_id)
+            : null,
       };
     }
 
@@ -240,4 +242,26 @@ test("Bolna webhook queues and immediately dispatches the call-result job", asyn
   assert.equal(state.dispatches.length, 1);
   assert.equal(state.dispatches[0].source, "bolna_webhook_call_result_immediate");
   assert.equal(state.dispatches[0].providerEventId, "provider_event_1");
+});
+
+test("Bolna webhook accepts execution payloads with numeric id fields", async () => {
+  const state = createState();
+  const route = loadWebhookRoute("src/app/api/webhooks/bolna/route.ts", state);
+
+  const response = await route.POST(
+    createRequest({
+      id: 7432382142914,
+      status: "completed",
+      updated_at: "2026-05-27T10:00:00.000Z",
+      context_details: {
+        workspaceId: "workspace_1",
+        leadId: "lead_1",
+      },
+    })
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(state.jobs.length, 1);
+  assert.equal(state.jobs[0].type, "PROCESS_AI_CALL_RESULT");
+  assert.equal(state.providerEvents[0].externalEventId, "7432382142914:completed:2026-05-27T10:00:00.000Z");
 });

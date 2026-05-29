@@ -4,6 +4,30 @@ Last updated: 2026-05-29
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-29 - Bolna AI Calling Contract Hardening
+
+Changed:
+
+- Aligned Bolna custom-function templates with Bolna's documented custom-task shape: snake_case function names, `pre_call_message`, `api_token`, explicit JSON headers, and Python-style integer/float format placeholders.
+- Bolna outbound call prompts now receive snake_case tool instructions, while Vapi keeps camelCase tool names.
+- Bolna webhook handling now accepts numeric execution `id` fields as well as string execution/call IDs.
+- Settings setup text now shows Bolna snake_case tool names so the dashboard matches the provider configuration.
+
+Result:
+
+- Bolna calls still start through the documented `POST https://api.bolna.ai/call` path.
+- Bolna tools now match the provider's current custom-function documentation more closely.
+- Bolna execution webhooks are less likely to be ignored because of ID shape differences.
+
+Validation:
+
+- `node --test test\ai-calling-contract.test.cjs test\ai-call-webhook-dispatch.test.cjs test\lead-routing-simulation.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-29 - Role Dashboard Split And Black/White Shell
 
 Changed:

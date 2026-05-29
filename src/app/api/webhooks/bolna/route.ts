@@ -30,6 +30,9 @@ function readString(record: Record<string, unknown>, keys: string[]) {
     if (typeof value === "string" && value.trim()) {
       return value.trim();
     }
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return String(value);
+    }
   }
   return null;
 }

@@ -354,7 +354,9 @@ async function triggerBolnaCall(input: TriggerProviderInput) {
       enrollmentId: input.enrollmentId || "",
       callProvider: "BOLNA",
       provider: "BOLNA",
-      toolContract: buildAICallingPromptToolContract(getAppBaseUrl()),
+      toolContract: buildAICallingPromptToolContract(getAppBaseUrl(), {
+        toolNameFormat: "snake",
+      }),
     },
     agentData: {
       ...(config.bolnaVoiceId ? { voice_id: config.bolnaVoiceId } : {}),
