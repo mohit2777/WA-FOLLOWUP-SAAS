@@ -1,4 +1,5 @@
 import type { MemberRole } from "@prisma/client";
+import { NextResponse } from "next/server";
 
 import { getWorkspaceForAPI } from "@/lib/session";
 
@@ -14,6 +15,21 @@ export function hasWorkspaceRole(
 ) {
   if (!role) return false;
   return ROLE_LEVEL[role as MemberRole] >= ROLE_LEVEL[minimum];
+}
+
+export function isSuperAdminUser(user: unknown) {
+  return Boolean((user as { isSuperAdmin?: unknown } | null)?.isSuperAdmin);
+}
+
+export function requireSuperAdminApiAccess(user: unknown) {
+  if (isSuperAdminUser(user)) {
+    return null;
+  }
+
+  return NextResponse.json(
+    { error: "Super admin access required" },
+    { status: 403 }
+  );
 }
 
 export async function getWorkspaceMembershipWithRole(

@@ -3,11 +3,14 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser, getWorkspaceForAPI } from "@/lib/session";
 import { createCrmClient } from "@/lib/crm";
 import type { CrmLeadData, CrmProvider } from "@/lib/crm";
+import { requireSuperAdminApiAccess } from "@/lib/permissions";
 
 // POST /api/crm/sync — manually sync a specific lead to CRM
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) return superAdminResponse;
 
   const membership = await getWorkspaceForAPI(user.id!);
   if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });
@@ -101,6 +104,8 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) return superAdminResponse;
 
   const membership = await getWorkspaceForAPI(user.id!);
   if (!membership) return NextResponse.json({ error: "No workspace" }, { status: 404 });

@@ -1,6 +1,6 @@
 # Project Conventions
 
-Last updated: 2026-05-28
+Last updated: 2026-05-29
 
 This repo is `WA-FOLLOWUP-SAAS`, a production lead-conversion SaaS centered on WhatsApp, Priya, automation jobs, AI calling, booking, and consultant handoff.
 
@@ -29,3 +29,4 @@ Current architecture direction:
 - Settings readiness should stay read-model-owned in `src/lib/settings-readiness.ts`.
 - WhatsApp outbound provider selection should stay centralized in `src/lib/whatsapp.ts`; callers should use the provider-aware client instead of constructing Meta-only clients.
 - Avoid catch-all facades such as the removed `src/lib/services/pipeline.ts`; import the real owner service directly.
+- Dashboard surfaces should stay role-clean: super admin sees all internal system pages, workspace admin sees agency operations and consultant-facing value, and consultants work in `/consultant`.

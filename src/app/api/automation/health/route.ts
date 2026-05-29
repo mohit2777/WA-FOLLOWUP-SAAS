@@ -10,11 +10,16 @@ import {
   getAutomationWorkerPollMs,
 } from "@/lib/automation/worker-policy";
 import { prisma } from "@/lib/db";
+import { requireSuperAdminApiAccess } from "@/lib/permissions";
 
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) {
+    return superAdminResponse;
   }
 
   const membership = await getWorkspaceForAPI(user.id!);

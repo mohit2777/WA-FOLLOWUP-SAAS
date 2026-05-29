@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-05-28
+Last updated: 2026-05-29
 
 Canonical current walkthrough:
 
@@ -32,6 +32,8 @@ Current target model:
 18. Business asset operations flow through `src/lib/business-assets.ts`. Dashboard/API routes may list, test-search, update, replace, disable, delete, and send assets only through that service so workspace ownership, storage, usage tracking, timeline, outbound messages, and memory stay consistent.
 19. Settings readiness flows through `src/lib/settings-readiness.ts`. Settings reads one workspace readiness report and does not duplicate readiness calculations across dashboard components.
 20. Dashboard access is split by operator surface: `/admin` for platform/super-admin work, `/dashboard` for workspace owner/admin work, and `/consultant` for linked consultant work.
+21. Inside `/dashboard`, workspace admins see sales/content/setup operations while super admins also see internal system pages such as agent internals, AI traces, prompt preview, API keys, notifications, and follow-up rules.
+22. Backing APIs for internal dashboard surfaces must reject non-super-admin users, not only hide the page in navigation.
 
 Current cleanup rule:
 
@@ -43,5 +45,7 @@ Current cleanup rule:
 - Do not put post-reply lead maintenance back inside `handleIncomingMessage`. The inbound job sends/queues only; `src/lib/services/whatsapp-post-reply-maintenance.ts` owns post-reply app workflow.
 - Do not prefetch rich memory or knowledge on every WhatsApp reply turn. The app should preload compact context, select Priya's available live tools per turn, and require the finalizer.
 - Do not reintroduce old mixed workspace dashboard pages for platform admin, simulator, or consultant work under `/dashboard`.
+- Do not put internal app-bound system machinery back into the normal workspace admin sidebar unless it is converted into a safe business operation.
+- Do not expose hidden super-admin surfaces through workspace-admin API responses.
 
 Do not let the chatbot agent become the workflow owner.

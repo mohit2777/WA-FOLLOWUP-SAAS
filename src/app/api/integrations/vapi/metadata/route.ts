@@ -10,7 +10,10 @@ import {
   type VapiAssistantMetadataSummary,
   type VapiPhoneNumberSummary,
 } from "@/lib/integration-metadata";
-import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
+import {
+  getWorkspaceMembershipWithRole,
+  requireSuperAdminApiAccess,
+} from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { VAPI_PROMPT_VARIABLE_GROUPS } from "@/lib/vapi-placeholders";
 
@@ -175,6 +178,10 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) {
+    return superAdminResponse;
+  }
 
   const { membership, error } = await getWorkspaceMembershipWithRole(
     user.id!,
@@ -234,6 +241,10 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) {
+    return superAdminResponse;
   }
 
   const { membership, error } = await getWorkspaceMembershipWithRole(

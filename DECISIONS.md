@@ -33,6 +33,7 @@ Current accepted decisions:
 - Settings production readiness should be read from `src/lib/settings-readiness.ts`; do not scatter readiness calculations across dashboard components.
 - The old `src/lib/services/pipeline.ts` catch-all facade is removed. New callers must import the service owner directly.
 - Dashboard roles are split: `/admin` is platform/super-admin, `/dashboard` is workspace owner/admin, and `/consultant` is linked consultant work. Do not reintroduce old `/dashboard/admin`, `/dashboard/test`, or `/dashboard/consultant` pages.
+- Workspace admins should see agency operations and consultant-facing value in `/dashboard`; internal system pages, app-bound machinery, and their backing APIs should be visible only to super admins unless deliberately promoted into a safe admin workflow.
 - Bolna voice tools should be configured with provider-native snake_case custom-function names while Vapi keeps its existing camelCase tool names. The app-owned `/api/ai-calling/tools/*` endpoints stay provider-neutral.
 
 Record new decisions in `architectural_decisions.md`.

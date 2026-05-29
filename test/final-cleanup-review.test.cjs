@@ -85,7 +85,66 @@ test("workspace dashboard no longer owns super-admin, consultant, or simulator p
   assert.doesNotMatch(dashboardShell, /Test Simulator/);
   assert.doesNotMatch(dashboardShell, /My Leads/);
 
-  assert.match(dashboardLayout, /redirect\("\/consultant"\)/);
+  assert.match(dashboardLayout, /getDashboardAccessDecision/);
+  assert.match(dashboardLayout, /redirect\(access\.redirectTo\)/);
+});
+
+test("workspace admin dashboard hides internal system surfaces", () => {
+  const dashboardShell = read("src/components/dashboard/dashboard-shell.tsx");
+  const dashboardAccess = read("src/lib/dashboard-access.ts");
+  const dashboardPage = read("src/app/(dashboard)/dashboard/page.tsx");
+  const settingsPage = read("src/app/(dashboard)/dashboard/settings/page.tsx");
+  const dashboardRoute = read("src/app/api/dashboard/route.ts");
+  const settingsRoute = read("src/app/api/settings/route.ts");
+
+  assert.match(dashboardShell, /superAdminOnly/);
+  assert.match(dashboardShell, /Projects & Details/);
+  assert.match(dashboardShell, /Project Images/);
+  assert.match(dashboardShell, /Consultants/);
+
+  assert.match(dashboardAccess, /\/dashboard\/ai-traces/);
+  assert.match(dashboardAccess, /\/dashboard\/prompt-preview/);
+  assert.match(dashboardAccess, /\/dashboard\/api-keys/);
+  assert.match(dashboardAccess, /\/dashboard\/sequences/);
+  assert.match(dashboardAccess, /isSuperAdminOnlyDashboardPath/);
+
+  assert.match(dashboardPage, /data\.operator\.isSuperAdmin/);
+  assert.match(dashboardPage, /AgencyFocusPanel/);
+  assert.match(dashboardPage, /ReliabilityControlRoom/);
+
+  assert.match(settingsPage, /visibleSettingsTabs/);
+  assert.match(settingsPage, /superAdminOnly/);
+  assert.match(settingsPage, /Chat Assistant/);
+
+  assert.match(dashboardRoute, /isSuperAdminUser/);
+  assert.match(dashboardRoute, /loadDashboardSystemSnapshot/);
+  assert.match(settingsRoute, /isSuperAdminUser/);
+  assert.match(settingsRoute, /requireSuperAdminApiAccess/);
+});
+
+test("internal dashboard APIs require super admin access", () => {
+  const internalRoutes = [
+    "src/app/api/agents/[agentId]/route.ts",
+    "src/app/api/ai-traces/route.ts",
+    "src/app/api/ai-traces/[traceId]/route.ts",
+    "src/app/api/api-keys/route.ts",
+    "src/app/api/prompt-preview/route.ts",
+    "src/app/api/sequences/route.ts",
+    "src/app/api/sequences/[id]/route.ts",
+    "src/app/api/automation/health/route.ts",
+    "src/app/api/automation/recovery/_utils.ts",
+    "src/app/api/crm/route.ts",
+    "src/app/api/crm/sync/route.ts",
+    "src/app/api/integrations/vapi/metadata/route.ts",
+    "src/app/api/vapi/browser-assistant/route.ts",
+  ];
+
+  const permissions = read("src/lib/permissions.ts");
+  assert.match(permissions, /requireSuperAdminApiAccess/);
+
+  for (const routePath of internalRoutes) {
+    assert.match(read(routePath), /requireSuperAdminApiAccess/, routePath);
+  }
 });
 
 test("consultant dashboard is its own route and shell", () => {

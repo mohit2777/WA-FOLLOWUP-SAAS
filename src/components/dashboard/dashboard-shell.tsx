@@ -21,7 +21,6 @@ import {
   Key,
   Menu,
   X,
-  Bell,
   Blocks,
   Command,
 } from "lucide-react";
@@ -36,8 +35,9 @@ type NavItem = {
   href: string;
   label: string;
   icon: typeof LayoutDashboard;
-  section: "Operate" | "Automate" | "System";
+  section: "Sales" | "Content" | "Setup" | "System";
   minimumRole?: MemberRole;
+  superAdminOnly?: boolean;
 };
 
 function hasRole(role: MemberRole | null, minimum: MemberRole) {
@@ -51,24 +51,23 @@ function hasRole(role: MemberRole | null, minimum: MemberRole) {
 }
 
 const navItems: NavItem[] = [
-  { href: "/dashboard", label: "Control Room", icon: LayoutDashboard, section: "Operate", minimumRole: "MEMBER" },
-  { href: "/dashboard/conversations", label: "Inbox", icon: MessageSquare, section: "Operate", minimumRole: "MEMBER" },
-  { href: "/dashboard/leads", label: "Leads", icon: Users, section: "Operate", minimumRole: "MEMBER" },
-  { href: "/dashboard/consultants", label: "Consultants", icon: Users, section: "Operate", minimumRole: "ADMIN" },
-  { href: "/dashboard/bookings", label: "Bookings", icon: Calendar, section: "Operate", minimumRole: "MEMBER" },
-  { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3, section: "Operate", minimumRole: "MEMBER" },
-  { href: "/dashboard/sequences", label: "Sequences", icon: GitBranch, section: "Automate", minimumRole: "ADMIN" },
-  { href: "/dashboard/knowledge-base", label: "Knowledge", icon: BookOpen, section: "Automate", minimumRole: "ADMIN" },
-  { href: "/dashboard/assets", label: "Assets", icon: ImageIcon, section: "Automate", minimumRole: "ADMIN" },
-  { href: "/dashboard/agents", label: "Agents", icon: Bot, section: "System", minimumRole: "ADMIN" },
-  { href: "/dashboard/ai-traces", label: "AI Traces", icon: Activity, section: "System", minimumRole: "ADMIN" },
-  { href: "/dashboard/prompt-preview", label: "Prompt Preview", icon: FileSearch, section: "System", minimumRole: "ADMIN" },
-  { href: "/dashboard/api-keys", label: "API Keys", icon: Key, section: "System", minimumRole: "ADMIN" },
-  { href: "/dashboard/notifications", label: "Notifications", icon: Bell, section: "System", minimumRole: "MEMBER" },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings, section: "System", minimumRole: "ADMIN" },
+  { href: "/dashboard", label: "Overview", icon: LayoutDashboard, section: "Sales", minimumRole: "ADMIN" },
+  { href: "/dashboard/conversations", label: "Inbox", icon: MessageSquare, section: "Sales", minimumRole: "ADMIN" },
+  { href: "/dashboard/leads", label: "Leads", icon: Users, section: "Sales", minimumRole: "ADMIN" },
+  { href: "/dashboard/bookings", label: "Bookings", icon: Calendar, section: "Sales", minimumRole: "ADMIN" },
+  { href: "/dashboard/consultants", label: "Consultants", icon: Users, section: "Sales", minimumRole: "ADMIN" },
+  { href: "/dashboard/analytics", label: "Performance", icon: BarChart3, section: "Sales", minimumRole: "ADMIN" },
+  { href: "/dashboard/knowledge-base", label: "Projects & Details", icon: BookOpen, section: "Content", minimumRole: "ADMIN" },
+  { href: "/dashboard/assets", label: "Project Images", icon: ImageIcon, section: "Content", minimumRole: "ADMIN" },
+  { href: "/dashboard/settings", label: "Setup", icon: Settings, section: "Setup", minimumRole: "ADMIN" },
+  { href: "/dashboard/sequences", label: "Follow-up Rules", icon: GitBranch, section: "System", minimumRole: "ADMIN", superAdminOnly: true },
+  { href: "/dashboard/agents", label: "Agent Internals", icon: Bot, section: "System", minimumRole: "ADMIN", superAdminOnly: true },
+  { href: "/dashboard/ai-traces", label: "AI Traces", icon: Activity, section: "System", minimumRole: "ADMIN", superAdminOnly: true },
+  { href: "/dashboard/prompt-preview", label: "Prompt Preview", icon: FileSearch, section: "System", minimumRole: "ADMIN", superAdminOnly: true },
+  { href: "/dashboard/api-keys", label: "API Keys", icon: Key, section: "System", minimumRole: "ADMIN", superAdminOnly: true },
 ];
 
-const navSections: NavItem["section"][] = ["Operate", "Automate", "System"];
+const navSections: NavItem["section"][] = ["Sales", "Content", "Setup", "System"];
 
 export default function DashboardShell({
   children,
@@ -90,6 +89,8 @@ export default function DashboardShell({
   }, [pathname]);
 
   const visibleNavItems = navItems.filter((item) => {
+    if (isSuperAdmin) return true;
+    if (item.superAdminOnly && !isSuperAdmin) return false;
     return hasRole(workspaceRole, item.minimumRole || "MEMBER");
   });
 
@@ -181,14 +182,14 @@ export default function DashboardShell({
           })}
         </nav>
 
-        {!collapsed ? (
+        {!collapsed && isSuperAdmin ? (
           <div className="mx-2 mb-2 rounded-lg border border-white/12 p-3">
             <div className="flex items-center gap-2 text-xs font-medium text-white">
               <Blocks className="h-4 w-4 text-white" />
-              Queue-first mode
+              System controls
             </div>
             <p className="mt-1 text-xs leading-5 text-white/55">
-              Webhooks intake work; automation handles the heavy turns.
+              Recovery, traces, prompts, and API access are super-admin only.
             </p>
           </div>
         ) : null}

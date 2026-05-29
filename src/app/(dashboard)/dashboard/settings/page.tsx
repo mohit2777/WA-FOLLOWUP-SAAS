@@ -41,6 +41,10 @@ type SettingsResponse = {
   id: string;
   name: string;
   description?: string | null;
+  operator?: {
+    isSuperAdmin: boolean;
+    workspaceRole: string | null;
+  };
   businessProfile?: {
     businessType?: string | null;
     targetAudience?: string | null;
@@ -217,9 +221,21 @@ const VALID_TABS: Tab[] = [
   "crm",
 ];
 
+const SETTINGS_TABS: Array<{ id: Tab; label: string; superAdminOnly?: boolean }> = [
+  { id: "readiness", label: "Readiness" },
+  { id: "workspace", label: "Workspace" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "ai", label: "Chat Assistant" },
+  { id: "calling", label: "Call Assistant", superAdminOnly: true },
+  { id: "crm", label: "CRM Sync", superAdminOnly: true },
+  { id: "architecture", label: "Architecture", superAdminOnly: true },
+];
+
 export default function SettingsPage() {
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<Tab>("readiness");
+  const [operatorLoaded, setOperatorLoaded] = useState(false);
+  const [operatorIsSuperAdmin, setOperatorIsSuperAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [crmTesting, setCrmTesting] = useState(false);
@@ -377,6 +393,13 @@ export default function SettingsPage() {
       chatModelsLoadedFor,
     ],
   );
+  const visibleSettingsTabs = useMemo(
+    () =>
+      SETTINGS_TABS.filter(
+        (tab) => operatorIsSuperAdmin || !tab.superAdminOnly,
+      ),
+    [operatorIsSuperAdmin],
+  );
   const metaPhoneNumberOptions = useMemo(
     () =>
       mergeCurrentOption(
@@ -461,6 +484,8 @@ export default function SettingsPage() {
       ]);
 
       setWorkspaceName(settings.name || "");
+      setOperatorIsSuperAdmin(Boolean(settings.operator?.isSuperAdmin));
+      setOperatorLoaded(true);
       setReadiness(readinessReport);
       setWorkspaceDescription(settings.description || "");
       setWorkspaceId(settings.id || "");
@@ -626,6 +651,20 @@ export default function SettingsPage() {
       setActiveTab(normalizedTab as Tab);
     }
   }, [activeTab, searchParams]);
+
+  useEffect(() => {
+    if (!operatorLoaded) {
+      return;
+    }
+    if (!visibleSettingsTabs.some((tab) => tab.id === activeTab)) {
+      setActiveTab("readiness");
+      if (typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", "readiness");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+      }
+    }
+  }, [activeTab, operatorLoaded, visibleSettingsTabs]);
 
   useEffect(() => {
     const githubStatus = searchParams.get("github");
@@ -2481,10 +2520,12 @@ export default function SettingsPage() {
               <p className="mt-2 text-sm leading-6 text-muted-foreground">
                 The app attaches the fixed tool and output contract at runtime:
                 lookupLeadContext, lookupKnowledge, requestImageSend,
-                requestHumanHandoff, then finalizePriyaWhatsAppTurn. View the
-                exact rendered layer in Prompt Preview. This layer is not
-                workspace-editable because it protects tenant isolation,
-                WhatsApp safety, and app-owned workflow decisions.
+                requestHumanHandoff, then finalizePriyaWhatsAppTurn.{" "}
+                {operatorIsSuperAdmin
+                  ? "View the exact rendered layer in Prompt Preview."
+                  : "The exact contract is handled by the app, not by the agency workspace."}{" "}
+                This layer is not workspace-editable because it protects tenant
+                isolation, WhatsApp safety, and app-owned workflow decisions.
               </p>
             </div>
 
@@ -2739,32 +2780,26 @@ export default function SettingsPage() {
               : "Primary LLM configuration is incomplete."
           }
         />
-        <StatusCard
-          label="CRM Sync"
-          state={crmReady ? "ready" : "needs_attention"}
-          detail={
-            crmForm.isActive
-              ? crmReady
-                ? "CRM sync can be tested and saved."
-                : "Add credentials before enabling CRM sync."
-              : "CRM sync is currently inactive."
-          }
-        />
+        {operatorIsSuperAdmin ? (
+          <StatusCard
+            label="CRM Sync"
+            state={crmReady ? "ready" : "needs_attention"}
+            detail={
+              crmForm.isActive
+                ? crmReady
+                  ? "CRM sync can be tested and saved."
+                  : "Add credentials before enabling CRM sync."
+                : "CRM sync is currently inactive."
+            }
+          />
+        ) : null}
       </div>
 
       <div className="flex gap-2 border-b">
-        {[
-          { id: "readiness", label: "Readiness" },
-          { id: "workspace", label: "Workspace" },
-          { id: "whatsapp", label: "WhatsApp" },
-          { id: "architecture", label: "Architecture" },
-          { id: "calling", label: "AI Calling" },
-          { id: "ai", label: "AI Prompts" },
-          { id: "crm", label: "CRM Sync" },
-        ].map((tab) => (
+        {visibleSettingsTabs.map((tab) => (
           <button
             key={tab.id}
-            onClick={() => selectTab(tab.id as Tab)}
+            onClick={() => selectTab(tab.id)}
             className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
               activeTab === tab.id
                 ? "border-primary text-primary"
@@ -2783,13 +2818,13 @@ export default function SettingsPage() {
 
         {activeTab === "whatsapp" && renderWhatsAppTab()}
 
-        {activeTab === "architecture" && <AgentArchitecturePanel />}
+        {operatorIsSuperAdmin && activeTab === "architecture" && <AgentArchitecturePanel />}
 
-        {activeTab === "calling" && <AICallingSettingsPanel />}
+        {operatorIsSuperAdmin && activeTab === "calling" && <AICallingSettingsPanel />}
 
         {activeTab === "ai" && renderAiTab()}
 
-        {activeTab === "crm" && renderCrmTab()}
+        {operatorIsSuperAdmin && activeTab === "crm" && renderCrmTab()}
       </div>
     </div>
   );

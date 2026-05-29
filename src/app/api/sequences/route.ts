@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
+import {
+  getWorkspaceMembershipWithRole,
+  requireSuperAdminApiAccess,
+} from "@/lib/permissions";
 import { checkPlanLimit, getWorkspacePlan } from "@/lib/stripe";
 import { validateSequenceDefinition } from "@/lib/sequences/validation";
 import { validateSequenceActivationForWorkspace } from "@/lib/sequences/server-validation";
@@ -9,6 +12,8 @@ import { validateSequenceActivationForWorkspace } from "@/lib/sequences/server-v
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) return superAdminResponse;
 
   const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
   if (!membership) {
@@ -52,6 +57,8 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) return superAdminResponse;
 
   const { membership, error } = await getWorkspaceMembershipWithRole(user.id!, "ADMIN");
   if (!membership) {

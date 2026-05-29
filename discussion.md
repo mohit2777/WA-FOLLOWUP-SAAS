@@ -1038,3 +1038,19 @@ Rule:
 - After code changes, validate, commit, and push to `main` unless the user explicitly says not to push or names another branch.
 - Do not leave completed code changes only in the local working tree.
 - Documentation-only changes should also be pushed when they record repo memory, runtime decisions, deployment notes, or future operating rules.
+
+## Dashboard Role Clarification - 2026-05-29
+
+User direction:
+
+- Super admin should see everything.
+- Workspace admin should see everything consultants see plus all business operations: leads, assets, knowledge base, consultant performance, bookings, inbox, and setup.
+- Internal system complexity should not be mixed into the normal agency admin dashboard.
+
+Implemented interpretation:
+
+- `/admin` remains platform/super-admin territory.
+- `/dashboard` is now workspace owner/admin operations first.
+- Super admin still sees the full `/dashboard` system surface.
+- `/consultant` stays the simple consultant workbench.
+- Hidden internal dashboard surfaces are also blocked at the backing API layer, not only removed from navigation.

@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ServerCog,
   ShieldAlert,
+  UserCheck,
   Users,
 } from "lucide-react";
 
@@ -27,7 +28,13 @@ interface DashboardData {
     qualifiedLeads: number;
     bookedLeads: number;
     activeSequences: number;
+    activeConsultants: number;
+    openHandoffs: number;
     conversionRate: number;
+  };
+  operator: {
+    isSuperAdmin: boolean;
+    workspaceRole: string | null;
   };
   recentLeads: Array<{
     id: string;
@@ -163,6 +170,7 @@ export default function DashboardPage() {
     return (
       <div className="space-y-6">
         <PageHeader
+          isSuperAdmin={false}
           onRefresh={() => void loadDashboard("refresh")}
           refreshing={refreshing}
         />
@@ -186,7 +194,9 @@ export default function DashboardPage() {
     return null;
   }
 
-  const systemHealth = getSystemHealth(data.system);
+  const isSuperAdmin = data.operator.isSuperAdmin;
+  const systemHealth =
+    isSuperAdmin && data.system ? getSystemHealth(data.system) : null;
   const leadTotal = Math.max(1, data.stats.totalLeads);
   const qualifiedRate = Math.round((data.stats.qualifiedLeads / leadTotal) * 100);
   const bookedRate = data.stats.conversionRate;
@@ -194,6 +204,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-7">
       <PageHeader
+        isSuperAdmin={isSuperAdmin}
         onRefresh={() => void loadDashboard("refresh")}
         refreshing={refreshing}
       />
@@ -206,21 +217,49 @@ export default function DashboardPage() {
           icon={Users}
           href="/dashboard/leads"
         />
-        <MetricTile
-          label="Bookings"
-          value={formatNumber(data.stats.bookedLeads)}
-          helper={`${bookedRate}% lead-to-booked`}
-          icon={CalendarCheck}
-          href="/dashboard/bookings"
-        />
-        <MetricTile
-          label="Sequences"
-          value={formatNumber(data.stats.activeSequences)}
-          helper="Active follow-up paths"
-          icon={GitBranch}
-          href="/dashboard/sequences"
-        />
-        <SystemTile health={systemHealth} />
+        {isSuperAdmin ? (
+          <>
+            <MetricTile
+              label="Bookings"
+              value={formatNumber(data.stats.bookedLeads)}
+              helper={`${bookedRate}% lead-to-booked`}
+              icon={CalendarCheck}
+              href="/dashboard/bookings"
+            />
+            <MetricTile
+              label="Follow-up rules"
+              value={formatNumber(data.stats.activeSequences)}
+              helper="Active automation paths"
+              icon={GitBranch}
+              href="/dashboard/sequences"
+            />
+            {systemHealth ? <SystemTile health={systemHealth} /> : null}
+          </>
+        ) : (
+          <>
+            <MetricTile
+              label="Qualified leads"
+              value={formatNumber(data.stats.qualifiedLeads)}
+              helper="Ready for consultant focus"
+              icon={UserCheck}
+              href="/dashboard/leads?status=QUALIFIED"
+            />
+            <MetricTile
+              label="Bookings"
+              value={formatNumber(data.stats.bookedLeads)}
+              helper={`${bookedRate}% lead-to-booked`}
+              icon={CalendarCheck}
+              href="/dashboard/bookings"
+            />
+            <MetricTile
+              label="Consultants"
+              value={formatNumber(data.stats.activeConsultants)}
+              helper={`${formatNumber(data.stats.openHandoffs)} open handoffs`}
+              icon={Users}
+              href="/dashboard/consultants"
+            />
+          </>
+        )}
       </section>
 
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-[1.3fr_0.7fr]">
@@ -228,12 +267,22 @@ export default function DashboardPage() {
           totalLeads={data.stats.totalLeads}
           distribution={data.statusDistribution}
         />
-        <SystemPanel system={data.system} />
+        {isSuperAdmin && data.system ? (
+          <SystemPanel system={data.system} />
+        ) : (
+          <AgencyFocusPanel
+            activeConsultants={data.stats.activeConsultants}
+            openHandoffs={data.stats.openHandoffs}
+          />
+        )}
       </section>
 
-      <ReliabilityControlRoom />
-
-      <LiveActivityCard />
+      {isSuperAdmin ? (
+        <>
+          <ReliabilityControlRoom />
+          <LiveActivityCard />
+        </>
+      ) : null}
 
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <RecentLeadsPanel leads={data.recentLeads} />
@@ -244,9 +293,11 @@ export default function DashboardPage() {
 }
 
 function PageHeader({
+  isSuperAdmin,
   onRefresh,
   refreshing,
 }: {
+  isSuperAdmin: boolean;
   onRefresh: () => void;
   refreshing: boolean;
 }) {
@@ -254,16 +305,24 @@ function PageHeader({
     <header className="flex flex-col gap-4 border-b pb-5 lg:flex-row lg:items-end lg:justify-between">
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-          Workspace operations
+          {isSuperAdmin ? "Workspace system" : "Agency operations"}
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">Control Room</h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+          {isSuperAdmin ? "System Health" : "Overview"}
+        </h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Leads, replies, jobs, traces, and bookings in one working view.
+          {isSuperAdmin
+            ? "Leads, replies, jobs, traces, and bookings in one internal view."
+            : "Leads, inbox, bookings, consultants, and content readiness in one working view."}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <QuickLink href="/dashboard/conversations" label="Inbox" icon={MessageSquare} />
-        <QuickLink href="/dashboard/ai-traces" label="AI traces" icon={Bot} />
+        {isSuperAdmin ? (
+          <QuickLink href="/dashboard/ai-traces" label="AI traces" icon={Bot} />
+        ) : (
+          <QuickLink href="/consultant" label="Consultant desk" icon={UserCheck} />
+        )}
         <button
           onClick={onRefresh}
           disabled={refreshing}
@@ -520,6 +579,53 @@ function SystemPanel({ system }: { system: DashboardData["system"] }) {
         </Link>
       ) : null}
     </section>
+  );
+}
+
+function AgencyFocusPanel({
+  activeConsultants,
+  openHandoffs,
+}: {
+  activeConsultants: number;
+  openHandoffs: number;
+}) {
+  return (
+    <section className="rounded-lg border bg-card p-5">
+      <div>
+        <h2 className="text-lg font-semibold">Agency Focus</h2>
+        <p className="text-sm text-muted-foreground">
+          The admin surface stays on sales work: consultants, lead replies,
+          project details, images, and bookings.
+        </p>
+      </div>
+      <div className="mt-5 grid grid-cols-2 gap-2">
+        <Link href="/dashboard/consultants" className="rounded-md border p-3 hover:bg-accent/40">
+          <p className="text-xs text-muted-foreground">Active consultants</p>
+          <p className="mt-1 text-2xl font-semibold">{formatNumber(activeConsultants)}</p>
+        </Link>
+        <Link href="/dashboard/conversations" className="rounded-md border p-3 hover:bg-accent/40">
+          <p className="text-xs text-muted-foreground">Open handoffs</p>
+          <p className="mt-1 text-2xl font-semibold">{formatNumber(openHandoffs)}</p>
+        </Link>
+      </div>
+      <div className="mt-5 grid gap-2">
+        <QuickAction href="/dashboard/knowledge-base" label="Update project details" />
+        <QuickAction href="/dashboard/assets" label="Manage project images" />
+        <QuickAction href="/dashboard/consultants" label="Review consultant performance" />
+      </div>
+    </section>
+  );
+}
+
+function QuickAction({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center justify-between rounded-md border px-3 py-2 text-sm font-medium transition hover:bg-accent/40"
+    >
+      {label}
+      <ArrowRight className="h-4 w-4" />
+    </Link>
   );
 }
 

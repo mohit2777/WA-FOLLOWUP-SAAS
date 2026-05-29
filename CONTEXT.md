@@ -202,3 +202,43 @@ Known risk:
 - The WhatsApp critical path slimming commit is pushed to `main`, Vercel production is ready, and the Linux `wa-followup-saas` containers are rebuilt/restarted. n8n remains untouched and running.
 - Live evidence after that deploy: a plain `Hello` reached the Linux worker but NVIDIA timed out on a forced finalizer-only tool call. The active correction is to use JSON-only Priya chat completion for no-tool turns and reserve live tools for memory, knowledge, image, and handoff turns with compact n8n-style tool descriptions.
 - Remaining WhatsApp runtime risk after this slice: live production latency must be measured after deploy, and `whatsapp_reply_send` may need subspan instrumentation if Meta/provider send remains slow.
+
+## Dashboard Role Surface Split - 2026-05-29
+
+Current state:
+
+- Super admin can see the full internal workspace system from `/dashboard`: operations, content, setup, automation rules, agent internals, AI traces, prompt preview, and API keys.
+- Workspace admin can see business operations from `/dashboard`: overview, inbox, leads, bookings, consultants, performance, project details, project images, and setup.
+- Workspace admin settings now focus on readiness, workspace profile, WhatsApp, and Chat Assistant. Call Assistant, CRM Sync, and Architecture tabs are super-admin-only.
+- Internal dashboard APIs for agent internals, AI traces, prompt preview, API keys, follow-up rules, automation recovery/health, CRM setup/sync, and Vapi calling metadata now require super-admin access.
+- `/api/dashboard` returns system health only to super admins, and `/api/settings` returns calling/architecture internals only to super admins.
+- Consultants remain on `/consultant`; regular workspace members are redirected there.
+
+Files changed:
+
+- `src/lib/dashboard-access.ts`
+- `src/app/(dashboard)/layout.tsx`
+- `src/components/dashboard/dashboard-shell.tsx`
+- `src/app/(dashboard)/dashboard/page.tsx`
+- `src/app/(dashboard)/dashboard/settings/page.tsx`
+- `src/app/api/dashboard/route.ts`
+- `src/app/api/settings/route.ts`
+- `src/app/api/agents/[agentId]/route.ts`
+- `src/app/api/ai-traces/route.ts`
+- `src/app/api/ai-traces/[traceId]/route.ts`
+- `src/app/api/api-keys/route.ts`
+- `src/app/api/prompt-preview/route.ts`
+- `src/app/api/sequences/route.ts`
+- `src/app/api/sequences/[id]/route.ts`
+- `src/app/api/automation/health/route.ts`
+- `src/app/api/automation/recovery/_utils.ts`
+- `src/app/api/crm/route.ts`
+- `src/app/api/crm/sync/route.ts`
+- `src/app/api/integrations/vapi/metadata/route.ts`
+- `src/app/api/vapi/browser-assistant/route.ts`
+- `src/lib/permissions.ts`
+- `test/final-cleanup-review.test.cjs`
+
+Known risk:
+
+- Visual browser verification of the revised dashboard role surfaces is still not done in this local run.

@@ -7,7 +7,11 @@ import { validateWhatsAppAgentRuntime } from "@/lib/ai/runtime-validation";
 import { normalizeAICallingProvider } from "@/lib/ai-calling";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
+import {
+  getWorkspaceMembershipWithRole,
+  isSuperAdminUser,
+  requireSuperAdminApiAccess,
+} from "@/lib/permissions";
 import { ensureWhatsAppTokenRenewalSchema } from "@/lib/production-schema-repair";
 import { getCurrentUser } from "@/lib/session";
 import { provisionWorkspaceVapiAssistant } from "@/lib/vapi";
@@ -139,6 +143,7 @@ export async function GET() {
         { status: error === "Forbidden" ? 403 : 404 },
       );
     }
+    const isSuperAdmin = isSuperAdminUser(user);
 
     const workspace = await prisma.workspace.findUnique({
       where: { id: membership.workspaceId },
@@ -248,10 +253,18 @@ export async function GET() {
 
     return NextResponse.json({
       ...workspaceBase,
+      operator: {
+        isSuperAdmin,
+        workspaceRole: membership.role,
+      },
       description: getWorkspaceDescription(workspace.metadata),
       businessProfile: getWorkspaceBusinessProfile(workspace.metadata),
-      architecture: getWorkspaceAgentArchitecture(workspace.metadata),
-      vapiManagementMode: getWorkspaceVapiManagementMode(workspace.metadata),
+      architecture: isSuperAdmin
+        ? getWorkspaceAgentArchitecture(workspace.metadata)
+        : null,
+      vapiManagementMode: isSuperAdmin
+        ? getWorkspaceVapiManagementMode(workspace.metadata)
+        : null,
       whatsapp: whatsappConfig
         ? {
             id: whatsappConfig.id,
@@ -289,7 +302,7 @@ export async function GET() {
             },
           }
         : null,
-      vapi: vapiConfig
+      vapi: isSuperAdmin && vapiConfig
         ? {
             ...vapiConfig,
             apiKey: undefined,
@@ -299,7 +312,7 @@ export async function GET() {
             hasBolnaApiKey: Boolean(vapiConfig.bolnaApiKey),
           }
         : null,
-      calling: vapiConfig
+      calling: isSuperAdmin && vapiConfig
         ? {
             ...vapiConfig,
             apiKey: undefined,
@@ -365,6 +378,7 @@ export async function PUT(req: NextRequest) {
   const body = await req.json();
   const { section } = body;
   let responsePayload: Record<string, unknown> = { status: "updated" };
+  const isSuperAdmin = isSuperAdminUser(user);
 
   switch (section) {
     case "whatsapp": {
@@ -476,6 +490,9 @@ export async function PUT(req: NextRequest) {
 
     case "calling":
     case "vapi": {
+      const superAdminResponse = requireSuperAdminApiAccess(user);
+      if (superAdminResponse) return superAdminResponse;
+
       const workspace = await prisma.workspace.findUnique({
         where: { id: workspaceId },
         select: { id: true, name: true, metadata: true },
@@ -866,6 +883,7 @@ export async function PUT(req: NextRequest) {
             ? normalizeBusinessProfile(body.businessProfile)
             : undefined,
         agentArchitecture:
+          isSuperAdmin &&
           body.agentArchitecture && typeof body.agentArchitecture === "object"
             ? normalizeAgentArchitecture(body.agentArchitecture)
             : undefined,
@@ -920,6 +938,9 @@ export async function PUT(req: NextRequest) {
     }
 
     case "architecture": {
+      const superAdminResponse = requireSuperAdminApiAccess(user);
+      if (superAdminResponse) return superAdminResponse;
+
       const existingWorkspace = await prisma.workspace.findUnique({
         where: { id: workspaceId },
         select: { metadata: true },

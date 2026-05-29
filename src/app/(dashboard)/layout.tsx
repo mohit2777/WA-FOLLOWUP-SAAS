@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 
 import DashboardShell from "@/components/dashboard/dashboard-shell";
+import { getDashboardAccessDecision } from "@/lib/dashboard-access";
 import { getDashboardBootstrap } from "@/lib/dashboard-bootstrap";
 
 export default async function DashboardLayout({
@@ -10,8 +12,17 @@ export default async function DashboardLayout({
 }) {
   const bootstrap = await getDashboardBootstrap();
   if (!bootstrap) redirect("/");
-  if (!bootstrap.user.isSuperAdmin && bootstrap.activeWorkspace?.role === "MEMBER") {
-    redirect("/consultant");
+
+  const requestHeaders = await headers();
+  const pathname = requestHeaders.get("x-pathname") || "/dashboard";
+  const access = getDashboardAccessDecision({
+    pathname,
+    isSuperAdmin: bootstrap.user.isSuperAdmin,
+    workspaceRole: bootstrap.activeWorkspace?.role || null,
+  });
+
+  if (!access.allowed && access.redirectTo) {
+    redirect(access.redirectTo);
   }
 
   return (

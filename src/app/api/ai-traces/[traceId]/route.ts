@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { getAgentTurnTraceDetail } from "@/lib/ai/turn-trace";
-import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
+import {
+  getWorkspaceMembershipWithRole,
+  requireSuperAdminApiAccess,
+} from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 
 export async function GET(
@@ -12,6 +15,10 @@ export async function GET(
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) {
+    return superAdminResponse;
   }
 
   const { membership, error } = await getWorkspaceMembershipWithRole(

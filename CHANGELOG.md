@@ -1225,3 +1225,33 @@ Effect:
 Validation:
 
 - Documentation validation run after memory updates.
+
+## 2026-05-29 - Dashboard Role Surface Split
+
+Changed:
+
+- Added `src/lib/dashboard-access.ts` as the shared dashboard access decision helper.
+- Updated `src/app/(dashboard)/layout.tsx` to route dashboard access through the helper instead of hard-coded member redirects.
+- Updated `src/components/dashboard/dashboard-shell.tsx` so workspace admins see sales/content/setup pages and super admins also see internal system pages.
+- Updated `src/app/(dashboard)/dashboard/page.tsx` so workspace admins get an agency operations overview while super admins keep worker/traces/system visibility.
+- Updated `src/app/(dashboard)/dashboard/settings/page.tsx` so workspace admins configure readiness, workspace, WhatsApp, and Chat Assistant, while super-admin-only tabs hold Call Assistant, CRM Sync, and Architecture internals.
+- Updated dashboard/settings APIs to return operator role metadata for UI decisions.
+- Added super-admin enforcement to internal dashboard APIs for agent internals, AI traces, prompt preview, API keys, follow-up rules, automation recovery/health, CRM setup/sync, and Vapi calling metadata.
+- Stopped `/api/dashboard` and `/api/settings` from returning internal system/calling/architecture payloads to workspace admins.
+- Added regression coverage in `test/final-cleanup-review.test.cjs`.
+
+Effect:
+
+- Super admin can see everything.
+- Workspace admin can see all consultant-facing operational value: leads, inbox, bookings, assets, knowledge base, consultant list/performance, and setup.
+- Workspace admin no longer sees internal agent/traces/prompt/API-key/follow-up-rule surfaces in the sidebar or settings tabs.
+- Workspace admin cannot manually call the backing internal dashboard APIs for those hidden surfaces.
+- Consultants remain on `/consultant`.
+
+Validation:
+
+- `git diff --check` passed.
+- `npm run lint` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm test` passed.
+- `npm run build` passed.

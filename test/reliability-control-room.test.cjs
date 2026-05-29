@@ -197,8 +197,9 @@ function loadRecoveryWithState(state) {
   });
 }
 
-test("reliability control room is admin-gated and wired to real recovery routes", () => {
+test("reliability control room is super-admin-gated and wired to real recovery routes", () => {
   const utils = read("src/app/api/automation/recovery/_utils.ts");
+  const healthRoute = read("src/app/api/automation/health/route.ts");
   const listRoute = read("src/app/api/automation/recovery/route.ts");
   const retryRoute = read("src/app/api/automation/jobs/[jobId]/retry/route.ts");
   const cancelRoute = read("src/app/api/automation/jobs/[jobId]/cancel/route.ts");
@@ -210,6 +211,8 @@ test("reliability control room is admin-gated and wired to real recovery routes"
   const audit = read("src/lib/audit.ts");
 
   assert.match(utils, /getWorkspaceMembershipWithRole\(\s*user\.id!,\s*"ADMIN"\s*\)/);
+  assert.match(utils, /requireSuperAdminApiAccess/);
+  assert.match(healthRoute, /requireSuperAdminApiAccess/);
   assert.match(listRoute, /getReliabilityControlRoom/);
   assert.match(retryRoute, /retryAutomationJob/);
   assert.match(retryRoute, /automation\.job_retry/);

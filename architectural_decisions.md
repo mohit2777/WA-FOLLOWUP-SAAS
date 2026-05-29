@@ -2904,3 +2904,52 @@ Validation:
 - `npm test` passed.
 - `npm run build` passed.
 - `git diff --check -- src/lib/services/whatsapp-agent.ts test/whatsapp-agent-production-contract.test.cjs` passed.
+
+## 2026-05-29 14:52 IST - Dashboard Role Surface Split
+
+Decision status:
+
+- Implemented locally.
+
+Decision:
+
+- Super admin can see every dashboard surface.
+- Workspace admin should see business operations and consultant-facing value, not internal system machinery by default.
+- Consultant work remains under `/consultant`.
+- Internal workspace system pages under `/dashboard` are super-admin-only at the layout/navigation layer: agents, AI traces, prompt preview, API keys, notifications, and follow-up rules.
+- Workspace admin settings keep readiness, workspace, WhatsApp, and Chat Assistant. Call Assistant, CRM Sync, and Architecture are super-admin-only tabs.
+
+Previous state:
+
+- Workspace admin dashboard mixed agency work with platform/system controls, making the app harder for a real estate agency operator to understand.
+- The overview page presented worker/system health beside sales metrics for every admin.
+- Settings exposed too many internal configuration tabs to workspace admins.
+
+New state:
+
+- `src/lib/dashboard-access.ts` centralizes dashboard access decisions.
+- `src/lib/permissions.ts` exposes `requireSuperAdminApiAccess` for backing internal APIs.
+- Dashboard shell sections are Sales, Content, Setup, and System. System entries are visible to super admin only.
+- Admin overview focuses on leads, bookings, consultants, project readiness, and handoffs.
+- Super admin overview keeps reliability control room, live activity, system health, and internal quick links.
+- Internal dashboard APIs for agent internals, traces, prompt preview, API keys, follow-up rules, automation recovery/health, CRM setup/sync, and Vapi metadata reject non-super-admin users.
+- `/api/dashboard` no longer builds or returns system health payloads for workspace admins.
+- `/api/settings` no longer returns calling or architecture internals to workspace admins.
+
+Runtime impact:
+
+- Medium dashboard/navigation impact.
+- No database schema change.
+- No worker, WhatsApp, voice, or provider runtime change.
+
+Risk:
+
+- The role split is code-enforced, but visual browser verification of every affected dashboard surface is still pending.
+
+Validation:
+
+- `git diff --check` passed.
+- `npm run lint` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm test` passed.
+- `npm run build` passed.

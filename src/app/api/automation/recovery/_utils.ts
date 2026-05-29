@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { AutomationRecoveryError } from "@/lib/automation/recovery";
-import { getWorkspaceMembershipWithRole } from "@/lib/permissions";
+import {
+  getWorkspaceMembershipWithRole,
+  requireSuperAdminApiAccess,
+} from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 
 export async function requireAutomationRecoveryAdmin() {
@@ -11,6 +14,14 @@ export async function requireAutomationRecoveryAdmin() {
       user: null,
       membership: null,
       response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+  const superAdminResponse = requireSuperAdminApiAccess(user);
+  if (superAdminResponse) {
+    return {
+      user: null,
+      membership: null,
+      response: superAdminResponse,
     };
   }
 
