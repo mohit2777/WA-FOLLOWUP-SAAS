@@ -2,6 +2,48 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-29 09:15 IST - ThinkBig Website Knowledge And Asset Data Load
+
+Decision status:
+
+- Production data load completed and verified.
+
+Decision:
+
+- Load ThinkBig's public website project data into the existing workspace-owned knowledge and asset systems instead of adding a new scraper/runtime path.
+- Store project details as raw text knowledge documents so existing Priya `lookupKnowledge` can retrieve them.
+- Store project images as normal `BusinessAsset` rows with external public URLs so existing Priya `requestImageSend` can validate and send them.
+- Tag imported assets with `source:thinkbigpropmgmt.in` so the load can be reversed or refreshed cleanly later.
+
+Previous state:
+
+- Workspace `Thinkbig` had no business assets and no knowledge bases.
+- Priya could not safely answer detailed project questions or send project images from validated workspace assets.
+
+New state:
+
+- Knowledge base `ThinkBig Website Projects` exists in production.
+- 22 project documents are ready.
+- 147 document chunks are searchable.
+- 294 distinct image assets are active and tagged `source:thinkbigpropmgmt.in`.
+
+Affected areas:
+
+- Production database tables: `KnowledgeBase`, `KnowledgeDocument`, `DocumentChunk`, and `BusinessAsset`.
+- No source code, lead state, conversations, jobs, prompts, bookings, worker configuration, or WhatsApp runtime logic changed.
+
+Risk:
+
+- The imported prices, possession dates, and descriptions are only as current as the public website bundle.
+- Exact availability, active offers, final price, and booking confirmation still require human/app verification.
+- Assets are external public URLs hosted by the source website; if that website changes or removes an image, the asset can stop rendering.
+
+Validation:
+
+- Extracted 22 project records from `https://thinkbigpropmgmt.in/`.
+- Verified 294 image URLs responded as images before load.
+- Verified production database after duplicate cleanup: 22 documents, 147 chunks, 294 distinct imported assets.
+
 ## 2026-05-29 08:05 IST - WhatsApp Reply Latency And Image Tool Leak Cleanup
 
 Decision status:

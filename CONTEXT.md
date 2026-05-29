@@ -4,6 +4,10 @@ Last updated: 2026-05-29
 
 Current focus:
 
+- Production workspace `Thinkbig` now has imported public project content from `https://thinkbigpropmgmt.in/`.
+- The import created knowledge base `ThinkBig Website Projects` with 22 ready documents and 147 chunks.
+- The import created 294 active external-URL image assets tagged `source:thinkbigpropmgmt.in`; duplicate cleanup confirmed 294 distinct URLs.
+- Priya can now use the knowledge and asset tools for ThinkBig projects instead of answering from an empty workspace catalog. Pricing/availability should still be treated as source-site ranges and verified before final commitments.
 - Latest live WhatsApp check on 2026-05-29: replies are now arriving, but traces show the user-facing path is still roughly 25 seconds to Meta send and around one minute until trace completion because post-reply maintenance finishes afterward.
 - The latest production traces show worker dispatch is fast and jobs are succeeding. The remaining critical-path costs were about 3 seconds stale-check, 3 seconds context build, 1-6 seconds Priya, and 10-14 seconds inside `whatsapp_reply_send`.
 - The `whatsapp_reply_send` path was doing duplicate memory refresh through outbound side effects even though `PROCESS_WHATSAPP_POST_REPLY` refreshes memory after the reply. The active code now sets `refreshMemory: false` for chatbot outbound completion and asset sends.

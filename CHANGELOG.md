@@ -4,6 +4,25 @@ Last updated: 2026-05-29
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-29 - ThinkBig Website Knowledge And Asset Load
+
+Changed:
+
+- Loaded ThinkBig's current public website project catalog into the production workspace database.
+- Created one workspace knowledge base, `ThinkBig Website Projects`, with 22 ready project documents and 147 searchable chunks.
+- Created 294 active image assets from verified public image URLs, tagged with `source:thinkbigpropmgmt.in` for reversible cleanup.
+
+Result:
+
+- Priya can now use workspace knowledge for project names, locations, BHK, size ranges, price ranges, possession, status, facilities, and source URLs.
+- Priya can now request validated workspace image assets for project galleries, floor plans, unit plans, hero banners, and amenity images.
+
+Validation:
+
+- Verified 22 project records and 294 image URLs from `https://thinkbigpropmgmt.in/`.
+- Verified all 294 image URLs responded as images before database load.
+- Verified production database counts after cleanup: 22 documents, 147 chunks, 294 distinct ThinkBig website assets.
+
 ## 2026-05-29 - WhatsApp Reply Latency And Image Tool Cleanup
 
 Changed:

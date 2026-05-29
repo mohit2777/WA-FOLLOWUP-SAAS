@@ -10,6 +10,24 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-29 ThinkBig Website Content Load
+
+User asked to load ThinkBig website projects, project details, and images into the app so Priya can use them.
+
+Completed against production workspace `Thinkbig`:
+
+- Source inspected: `https://thinkbigpropmgmt.in/` and its current public app bundle.
+- Extracted 22 project records.
+- Verified 294 public image URLs as image responses.
+- Created production knowledge base `ThinkBig Website Projects`.
+- Inserted 22 ready project documents and 147 chunks.
+- Inserted 294 active business image assets tagged `source:thinkbigpropmgmt.in`.
+- Removed 7 duplicate image records created by overlap after the first server command timed out.
+
+Important note:
+
+- These records come from the public website and should be treated as source-site project ranges, not live inventory guarantees. Priya can answer factual project questions from them, but exact availability, offers, final price, and booking commitments still need human/app verification.
+
 ## 2026-05-29 WhatsApp Live Reply Status
 
 Live WhatsApp replies are now coming, but the current timing is still too slow for production chat.
