@@ -49,7 +49,7 @@ test("consultant APIs delegate operations instead of writing handoff state in ro
 
 test("dashboard exposes routing policy, capacity, handoff actions, and assignment history", () => {
   const consultantsPage = read("src/app/(dashboard)/dashboard/consultants/page.tsx");
-  const consultantDesk = read("src/app/(dashboard)/dashboard/consultant/page.tsx");
+  const consultantDesk = read("src/components/consultant/consultant-desk.tsx");
   const leadDetail = read("src/app/(dashboard)/dashboard/leads/[id]/page.tsx");
   const leadRoute = read("src/app/api/leads/[id]/route.ts");
 

@@ -69,3 +69,38 @@ test("removed Inngest endpoint is tombstoned before auth routing", () => {
   assert.match(middlewareSource, /pathname === "\/api\/inngest"/);
   assert.match(middlewareSource, /status: 410/);
 });
+
+test("workspace dashboard no longer owns super-admin, consultant, or simulator pages", () => {
+  const dashboardShell = read("src/components/dashboard/dashboard-shell.tsx");
+  const dashboardLayout = read("src/app/(dashboard)/layout.tsx");
+
+  assert.equal(fs.existsSync(path.join(repoRoot, "src/app/(dashboard)/dashboard/admin/page.tsx")), false);
+  assert.equal(fs.existsSync(path.join(repoRoot, "src/app/(dashboard)/dashboard/admin/loading.tsx")), false);
+  assert.equal(fs.existsSync(path.join(repoRoot, "src/app/(dashboard)/dashboard/consultant/page.tsx")), false);
+  assert.equal(fs.existsSync(path.join(repoRoot, "src/app/(dashboard)/dashboard/test/page.tsx")), false);
+
+  assert.doesNotMatch(dashboardShell, /\/dashboard\/admin/);
+  assert.doesNotMatch(dashboardShell, /\/dashboard\/test/);
+  assert.doesNotMatch(dashboardShell, /"\/dashboard\/consultant"/);
+  assert.doesNotMatch(dashboardShell, /Test Simulator/);
+  assert.doesNotMatch(dashboardShell, /My Leads/);
+
+  assert.match(dashboardLayout, /redirect\("\/consultant"\)/);
+});
+
+test("consultant dashboard is its own route and shell", () => {
+  const consultantPage = read("src/app/(consultant)/consultant/page.tsx");
+  const consultantLayout = read("src/app/(consultant)/consultant/layout.tsx");
+  const consultantShell = read("src/components/consultant/consultant-shell.tsx");
+  const consultantDesk = read("src/components/consultant/consultant-desk.tsx");
+  const consultantLeadDetail = read("src/app/(consultant)/consultant/leads/[id]/page.tsx");
+
+  assert.match(consultantPage, /ConsultantDesk/);
+  assert.match(consultantLayout, /ConsultantShell/);
+  assert.match(consultantShell, /Consultant desk/);
+  assert.match(consultantShell, /href="\/dashboard"/);
+  assert.match(consultantDesk, /\/api\/consultants\/me/);
+  assert.match(consultantLeadDetail, /getConsultantForWorkspaceUser/);
+  assert.match(consultantLeadDetail, /assignedConsultantId: consultant\.id/);
+  assert.match(consultantLeadDetail, /HANDOFF_REQUIRED/);
+});

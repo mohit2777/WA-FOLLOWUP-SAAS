@@ -31,6 +31,7 @@ Current target model:
 17. Knowledge operations flow through `src/lib/services/knowledge.ts`. Dashboard/API routes may list, test-search, update, reprocess, disable, or delete documents only by delegating to that service.
 18. Business asset operations flow through `src/lib/business-assets.ts`. Dashboard/API routes may list, test-search, update, replace, disable, delete, and send assets only through that service so workspace ownership, storage, usage tracking, timeline, outbound messages, and memory stay consistent.
 19. Settings readiness flows through `src/lib/settings-readiness.ts`. Settings reads one workspace readiness report and does not duplicate readiness calculations across dashboard components.
+20. Dashboard access is split by operator surface: `/admin` for platform/super-admin work, `/dashboard` for workspace owner/admin work, and `/consultant` for linked consultant work.
 
 Current cleanup rule:
 
@@ -41,5 +42,6 @@ Current cleanup rule:
 - Do not reintroduce Inngest dispatch or a second normal reply path. WhatsApp webhook-created jobs should go through `dispatch.ts` into an after-response deferred app-worker request, non-WhatsApp/recovery dispatch can use `/api/automation/worker`, and duplicate external sends must be blocked before calling providers.
 - Do not put post-reply lead maintenance back inside `handleIncomingMessage`. The inbound job sends/queues only; `src/lib/services/whatsapp-post-reply-maintenance.ts` owns post-reply app workflow.
 - Do not prefetch rich memory or knowledge on every WhatsApp reply turn. The app should preload compact context, select Priya's available live tools per turn, and require the finalizer.
+- Do not reintroduce old mixed workspace dashboard pages for platform admin, simulator, or consultant work under `/dashboard`.
 
 Do not let the chatbot agent become the workflow owner.

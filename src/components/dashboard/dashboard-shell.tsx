@@ -17,16 +17,13 @@ import {
   Settings,
   LogOut,
   ChevronLeft,
-  FlaskConical,
   BarChart3,
-  ShieldCheck,
   Key,
   Menu,
   X,
   Bell,
   Blocks,
   Command,
-  UserCheck,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -41,7 +38,6 @@ type NavItem = {
   icon: typeof LayoutDashboard;
   section: "Operate" | "Automate" | "System";
   minimumRole?: MemberRole;
-  adminOnly?: boolean;
 };
 
 function hasRole(role: MemberRole | null, minimum: MemberRole) {
@@ -58,7 +54,6 @@ const navItems: NavItem[] = [
   { href: "/dashboard", label: "Control Room", icon: LayoutDashboard, section: "Operate", minimumRole: "MEMBER" },
   { href: "/dashboard/conversations", label: "Inbox", icon: MessageSquare, section: "Operate", minimumRole: "MEMBER" },
   { href: "/dashboard/leads", label: "Leads", icon: Users, section: "Operate", minimumRole: "MEMBER" },
-  { href: "/dashboard/consultant", label: "My Leads", icon: UserCheck, section: "Operate", minimumRole: "MEMBER" },
   { href: "/dashboard/consultants", label: "Consultants", icon: Users, section: "Operate", minimumRole: "ADMIN" },
   { href: "/dashboard/bookings", label: "Bookings", icon: Calendar, section: "Operate", minimumRole: "MEMBER" },
   { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3, section: "Operate", minimumRole: "MEMBER" },
@@ -70,8 +65,6 @@ const navItems: NavItem[] = [
   { href: "/dashboard/prompt-preview", label: "Prompt Preview", icon: FileSearch, section: "System", minimumRole: "ADMIN" },
   { href: "/dashboard/api-keys", label: "API Keys", icon: Key, section: "System", minimumRole: "ADMIN" },
   { href: "/dashboard/notifications", label: "Notifications", icon: Bell, section: "System", minimumRole: "MEMBER" },
-  { href: "/dashboard/admin", label: "Admin", icon: ShieldCheck, section: "System", adminOnly: true },
-  { href: "/dashboard/test", label: "Test Simulator", icon: FlaskConical, section: "System", adminOnly: true },
   { href: "/dashboard/settings", label: "Settings", icon: Settings, section: "System", minimumRole: "ADMIN" },
 ];
 
@@ -97,13 +90,11 @@ export default function DashboardShell({
   }, [pathname]);
 
   const visibleNavItems = navItems.filter((item) => {
-    if (item.adminOnly) return isSuperAdmin;
-    if (isSuperAdmin) return true;
     return hasRole(workspaceRole, item.minimumRole || "MEMBER");
   });
 
   return (
-    <div className="ops-shell flex min-h-screen bg-[#080C14] text-white">
+    <div className="ops-shell flex min-h-screen bg-white text-black">
       {mobileOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm md:hidden"
@@ -113,23 +104,23 @@ export default function DashboardShell({
 
       <aside
         className={cn(
-          "z-50 flex flex-col border-r border-white/10 bg-[#081120]/88 shadow-[0_18px_60px_rgba(0,0,0,0.36)] backdrop-blur-xl transition-all duration-300",
+          "z-50 flex flex-col border-r border-black bg-black text-white transition-all duration-300",
           collapsed ? "w-20" : "w-72",
           "fixed inset-y-0 left-0 md:static",
           mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         )}
       >
         <div className="flex h-16 items-center gap-3 border-b border-white/10 px-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-cyan-400/30 bg-cyan-500/14 text-cyan-100">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white text-black">
             <Command className="h-5 w-5" />
           </div>
           {!collapsed && (
             <div className="min-w-0">
-              <p className="ops-label truncate text-cyan-100/80">
+              <p className="ops-label truncate text-white/70">
                 LeadFlow AI
               </p>
-              <p className="truncate text-sm text-slate-300">
-                Conversion operations
+              <p className="truncate text-sm text-white/55">
+                Workspace admin
               </p>
             </div>
           )}
@@ -137,14 +128,14 @@ export default function DashboardShell({
             <button
               onClick={() => setMobileOpen(false)}
               aria-label="Close navigation"
-              className="ml-auto rounded-lg p-1 text-slate-200 hover:bg-white/[0.08] md:hidden"
+              className="ml-auto rounded-lg p-1 text-white/70 hover:bg-white/10 md:hidden"
             >
               <X className="h-5 w-5" />
             </button>
           )}
         </div>
 
-        <div className="border-b border-white/10 px-2 py-3">
+        <div className="border-b border-white/12 px-2 py-3">
           <WorkspaceSwitcher collapsed={collapsed} initialWorkspaces={workspaces} />
         </div>
 
@@ -158,7 +149,7 @@ export default function DashboardShell({
             return (
               <div key={section} className="space-y-1">
                 {!collapsed && (
-                  <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-sidebar-foreground/45">
+                  <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/45">
                     {section}
                   </p>
                 )}
@@ -174,10 +165,10 @@ export default function DashboardShell({
                       href={item.href}
                       title={collapsed ? item.label : undefined}
                       className={cn(
-                        "flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-medium transition-all",
+                        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition",
                         isActive
-                          ? "border-cyan-400/24 bg-cyan-500/12 text-white shadow-[0_16px_32px_rgba(8,145,178,0.16)]"
-                          : "border-transparent text-slate-400 hover:border-white/10 hover:bg-white/[0.05] hover:text-white"
+                          ? "bg-white text-black"
+                          : "text-white/70 hover:bg-white/10 hover:text-white"
                       )}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
@@ -190,23 +181,39 @@ export default function DashboardShell({
           })}
         </nav>
 
-        {!collapsed && (
-          <div className="ops-card mx-2 mb-2 p-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-100">
-              <Blocks className="h-4 w-4 text-cyan-300" />
+        {!collapsed ? (
+          <div className="mx-2 mb-2 rounded-lg border border-white/12 p-3">
+            <div className="flex items-center gap-2 text-xs font-medium text-white">
+              <Blocks className="h-4 w-4 text-white" />
               Queue-first mode
             </div>
-            <p className="mt-1 text-xs leading-5 text-slate-400">
+            <p className="mt-1 text-xs leading-5 text-white/55">
               Webhooks intake work; automation handles the heavy turns.
             </p>
           </div>
-        )}
+        ) : null}
 
         <div className="space-y-1 border-t border-white/10 p-2">
+          {isSuperAdmin ? (
+            <Link
+              href="/admin/overview"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <LayoutDashboard className="h-5 w-5 shrink-0" />
+              {!collapsed ? <span>Super admin</span> : null}
+            </Link>
+          ) : null}
+          <Link
+            href="/consultant"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+          >
+            <Users className="h-5 w-5 shrink-0" />
+            {!collapsed ? <span>Consultant desk</span> : null}
+          </Link>
           <button
             onClick={() => setCollapsed(!collapsed)}
             aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-400 transition-colors hover:bg-white/[0.05] hover:text-white"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-white/70 transition-colors hover:bg-white/10 hover:text-white"
           >
             <ChevronLeft
               className={cn(
@@ -218,7 +225,7 @@ export default function DashboardShell({
           </button>
           <button
             onClick={() => signOut({ callbackUrl: "/" })}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-400 transition-colors hover:bg-red-500/10 hover:text-red-200"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-white/70 transition-colors hover:bg-white/10 hover:text-white"
           >
             <LogOut className="h-5 w-5 shrink-0" />
             {!collapsed && <span>Sign out</span>}
@@ -226,17 +233,17 @@ export default function DashboardShell({
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 overflow-auto">
-        <div className="sticky top-0 z-30 flex items-center gap-3 border-b border-white/10 bg-[#050816]/78 px-4 py-3 backdrop-blur-xl md:hidden">
+      <main className="min-w-0 flex-1 overflow-auto bg-white text-black">
+        <div className="sticky top-0 z-30 flex items-center gap-3 border-b border-black/10 bg-white px-4 py-3 md:hidden">
           <button
             onClick={() => setMobileOpen(true)}
             aria-label="Open navigation"
-            className="rounded-lg p-1.5 text-slate-200 hover:bg-white/[0.08]"
+            className="rounded-lg border border-black/10 p-1.5 text-black"
           >
             <Menu className="h-6 w-6" />
           </button>
-          <Command className="h-6 w-6 text-cyan-300" />
-          <span className="font-semibold text-white">LeadFlow AI</span>
+          <Command className="h-6 w-6 text-black" />
+          <span className="font-semibold text-black">LeadFlow AI</span>
         </div>
         <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</div>
       </main>

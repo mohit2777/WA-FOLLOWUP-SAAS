@@ -10,6 +10,24 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-29 Role Dashboard Split
+
+User asked to implement separate dashboards and remove old dashboard code, with a white and black theme.
+
+Completed:
+
+- Super admin is now kept under `/admin`.
+- Workspace owner/admin remains under `/dashboard`.
+- Consultant work moved to `/consultant`.
+- The old workspace dashboard pages `/dashboard/admin`, `/dashboard/test`, and `/dashboard/consultant` were removed from active source instead of kept as alternate dashboards.
+- Workspace `MEMBER` users are redirected from `/dashboard` to `/consultant`.
+- Consultant lead detail exists at `/consultant/leads/[id]` and only loads leads assigned to the linked consultant or unassigned handoffs.
+- The dashboard shells and consultant surfaces were moved toward black/white UI: black navigation, white work area, and monochrome operational states.
+
+Important note:
+
+- The five hypothetical consultants are still routing records only. They do not create consultant login access until matching users/emails are linked.
+
 ## 2026-05-29 Thinkbig Hypothetical Consultants
 
 User asked to add hypothetical consultants in the app.

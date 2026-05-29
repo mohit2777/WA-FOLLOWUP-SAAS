@@ -51,7 +51,7 @@ test("booking APIs delegate to booking service instead of writing booking state"
 test("dashboard booking operations show calendar state and operational actions", () => {
   const bookingsPage = read("src/app/(dashboard)/dashboard/bookings/page.tsx");
   const leadDetail = read("src/app/(dashboard)/dashboard/leads/[id]/page.tsx");
-  const consultantDesk = read("src/app/(dashboard)/dashboard/consultant/page.tsx");
+  const consultantDesk = read("src/components/consultant/consultant-desk.tsx");
 
   assert.match(bookingsPage, /\/api\/leads\?limit=100/);
   assert.match(bookingsPage, /\/api\/bookings/);

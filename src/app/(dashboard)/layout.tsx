@@ -10,6 +10,9 @@ export default async function DashboardLayout({
 }) {
   const bootstrap = await getDashboardBootstrap();
   if (!bootstrap) redirect("/");
+  if (!bootstrap.user.isSuperAdmin && bootstrap.activeWorkspace?.role === "MEMBER") {
+    redirect("/consultant");
+  }
 
   return (
     <DashboardShell

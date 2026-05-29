@@ -4,6 +4,11 @@ Last updated: 2026-05-29
 
 Current focus:
 
+- Role dashboards are now split by operator type. Super admin uses `/admin`, workspace owner/admin uses `/dashboard`, and linked consultants use `/consultant`.
+- Old mixed workspace dashboard pages were removed from active source: `/dashboard/admin`, `/dashboard/test`, and `/dashboard/consultant`.
+- Workspace members who enter `/dashboard` are redirected to `/consultant`; owner/admin users can still use `/dashboard` and jump to the consultant desk when needed.
+- Dashboard shells now use a black/white operating theme: black navigation, white work surface, monochrome consultant states and handoff panels.
+- Consultant lead detail now exists at `/consultant/leads/[id]` and is scoped to the linked consultant's assigned leads or unassigned human handoffs.
 - Production workspace `Thinkbig` now has five active hypothetical consultant profiles for routing and dashboard testing: Aisha Rao, Rohan Mehta, Priyanka Nair, Arjun Varma, and Sana Khan.
 - These consultant profiles are tagged in metadata with `source: hypothetical_seed`; they are not linked to real `User` accounts, so they do not create consultant login access by themselves.
 - Because they are active, automatic consultant routing can now assign new eligible leads to them using the current least-loaded active consultant policy.

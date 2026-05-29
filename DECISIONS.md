@@ -30,5 +30,6 @@ Current accepted decisions:
 - Business asset lifecycle operations should go through `src/lib/business-assets.ts`; routes can authenticate and audit, but should not own asset search, storage replacement, send tracking, or file cleanup.
 - Settings production readiness should be read from `src/lib/settings-readiness.ts`; do not scatter readiness calculations across dashboard components.
 - The old `src/lib/services/pipeline.ts` catch-all facade is removed. New callers must import the service owner directly.
+- Dashboard roles are split: `/admin` is platform/super-admin, `/dashboard` is workspace owner/admin, and `/consultant` is linked consultant work. Do not reintroduce old `/dashboard/admin`, `/dashboard/test`, or `/dashboard/consultant` pages.
 
 Record new decisions in `architectural_decisions.md`.

@@ -4,6 +4,34 @@ Last updated: 2026-05-29
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-29 - Role Dashboard Split And Black/White Shell
+
+Changed:
+
+- Split the consultant dashboard into its own `/consultant` route and shell.
+- Removed the old mixed workspace dashboard pages for `/dashboard/admin`, `/dashboard/test`, and `/dashboard/consultant`.
+- Redirected workspace members away from `/dashboard` to `/consultant`.
+- Updated the workspace admin shell and super admin shell to a black sidebar with white workspace surface.
+- Reworked the consultant desk status, handoff, and Priya brief styling to black/white instead of colored alert/status UI.
+- Added a scoped consultant lead detail page at `/consultant/leads/[id]`.
+- Updated cleanup tests so old dashboard routes cannot return silently.
+
+Result:
+
+- Super admin work lives under `/admin`.
+- Workspace owner/admin work lives under `/dashboard`.
+- Consultant work lives under `/consultant`.
+- The old dashboard simulator and mixed admin/consultant workspace pages are no longer active source.
+
+Validation:
+
+- `npx tsc --noEmit --pretty false` passed.
+- Focused dashboard/consultant/booking tests passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed after clearing a stale local Windows Node/Prisma DLL lock from the timed-out first build.
+- `git diff --check` passed.
+
 ## 2026-05-29 - Thinkbig Hypothetical Consultant Seed
 
 Changed:

@@ -2,6 +2,59 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-29 11:25 IST - Role Dashboard Split And Monochrome Operating Theme
+
+Decision status:
+
+- Implemented and validated locally.
+
+Decision:
+
+- Separate dashboards by real operator role instead of keeping mixed admin, consultant, and test surfaces under the workspace dashboard.
+- Keep platform/super-admin operations under `/admin`.
+- Keep workspace owner/admin operations under `/dashboard`.
+- Move linked consultant operations to `/consultant`.
+- Remove the old workspace dashboard pages `/dashboard/admin`, `/dashboard/test`, and `/dashboard/consultant` from active source.
+- Use a black/white dashboard shell: black navigation, white work surface, monochrome status/handoff treatment.
+
+Previous state:
+
+- `/dashboard` mixed workspace admin work, consultant workbench access, super-admin/test links, and simulator access in the same shell.
+- `/dashboard/consultant` contained the consultant workbench code.
+- `/dashboard/admin` and `/dashboard/test` existed as old mixed-role dashboard pages.
+
+New state:
+
+- `/admin` owns super-admin surfaces.
+- `/dashboard` owns workspace owner/admin surfaces.
+- `/consultant` owns consultant workbench and consultant lead detail.
+- Workspace members are redirected from `/dashboard` to `/consultant`.
+- Consultant lead detail scopes records by workspace plus linked consultant, allowing assigned leads and unassigned human handoffs only.
+
+Affected areas:
+
+- `src/app/(admin)/admin/AdminShell.tsx`
+- `src/app/(dashboard)/layout.tsx`
+- `src/components/dashboard/dashboard-shell.tsx`
+- `src/app/(consultant)/consultant/*`
+- `src/components/consultant/*`
+- `src/app/globals.css`
+- Cleanup, consultant, and booking contract tests.
+
+Risk:
+
+- Bookmarks to removed old workspace pages now 404 instead of redirecting. This is intentional because the user's rule is to cut obsolete dashboards rather than keep old routes beside the new structure.
+- Consultant login access still depends on real users being linked to consultant profiles; seeded hypothetical consultants are routing records only.
+
+Validation:
+
+- `npx tsc --noEmit --pretty false` passed.
+- Focused dashboard/consultant/booking tests passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-29 10:45 IST - Thinkbig Hypothetical Consultant Profiles
 
 Decision status:
