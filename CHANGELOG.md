@@ -4,6 +4,30 @@ Last updated: 2026-05-29
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-29 - Auth Page Black/White Redesign
+
+Changed:
+
+- Added a shared auth page shell with a white background and subtle black wave-line decoration.
+- Restyled workspace and super-admin login cards as black cards with white text, white controls, and monochrome icon treatment.
+- Applied the same auth shell/card system to email verification and invitation acceptance states.
+- Added a source contract test so auth pages keep using the shared shell instead of drifting back to separate page-level styling.
+
+Result:
+
+- `/`, `/admin`, `/verify-email`, and `/invite/[token]` now share the same black/white auth visual system.
+- Dashboard and runtime auth behavior were not changed.
+
+Validation:
+
+- `node --test test\auth-page-style.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+- Local production server render checked `/` and `/admin` at `127.0.0.1:3100`; Playwright screenshots checked desktop and mobile login layouts.
+
 ## 2026-05-29 - Bolna AI Calling Contract Hardening
 
 Changed:

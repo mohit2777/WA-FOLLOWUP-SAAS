@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
-import { Zap, Loader2, CheckCircle2, XCircle, ArrowRight } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import { toast } from "sonner";
+
+import { AuthPageShell } from "@/components/auth/auth-page-shell";
 
 interface InviteDetails {
   workspaceName: string;
@@ -73,27 +75,27 @@ export default function InviteAcceptPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-muted/30">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
+      <AuthPageShell>
+        <Loader2 className="mx-auto h-8 w-8 animate-spin text-black" />
+      </AuthPageShell>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
-        <div className="w-full max-w-md bg-card border rounded-2xl p-8 text-center space-y-4">
-          <XCircle className="h-12 w-12 text-destructive mx-auto" />
-          <h2 className="text-xl font-bold">Invalid Invitation</h2>
-          <p className="text-sm text-muted-foreground">{error}</p>
+      <AuthPageShell>
+        <div className="auth-card mx-auto w-full max-w-md space-y-4 p-8 text-center sm:p-10">
+          <XCircle className="mx-auto h-12 w-12 text-white" />
+          <h2 className="text-xl font-semibold text-white">Invalid Invitation</h2>
+          <p className="text-sm text-white/60">{error}</p>
           <button
             onClick={() => router.push("/")}
-            className="text-sm text-primary hover:underline"
+            className="auth-button px-6"
           >
             Go to sign in
           </button>
         </div>
-      </div>
+      </AuthPageShell>
     );
   }
 
@@ -105,34 +107,40 @@ export default function InviteAcceptPage() {
     session.user.email !== invite.email;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muted/30 p-4">
-      <div className="w-full max-w-md">
-        <div className="text-center mb-6">
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <Zap className="h-7 w-7 text-primary" />
-            <span className="text-xl font-bold">LeadFlow AI</span>
+    <AuthPageShell>
+      <div className="mx-auto w-full max-w-md">
+        <div className="mb-6 text-center">
+          <div className="mb-2 flex items-center justify-center gap-3 text-black">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-black bg-black text-white">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <span className="ops-mono text-xl font-medium uppercase">
+              LeadFlow AI
+            </span>
           </div>
         </div>
 
-        <div className="bg-card border rounded-2xl p-8 space-y-6">
+        <div className="auth-card space-y-6 p-8 sm:p-10">
           <div className="text-center">
-            <CheckCircle2 className="h-12 w-12 text-primary mx-auto mb-3" />
-            <h2 className="text-xl font-bold">You&apos;re invited!</h2>
-            <p className="text-sm text-muted-foreground mt-1">
+            <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-white" />
+            <h2 className="text-xl font-semibold text-white">You&apos;re invited!</h2>
+            <p className="mt-2 text-sm leading-6 text-white/60">
               You&apos;ve been invited to join{" "}
-              <strong className="text-foreground">{invite?.workspaceName}</strong>{" "}
-              as a <strong className="text-foreground">{invite?.role}</strong>.
+              <strong className="text-white">{invite?.workspaceName}</strong> as a{" "}
+              <strong className="text-white">{invite?.role}</strong>.
             </p>
           </div>
 
-          <div className="bg-accent/50 rounded-xl p-4 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Email</span>
-              <span className="font-medium">{invite?.email}</span>
+          <div className="rounded-lg border border-white/12 bg-white/[0.06] p-4 text-sm">
+            <div className="flex justify-between gap-4">
+              <span className="text-white/48">Email</span>
+              <span className="min-w-0 break-all font-medium text-white">
+                {invite?.email}
+              </span>
             </div>
-            <div className="flex justify-between mt-2">
-              <span className="text-muted-foreground">Expires</span>
-              <span className="font-medium">
+            <div className="mt-2 flex justify-between gap-4">
+              <span className="text-white/48">Expires</span>
+              <span className="font-medium text-white">
                 {invite?.expiresAt
                   ? new Date(invite.expiresAt).toLocaleDateString()
                   : "-"}
@@ -141,7 +149,7 @@ export default function InviteAcceptPage() {
           </div>
 
           {emailMismatch ? (
-            <div className="bg-destructive/10 text-destructive rounded-xl p-3 text-sm">
+            <div className="rounded-lg border border-white/20 bg-white px-3 py-3 text-sm text-black">
               You&apos;re signed in as <strong>{session.user?.email}</strong> but this
               invitation was sent to <strong>{invite?.email}</strong>. Please sign
               in with the correct account.
@@ -150,12 +158,12 @@ export default function InviteAcceptPage() {
 
           {needsAuth ? (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground text-center">
+              <p className="text-center text-sm text-white/58">
                 Sign in with the invited email address to accept this invitation.
               </p>
               <button
                 onClick={goToClientSignIn}
-                className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-3 rounded-xl text-sm font-medium hover:bg-primary/90"
+                className="auth-button w-full px-4"
               >
                 Sign in to accept
                 <ArrowRight className="h-4 w-4" />
@@ -164,7 +172,7 @@ export default function InviteAcceptPage() {
           ) : emailMismatch ? (
             <button
               onClick={switchAccount}
-              className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-3 rounded-xl text-sm font-medium hover:bg-primary/90"
+              className="auth-button w-full px-4"
             >
               Switch account
               <ArrowRight className="h-4 w-4" />
@@ -173,7 +181,7 @@ export default function InviteAcceptPage() {
             <button
               onClick={acceptInvite}
               disabled={accepting}
-              className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-3 rounded-xl text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
+              className="auth-button w-full px-4 disabled:translate-y-0 disabled:opacity-50"
             >
               {accepting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -187,6 +195,6 @@ export default function InviteAcceptPage() {
           )}
         </div>
       </div>
-    </div>
+    </AuthPageShell>
   );
 }

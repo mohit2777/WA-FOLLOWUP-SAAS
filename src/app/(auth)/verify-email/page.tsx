@@ -3,7 +3,9 @@
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { Zap, CheckCircle, XCircle, Loader2 } from "lucide-react";
+import { CheckCircle, Loader2, ShieldCheck, XCircle } from "lucide-react";
+
+import { AuthPageShell } from "@/components/auth/auth-page-shell";
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
@@ -73,31 +75,37 @@ function VerifyEmailContent() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-8 bg-muted/30">
-      <div className="w-full max-w-md">
-        <div className="flex items-center gap-2 mb-8 justify-center">
-          <Zap className="h-8 w-8 text-primary" />
-          <h1 className="text-2xl font-bold">LeadFlow AI</h1>
+    <AuthPageShell>
+      <div className="mx-auto w-full max-w-md">
+        <div className="mb-6 flex items-center justify-center gap-3 text-black">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-black bg-black text-white">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <h1 className="ops-mono text-xl font-medium uppercase">LeadFlow AI</h1>
         </div>
 
-        <div className="bg-card border rounded-xl p-8 shadow-sm text-center">
+        <div className="auth-card p-8 text-center sm:p-10">
           {status === "loading" && (
             <>
-              <Loader2 className="h-12 w-12 text-primary animate-spin mx-auto mb-4" />
-              <h2 className="text-xl font-bold mb-2">Verifying your email...</h2>
-              <p className="text-muted-foreground text-sm">This will only take a moment.</p>
+              <Loader2 className="mx-auto mb-4 h-12 w-12 animate-spin text-white" />
+              <h2 className="mb-2 text-xl font-semibold text-white">
+                Verifying your email...
+              </h2>
+              <p className="text-sm text-white/58">This will only take a moment.</p>
             </>
           )}
 
           {status === "success" && (
             <>
-              <CheckCircle className="h-12 w-12 text-green-500 mx-auto mb-4" />
-              <h2 className="text-xl font-bold mb-2">Email verified!</h2>
-              <p className="text-muted-foreground text-sm mb-6">{message}</p>
-              <p className="text-sm text-muted-foreground">Redirecting to sign in...</p>
+              <CheckCircle className="mx-auto mb-4 h-12 w-12 text-white" />
+              <h2 className="mb-2 text-xl font-semibold text-white">
+                Email verified!
+              </h2>
+              <p className="mb-6 text-sm text-white/58">{message}</p>
+              <p className="text-sm text-white/48">Redirecting to sign in...</p>
               <Link
                 href="/"
-                className="inline-block mt-4 bg-primary text-primary-foreground px-6 py-2.5 rounded-lg font-medium hover:bg-primary/90 transition-colors"
+                className="auth-button mt-4 px-6"
               >
                 Sign in now
               </Link>
@@ -106,12 +114,14 @@ function VerifyEmailContent() {
 
           {status === "error" && (
             <>
-              <XCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-              <h2 className="text-xl font-bold mb-2">Verification failed</h2>
-              <p className="text-destructive text-sm mb-6">{message}</p>
+              <XCircle className="mx-auto mb-4 h-12 w-12 text-white" />
+              <h2 className="mb-2 text-xl font-semibold text-white">
+                Verification failed
+              </h2>
+              <p className="mb-6 text-sm text-white/68">{message}</p>
 
-              <div className="border-t pt-6 mt-6">
-                <p className="text-sm text-muted-foreground mb-3">
+              <div className="mt-6 border-t border-white/12 pt-6">
+                <p className="mb-3 text-sm text-white/58">
                   Need a new verification link?
                 </p>
                 <div className="flex gap-2">
@@ -120,37 +130,43 @@ function VerifyEmailContent() {
                     value={resendEmail}
                     onChange={(e) => setResendEmail(e.target.value)}
                     placeholder="Enter your email"
-                    className="flex-1 px-3 py-2 border rounded-lg bg-background focus:outline-none focus:ring-2 focus:ring-primary text-sm"
+                    className="auth-input min-w-0 flex-1 px-3 py-2 text-sm"
                   />
                   <button
                     onClick={handleResend}
                     disabled={resending || !resendEmail}
-                    className="px-4 py-2 bg-primary text-primary-foreground rounded-lg font-medium text-sm hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                    className="auth-button min-h-10 px-4 disabled:translate-y-0 disabled:opacity-50"
                   >
                     {resending ? "Sending..." : "Resend"}
                   </button>
                 </div>
                 {resendMessage && (
-                  <p className="text-sm text-green-600 mt-2">{resendMessage}</p>
+                  <p className="mt-2 text-sm text-white/68">{resendMessage}</p>
                 )}
               </div>
             </>
           )}
         </div>
 
-        <p className="mt-6 text-center text-sm text-muted-foreground">
-          <Link href="/" className="text-primary font-medium hover:underline">
+        <p className="mt-6 text-center text-sm text-black/60">
+          <Link href="/" className="font-medium text-black hover:underline">
             Back to sign in
           </Link>
         </p>
       </div>
-    </div>
+    </AuthPageShell>
   );
 }
 
 export default function VerifyEmailPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center"><div className="animate-pulse text-gray-400">Loading...</div></div>}>
+    <Suspense
+      fallback={
+        <AuthPageShell>
+          <div className="text-center text-sm font-medium text-black">Loading...</div>
+        </AuthPageShell>
+      }
+    >
       <VerifyEmailContent />
     </Suspense>
   );

@@ -10,6 +10,17 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-29 Auth Page Visual Refresh
+
+User asked for login pages to use a white background, black login card, white text, and black ocean-wave-like lines moving right and left.
+
+Completed:
+
+- Added one shared auth page shell for the visual system.
+- Login, admin login, email verification, and invite acceptance now use the same white background and black card treatment.
+- The decorative wave lines are CSS/SVG and do not affect auth behavior.
+- Auth/session/API logic was not changed.
+
 ## 2026-05-29 AI Calling / Bolna Call Path Audit
 
 User asked when the system will place a call, whether call paths/tools work, and to align with Bolna documentation.

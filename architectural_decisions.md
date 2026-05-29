@@ -2,6 +2,53 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-29 12:08 IST - Auth Pages Share One Black/White Visual Shell
+
+Decision status:
+
+- Implemented and validated locally.
+
+Decision:
+
+- Use one shared auth presentation shell for workspace login, super-admin login, email verification, and invite acceptance.
+- Keep the auth pages visually aligned with the current black/white operating theme: true white page background, black auth card, white text, white primary controls, and subtle black wave-line background decoration.
+- Keep authentication/session/API behavior unchanged.
+
+Previous state:
+
+- Workspace and admin login used the global `ops-shell` / `ops-header-panel` surface.
+- Verify-email and invite pages used separate `bg-muted/30` light card styling.
+- Auth pages did not share one visual owner.
+
+New state:
+
+- `src/components/auth/auth-page-shell.tsx` owns the auth background and wave-line composition.
+- Auth cards use shared `auth-card`, `auth-input`, and `auth-button` classes from `src/app/globals.css`.
+- Login, admin login, verify-email, and invite acceptance now share the same auth shell.
+
+Affected areas:
+
+- `src/components/auth/auth-page-shell.tsx`
+- `src/components/auth/portal-login-card.tsx`
+- `src/app/(auth)/verify-email/page.tsx`
+- `src/app/(auth)/invite/[token]/page.tsx`
+- `src/app/globals.css`
+- `test/auth-page-style.test.cjs`
+
+Risk:
+
+- This is presentation-only. If a future auth page is added, it should use `AuthPageShell` instead of creating another local background/card system.
+
+Validation:
+
+- Auth style contract test passed.
+- TypeScript passed.
+- Lint passed.
+- Full test suite passed.
+- Production build passed.
+- Diff whitespace check passed.
+- Local production render checked `/` and `/admin`; Playwright screenshots checked desktop and mobile login layouts.
+
 ## 2026-05-29 13:05 IST - Bolna AI Calling Contract Uses Provider-Native Tool Names
 
 Decision status:

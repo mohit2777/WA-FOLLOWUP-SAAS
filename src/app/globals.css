@@ -99,6 +99,137 @@
     font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   }
 
+  .auth-wave-shell {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: #ffffff;
+    color: #ffffff;
+    font-family: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  }
+
+  .auth-wave-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+
+  .auth-wave {
+    position: absolute;
+    width: min(74rem, 118vw);
+    height: 18rem;
+    stroke: #000000;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    opacity: 0.16;
+  }
+
+  .auth-wave path {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .auth-wave-left {
+    top: 9%;
+    left: -22rem;
+    animation: authWaveRight 16s ease-in-out infinite alternate;
+  }
+
+  .auth-wave-right {
+    right: -22rem;
+    bottom: 10%;
+    transform: scaleX(-1);
+    animation: authWaveLeft 18s ease-in-out infinite alternate;
+  }
+
+  .auth-card {
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 0.75rem;
+    background: #050505;
+    color: #ffffff;
+    box-shadow:
+      0 24px 70px rgba(0, 0, 0, 0.18),
+      0 0 0 1px rgba(0, 0, 0, 0.04);
+  }
+
+  .auth-input {
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 0.5rem;
+    background: #0d0d0d;
+    color: #ffffff;
+    outline: none;
+    transition:
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      background-color 180ms ease;
+  }
+
+  .auth-input::placeholder {
+    color: rgba(255, 255, 255, 0.42);
+  }
+
+  .auth-input:focus {
+    border-color: rgba(255, 255, 255, 0.76);
+    box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+  }
+
+  .auth-button,
+  .auth-secondary-button {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 999px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition:
+      transform 180ms ease,
+      border-color 180ms ease,
+      background-color 180ms ease,
+      color 180ms ease;
+  }
+
+  .auth-button {
+    border: 1px solid #ffffff;
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .auth-secondary-button {
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    background: transparent;
+    color: #ffffff;
+  }
+
+  .auth-button:hover,
+  .auth-secondary-button:hover {
+    transform: translateY(-1px);
+  }
+
+  .auth-secondary-button:hover {
+    border-color: rgba(255, 255, 255, 0.7);
+  }
+
+  @keyframes authWaveRight {
+    from {
+      transform: translateX(-1.5rem);
+    }
+    to {
+      transform: translateX(5rem);
+    }
+  }
+
+  @keyframes authWaveLeft {
+    from {
+      transform: translateX(1.5rem) scaleX(-1);
+    }
+    to {
+      transform: translateX(-5rem) scaleX(-1);
+    }
+  }
+
   .ops-shell::before,
   .ops-shell::after {
     position: fixed;
@@ -347,7 +478,10 @@
   @media (prefers-reduced-motion: reduce) {
     .ops-header-panel::before,
     .ops-card,
-    .ops-button {
+    .ops-button,
+    .auth-wave,
+    .auth-button,
+    .auth-secondary-button {
       animation: none !important;
       transition: none !important;
     }
