@@ -2,6 +2,41 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-29 08:05 IST - WhatsApp Reply Latency And Image Tool Leak Cleanup
+
+Decision status:
+
+- Implemented locally; validation passed. Deployment follows push.
+
+Evidence:
+
+- Live WhatsApp replies now arrive, but production traces show the user-facing path is still too slow: recent replies reached Meta roughly 25 seconds after job creation, while full trace completion was around one minute because post-reply maintenance completed later.
+- The queue/worker path is not the current blocker. Dispatch completed quickly and latest inbound jobs succeeded.
+- Trace latency showed `whatsapp_reply_send` taking roughly 10-14 seconds. Source inspection showed outbound completion refreshed lead memory in the critical path even though `PROCESS_WHATSAPP_POST_REPLY` refreshes memory after the reply.
+- A live "show me images" turn replied with `[requestImageSend(...)]` text instead of using the real image tool because plural visual terms were not detected.
+
+Decision:
+
+- Keep post-reply memory refresh owned by `PROCESS_WHATSAPP_POST_REPLY`; chatbot outbound send/completion must not also refresh memory on the reply-critical path.
+- Treat leaked Priya/app tool syntax as unsafe lead-facing text and replace it before Meta send.
+- Route plural visual terms such as images, photos, brochures, floor plans, and layouts into the existing `requestImageSend` live-tool path.
+
+Affected path:
+
+- `src/lib/services/whatsapp-agent.ts`
+- `src/lib/business-assets.ts`
+- `test/whatsapp-agent-production-contract.test.cjs`
+
+Risk:
+
+- Conversation message persistence still happens after Meta send inside the reply function. If it remains slow in the next live trace, split that persistence from the provider-send span next.
+- Real image delivery still depends on workspace asset configuration and the app's validated asset catalog.
+
+Validation:
+
+- `node --test test/whatsapp-agent-production-contract.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+
 ## 2026-05-28 21:30 IST - WhatsApp Critical Path Slimming
 
 Decision status:

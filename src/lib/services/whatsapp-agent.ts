@@ -1314,6 +1314,7 @@ async function sendAndPersistWhatsAppReply(input: {
         client: waClient,
         caption: assetCaption,
         sendMode: "chatbot_asset",
+        refreshMemory: false,
       });
       logger.info("handleIncomingMessage.assetReplySent", {
         workspaceId: input.workspaceId,
@@ -1339,6 +1340,7 @@ async function sendAndPersistWhatsAppReply(input: {
               pairedMedia: true,
               inboundExternalMessageId: input.inboundExternalMessageId || null,
             },
+            refreshMemory: false,
           });
         } else {
           await createOutboundMessageRecord({
@@ -1352,6 +1354,7 @@ async function sendAndPersistWhatsAppReply(input: {
               assetId: input.qualification.assetId,
               pairedMedia: true,
             },
+            refreshMemory: false,
           });
         }
         await prisma.message.create({
@@ -1412,6 +1415,7 @@ async function sendAndPersistWhatsAppReply(input: {
           variableData: {
             inboundExternalMessageId: input.inboundExternalMessageId || null,
           },
+          refreshMemory: false,
         });
       } else {
         await createOutboundMessageRecord({
@@ -1421,6 +1425,7 @@ async function sendAndPersistWhatsAppReply(input: {
           externalMessageId: msgId,
           sendMode: "chatbot_free_text",
           content: input.qualification.suggestedResponse,
+          refreshMemory: false,
         });
       }
       await prisma.message.create({
@@ -1838,6 +1843,7 @@ function buildDirectPriyaJsonOnlySystemPrompt(basePrompt: string) {
     "- No live lookup, image, or handoff tool is needed for this turn.",
     "- Return only the app-bound Priya WhatsApp JSON object.",
     "- The reply field must contain the exact WhatsApp text to send.",
+    "- Never write app tool syntax in the reply, such as requestImageSend(...), lookupKnowledge(...), tool calls in brackets, or any internal action marker.",
     "- Do not include markdown, code fences, explanations, or text outside JSON.",
   ].join("\n");
 }
@@ -1860,6 +1866,7 @@ function buildDirectPriyaJsonOnlyPromptLayers(
         "JSON-ONLY PRIYA MODE:",
         "- No live app tool is available for this turn because none is needed.",
         "- Return only the app-bound Priya WhatsApp JSON object.",
+        "- Never write app tool syntax in the reply, such as requestImageSend(...), lookupKnowledge(...), or bracketed tool calls.",
         "- The app will send only the reply field and owns durable workflow decisions.",
       ].join("\n"),
     },
@@ -2498,9 +2505,33 @@ function detectAssetSendIntent(
 
 function matchVisualAssetTerm(text: string) {
   const match = text.match(
-    /\b(brand logo|company logo|logo|brochure|floor plan|floorplan|layout|image|photo|picture|visual|creative|banner)\b/i
+    /\b(brand logos?|company logos?|logos?|brochures?|floor plans?|floorplans?|layouts?|images?|photos?|pictures?|visuals?|creatives?|banners?)\b/i
   );
-  return match?.[1]?.toLowerCase().replace(/\s+/g, " ") || null;
+  return normalizeVisualAssetTerm(match?.[1]);
+}
+
+function normalizeVisualAssetTerm(value?: string) {
+  const term = value?.toLowerCase().replace(/\s+/g, " ").trim();
+  if (!term) {
+    return null;
+  }
+
+  const normalizedTerms: Record<string, string> = {
+    "brand logos": "brand logo",
+    "company logos": "company logo",
+    "floor plans": "floor plan",
+    images: "image",
+    photos: "photo",
+    pictures: "picture",
+    visuals: "visual",
+    creatives: "creative",
+    banners: "banner",
+    brochures: "brochure",
+    layouts: "layout",
+    logos: "logo",
+  };
+
+  return normalizedTerms[term] || term;
 }
 
 function buildAssetSearchQuery(text: string, visualTerm: string) {
@@ -3175,12 +3206,31 @@ function stripInternalJsonFromLeadReply(value: string) {
     ""
   );
   const balancedJson = findFirstBalancedJsonObject(withoutFencedJson);
-  return (balancedJson
+  const withoutJson = balancedJson
     ? withoutFencedJson.replace(balancedJson, "")
-    : withoutFencedJson
-  )
+    : withoutFencedJson;
+  return stripLeakedToolCallText(withoutJson)
     .trim()
     .replace(/\n{3,}/g, "\n\n");
+}
+
+function stripLeakedToolCallText(value: string) {
+  return value
+    .replace(
+      /\[[^\]\n]*(?:requestImageSend|lookupKnowledge|lookupLeadContext|requestHumanHandoff|finalizePriyaWhatsAppTurn)\s*\([^\]\n]*\)\s*\]/gi,
+      ""
+    )
+    .replace(
+      /\b(?:requestImageSend|lookupKnowledge|lookupLeadContext|requestHumanHandoff|finalizePriyaWhatsAppTurn)\s*\([^)\n]*\)/gi,
+      ""
+    )
+    .replace(/\s{2,}/g, " ");
+}
+
+function containsLeakedToolCallText(value: string) {
+  return /\[?[^\]\n]*(?:requestImageSend|lookupKnowledge|lookupLeadContext|requestHumanHandoff|finalizePriyaWhatsAppTurn)\s*\(/i.test(
+    value
+  );
 }
 
 function buildReplyForParsedQualification(
@@ -3333,6 +3383,10 @@ function ensureLeadFacingReply(
   }
 ) {
   const cleaned = redactSensitiveText(String(reply || "").trim());
+  if (containsLeakedToolCallText(cleaned)) {
+    return buildToolLeakFallbackReply(input.latestUserMessage || "");
+  }
+
   const propertyFallback = buildPropertyNeedFallbackReply(
     input.latestUserMessage || ""
   );
@@ -3362,6 +3416,14 @@ function ensureLeadFacingReply(
   }
 
   return "Thanks for your message. I have received it. Could you share one more detail so I can guide you properly?";
+}
+
+function buildToolLeakFallbackReply(latestUserMessage: string) {
+  if (detectAssetSendIntent(latestUserMessage, [])) {
+    return "I can help with images. Please tell me which visual you want: brochure, floor plan, project photo, or layout.";
+  }
+
+  return "I can help with that. Please share one more detail so I can answer properly.";
 }
 
 function isStarterQualificationReply(reply: string) {

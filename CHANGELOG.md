@@ -1,8 +1,27 @@
 # Changelog
 
-Last updated: 2026-05-28
+Last updated: 2026-05-29
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
+
+## 2026-05-29 - WhatsApp Reply Latency And Image Tool Cleanup
+
+Changed:
+
+- Fixed plural image intent detection so messages such as "show me images" expose the real `requestImageSend` live tool instead of falling into JSON-only mode.
+- Added Priya reply guards so bracketed/internal tool syntax such as `requestImageSend(...)` cannot be sent to WhatsApp as lead-facing text.
+- Removed duplicate lead-memory refresh from the reply-critical outbound send path. WhatsApp chatbot sends now set `refreshMemory: false` on outbound completion/asset send because `PROCESS_WHATSAPP_POST_REPLY` owns memory refresh after the reply.
+
+Result:
+
+- Image requests are routed toward the app-validated image tool instead of fake tool text.
+- If a provider still emits tool syntax in a reply, the app replaces it with a safe clarification instead of sending internal syntax to the lead.
+- The Meta reply path no longer waits on the same memory refresh that post-reply maintenance already performs.
+
+Validation:
+
+- `node --test test/whatsapp-agent-production-contract.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
 
 ## 2026-05-28 - WhatsApp Critical Path Slimming
 

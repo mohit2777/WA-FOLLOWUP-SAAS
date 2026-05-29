@@ -456,6 +456,7 @@ export async function sendBusinessAssetMessage(input: {
   };
   caption?: string | null;
   sendMode: string;
+  refreshMemory?: boolean;
 }) {
   let asset;
   try {
@@ -508,6 +509,7 @@ export async function sendBusinessAssetMessage(input: {
       caption: input.caption || null,
       mediaType: "image",
     },
+    refreshMemory: input.refreshMemory,
   });
 
   await markBusinessAssetUsed(input.workspaceId, asset.id).catch((error) => {
@@ -560,11 +562,13 @@ export async function sendBusinessAssetMessage(input: {
     });
   }
 
-  await refreshLeadMemory({
-    workspaceId: input.workspaceId,
-    leadId: input.leadId,
-    mode: "light",
-  });
+  if (input.refreshMemory !== false) {
+    await refreshLeadMemory({
+      workspaceId: input.workspaceId,
+      leadId: input.leadId,
+      mode: "light",
+    });
+  }
 
   return {
     asset,

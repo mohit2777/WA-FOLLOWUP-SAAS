@@ -1,9 +1,13 @@
 # Current Context
 
-Last updated: 2026-05-28
+Last updated: 2026-05-29
 
 Current focus:
 
+- Latest live WhatsApp check on 2026-05-29: replies are now arriving, but traces show the user-facing path is still roughly 25 seconds to Meta send and around one minute until trace completion because post-reply maintenance finishes afterward.
+- The latest production traces show worker dispatch is fast and jobs are succeeding. The remaining critical-path costs were about 3 seconds stale-check, 3 seconds context build, 1-6 seconds Priya, and 10-14 seconds inside `whatsapp_reply_send`.
+- The `whatsapp_reply_send` path was doing duplicate memory refresh through outbound side effects even though `PROCESS_WHATSAPP_POST_REPLY` refreshes memory after the reply. The active code now sets `refreshMemory: false` for chatbot outbound completion and asset sends.
+- A live "show me images" reply leaked `[requestImageSend(...)]` text because plural "images" did not trigger the image live tool. Plural image/photo/brochure/layout terms now route to `requestImageSend`, and leaked app-tool syntax is blocked from lead-facing replies.
 - Current deployment slice is active: server `139.59.21.44` runs the isolated `wa-followup-saas` Docker Compose project without touching existing n8n containers.
 - n8n remains on ports `80/443`; the app backend binds only to `127.0.0.1:3200` and the worker polls `http://web:3000` inside the private compose network.
 - Vercel production has `AUTOMATION_EXTERNAL_WORKER_ENABLED=true`, so webhook/API code stores jobs but does not self-dispatch heavy worker execution.

@@ -129,6 +129,7 @@ test("WhatsApp lead replies strip embedded qualification JSON before send", () =
 
 test("post-send persistence and routing failures do not retry a delivered WhatsApp reply", () => {
   const source = read("src/lib/services/whatsapp-agent.ts");
+  const assetSource = read("src/lib/business-assets.ts");
   const postReplySource = read("src/lib/services/whatsapp-post-reply-maintenance.ts");
   const processSource = read("src/lib/automation/process.ts");
   const schemaSource = read("prisma/schema.prisma");
@@ -140,6 +141,9 @@ test("post-send persistence and routing failures do not retry a delivered WhatsA
     /Durable lead maintenance was queued after the WhatsApp reply/
   );
   assert.match(source, /PROCESS_WHATSAPP_POST_REPLY|enqueueWhatsAppPostReplyMaintenanceJob/);
+  assert.match(source, /refreshMemory: false/);
+  assert.match(assetSource, /refreshMemory\?: boolean/);
+  assert.match(assetSource, /input\.refreshMemory !== false/);
   assert.doesNotMatch(source, /postReplyFailedAfterWhatsAppSend/);
   assert.doesNotMatch(source, /applyWhatsAppPostReplyAutomationDecision/);
   assert.doesNotMatch(source, /applyWhatsAppPostTurnLeadDecision/);
@@ -330,11 +334,23 @@ test("WhatsApp Priya tool catalog is selected per turn", () => {
   assert.match(whatsappSource, /selectPriyaLiveToolNamesForTurn/);
   assert.match(whatsappSource, /shouldExposeKnowledgeToolForTurn/);
   assert.match(whatsappSource, /detectHumanHandoffIntent/);
+  assert.match(whatsappSource, /images\?/);
+  assert.match(whatsappSource, /normalizeVisualAssetTerm/);
   assert.match(whatsappSource, /enabledToolNames: liveToolNames/);
   assert.match(toolsSource, /enabledToolNames/);
   assert.match(toolsSource, /finalizePriyaWhatsAppTurn/);
   assert.match(promptSource, /Available app-owned tools for this turn/);
   assert.match(promptSource, /No lookup, image, or handoff tool is available/);
+});
+
+test("WhatsApp lead-facing replies cannot leak internal Priya tool syntax", () => {
+  const whatsappSource = read("src/lib/services/whatsapp-agent.ts");
+
+  assert.match(whatsappSource, /containsLeakedToolCallText/);
+  assert.match(whatsappSource, /stripLeakedToolCallText/);
+  assert.match(whatsappSource, /buildToolLeakFallbackReply/);
+  assert.match(whatsappSource, /Never write app tool syntax in the reply/);
+  assert.match(whatsappSource, /requestImageSend\(\.\.\.\)/);
 });
 
 test("app guards unsupported booking-confirmation wording before WhatsApp send", () => {

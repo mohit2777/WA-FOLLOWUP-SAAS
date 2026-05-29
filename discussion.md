@@ -2,13 +2,30 @@
 
 Purpose: read this file before planning or changing this repo. It stores the working conversation summary, current product direction, open decisions, and user preferences.
 
-Last updated: 2026-05-28
+Last updated: 2026-05-29
 
 ## Current Situation
 
 The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownership, WhatsApp webhook intake, database jobs, Priya WhatsApp agent, Vapi/Bolna calling, tools, lead routing, bookings, and dashboard visibility.
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
+
+## 2026-05-29 WhatsApp Live Reply Status
+
+Live WhatsApp replies are now coming, but the current timing is still too slow for production chat.
+
+Observed from production database/trace records:
+
+- Worker dispatch is fast and the latest inbound WhatsApp jobs are succeeding.
+- Replies are being sent to Meta around 25 seconds after job creation, while full trace completion is around one minute because post-reply maintenance finishes later.
+- The largest critical-path cost was `whatsapp_reply_send`, partly because outbound completion refreshed lead memory even though the post-reply maintenance job also refreshes memory.
+- A "show me images" turn exposed a bug: plural image wording did not select the real image tool, so Priya emitted fake tool-like text in the WhatsApp reply.
+
+Correction made:
+
+- Plural visual requests now expose `requestImageSend`.
+- Lead-facing replies now block leaked app-tool syntax.
+- Chatbot reply sends no longer refresh memory in the critical path; post-reply maintenance owns that refresh.
 
 ## 2026-05-28 Linux Backend Direction
 
