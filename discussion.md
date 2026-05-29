@@ -10,6 +10,26 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-29 Thinkbig Hypothetical Consultants
+
+User asked to add hypothetical consultants in the app.
+
+Completed against production workspace `Thinkbig`:
+
+- Confirmed the workspace had zero consultants before the change.
+- Added five active consultant routing profiles:
+  - Aisha Rao, Senior Property Consultant
+  - Rohan Mehta, Luxury Homes Consultant
+  - Priyanka Nair, Investment Advisor
+  - Arjun Varma, Site Visit Coordinator
+  - Sana Khan, NRI Client Advisor
+- Added capacity metadata, working-hour notes, languages, and specializations for dashboard visibility.
+- Marked every row with `metadata.source = hypothetical_seed`.
+
+Important note:
+
+- These are routing/dashboard records, not real login users. They can be assigned to leads because they are active, but they cannot open the Consultant Desk as individual users until real `User` accounts are linked later.
+
 ## 2026-05-29 ThinkBig Website Content Load
 
 User asked to load ThinkBig website projects, project details, and images into the app so Priya can use them.

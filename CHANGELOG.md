@@ -4,6 +4,24 @@ Last updated: 2026-05-29
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-29 - Thinkbig Hypothetical Consultant Seed
+
+Changed:
+
+- Added five active hypothetical consultant profiles to the production `Thinkbig` workspace.
+- Each consultant is marked with metadata source `hypothetical_seed`, capacity fields, working-hour notes, languages, and specializations.
+- Wrote a production audit log entry for the seed action.
+
+Result:
+
+- Automatic consultant routing now has active consultant targets instead of an empty consultant pool.
+- The profiles are dashboard/routing records only; they are not linked to login users.
+
+Validation:
+
+- Verified production `Thinkbig` workspace had zero consultants before the load.
+- Verified five active consultants after the load, each with zero assigned leads and zero bookings.
+
 ## 2026-05-29 - ThinkBig Website Knowledge And Asset Load
 
 Changed:

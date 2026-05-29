@@ -4,6 +4,9 @@ Last updated: 2026-05-29
 
 Current focus:
 
+- Production workspace `Thinkbig` now has five active hypothetical consultant profiles for routing and dashboard testing: Aisha Rao, Rohan Mehta, Priyanka Nair, Arjun Varma, and Sana Khan.
+- These consultant profiles are tagged in metadata with `source: hypothetical_seed`; they are not linked to real `User` accounts, so they do not create consultant login access by themselves.
+- Because they are active, automatic consultant routing can now assign new eligible leads to them using the current least-loaded active consultant policy.
 - Production workspace `Thinkbig` now has imported public project content from `https://thinkbigpropmgmt.in/`.
 - The import created knowledge base `ThinkBig Website Projects` with 22 ready documents and 147 chunks.
 - The import created 294 active external-URL image assets tagged `source:thinkbigpropmgmt.in`; duplicate cleanup confirmed 294 distinct URLs.

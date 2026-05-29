@@ -2,6 +2,47 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-29 10:45 IST - Thinkbig Hypothetical Consultant Profiles
+
+Decision status:
+
+- Production data load completed and verified.
+
+Decision:
+
+- Add active hypothetical consultant profiles directly to the existing `Consultant` table for workspace `Thinkbig`.
+- Use the existing consultant routing model instead of creating a separate demo-consultant system.
+- Mark all rows with metadata source `hypothetical_seed` so they can be found, reviewed, or replaced later.
+
+Previous state:
+
+- Workspace `Thinkbig` had zero consultants.
+- Automatic consultant routing had no active consultant target for new eligible leads.
+
+New state:
+
+- Five active consultant profiles exist: Aisha Rao, Rohan Mehta, Priyanka Nair, Arjun Varma, and Sana Khan.
+- Each profile has title, phone, email, bio, sort order, capacity metadata, working-hour note, languages, and specialization metadata.
+- The profiles are not linked to `User` accounts.
+
+Affected areas:
+
+- Production database table: `Consultant`.
+- Production database table: `AuditLog`.
+- Dashboard Consultants page, Lead Detail consultant assignment dropdown, booking owner selection, routing fairness, and least-loaded automatic assignment can now see these consultants.
+- No source code, WhatsApp messages, jobs, leads, bookings, prompts, or provider configuration changed.
+
+Risk:
+
+- Because the profiles are active, automatic routing can assign real leads to hypothetical consultants.
+- Since the profiles are not linked to `User` accounts, they do not create real consultant login access or personal Consultant Desk ownership yet.
+
+Validation:
+
+- Verified zero consultants existed before the load.
+- Verified five active consultants after the load.
+- Verified every seeded consultant had zero assigned leads and zero bookings at insert time.
+
 ## 2026-05-29 09:15 IST - ThinkBig Website Knowledge And Asset Data Load
 
 Decision status:
