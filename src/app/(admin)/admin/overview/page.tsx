@@ -62,7 +62,6 @@ interface Expenditure {
 
 type LoadState = "loading" | "ready" | "error";
 type AttentionTone = "critical" | "warning" | "healthy";
-type StatTone = "cyan" | "amber" | "emerald" | "rose";
 
 const REFRESH_SHIMMER_MS = 520;
 
@@ -153,23 +152,23 @@ export default function AdminOverviewPage() {
 
   if (state === "error" || !metrics || !expenditure) {
     return (
-      <section className="rounded-lg border border-red-500/30 bg-red-950/30 p-6">
+      <section className="rounded-lg border border-black bg-white p-6 text-black shadow-sm">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-red-200">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-black/50">
               Admin overview failed
             </p>
-            <h1 className="mt-2 text-2xl font-semibold text-white">
+            <h1 className="mt-2 text-2xl font-semibold text-black">
               Metrics are unavailable
             </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-red-100/80">
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-black/70">
               {error ||
                 "The page could not load platform metrics or expenditure data."}
             </p>
           </div>
           <button
             onClick={() => void loadOverview()}
-            className="inline-flex h-10 items-center gap-2 rounded-md border border-red-300/20 bg-red-500/10 px-4 text-sm font-medium text-red-50 hover:bg-red-500/20"
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-black bg-black px-4 text-sm font-medium text-white transition hover:bg-white hover:text-black"
           >
             <RefreshCw className="h-4 w-4" />
             Retry
@@ -200,7 +199,6 @@ export default function AdminOverviewPage() {
           formatter={formatCount}
           detail={`${formatCount(metrics.activeWhatsApp)} WhatsApp active`}
           icon={Users}
-          tone="cyan"
           refreshKey={refreshNonce}
           isRefreshing={isRefreshing}
           delay={80}
@@ -212,7 +210,6 @@ export default function AdminOverviewPage() {
           formatter={formatCount}
           detail={`${formatCount(metrics.recentLeads)} new in 7 days`}
           icon={Bot}
-          tone="emerald"
           refreshKey={refreshNonce}
           isRefreshing={isRefreshing}
           delay={150}
@@ -224,7 +221,6 @@ export default function AdminOverviewPage() {
           formatter={formatCount}
           detail={`${formatCount(metrics.totalMessages)} total messages`}
           icon={MessageSquare}
-          tone="amber"
           refreshKey={refreshNonce}
           isRefreshing={isRefreshing}
           delay={220}
@@ -236,7 +232,6 @@ export default function AdminOverviewPage() {
           formatter={formatCurrency}
           detail="Current month total"
           icon={DollarSign}
-          tone="rose"
           refreshKey={refreshNonce}
           isRefreshing={isRefreshing}
           delay={290}
@@ -465,7 +460,6 @@ function StatCard({
   formatter,
   detail,
   icon: Icon,
-  tone,
   refreshKey,
   isRefreshing,
   delay,
@@ -476,7 +470,6 @@ function StatCard({
   formatter: (value: number) => string;
   detail: string;
   icon: LucideIcon;
-  tone: StatTone;
   refreshKey: number;
   isRefreshing: boolean;
   delay: number;
@@ -488,7 +481,6 @@ function StatCard({
     <article
       className={joinClasses(
         styles.statCard,
-        styles[tone],
         styles.fadeUp,
         isRefreshing && styles.isRefreshing
       )}
@@ -519,7 +511,7 @@ function StatCard({
         </div>
         <p className={styles.statDetail}>{detail}</p>
         <div className={styles.sparkline}>
-          <Sparkline value={value} tone={tone} seed={sparkSeed} />
+          <Sparkline value={value} seed={sparkSeed} />
           <span
             className={joinClasses(styles.liveDot, isZero && styles.zeroDot)}
             aria-hidden="true"
@@ -627,10 +619,10 @@ function AttentionItem({
   const Icon = tone === "healthy" ? CheckCircle2 : AlertTriangle;
   const iconClass =
     tone === "critical"
-      ? styles.criticalIcon
+      ? styles.attentionCritical
       : tone === "warning"
-        ? styles.warningIcon
-        : styles.healthyIcon;
+        ? styles.attentionWarning
+        : styles.attentionHealthy;
 
   return (
     <div
@@ -722,11 +714,9 @@ function MiniCost({ label, value }: { label: string; value: string }) {
 
 function Sparkline({
   value,
-  tone,
   seed,
 }: {
   value: number;
-  tone: StatTone;
   seed: number;
 }) {
   const points = useMemo(() => buildSparklinePoints(value, seed), [value, seed]);
@@ -736,7 +726,6 @@ function Sparkline({
       className={styles.sparklineSvg}
       viewBox="0 0 84 32"
       aria-hidden="true"
-      style={{ color: toneColor(tone) }}
     >
       <polyline className={styles.sparklinePath} points={points} />
     </svg>
@@ -904,10 +893,10 @@ function coverage(active: number, total: number) {
 }
 
 function progressClass(percent: number) {
-  if (percent === 0) return styles.progressMuted;
-  if (percent < 50) return styles.progressAmber;
-  if (percent < 100) return styles.progressCyan;
-  return styles.progressGreen;
+  if (percent === 0) return styles.progressEmpty;
+  if (percent < 50) return styles.progressLow;
+  if (percent < 100) return styles.progressPartial;
+  return styles.progressComplete;
 }
 
 function progressStyle(percent: number, delay: number) {
@@ -936,13 +925,6 @@ function buildSparklinePoints(value: number, seed: number) {
       return `${x},${Math.max(5, Math.min(29, y)).toFixed(1)}`;
     })
     .join(" ");
-}
-
-function toneColor(tone: StatTone) {
-  if (tone === "amber") return "var(--ops-amber)";
-  if (tone === "emerald") return "var(--ops-emerald)";
-  if (tone === "rose") return "var(--ops-rose)";
-  return "var(--ops-cyan)";
 }
 
 function formatLastRefreshed(lastRefreshedAt: Date | null, now: number) {

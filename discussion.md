@@ -10,6 +10,21 @@ The current `WA-FOLLOWUP-SAAS` app has real production pieces: workspace ownersh
 
 The current weakness is now narrower: Priya and the app have clearer ownership, but production still needs live WhatsApp validation, worker/env verification, and continued cleanup of old documentation assumptions.
 
+## 2026-05-29 Admin Overview Visual Correction
+
+User pointed out that the previous black/white visual pass missed `/admin/overview`.
+
+Completed:
+
+- Removed the old dark/neon `/admin/overview` CSS skin.
+- Removed colored stat tone variants from the overview page logic.
+- Converted overview cards, progress, attention states, error state, and loading spinner to a black/white operating style.
+- Added a source test to prevent the old colored overview skin from returning.
+
+Important note:
+
+- This was presentation-only. Admin metrics and expenditure APIs were not changed.
+
 ## 2026-05-29 Auth Page Visual Refresh
 
 User asked for login pages to use a white background, black login card, white text, and black ocean-wave-like lines moving right and left.

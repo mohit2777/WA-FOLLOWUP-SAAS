@@ -2,6 +2,51 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-05-29 12:22 IST - Admin Overview Uses The Monochrome Admin Surface
+
+Decision status:
+
+- Implemented and validated locally.
+
+Decision:
+
+- Treat `/admin/overview` as part of the black/white admin dashboard surface.
+- Remove the old dark/neon page-local visual system instead of keeping it beside the new dashboard shell.
+- Keep overview data loading, metric calculations, and links unchanged.
+
+Previous state:
+
+- `src/app/(admin)/admin/overview/overview.module.css` owned a separate dark/neon dashboard look with cyan, amber, rose, and emerald tokens.
+- `src/app/(admin)/admin/overview/page.tsx` carried a colored stat tone enum and mapped overview cards/progress/statuses through those colors.
+- The admin loading spinner still used a red border.
+
+New state:
+
+- `/admin/overview` uses a black header, white page surface, white cards, black borders, monochrome sparklines/progress bars, and monochrome attention states.
+- The colored overview tone enum and tone color helper are removed.
+- The admin loading spinner uses black/white styling.
+- A source contract test protects this page from returning to the old colored overview skin.
+
+Affected areas:
+
+- `src/app/(admin)/admin/overview/page.tsx`
+- `src/app/(admin)/admin/overview/overview.module.css`
+- `src/app/(admin)/admin/loading.tsx`
+- `test/admin-overview-style.test.cjs`
+
+Risk:
+
+- This is presentation-only. Authenticated browser visual verification was not performed because `/admin/overview` is super-admin guarded in local runs without a session.
+
+Validation:
+
+- Admin overview style contract test passed.
+- TypeScript passed.
+- Lint passed.
+- Full test suite passed.
+- Production build passed.
+- Diff whitespace check passed.
+
 ## 2026-05-29 12:08 IST - Auth Pages Share One Black/White Visual Shell
 
 Decision status:

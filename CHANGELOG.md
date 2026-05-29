@@ -4,6 +4,29 @@ Last updated: 2026-05-29
 
 Detailed architecture/documentation changes are recorded in `architectural_decisions.md`.
 
+## 2026-05-29 - Admin Overview Monochrome Correction
+
+Changed:
+
+- Removed the old dark/neon styling system from `/admin/overview`.
+- Removed the colored stat tone enum, colored progress classes, colored attention icon classes, and neon CSS tokens from the overview page.
+- Updated the shared admin loading spinner from red to black/white.
+- Added a source contract test so the admin overview cannot silently drift back to the old colored overview skin.
+
+Result:
+
+- `/admin/overview` now matches the black/white admin dashboard direction: black header, white work surface, white cards, black borders, monochrome progress, and monochrome status treatment.
+- Admin overview data fetching, metric math, links, and API contracts were not changed.
+
+Validation:
+
+- `node --test test\admin-overview-style.test.cjs` passed.
+- `npx tsc --noEmit --pretty false` passed.
+- `npm run lint` passed.
+- `npm test` passed.
+- `npm run build` passed.
+- `git diff --check` passed.
+
 ## 2026-05-29 - Auth Page Black/White Redesign
 
 Changed:
