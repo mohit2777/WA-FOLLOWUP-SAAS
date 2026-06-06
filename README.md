@@ -1,5 +1,7 @@
 # Lead Qualification & Follow-Up System
 
+**A passive income generator, riding the AI era.**
+
 An internal orchestration tool for running client-specific WhatsApp automation, Vapi voice agents, labeled knowledge bases, bookings, and CRM sync from one workspace-driven platform.
 
 ## Architecture
