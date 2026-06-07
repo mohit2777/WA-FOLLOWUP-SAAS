@@ -2,6 +2,34 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-06-07 18:14 UTC - Vision and Messaging Shift to "Passive Income Generator"
+
+Decision status:
+
+- Implemented in `README.md` and `versions_and_updates/changelog.md`.
+
+Decision:
+
+- Frame the project's vision and messaging primarily as a "Passive Income Generator: Riding the AI Era".
+- This shifts the public-facing and internal documentation away from the purely descriptive "Lead Qualification & Follow-Up System" to emphasize the business value and AI automation narrative explicitly requested by the user.
+
+Previous state:
+
+- The app was titled and described strictly as a "Lead Qualification & Follow-Up System".
+
+New state:
+
+- The main titles and summaries in `README.md` and `versions_and_updates/changelog.md` describe the app as an "Automatic Inbound Lead Qualification System that acts as a passive income generator by automating top-of-funnel sales via WhatsApp chat, automated follow-ups, AI voice calling (using Vapi and Bolna.ai), and CRM sync."
+
+Files changed:
+
+- `README.md`
+- `versions_and_updates/changelog.md`
+
+Reason:
+
+- Explicit user request to re-frame the project vision in line with the "Passive Income Generator, riding the AI era" narrative.
+
 ## 2026-05-29 13:44 IST - YCloud Direct Send Is A WhatsApp Outbound Provider
 
 Decision status:
