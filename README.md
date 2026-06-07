@@ -1,6 +1,6 @@
-# Lead Qualification & Follow-Up System
+# Passive Income Generator: Riding the AI Era
 
-An internal orchestration tool for running client-specific WhatsApp automation, Vapi voice agents, labeled knowledge bases, bookings, and CRM sync from one workspace-driven platform.
+An Automatic Inbound Lead Qualification System that acts as a passive income generator by automating top-of-funnel sales via WhatsApp chat, automated follow-ups, AI voice calling (using Vapi and Bolna.ai), and CRM sync.
 
 ## Architecture
 

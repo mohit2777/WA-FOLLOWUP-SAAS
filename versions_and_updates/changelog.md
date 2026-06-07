@@ -1,4 +1,4 @@
-# Changelog — Lead Qualification & Follow-Up System
+# Changelog — Passive Income Generator: Riding the AI Era
 
 ## v3.2.0 — WhatsApp Template Messaging with AI Variable Auto-Generation (Commit `f1fc1f7`)
 
