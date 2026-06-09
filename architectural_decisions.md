@@ -2,6 +2,18 @@
 
 Purpose: timestamp architecture decisions, accepted risks, and implementation changes. Keep this current until the related work is complete.
 
+## 2026-06-09 18:10 UTC - Update Project Vision and Messaging
+
+Decision status:
+- Implemented
+
+Decision:
+- Update the project vision and messaging across the app to "passive income generator, riding the AI era" as requested by the user.
+- Affected files include `src/app/layout.tsx`, `README.md`, and `src/app/terms/page.tsx`.
+
+Previous state:
+- The project was described as an "Intelligent Lead Qualification & Follow-Up" system.
+
 ## 2026-05-29 13:44 IST - YCloud Direct Send Is A WhatsApp Outbound Provider
 
 Decision status:

@@ -1,6 +1,6 @@
-# Lead Qualification & Follow-Up System
+# LeadFlow AI — Passive income generator, riding the AI era
 
-An internal orchestration tool for running client-specific WhatsApp automation, Vapi voice agents, labeled knowledge bases, bookings, and CRM sync from one workspace-driven platform.
+LeadFlow AI is a passive income generator, riding the AI era. It acts as an internal orchestration tool for running client-specific WhatsApp automation, Vapi voice agents, labeled knowledge bases, bookings, and CRM sync from one workspace-driven platform.
 
 ## Architecture
 
