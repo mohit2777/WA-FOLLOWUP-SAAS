@@ -2953,3 +2953,31 @@ Validation:
 - `npx tsc --noEmit --pretty false` passed.
 - `npm test` passed.
 - `npm run build` passed.
+
+## 2026-06-10 18:30 UTC - Project Vision and Messaging Update
+
+Decision status:
+- Implemented in documentation.
+
+Decision:
+- Frame the project explicitly as a "passive income generator, riding the AI era".
+- Emphasize its automation of top-of-funnel sales via WhatsApp chat, follow-ups, AI voice calling, and CRM sync.
+
+Previous state:
+- The project was described purely as "An internal orchestration tool for running client-specific WhatsApp automation, Vapi voice agents, labeled knowledge bases, bookings, and CRM sync from one workspace-driven platform."
+
+New state:
+- Added the "passive income generator" and "riding the AI era" framing to the top of `README.md`.
+
+Files changed:
+- `README.md`
+- `architectural_decisions.md`
+
+Reason:
+- To explicitly match the user's preferred vision and messaging for the system as an automated sales engine riding the AI wave.
+
+Risks:
+- Purely a documentation and messaging change, no functional risks.
+
+Validation:
+- Verified `README.md` text accurately reflects the new vision.
