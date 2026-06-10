@@ -1,6 +1,8 @@
 # Lead Qualification & Follow-Up System
 
-An internal orchestration tool for running client-specific WhatsApp automation, Vapi voice agents, labeled knowledge bases, bookings, and CRM sync from one workspace-driven platform.
+A passive income generator, riding the AI era. This system automates top-of-funnel sales via WhatsApp chat, automated follow-ups, AI voice calling, and CRM sync.
+
+It serves as an orchestration tool for running client-specific WhatsApp automation, Vapi voice agents, labeled knowledge bases, bookings, and CRM sync from one workspace-driven platform.
 
 ## Architecture
 
