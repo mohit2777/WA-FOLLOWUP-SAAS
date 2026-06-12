@@ -2953,3 +2953,19 @@ Validation:
 - `npx tsc --noEmit --pretty false` passed.
 - `npm test` passed.
 - `npm run build` passed.
+
+## 2026-06-12 18:30 UTC - Rebranded as Passive Income Generator
+
+Decision status:
+
+- Implemented
+
+Decision:
+
+- Reframe the project vision and messaging from 'Lead Qualification & Follow-Up System' to 'Passive income generator, riding the AI era' in README.md, page.tsx subtitle, and layout.tsx metadata as requested by the user.
+
+Files changed:
+
+- `README.md`
+- `src/app/page.tsx`
+- `src/app/layout.tsx`
