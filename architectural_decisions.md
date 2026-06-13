@@ -2953,3 +2953,46 @@ Validation:
 - `npx tsc --noEmit --pretty false` passed.
 - `npm test` passed.
 - `npm run build` passed.
+
+## 2026-06-13 18:07 IST - Product Messaging and Vision Reframing
+
+Decision status:
+
+- Implemented locally.
+
+Decision:
+
+- Reframe the product vision and messaging as a 'passive income generator, riding the AI era'.
+- Update explicit user-facing surfaces (README, app layout metadata) to align with this vision.
+- Focus the value proposition on generating passive income automatically using AI-powered lead qualification, automated follow-ups, and meeting bookings.
+
+Previous state:
+
+- The app was framed strictly as an "Intelligent Lead Qualification & Follow-Up System".
+- The metadata description focused on qualifying leads and booking meetings without mentioning income generation.
+
+New state:
+
+- `src/app/layout.tsx` title changed to "LeadFlow AI — Passive Income Generator, Riding the AI Era".
+- `src/app/layout.tsx` description updated to emphasize automatic passive income generation.
+- `README.md` title and introduction paragraph rewritten to center the passive income and AI era narrative.
+
+Files changed:
+
+- `src/app/layout.tsx`
+- `README.md`
+- `architectural_decisions.md`
+
+Runtime impact:
+
+- Low impact. This is a text/metadata change on the frontend and documentation only.
+- No database schema or backend logic changes.
+
+Risk:
+
+- Minimal technical risk. Purely a messaging update.
+
+Validation:
+
+- Text reviewed against user request.
+- `npm run build` will verify that metadata changes do not break the Next.js build.
