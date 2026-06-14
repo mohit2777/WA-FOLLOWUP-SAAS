@@ -3,9 +3,9 @@ import "./globals.css";
 import { Toaster } from "sonner";
 
 export const metadata: Metadata = {
-  title: "LeadFlow AI — Intelligent Lead Qualification & Follow-Up",
+  title: "LeadFlow AI — Passive Income Generator, Riding the AI Era",
   description:
-    "Qualify leads via WhatsApp, automate follow-ups, and book meetings with AI-powered calls.",
+    "Generate passive income automatically using AI-powered lead qualification, automated follow-ups, and meeting bookings.",
 };
 
 export default function RootLayout({
