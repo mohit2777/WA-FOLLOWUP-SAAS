@@ -121,7 +121,7 @@ export default function DashboardShell({
                 LeadFlow AI
               </p>
               <p className="truncate text-sm text-white/55">
-                Workspace admin
+                Passive income generator
               </p>
             </div>
           )}
@@ -244,7 +244,10 @@ export default function DashboardShell({
             <Menu className="h-6 w-6" />
           </button>
           <Command className="h-6 w-6 text-black" />
-          <span className="font-semibold text-black">LeadFlow AI</span>
+          <div className="flex flex-col">
+            <span className="font-semibold text-black leading-tight">LeadFlow AI</span>
+            <span className="text-xs text-black/60 capitalize">Passive income generator</span>
+          </div>
         </div>
         <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</div>
       </main>

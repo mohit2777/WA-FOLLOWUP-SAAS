@@ -23,7 +23,7 @@ export default function TermsPage() {
           <section>
             <h2 className="text-xl font-semibold mt-8 mb-3">2. Description of Service</h2>
             <p className="text-gray-600 leading-relaxed">
-              LeadFlow AI provides AI-powered lead qualification via WhatsApp, automated follow-up sequences, and AI calling to book meetings. The Service is provided &quot;as is&quot; and may be updated or modified at any time.
+              LeadFlow AI is a passive income generator, riding the AI era. It provides AI-powered lead qualification via WhatsApp, automated follow-up sequences, and AI calling to book meetings. The Service is provided &quot;as is&quot; and may be updated or modified at any time.
             </p>
           </section>
 

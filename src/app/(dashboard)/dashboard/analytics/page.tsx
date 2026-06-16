@@ -150,7 +150,7 @@ export default function AnalyticsPage() {
           <DollarSign className="w-5 h-5 text-emerald-600" />
           ROI Impact
         </h3>
-        <p className="text-sm text-gray-500 mb-5">How LeadFlow AI is saving your team time and money</p>
+        <p className="text-sm text-gray-500 mb-5">How LeadFlow AI is generating passive income for you, riding the AI era</p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div className="bg-white rounded-lg p-4 border border-emerald-100">

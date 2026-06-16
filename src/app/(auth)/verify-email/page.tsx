@@ -81,7 +81,10 @@ function VerifyEmailContent() {
           <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-black bg-black text-white">
             <ShieldCheck className="h-5 w-5" />
           </div>
-          <h1 className="ops-mono text-xl font-medium uppercase">LeadFlow AI</h1>
+          <div className="flex flex-col items-start">
+            <h1 className="ops-mono text-xl font-medium uppercase">LeadFlow AI</h1>
+            <span className="mt-1 block text-sm text-black/60 capitalize">Passive income generator, riding the AI era</span>
+          </div>
         </div>
 
         <div className="auth-card p-8 text-center sm:p-10">
