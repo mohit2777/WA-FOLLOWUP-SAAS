@@ -114,9 +114,14 @@ export default function InviteAcceptPage() {
             <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-black bg-black text-white">
               <ShieldCheck className="h-5 w-5" />
             </div>
-            <span className="ops-mono text-xl font-medium uppercase">
-              LeadFlow AI
-            </span>
+            <div className="flex flex-col items-start">
+              <span className="ops-mono text-xl font-medium uppercase leading-tight">
+                LeadFlow AI
+              </span>
+              <span className="text-xs text-black/60 leading-tight">
+                Passive Income Generator, Riding the AI Era
+              </span>
+            </div>
           </div>
         </div>
 
