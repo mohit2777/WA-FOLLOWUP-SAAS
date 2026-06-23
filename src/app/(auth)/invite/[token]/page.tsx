@@ -118,6 +118,9 @@ export default function InviteAcceptPage() {
               LeadFlow AI
             </span>
           </div>
+          <p className="mt-1 text-sm text-black/60 text-center">
+            Passive income generator, riding the AI era
+          </p>
         </div>
 
         <div className="auth-card space-y-6 p-8 sm:p-10">
