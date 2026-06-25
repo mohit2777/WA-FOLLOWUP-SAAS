@@ -110,12 +110,17 @@ export default function InviteAcceptPage() {
     <AuthPageShell>
       <div className="mx-auto w-full max-w-md">
         <div className="mb-6 text-center">
-          <div className="mb-2 flex items-center justify-center gap-3 text-black">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-black bg-black text-white">
-              <ShieldCheck className="h-5 w-5" />
+          <div className="mb-2 flex flex-col items-center justify-center gap-1 text-black">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-black bg-black text-white">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <span className="ops-mono text-xl font-medium uppercase">
+                LeadFlow AI
+              </span>
             </div>
-            <span className="ops-mono text-xl font-medium uppercase">
-              LeadFlow AI
+            <span className="text-sm font-medium text-black">
+              Passive income generator, riding the AI era
             </span>
           </div>
         </div>
