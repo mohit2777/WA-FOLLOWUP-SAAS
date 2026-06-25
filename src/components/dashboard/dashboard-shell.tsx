@@ -120,8 +120,8 @@ export default function DashboardShell({
               <p className="ops-label truncate text-white/70">
                 LeadFlow AI
               </p>
-              <p className="truncate text-sm text-white/55">
-                Workspace admin
+              <p className="truncate text-[10px] text-white/55">
+                Passive income generator, riding the AI era
               </p>
             </div>
           )}
@@ -244,7 +244,10 @@ export default function DashboardShell({
             <Menu className="h-6 w-6" />
           </button>
           <Command className="h-6 w-6 text-black" />
-          <span className="font-semibold text-black">LeadFlow AI</span>
+          <div className="flex flex-col">
+            <span className="font-semibold text-black leading-tight">LeadFlow AI</span>
+            <span className="text-[10px] text-gray-500 leading-tight">Passive income generator, riding the AI era</span>
+          </div>
         </div>
         <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">{children}</div>
       </main>

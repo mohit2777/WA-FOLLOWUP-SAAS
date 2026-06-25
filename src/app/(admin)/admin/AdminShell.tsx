@@ -78,8 +78,8 @@ export default function AdminShell({
                     <p className="ops-label truncate text-white/70">
                       LeadFlow AI
                     </p>
-                    <p className="truncate text-lg font-semibold text-white">
-                      Admin
+                    <p className="truncate text-[10px] text-white/55">
+                      Passive income generator, riding the AI era
                     </p>
                   </div>
                 ) : null}
