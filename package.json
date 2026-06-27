@@ -1,6 +1,7 @@
 {
   "name": "leadflow-ai",
   "version": "1.0.0",
+  "description": "Passive income generator, riding the AI era",
   "private": true,
   "engines": {
     "node": ">=20.11.0"
