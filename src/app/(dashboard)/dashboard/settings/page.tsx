@@ -1392,7 +1392,7 @@ export default function SettingsPage() {
           <div>
             <h1 className="text-2xl font-bold">Settings</h1>
             <p className="text-sm text-muted-foreground">
-              Configure the internal orchestration tool for WhatsApp, Vapi, AI
+              Configure the passive income generator, riding the AI era, for WhatsApp, Vapi, AI
               prompts, and CRM sync.
             </p>
           </div>
@@ -2722,7 +2722,7 @@ export default function SettingsPage() {
         <div>
           <h1 className="text-2xl font-bold">Settings</h1>
           <p className="text-sm text-muted-foreground">
-            Configure the internal orchestration tool for WhatsApp, Vapi, AI
+            Configure the passive income generator, riding the AI era, for WhatsApp, Vapi, AI
             prompts, and CRM sync.
           </p>
         </div>
