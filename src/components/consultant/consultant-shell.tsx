@@ -120,7 +120,7 @@ export default function ConsultantShell({
               className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-white/70 hover:bg-white/10 hover:text-white"
             >
               <LayoutDashboard className="h-5 w-5 shrink-0" />
-              {!collapsed ? <span>Workspace admin</span> : null}
+              {!collapsed ? <span>Passive income generator, riding the AI era</span> : null}
             </Link>
           ) : null}
           <button

@@ -121,7 +121,7 @@ export default function DashboardShell({
                 LeadFlow AI
               </p>
               <p className="truncate text-sm text-white/55">
-                Workspace admin
+                Passive income generator, riding the AI era
               </p>
             </div>
           )}

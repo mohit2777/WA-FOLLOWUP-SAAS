@@ -79,7 +79,7 @@ export default function AdminShell({
                       LeadFlow AI
                     </p>
                     <p className="truncate text-lg font-semibold text-white">
-                      Admin
+                      Passive income generator, riding the AI era
                     </p>
                   </div>
                 ) : null}

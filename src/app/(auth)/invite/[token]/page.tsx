@@ -115,7 +115,7 @@ export default function InviteAcceptPage() {
               <ShieldCheck className="h-5 w-5" />
             </div>
             <span className="ops-mono text-xl font-medium uppercase">
-              LeadFlow AI
+              LeadFlow AI - Passive income generator, riding the AI era
             </span>
           </div>
         </div>
