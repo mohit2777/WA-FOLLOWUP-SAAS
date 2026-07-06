@@ -15,7 +15,7 @@ export default async function HomePage() {
   return (
     <PortalLoginCard
       portal="client"
-      title="LeadFlow AI"
+      title="LeadFlow AI - Passive income generator , riding the AI era"
       subtitle="Workspace sign-in"
     />
   );

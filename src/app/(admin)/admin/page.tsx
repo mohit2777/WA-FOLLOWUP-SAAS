@@ -27,7 +27,7 @@ export default async function AdminLoginPage() {
   return (
     <PortalLoginCard
       portal="admin"
-      title="LeadFlow AI"
+      title="LeadFlow AI - Passive income generator , riding the AI era"
       subtitle="Super-admin sign-in"
     />
   );
